@@ -4,7 +4,23 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: early skeleton, not usable yet.** What exists: the page, a sheet of pictures made by the host, picking and rejecting, and a tray of picked pictures that survives a restart. Only the A1111 family is wired up.
+> **Status: in development, one station of five.** Only the A1111 family is wired up, and the page has no design yet.
+
+## What works: the Pick station
+
+| | |
+|---|---|
+| **A sheet** | Prompt, negative, size, steps, CFG, sampler, schedule, seed and how many. The checkpoint can be the loaded one or another of the host's; a LoRA is found by typing a part of its name and added to the prompt as a tag. |
+| **Picking** | Click or `Space` picks, `X` rejects, the arrows go from picture to picture. Picked pictures stay in the tray at the bottom, also after a restart. |
+| **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
+| **Looking closely** | `V` or a double click opens a picture large. The wheel zooms, a drag moves. `C` keeps the picture on the left, and the arrows then bring the others beside it: both always show the same spot at the same size. |
+| **Finishing** | The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. |
+| **Taking a picture in** | A PNG dropped on the page joins the library, and the settings it carries fill the form. |
+| **The queue** | One job at a time, with progress and cancel. A cancelled job ends after the picture being made. |
+
+Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them.
+
+Changing the checkpoint changes it for the host too, as picking it on the host page would.
 
 ## What is here
 

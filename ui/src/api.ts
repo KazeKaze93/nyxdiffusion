@@ -1,4 +1,4 @@
-import type { Job, Options, Picture, Sheet, SheetRequest } from './types'
+import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest } from './types'
 
 const BASE = '/nyxxworks'
 
@@ -28,8 +28,16 @@ export const api = {
   library: () => get<{ sheets: Sheet[]; tray: Picture[] }>('/library'),
   jobs: () => get<{ jobs: Job[] }>('/jobs'),
   sheet: (request: SheetRequest) => post<{ job: Job; sheet: string }>('/sheet', { request }),
+  /** A sheet of pictures like one that is there. */
+  like: (id: string, strength: number, count: number) => post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count } }),
+  finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture: Picture; tray: Picture[] }>('/mark', { id, ...changes }),
+  /** A picture from outside: kept as a sheet of one, and read for how it was made. */
+  takeIn: (file: Blob, name: string) =>
+    fetch(`${BASE}/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+      unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
+    ),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
 }

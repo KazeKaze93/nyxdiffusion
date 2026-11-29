@@ -6,7 +6,7 @@ A1111 family's is in scripts/nyxxworks_script.py.
 import colorsys
 import random
 import time
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Tuple
 
 from PIL import Image, ImageDraw
 
@@ -19,6 +19,16 @@ class Host(object):
         """The checkpoint that is loaded now."""
         return ""
 
+    def models(self):
+        # type: () -> List[str]
+        """The checkpoints that can be loaded."""
+        return []
+
+    def loras(self):
+        # type: () -> List[str]
+        """The names a LoRA is called by in a prompt: <lora:NAME:1>."""
+        return []
+
     def samplers(self):
         # type: () -> List[str]
         return []
@@ -27,12 +37,31 @@ class Host(object):
         # type: () -> List[str]
         return []
 
+    def upscalers(self):
+        # type: () -> List[str]
+        """What a picture can be enlarged with before it is finished."""
+        return []
+
     def generate(self, request, count, on_image, stopped):
         # type: (Dict[str, Any], int, Callable[[Image.Image, Dict[str, Any], str], None], Callable[[], bool]) -> None
-        """Make `count` pictures for a request, one after another, seeds counting up from
-        request["seed"]. Each one is handed to on_image(image, params, infotext) as soon as it
-        is made: params is the request with the seed of that picture, infotext the host's own
-        description of it or "". Ends early when stopped() says so."""
+        """Make `count` pictures for a request, one after another. Each one is handed to
+        on_image(image, params, infotext) as soon as it is made: params is the request as that
+        picture was made, infotext the host's own description of it or "". Ends early when
+        stopped() says so.
+
+        Without request["variation"] the seeds count up from request["seed"]. With it (a
+        strength, 0 to 1) every picture has the seed of the request and a variation seed of
+        its own, counting up from request["subseed"]: pictures like the one of that seed, the
+        more different the higher the strength.
+
+        request["model"], when not empty, is the checkpoint to make them with."""
+        raise NotImplementedError
+
+    def finish(self, image, params, how):
+        # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
+        """Finish a picture from the picture itself: enlarge it how["scale"] times with
+        how["upscaler"] and go over it with the model at strength how["denoise"], with the
+        prompt and settings it was made with. Returns (image, infotext)."""
         raise NotImplementedError
 
     def progress(self):
@@ -47,7 +76,8 @@ class Host(object):
 
 class FakeHost(Host):
     """A host that draws instead of generating: for the tests and for running the page with
-    no model. Each seed gives its own picture, the same every time."""
+    no model. Each seed gives its own picture, the same every time; a variation moves the
+    circles of its seed about, the further the higher the strength."""
 
     name = "fake"
 
@@ -56,7 +86,13 @@ class FakeHost(Host):
         self.interrupted = False
 
     def model(self):
-        return "no model (fake host)"
+        return "fake-a"
+
+    def models(self):
+        return ["fake-a", "fake-b"]
+
+    def loras(self):
+        return ["example_style", "example_character"]
 
     def samplers(self):
         return ["Euler a", "Euler"]
@@ -64,27 +100,53 @@ class FakeHost(Host):
     def schedulers(self):
         return ["Automatic", "Karras"]
 
+    def upscalers(self):
+        return ["Lanczos", "Nearest"]
+
     def generate(self, request, count, on_image, stopped):
         self.interrupted = False
+        strength = request.get("variation")
         for index in range(count):
             if stopped() or self.interrupted:
                 return
             if self.delay:
                 time.sleep(self.delay)
-            seed = int(request["seed"]) + index
-            rng = random.Random(seed)
-            width, height = int(request["width"]), int(request["height"])
-            image = Image.new("RGB", (width, height), _color(rng, 0.35, 0.35))
-            pen = ImageDraw.Draw(image)
-            for _ in range(7):
-                x, y, r = rng.random() * width, rng.random() * height, (0.06 + 0.16 * rng.random()) * min(width, height)
-                pen.ellipse([x - r, y - r, x + r, y + r], fill=_color(rng, 0.6, 0.85))
-            pen.text((12, 12), "seed %d" % seed, fill=(255, 255, 255))
-            params = dict(request, seed=seed, model=self.model())
+            params = dict(request, model=request.get("model") or self.model())
+            if strength is None:
+                params["seed"] = int(request["seed"]) + index
+                image = self.draw(params["seed"], int(request["width"]), int(request["height"]))
+            else:
+                params["subseed"] = int(request["subseed"]) + index
+                image = self.draw(int(request["seed"]), int(request["width"]), int(request["height"]),
+                                  params["subseed"], float(strength))
             on_image(image, params, "")
+
+    def finish(self, image, params, how):
+        if self.delay:
+            time.sleep(self.delay)
+        size = (int(round(image.width * how["scale"] / 8.0)) * 8, int(round(image.height * how["scale"] / 8.0)) * 8)
+        out = image.resize(size, Image.NEAREST if how.get("upscaler") == "Nearest" else Image.LANCZOS)
+        ImageDraw.Draw(out).text((12, 28), "finished x%.2f at %.2f" % (how["scale"], how["denoise"]), fill=(255, 255, 255))
+        return out, ""
 
     def interrupt(self):
         self.interrupted = True
+
+    @staticmethod
+    def draw(seed, width, height, subseed=None, strength=0.0):
+        rng = random.Random(seed)
+        wobble = random.Random(subseed) if subseed is not None else None
+        image = Image.new("RGB", (width, height), _color(rng, 0.35, 0.35))
+        pen = ImageDraw.Draw(image)
+        for _ in range(7):
+            x, y, r = rng.random() * width, rng.random() * height, (0.06 + 0.16 * rng.random()) * min(width, height)
+            color = _color(rng, 0.6, 0.85)
+            if wobble is not None:
+                x += (wobble.random() - 0.5) * strength * width
+                y += (wobble.random() - 0.5) * strength * height
+            pen.ellipse([x - r, y - r, x + r, y + r], fill=color)
+        pen.text((12, 12), "seed %d" % seed + (" ~ %d" % subseed if subseed is not None else ""), fill=(255, 255, 255))
+        return image
 
 
 def _color(rng, saturation, value):

@@ -2,6 +2,7 @@
 
     python -m unittest discover tests
 """
+import io
 import os
 import shutil
 import sys
@@ -12,11 +13,11 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PIL import Image  # noqa: E402
+from PIL import Image, PngImagePlugin  # noqa: E402
 
 from nyxxworks.host import FakeHost, Host  # noqa: E402
 from nyxxworks.jobs import Queue  # noqa: E402
-from nyxxworks.library import Library  # noqa: E402
+from nyxxworks.library import Library, describe, read_parameters  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
 
 
@@ -251,6 +252,137 @@ class WorksTest(Temp):
             sys.stderr = stderr
         job = works.answer_jobs()[1]["jobs"][0]
         self.assertEqual((job["state"], job["error"]), ("failed", "RuntimeError: no model"))
+
+
+class ParametersTest(unittest.TestCase):
+    def test_the_hosts_text_is_read(self):
+        text = ("a cat, (window:1.2)\nsecond line\nNegative prompt: dog, blurry\nmore negative\n"
+                "Steps: 25, Sampler: Euler a, Schedule type: Karras, CFG scale: 5.5, Seed: 501, Size: 896x1152, "
+                "Model hash: 73e5270214, Model: nyx_v2.fp16, Lora hashes: \"a: 1, b: 2\", Version: f1.0")
+        found = read_parameters(text)
+        self.assertEqual(found["prompt"], "a cat, (window:1.2)\nsecond line")
+        self.assertEqual(found["negative"], "dog, blurry\nmore negative")
+        self.assertEqual((found["steps"], found["sampler"], found["scheduler"], found["cfg"], found["seed"]),
+                         (25, "Euler a", "Karras", 5.5, 501))
+        self.assertEqual((found["width"], found["height"], found["model"]), (896, 1152, "nyx_v2.fp16"))
+
+    def test_a_text_of_another_form_is_the_prompt(self):
+        self.assertEqual(read_parameters("just words\nand more"), {"prompt": "just words\nand more", "negative": ""})
+        self.assertEqual(read_parameters(""), {"prompt": "", "negative": ""})
+
+    def test_what_nyxxworks_writes_it_reads_back(self):
+        params = {"prompt": "a cat", "negative": "dog", "steps": 20, "sampler": "Euler", "scheduler": "Karras", "cfg": 4.5,
+                  "seed": 9, "model": "m"}
+        found = read_parameters(describe(params, (640, 896)))
+        for key, value in params.items():
+            self.assertEqual(found[key], value)
+        self.assertEqual((found["width"], found["height"]), (640, 896))
+
+
+class SecondStepTest(Temp):
+    def sheet(self, works, count=2, **more):
+        request = dict({"prompt": "a cat", "count": count, "seed": 40, "width": 256, "height": 320}, **more)
+        status, body = works.answer_sheet({"request": request})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        return works.answer_library()[1]["sheets"][0]["pictures"]
+
+    def test_the_options_list_what_the_host_has(self):
+        options = Works(FakeHost(), self.folder).answer_options()[1]
+        self.assertEqual(options["models"], ["fake-a", "fake-b"])
+        self.assertEqual(options["loras"], ["example_style", "example_character"])
+        self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
+        self.assertEqual(options["finish"], {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"})
+
+    def test_a_model_the_host_has_is_kept_and_another_is_not(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.clean({"model": "fake-b"})["model"], "fake-b")
+        self.assertEqual(works.clean({"model": "elsewhere"})["model"], "")
+        self.assertEqual(self.sheet(works, model="fake-b")[0]["params"]["model"], "fake-b")
+
+    def test_more_like_this_keeps_the_seed_and_varies_it(self):
+        works = Works(FakeHost(), self.folder)
+        base = self.sheet(works)[1]
+        status, body = works.answer_sheet({"like": {"id": base["id"], "strength": 0.3, "count": 3}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        sheets = works.answer_library()[1]["sheets"]
+        self.assertEqual(len(sheets), 2)
+        made = sheets[0]["pictures"]
+        self.assertEqual(sheets[0]["id"], body["sheet"])
+        self.assertEqual([p["params"]["seed"] for p in made], [41, 41, 41])
+        subseeds = [p["params"]["subseed"] for p in made]
+        self.assertEqual(subseeds, [subseeds[0], subseeds[0] + 1, subseeds[0] + 2])
+        self.assertEqual(set(p["parent"] for p in made), set([base["id"]]))
+        self.assertEqual(made[0]["params"]["variation"], 0.3)
+        self.assertEqual((made[0]["params"]["prompt"], made[0]["width"], made[0]["height"]), ("a cat", 256, 320))
+        # The form's own request is not replaced by the one of the picture.
+        self.assertEqual(works.settings()["count"], 2)
+
+    def test_more_like_this_is_refused_for_what_cannot_be_varied(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.answer_sheet({"like": {"id": "nope"}})[0], 404)
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 64)).save(buffer, "PNG")
+        imported = works.answer_import(buffer.getvalue(), "x.png")[1]["picture"]
+        self.assertEqual(works.answer_sheet({"like": {"id": imported["id"]}})[0], 400)
+        out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
+        self.assertEqual(out_of_range, {"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos"})
+
+    def test_finishing_makes_a_final_that_stands_in_the_tray(self):
+        works = Works(FakeHost(), self.folder)
+        first, second = self.sheet(works)
+        works.answer_mark({"id": first["id"], "picked": True})
+        status, body = works.answer_finish({"ids": [first["id"], "nope", first["id"]], "how": {"scale": 2, "denoise": 0.5,
+                                                                                               "upscaler": "Nearest"}})
+        self.assertEqual((status, body["job"]["total"]), (200, 1))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["kind"], job["state"], job["done"]), ("finish", "done", 1))
+        library = works.answer_library()[1]
+        self.assertEqual(len(library["sheets"][0]["pictures"]), 2)       # the final is not a picture of the sheet
+        tray = library["tray"]
+        self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
+        final = works.library.get(tray[0]["final"])
+        self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
+        self.assertEqual(final["params"]["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest"})
+        self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
+        self.assertEqual(works.settings()["prompt"], "a cat")            # remembering one keeps the other
+        # A final is not finished again, and nothing picked is an error.
+        self.assertEqual(works.answer_finish({"ids": [final["id"]]})[0], 400)
+        self.assertEqual(works.answer_finish({"ids": []})[0], 400)
+
+    def test_a_picture_from_outside_is_taken_in_with_what_it_says(self):
+        works = Works(FakeHost(), self.folder)
+        extra = PngImagePlugin.PngInfo()
+        extra.add_text("parameters", "a dog\nNegative prompt: cat\nSteps: 12, Sampler: Euler, Schedule type: Karras, "
+                                     "CFG scale: 7, Seed: 77, Size: 512x768, Model: other")
+        buffer = io.BytesIO()
+        Image.new("RGB", (512, 768), (5, 6, 7)).save(buffer, "PNG", pnginfo=extra)
+        status, body = works.answer_import(buffer.getvalue(), "dog.png")
+        self.assertEqual((status, body["read"]), (200, True))
+        request = body["request"]
+        self.assertEqual((request["prompt"], request["negative"], request["steps"], request["sampler"], request["scheduler"]),
+                         ("a dog", "cat", 12, "Euler", "Karras"))
+        self.assertEqual((request["cfg"], request["seed"], request["width"], request["height"]), (7.0, 77, 512, 768))
+        picture = body["picture"]
+        self.assertEqual((picture["params"]["model"], picture["params"]["imported"]), ("other", "dog.png"))
+        with Image.open(works.library.path(picture["id"])) as kept:
+            self.assertTrue(kept.info["parameters"].startswith("a dog\n"))
+        self.assertEqual(works.answer_library()[1]["sheets"][0]["pictures"][0]["id"], picture["id"])
+        # It can be varied like any picture that says its seed.
+        self.assertEqual(works.answer_sheet({"like": {"id": picture["id"], "count": 1}})[0], 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
+    def test_what_is_not_a_picture_is_refused(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.answer_import(b"", "x")[0], 400)
+        self.assertEqual(works.answer_import(b"not a picture at all", "x.png")[0], 400)
+        plain = io.BytesIO()
+        Image.new("RGB", (300, 200)).save(plain, "JPEG")
+        status, body = works.answer_import(plain.getvalue(), "plain.jpg")
+        self.assertEqual((status, body["read"], body["request"]["seed"]), (200, False, -1))
+        self.assertEqual((body["request"]["width"], body["request"]["height"]), (304, 256))
 
 
 if __name__ == "__main__":

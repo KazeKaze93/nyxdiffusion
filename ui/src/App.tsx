@@ -1,25 +1,62 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
+import { Viewer } from './components/Viewer'
 import { useStore } from './store'
 
 export default function App() {
   const error = useStore((state) => state.error)
+  const notice = useStore((state) => state.notice)
   const ready = useStore((state) => state.options !== null)
+  const [over, setOver] = useState(false)
 
   useEffect(() => {
     void useStore.getState().start()
   }, [])
 
+  // A picture dropped anywhere on the page is taken in.
+  useEffect(() => {
+    const files = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    const onOver = (event: DragEvent) => {
+      if (!files(event)) return
+      event.preventDefault()
+      setOver(true)
+    }
+    const onLeave = (event: DragEvent) => {
+      if (event.relatedTarget === null) setOver(false)
+    }
+    const onDrop = (event: DragEvent) => {
+      if (!files(event)) return
+      event.preventDefault()
+      setOver(false)
+      const file = Array.from(event.dataTransfer?.files ?? []).find((entry) => entry.type.startsWith('image/'))
+      if (file) void useStore.getState().takeIn(file)
+    }
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-full flex-col">
       <TopBar />
       <StationRail />
-      {error && (
+      {error ? (
         <p role="alert" className="shrink-0 border-b bg-destructive/15 px-4 py-1.5 text-xs text-destructive">
           {error}
         </p>
+      ) : (
+        notice && (
+          <p role="status" className="shrink-0 border-b px-4 py-1.5 text-xs text-muted-foreground">
+            {notice}
+          </p>
+        )
       )}
       <div className="flex min-h-0 flex-1">
         {ready ? (
@@ -35,6 +72,12 @@ export default function App() {
         )}
       </div>
       <Tray />
+      <Viewer />
+      {over && (
+        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-sm">
+          Drop the picture to take it in
+        </div>
+      )}
     </div>
   )
 }

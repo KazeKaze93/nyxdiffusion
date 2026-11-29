@@ -14,9 +14,11 @@ import time
 import uuid
 from typing import Any, Dict, Optional, Tuple
 
+from PIL import Image
+
 from .host import Host
 from .jobs import Job, Queue
-from .library import Library
+from .library import Library, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
@@ -29,13 +31,20 @@ MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color
 
 DEFAULTS = {
     "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
-    "scheduler": "Automatic", "seed": -1, "count": 8,
+    "scheduler": "Automatic", "seed": -1, "count": 8, "model": "",
 }
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
     "count": (1, 64),
 }
+# Finishing a picked picture: enlarge it, then go over it with the model.
+FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": ""}
+FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+VARIATION = (0.02, 1.0)   # how different "more like this" may be
+VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
+MAX_FINISH = 64           # pictures finished by one job
+MAX_IMPORT = 64 * 1024 * 1024
 
 
 class Works(object):
@@ -74,23 +83,55 @@ class Works(object):
                 request[key] = given[key]
             elif request[key] not in names:
                 request[key] = names[0] if names else ""
+        # "" is the checkpoint the host has loaded; a name the host does not have is taken as that.
+        if isinstance(given.get("model"), str) and given["model"] in self.host.models():
+            request["model"] = given["model"]
         return request
 
-    def settings(self):
-        """The request of the last sheet, cleaned: what the form starts with."""
+    def clean_finish(self, given):
+        # type: (Any) -> Dict[str, Any]
+        given = given if isinstance(given, dict) else {}
+        how = dict(FINISH)
+        for key, (low, high) in FINISH_LIMITS.items():
+            value = given.get(key)
+            if not isinstance(value, bool) and isinstance(value, (int, float)) and value == value:
+                how[key] = round(max(low, min(high, float(value))), 3)
+        names = self.host.upscalers()
+        how["upscaler"] = given["upscaler"] if isinstance(given.get("upscaler"), str) and given["upscaler"] in names \
+            else (names[0] if names else "")
+        return how
+
+    def _saved(self):
         try:
             with io.open(self._settings_file, encoding="utf-8") as handle:
                 saved = json.load(handle)
+            return saved if isinstance(saved, dict) else {}
         except (IOError, OSError, ValueError):
-            saved = {}
-        return self.clean(saved)
+            return {}
 
-    def _remember(self, request):
+    def settings(self):
+        """The request of the last sheet, cleaned: what the form starts with."""
+        return self.clean(self._saved())
+
+    def finish_settings(self):
+        """How the last pictures were finished, cleaned."""
+        return self.clean_finish(self._saved().get("finish"))
+
+    def _remember(self, request=None, finish=None):
+        """Keep the last request or the last way of finishing; the other one stays as it was."""
         with self._lock:
+            saved = self._saved()
+            kept = saved.get("finish")
+            if request is not None:
+                saved = dict(request)
+                if kept is not None:
+                    saved["finish"] = kept
+            if finish is not None:
+                saved["finish"] = dict(finish)
             try:
                 temp = self._settings_file + ".tmp"
                 with io.open(temp, "w", encoding="utf-8") as handle:
-                    handle.write(json.dumps(request, ensure_ascii=False, indent=2))
+                    handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
                 os.replace(temp, self._settings_file)
             except (IOError, OSError):
                 pass
@@ -99,33 +140,118 @@ class Works(object):
 
     def _run(self, job):
         # type: (Job) -> None
+        if job.kind == "finish":
+            return self._run_finish(job)
         request = job.request
 
         def on_image(image, params, infotext):
-            record = self.library.add(image, params, request["sheet"], infotext)
+            record = self.library.add(image, params, request["sheet"], infotext, parent=request.get("parent"))
             job.pictures.append(record["id"])
             job.done += 1
 
         self.host.generate(request, job.total, on_image, lambda: job.stop)
 
+    def _run_finish(self, job):
+        # type: (Job) -> None
+        how = job.request["how"]
+        for picture_id in job.request["ids"]:
+            if job.stop:
+                return
+            record = self.library.get(picture_id)
+            image = self.library.open(picture_id)
+            if record is None or image is None:
+                job.done += 1  # deleted since it was asked for: nothing to finish
+                continue
+            out, infotext = self.host.finish(image, record["params"], how)
+            if job.stop:
+                return  # given up half-way: not kept
+            final = self.library.add(out, dict(record["params"], finish=how), record["sheet"], infotext,
+                                     parent=picture_id, kind="final")
+            # A finished picture goes on to the next station.
+            self.library.mark(picture_id, {"station": "fix"})
+            job.pictures.append(final["id"])
+            job.done += 1
+
     # ------------------------------------------------------------ answers
 
     def answer_options(self):
-        return 200, {"host": self.host.name, "model": self.host.model(), "samplers": self.host.samplers(),
-                     "schedulers": self.host.schedulers(), "defaults": self.clean({}), "settings": self.settings(),
-                     "limits": dict((key, list(value)) for key, value in LIMITS.items())}
+        host = self.host
+        return 200, {"host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
+                     "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
+                     "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
+                     "limits": dict((key, list(value)) for key, value in LIMITS.items()),
+                     "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT}}
 
     def answer_sheet(self, body):
-        """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again."""
-        request = self.clean((body or {}).get("request"))
-        if not request["prompt"].strip():
-            return 400, {"error": "Write what the pictures should show."}
-        self._remember(dict(request))
-        if request["seed"] < 0:
-            request["seed"] = random.randrange(0, 2 ** 31)
+        """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
+
+        With body["like"] = {"id", "strength", "count"} the sheet is of pictures like that one:
+        its prompt and settings, its seed, and a variation seed for each."""
+        body = body or {}
+        like = body.get("like") if isinstance(body.get("like"), dict) else None
+        if like is not None:
+            base = self.library.get(str(like.get("id") or ""))
+            if base is None:
+                return 404, {"error": "That picture is not in the library."}
+            request = self.clean(dict(base["params"], count=like.get("count", 8)))
+            if request["seed"] < 0:
+                return 400, {"error": "That picture does not say what seed it was made with."}
+            strength = like.get("strength")
+            if isinstance(strength, bool) or not isinstance(strength, (int, float)) or strength != strength:
+                strength = VARIATION_DEFAULT
+            request["variation"] = round(max(VARIATION[0], min(VARIATION[1], float(strength))), 3)
+            request["subseed"] = random.randrange(0, 2 ** 31)
+            request["parent"] = base["id"]
+        else:
+            request = self.clean(body.get("request"))
+            if not request["prompt"].strip():
+                return 400, {"error": "Write what the pictures should show."}
+            self._remember(request=request)
+            if request["seed"] < 0:
+                request["seed"] = random.randrange(0, 2 ** 31)
         count = request.pop("count")
         request["sheet"] = uuid.uuid4().hex
-        return 200, {"job": self.queue.submit("sheet", request, count), "sheet": request["sheet"]}
+        return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
+                     "sheet": request["sheet"]}
+
+    def answer_finish(self, body):
+        """Finish pictures from the pictures themselves: body["ids"], body["how"]."""
+        body = body or {}
+        ids = []
+        for picture_id in body.get("ids") if isinstance(body.get("ids"), list) else []:
+            record = self.library.get(str(picture_id))
+            if record is not None and record.get("kind") != "final" and record["id"] not in ids:
+                ids.append(record["id"])
+        if not ids:
+            return 400, {"error": "Pick the pictures to finish first."}
+        how = self.clean_finish(body.get("how"))
+        self._remember(finish=how)
+        return 200, {"job": self.queue.submit("finish", {"ids": ids[:MAX_FINISH], "how": how}, len(ids[:MAX_FINISH]))}
+
+    def answer_import(self, data, name=""):
+        """Take a picture from outside into the library as a sheet of one, and read out of it
+        how it was made. Answers with the picture and with the request its parameters give."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        text = image.info.get("parameters") if isinstance(image.info, dict) else None
+        found = read_parameters(text) if isinstance(text, str) and text.strip() else {}
+        found.setdefault("width", image.width)
+        found.setdefault("height", image.height)
+        request = self.clean(dict(found, count=self.settings()["count"]))
+        if "seed" not in found:
+            request["seed"] = -1
+        params = dict((key, request[key]) for key in request if key != "count")
+        params["model"] = str(found.get("model") or "")
+        params["imported"] = str(name or "")[:200]
+        record = self.library.add(image, params, uuid.uuid4().hex, text if isinstance(text, str) else "")
+        return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
 
     def answer_jobs(self, _body=None):
         return 200, {"jobs": self.queue.state()}
@@ -222,6 +348,12 @@ def register(app, host):
         app.add_api_route(PREFIX + path, route, methods=["POST"])
 
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/mark", works.answer_mark)):
+                           ("/mark", works.answer_mark), ("/finish", works.answer_finish)):
         add_post(path, function)
+
+    @app.post(PREFIX + "/import")
+    async def take_in(request: Request, name: str = ""):
+        data = await request.body()
+        return reply(await run_in_threadpool(works.answer_import, data, name))
+
     return works

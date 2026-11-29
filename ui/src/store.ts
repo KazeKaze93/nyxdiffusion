@@ -1,20 +1,32 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { Job, Options, Picture, Sheet, SheetRequest } from './types'
+import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Viewing } from './types'
 
 interface State {
   options: Options | null
   request: SheetRequest | null
+  finish: FinishHow | null
+  /** How different "more like this" is, 0 to 1. */
+  likeness: number
   sheets: Sheet[]
   tray: Picture[]
   jobs: Job[]
+  viewing: Viewing | null
   error: string
+  notice: string
   start: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
+  setFinish: (changes: Partial<FinishHow>) => void
+  setLikeness: (value: number) => void
   makeSheet: () => Promise<void>
+  moreLike: (id: string) => Promise<void>
+  finishPicked: () => Promise<void>
+  takeIn: (file: File) => Promise<void>
   cancel: (job: string) => Promise<void>
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
+  view: (viewing: Viewing | null) => void
+  find: (id: string) => Picture | undefined
 }
 
 const POLL_MS = 700
@@ -50,18 +62,28 @@ export const useStore = create<State>((set, get) => {
     timer = window.setTimeout(() => void tick(), POLL_MS)
   }
 
+  /** A job was asked for: show it at once and start watching. */
+  const started = (job: Job) => {
+    set({ error: '', jobs: [...get().jobs.filter((entry) => entry.id !== job.id), job] })
+    watch()
+  }
+
   return {
     options: null,
     request: null,
+    finish: null,
+    likeness: 0.25,
     sheets: [],
     tray: [],
     jobs: [],
+    viewing: null,
     error: '',
+    notice: '',
 
     start: async () => {
       try {
         const options = await api.options()
-        set({ options, request: options.settings })
+        set({ options, request: options.settings, finish: options.finish, likeness: options.variation.default })
         await loadLibrary()
         const { jobs } = await api.jobs()
         set({ jobs })
@@ -76,14 +98,59 @@ export const useStore = create<State>((set, get) => {
       if (request) set({ request: { ...request, ...changes } })
     },
 
+    setFinish: (changes) => {
+      const finish = get().finish
+      if (finish) set({ finish: { ...finish, ...changes } })
+    },
+
+    setLikeness: (value) => {
+      const range = get().options?.variation
+      if (range) set({ likeness: Math.min(range.max, Math.max(range.min, value)) })
+    },
+
     makeSheet: async () => {
       const request = get().request
       if (!request) return
       try {
-        set({ error: '' })
-        const { job } = await api.sheet(request)
-        set({ jobs: [...get().jobs.filter((entry) => entry.id !== job.id), job] })
-        watch()
+        started((await api.sheet(request)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    moreLike: async (id) => {
+      const { request, likeness } = get()
+      if (!request) return
+      try {
+        started((await api.like(id, likeness, request.count)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    finishPicked: async () => {
+      const { tray, finish } = get()
+      // What is finished already is not finished again by this button.
+      const ids = tray.filter((picture) => !picture.final).map((picture) => picture.id)
+      if (!finish || !ids.length) return
+      try {
+        started((await api.finish(ids, finish)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    takeIn: async (file) => {
+      try {
+        const { request, read } = await api.takeIn(file, file.name)
+        const current = get().request
+        // The picture's settings fill the form; how many to make stays as it was.
+        set({
+          error: '',
+          request: current ? { ...request, count: current.count } : request,
+          notice: read ? `Took in ${file.name}: its settings are in the form.` : `Took in ${file.name}. It does not say how it was made.`,
+        })
+        await loadLibrary()
       } catch (error) {
         fail(error)
       }
@@ -121,6 +188,16 @@ export const useStore = create<State>((set, get) => {
         fail(error)
         void loadLibrary().catch(() => undefined)
       }
+    },
+
+    view: (viewing) => set({ viewing }),
+
+    find: (id) => {
+      for (const sheet of get().sheets) {
+        const found = sheet.pictures.find((picture) => picture.id === id)
+        if (found) return found
+      }
+      return undefined
     },
   }
 })

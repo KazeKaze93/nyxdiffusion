@@ -8,6 +8,7 @@ parameters the way the A1111 family writes them, so any picture can be taken bac
 import io
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -57,10 +58,14 @@ class Library(object):
 
     # ------------------------------------------------------------ pictures
 
-    def add(self, image, params, sheet, infotext=""):
-        # type: (Image.Image, Dict[str, Any], str, str) -> Dict[str, Any]
+    def add(self, image, params, sheet, infotext="", parent=None, kind="draft"):
+        # type: (Image.Image, Dict[str, Any], str, str, Optional[str], str) -> Dict[str, Any]
         """Keep a picture just made. `params` is what it was asked for; `infotext` is the host's
-        own description of how it was made, written into the PNG when there is one."""
+        own description of how it was made, written into the PNG when there is one.
+
+        parent: the picture this one was made from, for a variation or a finished picture.
+        kind: "draft" for a picture of a sheet, "final" for a picture finished from its parent;
+        a final is not shown on the sheets, it stands in for its parent in the tray."""
         picture_id = uuid.uuid4().hex
         image = image.convert("RGB")
         extra = PngImagePlugin.PngInfo()
@@ -70,7 +75,8 @@ class Library(object):
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
         thumb.save(self._file(picture_id, True), "JPEG", quality=88)
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
-                  "params": dict(params), "picked": False, "rejected": False, "station": "pick"}
+                  "params": dict(params), "picked": False, "rejected": False, "station": "pick",
+                  "kind": "final" if kind == "final" else "draft", "parent": parent or ""}
         with self._lock:
             self._records[picture_id] = record
             self._save()
@@ -115,7 +121,7 @@ class Library(object):
         # type: (int) -> List[Dict[str, Any]]
         """The latest sheets, newest first, each with its pictures in the order they were made."""
         with self._lock:
-            records = [dict(record) for record in self._records.values()]
+            records = [dict(record) for record in self._records.values() if record.get("kind") != "final"]
         grouped = OrderedDict()  # type: OrderedDict
         for record in records:
             grouped.setdefault(record["sheet"], []).append(record)
@@ -124,9 +130,58 @@ class Library(object):
 
     def tray(self):
         # type: () -> List[Dict[str, Any]]
-        """The picked pictures, in the order they were made."""
+        """The picked pictures, in the order they were made. Each says in "final" which picture
+        was finished from it last, or "" for none yet."""
         with self._lock:
-            return [dict(record) for record in self._records.values() if record["picked"]]
+            finals = {}  # type: Dict[str, str]
+            for record in self._records.values():
+                if record.get("kind") == "final" and record.get("parent"):
+                    finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
+            return [dict(record, final=finals.get(record["id"], "")) for record in self._records.values()
+                    if record["picked"] and record.get("kind") != "final"]
+
+    def open(self, picture_id):
+        # type: (str) -> Optional[Image.Image]
+        """The picture itself, in full, or None."""
+        path = self.path(picture_id)
+        if path is None or not os.path.isfile(path):
+            return None
+        with Image.open(path) as image:
+            return image.convert("RGB")
+
+
+PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
+READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": ("scheduler", str),
+        "CFG scale": ("cfg", float), "Seed": ("seed", int), "Model": ("model", str)}
+
+
+def read_parameters(text):
+    # type: (str) -> Dict[str, Any]
+    """What a PNG of the A1111 family says of how it was made, as far as NyxxWorks uses it:
+    prompt, negative, steps, sampler, scheduler, cfg, seed, width, height, model. A text that
+    is not of that form gives the whole of it as the prompt."""
+    lines = (text or "").replace("\r", "").strip().split("\n")
+    found = {}  # type: Dict[str, Any]
+    if lines and re.match(r"^\s*Steps: \d", lines[-1]):
+        for name, value in PARAM.findall(lines.pop()):
+            value = value.strip().strip('"')
+            if name == "Size" and re.match(r"^\d+x\d+$", value):
+                found["width"], found["height"] = (int(part) for part in value.split("x"))
+            elif name in READ:
+                key, kind = READ[name]
+                try:
+                    found[key] = kind(value)
+                except ValueError:
+                    pass
+    prompt, negative, target = [], [], None
+    for line in lines:
+        if line.startswith("Negative prompt:"):
+            target = negative
+            line = line[len("Negative prompt:"):].lstrip()
+        (prompt if target is None else target).append(line)
+    found["prompt"] = "\n".join(prompt).strip()
+    found["negative"] = "\n".join(negative).strip()
+    return found
 
 
 def describe(params, size):
