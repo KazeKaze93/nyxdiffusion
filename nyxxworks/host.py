@@ -73,6 +73,12 @@ class Host(object):
         # type: () -> None
         """Ask for the picture being made to be given up."""
 
+    def anatomy(self):
+        # type: () -> Any
+        """What the anatomy tool needs of the host: an object of nyxxworks.tools.anatomy.web.Host
+        that can run its masked model pass. None: the tool only draws drafts here."""
+        return None
+
 
 class FakeHost(Host):
     """A host that draws instead of generating: for the tests and for running the page with
@@ -131,6 +137,34 @@ class FakeHost(Host):
 
     def interrupt(self):
         self.interrupted = True
+
+    def anatomy(self):
+        """A model pass that only stirs the masked area a little, differently for each seed:
+        enough to go through the tool from the marks to a kept picture with no model."""
+        import numpy as np
+
+        from .tools.anatomy import web as anatomy
+
+        delay = self.delay
+
+        class FakeAnatomy(anatomy.Host):
+            name = "fake"
+
+            def can_inpaint(self):
+                return True
+
+            def samplers(self):
+                return ["Euler a", "Euler"]
+
+            def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+                if delay:
+                    time.sleep(delay)
+                out = np.array(image, dtype=np.int16)
+                stir = np.random.RandomState(int(seed) % (2 ** 31)).randint(-24, 25, size=(3,))
+                out[area] = out[area] + stir
+                return np.clip(out, 0, 255).astype(np.uint8)
+
+        return FakeAnatomy()
 
     @staticmethod
     def draw(seed, width, height, subseed=None, strength=0.0):

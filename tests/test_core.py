@@ -385,5 +385,74 @@ class SecondStepTest(Temp):
         self.assertEqual((body["request"]["width"], body["request"]["height"]), (304, 256))
 
 
+class FixTest(Temp):
+    def picked(self, works):
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        return picture
+
+    def test_what_a_tool_made_is_kept_in_place_of_the_picture(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        fixed = Image.new("RGB", (256, 320), (200, 10, 10))
+        fixed.info["parameters"] = "a cat\nSteps: 20, Seed: 5"
+        asked = []
+
+        def take(session):
+            asked.append(session)
+            return fixed if session == "s1" else None
+
+        status, body = works.answer_keep({"session": "s1", "id": picture["id"], "tool": "anatomy"}, take)
+        self.assertEqual((status, asked), (200, ["s1"]))
+        final = body["picture"]
+        self.assertEqual((final["kind"], final["parent"], final["params"]["fixed"], final["params"]["seed"]),
+                         ("final", picture["id"], "anatomy", 5))
+        self.assertEqual([(p["id"], p["final"], p["station"]) for p in body["tray"]], [(picture["id"], final["id"], "letter")])
+        with Image.open(works.library.path(final["id"])) as kept:
+            self.assertEqual((kept.getpixel((5, 5)), kept.info["parameters"]), ((200, 10, 10), "a cat\nSteps: 20, Seed: 5"))
+        # Kept again: the newest one stands in the tray, the sheet still shows only the draft.
+        status, again = works.answer_keep({"session": "s1", "id": picture["id"]}, take)
+        self.assertEqual(again["tray"][0]["final"], again["picture"]["id"])
+        self.assertEqual(len(works.answer_library()[1]["sheets"][0]["pictures"]), 1)
+
+    def test_keeping_is_refused_for_what_is_not_there(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        image = Image.new("RGB", (8, 8))
+        self.assertEqual(works.answer_keep({"session": "gone", "id": picture["id"]}, lambda session: None)[0], 404)
+        self.assertEqual(works.answer_keep({"session": "s", "id": "nope"}, lambda session: image)[0], 404)
+        final = works.answer_keep({"session": "s", "id": picture["id"]}, lambda session: image)[1]["picture"]
+        self.assertEqual(works.answer_keep({"session": "s", "id": final["id"]}, lambda session: image)[0], 404)
+
+    def test_the_anatomy_tool_lives_under_the_name_of_nyxxworks(self):
+        try:
+            from fastapi import FastAPI
+        except ImportError:
+            self.skipTest("fastapi is not installed here")
+        from nyxxworks import web
+
+        app = FastAPI()
+        anatomy = web.attach_anatomy(app, FakeHost(), self.folder)
+        self.assertEqual(anatomy.PREFIX, "/nyxxworks/anatomy")
+        self.assertEqual(anatomy.SETTINGS_FILE, os.path.join(self.folder, "anatomy-settings.json"))
+        paths = set(route.path for route in app.routes)
+        for path in ("/options", "/session", "/draft", "/run", "/run/state", "/pick", "/apply", "/undo", "/settings"):
+            self.assertIn("/nyxxworks/anatomy" + path, paths)
+        self.assertFalse(any(path.startswith("/anatomy_fix") for path in paths))
+        # The tool goes from a picture to a result with the fake model pass, and keeps its
+        # settings in NyxxWorks' folder.
+        buffer = io.BytesIO()
+        Image.new("RGB", (256, 256), (90, 90, 90)).save(buffer, "PNG")
+        status, session = anatomy.answer_upload(buffer.getvalue(), "x.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(anatomy.result_image(session["session"]).size, (256, 256))
+        self.assertIsNone(anatomy.result_image("nope"))
+        self.assertTrue(anatomy.answer_options(FakeHost().anatomy())[1]["canInpaint"])
+        self.assertEqual(anatomy.answer_settings({})[0], 200)
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "anatomy-settings.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

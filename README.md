@@ -4,7 +4,11 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, one station of five.** Only the A1111 family is wired up, and the page has no design yet.
+> **Status: in development, two stations of five.** Only the A1111 family is wired up, and the page has no design yet.
+
+## Requirements
+
+`numpy`, `opencv-python` and `Pillow` 9.2 or newer. AUTOMATIC1111, Forge and reForge have all three.
 
 ## What works: the Pick station
 
@@ -22,11 +26,20 @@ Every picture is kept as a PNG with its generation parameters, in the form the A
 
 Changing the checkpoint changes it for the host too, as picking it on the host page would.
 
+## What works: the Fix station
+
+A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station is the editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. Its own guide, linked from that repository, explains every tool.
+
+`Keep` puts the chosen variant into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
+
+NyxxWorks carries its own copy of the tool under its own address. An installed sd-anatomy-fix is not needed and is not disturbed: the two keep separate settings.
+
 ## What is here
 
 | Path | What it is |
 |---|---|
 | `nyxxworks/` | The core: the library of pictures on disk, the job queue, the host interface, the routes |
+| `nyxxworks/tools/` | Tools copied whole from the author's other repositories and not edited here |
 | `scripts/` | Entry for AUTOMATIC1111 / Forge / reForge: the host adapter |
 | `javascript/` | The button on the host page that opens NyxxWorks |
 | `ui/` | The page: React, Vite, TypeScript, Zustand, Tailwind |

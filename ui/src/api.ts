@@ -39,5 +39,7 @@ export const api = {
     fetch(`${BASE}/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
     ),
+  /** Keep what the Fix station made of a picked picture. */
+  keep: (session: string, id: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
 }

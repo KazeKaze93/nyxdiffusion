@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react'
 import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
+import { FixStation } from './stations/fix/FixStation'
 import { useStore } from './store'
 
 export default function App() {
   const error = useStore((state) => state.error)
   const notice = useStore((state) => state.notice)
   const ready = useStore((state) => state.options !== null)
+  const station = useStore((state) => state.station)
   const [over, setOver] = useState(false)
 
   useEffect(() => {
@@ -60,13 +62,17 @@ export default function App() {
       )}
       <div className="flex min-h-0 flex-1">
         {ready ? (
-          <>
-            <RequestPanel />
-            <main className="flex min-w-0 flex-1 flex-col">
-              <QueueBar />
-              <Sheets />
-            </main>
-          </>
+          station === 'fix' ? (
+            <FixStation />
+          ) : (
+            <>
+              <RequestPanel />
+              <main className="flex min-w-0 flex-1 flex-col">
+                <QueueBar />
+                <Sheets />
+              </main>
+            </>
+          )
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">Opening NyxxWorks…</p>
         )}

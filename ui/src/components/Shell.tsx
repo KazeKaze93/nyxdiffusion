@@ -8,7 +8,7 @@ import type { Picture } from '@/types'
 const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = [
   { id: 'compose', label: 'Compose', hint: 'What to make: style, character and scene cards', built: false },
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best', built: true },
-  { id: 'fix', label: 'Fix', hint: 'Anatomy, text in the picture, any spot', built: false },
+  { id: 'fix', label: 'Fix', hint: 'Anatomy: fingers, limbs, eyes, teeth', built: true },
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: false },
   { id: 'compare', label: 'Compare', hint: 'The same sheet with named axes', built: false },
 ]
@@ -31,24 +31,34 @@ export function TopBar() {
 }
 
 export function StationRail() {
+  const current = useStore((state) => state.station)
+  const picked = useStore((state) => state.tray.length)
+  const goTo = useStore((state) => state.goTo)
   return (
     <nav aria-label="Stations" className="flex shrink-0 gap-1 border-b bg-card px-3 py-2">
-      {STATIONS.map((station) => (
-        <button
-          key={station.id}
-          type="button"
-          disabled={!station.built}
-          aria-current={station.id === 'pick' ? 'page' : undefined}
-          title={station.built ? station.hint : `${station.hint}. Not built yet.`}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-            station.id === 'pick' ? 'bg-primary/15 text-foreground ring-1 ring-primary/50' : 'text-muted-foreground',
-            !station.built && 'cursor-not-allowed opacity-50',
-          )}
-        >
-          {station.label}
-        </button>
-      ))}
+      {STATIONS.map((station) => {
+        // Fix works on a picked picture: with none picked there is nothing to open.
+        const open = station.built && (station.id !== 'fix' || picked > 0)
+        const why = !station.built ? `${station.hint}. Not built yet.` : open ? station.hint : `${station.hint}. Pick a picture first.`
+        return (
+          <button
+            key={station.id}
+            type="button"
+            disabled={!open}
+            aria-current={station.id === current ? 'page' : undefined}
+            title={why}
+            onClick={() => goTo(station.id as 'pick' | 'fix')}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              station.id === current ? 'bg-primary/15 text-foreground ring-1 ring-primary/50' : 'text-muted-foreground',
+              open && station.id !== current && 'hover:bg-accent hover:text-foreground',
+              !open && 'cursor-not-allowed opacity-50',
+            )}
+          >
+            {station.label}
+          </button>
+        )
+      })}
     </nav>
   )
 }
@@ -106,10 +116,20 @@ function FinishControls({ waiting }: { waiting: number }) {
 }
 
 function TrayItem({ picture }: { picture: Picture }) {
-  const { mark, view } = useStore.getState()
+  const { mark, view, openFix } = useStore.getState()
+  const inFix = useStore((state) => state.station === 'fix' && state.fixing === picture.id)
   const shown = picture.final || picture.id
   return (
-    <div className="group relative shrink-0">
+    <div className={cn('group relative shrink-0 rounded', inFix && 'ring-2 ring-primary ring-offset-2 ring-offset-card')}>
+      <button
+        type="button"
+        aria-label={`Seed ${String(picture.params.seed ?? '')}: fix`}
+        title="Send to Fix"
+        onClick={() => openFix(picture.id)}
+        className="absolute -left-1 -top-1 z-10 hidden h-4 items-center justify-center rounded-full bg-background px-1 text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
+      >
+        Fix
+      </button>
       <button
         type="button"
         aria-label={`Seed ${String(picture.params.seed ?? '')}: ${picture.final ? 'finished, compare with the draft' : 'view large'}`}

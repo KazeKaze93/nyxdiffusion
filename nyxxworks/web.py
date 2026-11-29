@@ -272,6 +272,26 @@ class Works(object):
             return 404, {"error": "That picture is not in the library."}
         return 200, {"picture": record, "tray": self.library.tray()}
 
+    def answer_keep(self, body, take):
+        """Keep what a tool made of a picture: body["session"] is the tool's own name for its
+        work, body["id"] the picked picture it was opened for. take(session) gives the tool's
+        result as an image, or None. The result stands in the tray for that picture, like a
+        finished one, and the picture goes on to the next station."""
+        body = body or {}
+        record = self.library.get(str(body.get("id") or ""))
+        if record is None or record.get("kind") == "final":
+            return 404, {"error": "That picture is not in the library."}
+        image = take(str(body.get("session") or ""))
+        if image is None:
+            return 404, {"error": "The tool no longer has that picture. Open it again."}
+        info = image.info if isinstance(getattr(image, "info", None), dict) else {}
+        text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
+        tool = str(body.get("tool") or "tool")[:40]
+        final = self.library.add(image, dict(record["params"], fixed=tool), record["sheet"], text,
+                                 parent=record["id"], kind="final")
+        self.library.mark(record["id"], {"station": "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
     def image_file(self, picture_id, size):
         # type: (str, str) -> Optional[Tuple[str, str]]
         """(path, media type) of a picture, or None."""
@@ -356,4 +376,27 @@ def register(app, host):
         data = await request.body()
         return reply(await run_in_threadpool(works.answer_import, data, name))
 
+    anatomy = attach_anatomy(app, host, works.folder)
+
+    @app.post(PREFIX + "/fix/keep")
+    async def keep(request: Request):
+        body = await body_of(request)
+        body["tool"] = "anatomy"
+        return reply(await run_in_threadpool(works.answer_keep, body, anatomy.result_image))
+
     return works
+
+
+def attach_anatomy(app, host, folder):
+    """Add the routes of the anatomy tool under NyxxWorks' own address and point the tool at
+    NyxxWorks' data folder. The tool is a copy of sd-anatomy-fix that is not edited: its
+    address and its settings file are module values, set here before its routes are made, so
+    it never shares them with an installed sd-anatomy-fix. Returns the tool's web module."""
+    from .tools.anatomy import web as anatomy
+
+    anatomy.PREFIX = PREFIX + "/anatomy"
+    anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
+    anatomy.BASE_DIR = BASE_DIR
+    os.makedirs(folder, exist_ok=True)
+    anatomy.register(app, host.anatomy() or anatomy.Host())
+    return anatomy

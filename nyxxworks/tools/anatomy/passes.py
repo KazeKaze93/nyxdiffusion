@@ -1,0 +1,175 @@
+"""The model pass, planned without the host.
+
+What the tools hand over is a draft and a strength map: how strongly the model may repaint
+each pixel. That map is turned into passes here. The host runs each one as an ordinary
+masked inpaint ("only masked": a square around the mask, worked at full size, pasted back
+with a soft edge) and feeds the result of one pass into the next.
+
+Erased areas get a pass of their own, first, with a prompt that names only the background.
+A single pass over everything gives the erased place the full prompt, and with "hand" and
+"fingers" in it the model draws a finger into a hole the shape of the finger just erased.
+"""
+from typing import List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+# Words added to the negative prompt of a background pass.
+# Words added to the negative prompt of a background pass: no hands or people in the place
+# something was erased from, and no bare skin or body shapes either: with nothing in the
+# prompt to follow, a large erased place drew rounded skin-colored blobs.
+NOT_HANDS = "hand, hands, fingers, arm, person, face, skin, body, nude, nsfw"
+# The prompt of a background pass when the user named nothing behind the erased place.
+PLAIN_BACKGROUND = "background, scenery, plain"
+
+
+class Guide(object):
+    """A ControlNet guide for a pass: the picture (RGB uint8, the size of the image), its
+    kind (depth, skeleton, outline), how strongly it is followed, until which share of
+    the steps, and the name of the ControlNet model the host should use."""
+
+    def __init__(self, image, kind, weight=0.6, end=0.6, model=""):
+        self.image = image
+        self.kind = kind
+        self.weight = float(weight)
+        self.end = float(end)
+        self.model = model or ""
+
+
+class Pass(object):
+    """One masked inpaint.
+
+    area      bool mask of the pixels the model may change
+    strength  denoise
+    role      "background": the prompt names only what lies behind (the erased place);
+              "subject": the full prompt (the drawn fingers, the copy, the crease)
+    guide     a Guide for a subject pass, or None
+    """
+
+    def __init__(self, area, strength, role, guide=None):
+        self.area = area
+        self.strength = float(strength)
+        self.role = role
+        self.guide = guide
+
+    def __repr__(self):
+        return "Pass(%s, %.2f, %d px)" % (self.role, self.strength, int(self.area.sum()))
+
+
+def plan(levels, erased=None, floor=0.02, guide=None):
+    # type: (np.ndarray, Optional[np.ndarray], float, Optional[Guide]) -> List[Pass]
+    """Passes from a strength map (float, 0..1, as the tools' strength_map gives it).
+
+    erased  bool mask of what a tool painted over (bones.erased_area). It gets a background
+            pass first, at the map's top level there. Which pixels were erased is the
+            tool's to say: a high level alone does not mean it (a copy's edge is high too).
+    Everything else that may change gets one subject pass, at the level most of it has,
+    with the `guide` when there is one (a background pass has nothing to follow).
+    """
+    used = levels > floor
+    if not used.any():
+        return []
+    passes = []
+    erased = (erased & used) if erased is not None else np.zeros(levels.shape, bool)
+    if erased.any():
+        passes.append(Pass(erased, float(levels[erased].max()), "background"))
+    rest = used & ~erased
+    if rest.any():
+        # Most of the area sits at the tool's level; its soft edges pull the median down.
+        passes.append(Pass(rest, float(np.percentile(levels[rest], 75)), "subject", guide))
+    return passes
+
+
+def combine(*maps):
+    # type: (np.ndarray) -> np.ndarray
+    """Strength maps of several tools on one picture: each pixel takes the strongest."""
+    out = None
+    for m in maps:
+        if m is None:
+            continue
+        out = m.copy() if out is None else np.maximum(out, m)
+    return out
+
+
+CONTEXT = 320  # the smallest square the model is shown, in picture pixels
+
+
+def context_padding(area, pad, minimum=CONTEXT):
+    # type: (np.ndarray, int, int) -> int
+    """The padding that shows the model at least a `minimum` square around a small area.
+
+    "Only masked" crops a square around the mask and works on it at full size. Around a
+    button or an earring that square is a patch of cloth or hair blown up many times, with
+    nothing in it the prompt speaks of, and the model paints what the prompt says (a face,
+    skin) into it. A larger square keeps enough of the picture around for it to know where
+    it is."""
+    ys, xs = np.nonzero(area)
+    if not len(ys):
+        return int(pad)
+    extent = max(int(xs.max() - xs.min()), int(ys.max() - ys.min())) + 1
+    return int(max(pad, (minimum - extent + 1) // 2))
+
+
+def crop_box(mask, pad, minimum=64):
+    # type: (np.ndarray, int, int) -> Tuple[int, int, int]
+    """The square around the mask with `pad` pixels to spare, inside the image, as the
+    WebUI's "only masked" takes it: (x0, y0, side)."""
+    ys, xs = np.nonzero(mask)
+    h, w = mask.shape
+    x0, x1, y0, y1 = xs.min() - pad, xs.max() + pad, ys.min() - pad, ys.max() + pad
+    size = max(x1 - x0, y1 - y0, minimum)
+    size = min(size, min(h, w))
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    x0 = int(round(min(max(cx - size / 2.0, 0), w - size)))
+    y0 = int(round(min(max(cy - size / 2.0, 0), h - size)))
+    return x0, y0, int(size)
+
+
+def soft_edge(area, blur):
+    # type: (np.ndarray, float) -> np.ndarray
+    """The area as a float mask with a soft outer edge, whole inside."""
+    soft = cv2.GaussianBlur(area.astype(np.float32), (0, 0), max(0.5, blur))
+    return np.maximum(soft, area.astype(np.float32))
+
+
+def soft_mask(area, levels, strength, blur=6.0):
+    # type: (np.ndarray, np.ndarray, float, float) -> np.ndarray
+    """A soft mask for one pass, 0..1 over the whole picture: the strength map as a share
+    of the pass's strength, inside the area's soft edge. Differential Diffusion (ComfyUI) and
+    soft inpainting (the A1111 family) read it per pixel: a pixel at the pass's level or above
+    is repainted fully, one at half of it about half as much, so the drawn part fades into
+    the picture instead of ending at a hard line."""
+    share = np.clip(levels / max(float(strength), 1e-6), 0.0, 1.0)
+    return np.minimum(soft_edge(area, blur), share).astype(np.float32)
+
+
+def crop(image, area, side=1024, pad=48, blur=6.0):
+    # type: (np.ndarray, np.ndarray, int, int, float) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int, int]]
+    """The square the model works on: (image at side x side, its mask as uint8 0..255,
+    (x0, y0, size) in the full picture)."""
+    x0, y0, size = crop_box(area, context_padding(area, pad))
+    piece = cv2.resize(image[y0:y0 + size, x0:x0 + size], (side, side), interpolation=cv2.INTER_LANCZOS4)
+    soft = soft_edge(area, blur)[y0:y0 + size, x0:x0 + size]
+    mask = cv2.resize(soft, (side, side), interpolation=cv2.INTER_LINEAR)
+    return piece, (np.clip(mask, 0, 1) * 255).astype(np.uint8), (x0, y0, size)
+
+
+def paste(image, result, area, box, blur=6.0):
+    # type: (np.ndarray, np.ndarray, np.ndarray, Tuple[int, int, int], float) -> np.ndarray
+    """Put the model's square back into the full picture, through the area's soft edge:
+    nothing outside it changes."""
+    x0, y0, size = box
+    back = cv2.resize(result, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
+    a = soft_edge(area, blur)[y0:y0 + size, x0:x0 + size, None]
+    out = image.astype(np.float32).copy()
+    out[y0:y0 + size, x0:x0 + size] = out[y0:y0 + size, x0:x0 + size] * (1.0 - a) + back * a
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def negative_for(one, negative):
+    # type: (Pass, Optional[str]) -> str
+    """The negative prompt of a pass: a background pass also keeps hands out."""
+    negative = (negative or "").strip()
+    if one.role != "background":
+        return negative
+    return (negative + ", " + NOT_HANDS) if negative else NOT_HANDS

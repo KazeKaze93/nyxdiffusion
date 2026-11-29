@@ -10,6 +10,23 @@ NyxxWorks takes code from the author's other tools by copying it. The original r
 | `nyxxworks/web.py`: `ui_html()` and the shape of `register()` | sd-anatomy-fix, `anatomy_fix/web.py` | `13a704d` | rewritten around the library and the queue |
 | `scripts/nyxxworks_script.py`: the model pass under the host's queue lock with a script runner of its own | sd-anatomy-fix, `scripts/anatomy_fix_script.py` | `13a704d` | text to image instead of inpainting |
 
+## The Fix station: anatomy
+
+From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a704d`.
+
+| Here | Taken from | What was changed |
+|---|---|---|
+| `nyxxworks/tools/anatomy/*.py` (15 files) | `anatomy_fix/*.py` | nothing: the files are the same byte for byte. The tool's address and settings file are set from outside, in `nyxxworks/web.py`, `attach_anatomy()` |
+| `scripts/nyxxworks_script.py`: `AnatomyHost` | `scripts/anatomy_fix_script.py`: `WebUIHost` | the imports; `save()` and the Gradio parts of the script are left out |
+| `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only: `@/store` became `@/stations/fix/store`, and so on |
+| `ui/src/stations/fix/api.ts` | `ui/src/api.ts` | the address: `/anatomy_fix` became `/nyxxworks/anatomy` |
+| `ui/src/stations/fix/components/Bars.tsx` | `ui/src/components/Bars.tsx` | the import paths; in the top bar the name, no `Save`, `To gallery` is `Keep` |
+| `ui/src/stations/fix/bridge.ts` | `ui/src/bridge.ts` | rewritten: the same messages, sent by a call inside the page instead of to a page around an iframe |
+| `ui/src/stations/fix/FixStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop of its own |
+| `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing |
+
+Not taken: the ComfyUI node and its page script, the tests of the tool (they import it by its own name), `dev/`.
+
 Rules for copies:
 
 - A Python core is copied as a whole folder and not edited inside, so an update is a replacement of the folder.

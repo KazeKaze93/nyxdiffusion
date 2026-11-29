@@ -1,0 +1,129 @@
+import { useEffect } from 'react'
+
+import { api as works } from '@/api'
+import { TooltipProvider } from '@/components/ui/controls'
+import { useStore as useWorks } from '@/store'
+
+import { onEditorMessage } from './bridge'
+import { Canvas } from './components/Canvas'
+import { TOOLS, ToolRail, TopBar, VariantStrip } from './components/Bars'
+import { SidePanel } from './components/SidePanel'
+import { close, hostOpened, redoMarks, removeSelected, setTool, start, undoMarks, useStore } from './store'
+
+function typing(target: EventTarget | null) {
+  const element = target as HTMLElement | null
+  return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable)
+}
+
+function StatusLine() {
+  const error = useStore((s) => s.error)
+  const status = useStore((s) => s.status)
+  if (!error && !status) return null
+  return (
+    <div className={error ? 'border-t bg-destructive/15 px-3 py-1.5 text-xs text-destructive' : 'border-t px-3 py-1.5 text-xs text-muted-foreground'}>
+      {error || status}
+    </div>
+  )
+}
+
+function Empty() {
+  const session = useStore((s) => s.session)
+  const busy = useStore((s) => s.busy)
+  if (session) return null
+  return (
+    <div className="absolute inset-0 flex items-center justify-center">
+      <p className="text-sm text-muted-foreground">{busy ? 'Opening the picture…' : 'Pick a picture and send it here from the tray.'}</p>
+    </div>
+  )
+}
+
+/** The Fix station: the editor of sd-anatomy-fix, with NyxxWorks as its host. The picture comes
+ * from the tray; what is kept goes back to the tray in its place.
+ *
+ * The editor listens to the keys of the whole window. That is safe here because a station is
+ * on the page only while it is the one in use. */
+export function FixStation() {
+  const fixing = useWorks((state) => state.fixing)
+  const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
+  // The newest version of the picture: what was finished or fixed last, or the draft.
+  const shown = picture ? picture.final || picture.id : null
+
+  useEffect(() => {
+    void start(true)
+    return onEditorMessage((message) => {
+      const { closeFix, keepFix } = useWorks.getState()
+      if (message.type === 'AF_CLOSE') closeFix()
+      else if (message.type === 'AF_TO_GALLERY') void keepFix(message.session)
+    })
+  }, [])
+
+  // The editor opens what the tray sent. It keeps its own picture while one is kept from it,
+  // so going on fixing does not start over.
+  useEffect(() => {
+    if (!fixing || !shown) return
+    void hostOpened({
+      type: 'AF_INIT',
+      theme: 'dark',
+      tab: 'txt2img',
+      image: { url: works.imageUrl(shown, 'full'), name: `seed ${String(picture?.params.seed ?? '')}` },
+    })
+    // Only a change of the picture sent opens anew, not every change of the tray.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixing])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (typing(event.target)) {
+          ;(event.target as HTMLElement).blur()
+          return
+        }
+        close()
+        return
+      }
+      if (typing(event.target)) return
+      const ctrl = event.ctrlKey || event.metaKey
+      if (ctrl && event.code === 'KeyZ') {
+        event.preventDefault()
+        if (event.shiftKey) redoMarks()
+        else undoMarks()
+        return
+      }
+      if (ctrl && event.code === 'KeyY') {
+        event.preventDefault()
+        redoMarks()
+        return
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        removeSelected()
+        return
+      }
+      if (ctrl || event.altKey) return
+      // event.code: the same keys whatever the keyboard layout.
+      const tool = TOOLS.find((item) => item.key === event.code)
+      if (tool) setTool(tool.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
+        <TopBar />
+        <div className="flex min-h-0 flex-1">
+          <ToolRail />
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            <div className="relative flex min-h-0 flex-1">
+              <Canvas />
+              <Empty />
+            </div>
+            <VariantStrip />
+            <StatusLine />
+          </div>
+          <SidePanel />
+        </div>
+      </div>
+    </TooltipProvider>
+  )
+}

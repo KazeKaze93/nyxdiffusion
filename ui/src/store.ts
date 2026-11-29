@@ -13,8 +13,18 @@ interface State {
   tray: Picture[]
   jobs: Job[]
   viewing: Viewing | null
+  /** The station on the page. */
+  station: 'pick' | 'fix'
+  /** The picked picture the Fix station is open for, or null. */
+  fixing: string | null
   error: string
   notice: string
+  /** Send a picked picture to the Fix station. */
+  openFix: (id: string) => void
+  closeFix: () => void
+  /** Keep what the Fix station made: `session` is the editor's name for its work. */
+  keepFix: (session: string) => Promise<void>
+  goTo: (station: 'pick' | 'fix') => void
   start: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
@@ -77,8 +87,33 @@ export const useStore = create<State>((set, get) => {
     tray: [],
     jobs: [],
     viewing: null,
+    station: 'pick',
+    fixing: null,
     error: '',
     notice: '',
+
+    openFix: (id) => set({ station: 'fix', fixing: id, viewing: null, error: '', notice: '' }),
+
+    closeFix: () => set({ station: 'pick' }),
+
+    goTo: (station) => {
+      if (station === 'pick') return set({ station })
+      // Fix needs a picture: the one it had, or the first of the tray.
+      const { fixing, tray } = get()
+      const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
+      if (id) set({ station: 'fix', fixing: id, viewing: null })
+    },
+
+    keepFix: async (session) => {
+      const id = get().fixing
+      if (!id) return
+      try {
+        const { tray } = await api.keep(session, id)
+        set({ tray, error: '', notice: 'Kept: the fixed picture stands in the tray in place of the one it was made from.' })
+      } catch (error) {
+        fail(error)
+      }
+    },
 
     start: async () => {
       try {

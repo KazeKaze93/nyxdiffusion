@@ -21,8 +21,13 @@ try:
     for _name in [n for n in sys.modules if n == "nyxxworks" or n.startswith("nyxxworks.")]:
         del sys.modules[_name]
 
+    import numpy as np  # noqa: E402
+    from PIL import Image  # noqa: E402
+
     from nyxxworks import web  # noqa: E402
     from nyxxworks.host import Host  # noqa: E402
+    from nyxxworks.tools.anatomy import passes as anatomy_passes  # noqa: E402
+    from nyxxworks.tools.anatomy import web as anatomy_web  # noqa: E402
 
     class WebUIHost(Host):
         name = "a1111"
@@ -173,6 +178,161 @@ try:
 
         def interrupt(self):
             shared.state.interrupt()
+
+        def anatomy(self):
+            return AnatomyHost()
+
+    # The host's soft inpainting (extensions-builtin/soft-inpainting in A1111 1.8+, Forge and
+    # reForge), and its arguments: enabled, then its own defaults for schedule bias, preservation
+    # strength, transition contrast boost, mask influence, difference threshold and difference
+    # contrast.
+    SOFT_TITLE = "Soft Inpainting"
+    SOFT_ARGS = [True, 1.0, 0.5, 4.0, 0.0, 0.5, 2.0]
+
+    class AnatomyHost(anatomy_web.Host):
+        """What the anatomy tool needs of the A1111 family: its masked model pass, with the
+        host's ControlNet for a guide and its soft inpainting for soft edges. Taken from
+        scripts/anatomy_fix_script.py of sd-anatomy-fix; see SOURCES.md."""
+
+        name = "a1111"
+
+        def can_inpaint(self):
+            return True
+
+        def samplers(self):
+            try:
+                return [sampler.name for sampler in sd_samplers.samplers_for_img2img]
+            except Exception:
+                return []
+
+        def controlnets(self):
+            """The ControlNet models the host's built-in ControlNet knows; none without it."""
+            try:
+                from lib_controlnet import global_state
+                global_state.update_controlnet_filenames()
+                return [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
+            except Exception:
+                return []
+
+        @staticmethod
+        def _host_script(title):
+            """The page's img2img script of that title, or None."""
+            for script in scripts.scripts_img2img.alwayson_scripts:
+                if script.title() == title:
+                    return script
+            return None
+
+        def can_soften(self):
+            return self._host_script(SOFT_TITLE) is not None
+
+        def _runner(self, guide, soft):
+            """A script runner with only the host scripts this pass needs: its ControlNet for a
+            guide, its soft inpainting for soft edges. The other scripts of the page (ADetailer
+            and the like) must not take part in this pass, so the page's own runner is not used.
+            Copies of the scripts are taken: their args_from and args_to belong to the page.
+            Returns (runner, script_args, done): `done` gets an entry when ControlNet has handed
+            the guide to the sampler."""
+            import copy
+
+            runner = scripts.ScriptRunner()
+            mine, args, done = [], [], []
+            if guide is not None:
+                found = self._host_script("ControlNet")
+                if found is None:
+                    raise RuntimeError("The host's ControlNet is not loaded: the Guide needs it.")
+                net = copy.copy(found)
+                net.args_from, net.args_to = len(args), len(args) + 1
+                args.append(self._controlnet_unit(guide))
+
+                # The host reports a failing script to its console and goes on without it. The
+                # step that hands the guide to the sampler is wrapped, so it is known whether it
+                # got done.
+                def before_sampling(p, *given, **kwargs):
+                    type(found).process_before_every_sampling(net, p, *given, **kwargs)
+                    done.append(True)
+
+                net.process_before_every_sampling = before_sampling
+                mine.append(net)
+            if soft:
+                found = self._host_script(SOFT_TITLE)
+                if found is None:
+                    raise RuntimeError("The host has no soft inpainting: turn Soft edges off.")
+                # A fresh one: it keeps the masks and overlays of its pass on itself.
+                fresh = type(found)()
+                fresh.filename, fresh.alwayson = found.filename, True
+                fresh.args_from, fresh.args_to = len(args), len(args) + len(SOFT_ARGS)
+                args.extend(SOFT_ARGS)
+                mine.append(fresh)
+            runner.alwayson_scripts = mine
+            runner.scripts = list(mine)
+            return runner, args, done
+
+        @staticmethod
+        def _controlnet_unit(guide):
+            from lib_controlnet.external_code import ControlNetUnit
+
+            # The guide is the size of the picture; the "None" preprocessor crops it with the
+            # inpainting mask, as the picture is cropped for "only masked".
+            picture = np.ascontiguousarray(guide.image)
+            return ControlNetUnit(enabled=True, module="None", model=guide.model, weight=float(guide.weight),
+                                  image={"image": picture, "mask": np.zeros_like(picture)},
+                                  guidance_start=0.0, guidance_end=float(guide.end), pixel_perfect=False)
+
+        def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+            """One masked inpaint of the area, "only masked" at the chosen resolution, with the
+            loaded checkpoint. It waits its turn in the host's queue like a generation would.
+            With a guide, the host's ControlNet follows it. With the strength map in
+            `model["levels"]`, the mask is the soft mask of the pass and the host's soft inpainting
+            repaints each pixel as strongly as it says."""
+            from modules.call_queue import queue_lock
+
+            levels = model.get("levels")
+            soft = levels is not None
+            if soft:
+                given = anatomy_passes.soft_mask(area, levels, strength, float(model["blur"]))
+                mask = Image.fromarray((given * 255).round().astype(np.uint8), "L")
+            else:
+                mask = Image.fromarray(area.astype(np.uint8) * 255, "L")
+            with queue_lock:
+                p = processing.StableDiffusionProcessingImg2Img(
+                    sd_model=shared.sd_model,
+                    outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
+                    prompt=prompt,
+                    negative_prompt=negative,
+                    init_images=[Image.fromarray(image)],
+                    mask=mask,
+                    mask_blur=int(model["blur"]),
+                    inpainting_fill=1,  # start from what is there: the draft
+                    inpaint_full_res=True,
+                    inpaint_full_res_padding=int(model["padding"]),
+                    denoising_strength=float(strength),
+                    steps=int(model["steps"]),
+                    cfg_scale=float(model["cfg"]),
+                    sampler_name=model["sampler"],
+                    width=int(model["resolution"]),
+                    height=int(model["resolution"]),
+                    seed=int(seed),
+                    do_not_save_samples=True,
+                    do_not_save_grid=True,
+                )
+                # Only the scripts this pass needs take part. reForge reads p.scripts, so a pass
+                # with none gets a runner with nothing in it rather than None.
+                p.scripts, p.script_args, done = self._runner(guide, soft)
+                shared.state.begin(job="nyxxworks anatomy")
+                try:
+                    processed = processing.process_images(p)
+                finally:
+                    shared.state.end()
+                    p.close()
+                # A pass meant to follow a guide must not pass for one that did.
+                if guide is not None and not done:
+                    raise RuntimeError("ControlNet did not take part in the pass; see the host's console.")
+            if not processed.images:
+                raise RuntimeError("The model pass gave no image.")
+            out = processed.images[0].convert("RGB")
+            if out.size != (image.shape[1], image.shape[0]):
+                out = out.resize((image.shape[1], image.shape[0]), Image.LANCZOS)
+            return np.asarray(out)
 
     def _register(_demo, app):
         try:
