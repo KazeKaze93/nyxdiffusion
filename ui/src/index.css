@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222 20% 12%;
+    --canvas: 220 14% 90%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 20% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 20% 12%;
+    --primary: 24 95% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 94%;
+    --secondary-foreground: 222 20% 16%;
+    --muted: 220 14% 95%;
+    --muted-foreground: 220 9% 42%;
+    --accent: 220 14% 90%;
+    --accent-foreground: 222 20% 12%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 86%;
+    --input: 220 13% 80%;
+    --ring: 24 95% 53%;
+    --found: 45 100% 50%;
+    --chosen: 152 76% 45%;
+    --warning: 38 92% 50%;
+    --radius: 0.5rem;
+    color-scheme: light;
+  }
+
+  .dark {
+    --background: 222 18% 9%;
+    --foreground: 220 14% 92%;
+    --canvas: 222 20% 6%;
+    --card: 222 16% 12%;
+    --card-foreground: 220 14% 92%;
+    --popover: 222 16% 13%;
+    --popover-foreground: 220 14% 92%;
+    --secondary: 222 14% 18%;
+    --secondary-foreground: 220 14% 92%;
+    --muted: 222 14% 16%;
+    --muted-foreground: 220 9% 62%;
+    --accent: 222 14% 21%;
+    --accent-foreground: 220 14% 96%;
+    --destructive: 0 72% 58%;
+    --border: 222 12% 21%;
+    --input: 222 12% 27%;
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+}
+
+/* Thin scrollbars inside the panels. */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--input)) transparent;
+}
+
+/* The selected outline on the canvas: a slow march of its dashes. */
+@keyframes tf-march {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.tf-march {
+  animation: tf-march 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tf-march {
+    animation: none;
+  }
+}
