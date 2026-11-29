@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# What the user makes and marks: pictures, the index, the last settings.
+data/
+ui/node_modules/
