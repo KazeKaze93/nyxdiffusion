@@ -500,7 +500,10 @@ export const useStore = create<State>((set, get) => {
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
         const { sheets, tray } = await api.library()
-        set({ options, request: options.settings, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray) })
+        // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
+        // steps and the rest, and its negative prompt), with no cards, no words and no references.
+        const request = { ...options.settings, cards: [], prompt: '', refs: [] }
+        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray) })
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded
