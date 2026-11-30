@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, all five stations work.** Only the A1111 family is wired up, and the page has no design yet.
+> **Status: in development, all five stations work on AUTOMATIC1111 / Forge / reForge.** In ComfyUI the page opens and everything that needs no model works; making pictures there is not built yet. The page has no design yet.
 
 ## Requirements
 
@@ -124,13 +124,21 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 | `nyxxworks/tools/` | Tools copied whole from the author's other repositories and not edited here |
 | `scripts/` | Entry for AUTOMATIC1111 / Forge / reForge: the host adapter |
 | `javascript/` | The button on the host page that opens NyxxWorks |
+| `__init__.py`, `nyxxworks/comfy.py` | Entry for ComfyUI and its host adapter |
+| `comfy_web/` | `Open NyxxWorks` in ComfyUI's menu |
 | `ui/` | The page: React, Vite, TypeScript, Zustand, Tailwind |
 | `tests/` | Tests of the core, plain Python |
 | `SOURCES.md` | What was copied from which repository and commit |
 
 ## Running it
 
-Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page.
+**AUTOMATIC1111 / Forge / reForge.** Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page. The page is also there when the host runs with `--nowebui`.
+
+**ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
+
+What works in ComfyUI so far is what needs no model: the library with what was made elsewhere, Compose with its cards, Letter, recipes and statistics. Asking for pictures answers that it is not built yet. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed, and from `styles/` of NyxxWorks.
+
+**Both from one folder.** The folder can be linked into both hosts. They then keep one library, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
 
 Pictures, their index, the last settings, the recipes and the reference cards are kept in `data/` inside the extension folder.
 

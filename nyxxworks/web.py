@@ -24,7 +24,6 @@ from .references import MAX_BYTES as MAX_REFERENCE, References
 from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXTENSION = os.path.basename(BASE_DIR)
 PREFIX = "/nyxxworks"
 DATA_DIR = os.path.join(BASE_DIR, "data")
 STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by hand
@@ -652,12 +651,11 @@ class Works(object):
         return path, "image/jpeg" if size == "thumb" else "image/png"
 
 
-def ui_html(base=None):
-    """The built page, with its relative asset addresses turned into addresses of the host.
+def ui_html(base):
+    """The built page, with its relative asset addresses turned into addresses under `base`.
     A fresh ?v= on each call keeps the browser from showing an old build."""
     with io.open(os.path.join(BASE_DIR, "ui", "dist", "index.html"), encoding="utf-8") as handle:
         html = handle.read()
-    base = base or "/file=extensions/%s/ui/dist" % EXTENSION
     stamp = str(int(time.time()))
 
     def swap(match):
@@ -667,66 +665,46 @@ def ui_html(base=None):
     return re.sub(r'(?P<attr>\b(?:src|href))=(?P<q>["\'])(?P<path>\./[^"\']+)(?P=q)', swap, html)
 
 
-def register(app, host):
-    """Add the routes to the FastAPI app of an A1111-family host. Returns the Works."""
-    from fastapi import Request
-    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-    from starlette.concurrency import run_in_threadpool
+def routes(works, tools):
+    """Everything NyxxWorks answers, as a list of (method, path, kind, handler), free of any
+    web framework: the A1111 family serves them through FastAPI, ComfyUI through aiohttp.
 
-    works = Works(host)
+    kind says what the handler takes and gives:
+      "json"      handler(given) -> (status, body). `given` is the JSON body of a POST, or the
+                  query of a GET, as a dict.
+      "bytes"     handler(data, query) -> (status, body), for a POST whose body is a file.
+      "file"      handler(parts) -> (path, media type) or None; `parts` are the {named} parts
+                  of the path and the query. What it serves never changes, so the browser may
+                  keep it for good; a third value in the answer is another Cache-Control.
+      "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change.
+      "download"  handler(parts) -> (file name, bytes) or None.
+    tools: the tools' own web modules by name, for keeping what one of them made."""
+    def keep(body):
+        tool = tools.get(str(body.get("tool") or ""))
+        if tool is None:
+            return 400, {"error": "There is no such tool."}
+        return works.answer_keep(body, tool.result_image)
 
-    def reply(answer):
-        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+    def sized(find):
+        return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
 
-    async def body_of(request):
-        try:
-            body = await request.json()
-        except Exception:
-            body = None
-        return body if isinstance(body, dict) else {}
-
-    @app.get(PREFIX + "/ui")
-    async def page():
-        try:
-            return HTMLResponse(ui_html(), headers={"Cache-Control": "no-store"})
-        except (IOError, OSError):
-            return HTMLResponse(MISSING_PAGE, status_code=500)
-
-    @app.get(PREFIX + "/options")
-    async def options():
-        return reply(await run_in_threadpool(works.answer_options))
-
-    @app.get(PREFIX + "/jobs")
-    async def jobs():
-        return reply(works.answer_jobs())
-
-    @app.get(PREFIX + "/library")
-    async def library():
-        return reply(await run_in_threadpool(works.answer_library))
-
-    @app.get(PREFIX + "/cards")
-    async def cards():
-        return reply(await run_in_threadpool(works.answer_cards))
-
-    @app.get(PREFIX + "/cards/find")
-    async def cards_find(source: str = "", category: str = "", q: str = "", offset: int = 0):
-        query = {"source": source, "category": category, "q": q, "offset": offset}
-        return reply(await run_in_threadpool(works.answer_cards_find, query))
-
-    @app.get(PREFIX + "/image/{picture_id}/{size}")
-    async def image(picture_id: str, size: str):
-        found = works.image_file(picture_id, size) if size in ("thumb", "full") else None
-        if found is None:
-            return reply((404, {"error": "unknown picture"}))
-        # A picture never changes once made, so the browser may keep it.
-        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "max-age=31536000, immutable"})
-
-    def add_post(path, function):
-        async def route(request: Request):
-            body = await body_of(request)
-            return reply(await run_in_threadpool(function, body))
-        app.add_api_route(PREFIX + path, route, methods=["POST"])
-
+    found = [
+        ("GET", "/options", "json", lambda query: works.answer_options()),
+        ("GET", "/jobs", "json", works.answer_jobs),
+        ("GET", "/library", "json", works.answer_library),
+        ("GET", "/cards", "json", works.answer_cards),
+        ("GET", "/cards/find", "json", works.answer_cards_find),
+        ("GET", "/references", "json", works.answer_references),
+        ("GET", "/recipes", "json", works.answer_recipes),
+        ("GET", "/stats", "json", works.answer_stats),
+        ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
+        ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
+        ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
+        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""))),
+        ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
+        ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
+        ("POST", "/fix/keep", "json", keep),
+    ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote),
@@ -736,137 +714,231 @@ def register(app, host):
                            ("/recipes/delete", works.answer_recipe_delete),
                            ("/references/from", works.answer_reference_from),
                            ("/references/delete", works.answer_reference_delete)):
-        add_post(path, function)
-
-    @app.get(PREFIX + "/references")
-    async def reference_list():
-        return reply(await run_in_threadpool(works.answer_references))
-
-    @app.post(PREFIX + "/references/add")
-    async def reference_add(request: Request, name: str = ""):
-        data = await request.body()
-        return reply(await run_in_threadpool(works.answer_reference_add, data, name))
-
-    @app.get(PREFIX + "/reference/{card_id}/{size}")
-    async def reference_image(card_id: str, size: str):
-        found = works.reference_file(card_id, size) if size in ("thumb", "full") else None
-        if found is None:
-            return reply((404, {"error": "unknown reference"}))
-        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "max-age=31536000, immutable"})
-
-    @app.get(PREFIX + "/recipes")
-    async def recipe_list():
-        return reply(await run_in_threadpool(works.answer_recipes))
-
-    @app.get(PREFIX + "/stats")
-    async def stats():
-        return reply(await run_in_threadpool(works.answer_stats))
-
-    @app.post(PREFIX + "/recipes/import")
-    async def recipe_import(request: Request):
-        data = await request.body()
-        return reply(await run_in_threadpool(works.answer_recipe_import, data))
-
-    @app.get(PREFIX + "/recipes/{recipe_id}/file")
-    async def recipe_file(recipe_id: str):
-        found = await run_in_threadpool(works.recipe_file, recipe_id)
-        if found is None:
-            return reply((404, {"error": "There is no such recipe."}))
-        # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
-        return Response(found[1], media_type="application/json",
-                        headers={"Content-Disposition": 'attachment; filename="%s"' % found[0], "Cache-Control": "no-store"})
-
-    @app.post(PREFIX + "/import")
-    async def take_in(request: Request, name: str = ""):
-        data = await request.body()
-        return reply(await run_in_threadpool(works.answer_import, data, name))
-
-    tools = {"anatomy": attach_anatomy(app, host, works.folder), "text": attach_textfix(app, host, works.folder),
-             "letter": attach_lettering(app, works.folder)}
-
-    @app.post(PREFIX + "/fix/keep")
-    async def keep(request: Request):
-        body = await body_of(request)
-        tool = tools.get(str(body.get("tool") or ""))
-        if tool is None:
-            return reply((400, {"error": "There is no such tool."}))
-        return reply(await run_in_threadpool(works.answer_keep, body, tool.result_image))
-
-    return works
+        found.append(("POST", path, "json", function))
+    return found
 
 
-def attach_lettering(app, folder):
-    """Add the routes of the Letter station under NyxxWorks' own address and point the tool at
-    NyxxWorks' folders: its settings in the data folder, its fonts in fonts/ of NyxxWorks.
+def lettering_routes(lettering):
+    """The routes of the Letter station, in the same form as routes(), each answered by the
+    tool's own function. No /ui, /save or /session/last: those are the tool's own page."""
+    def font(parts):  # the font is named in the query: ?name=
+        path = lettering.list_fonts().get(parts.get("name", ""))
+        # A font file can be swapped for another of the same name: kept for a day, not for good.
+        return (path, "application/octet-stream", "max-age=86400") if path and os.path.isfile(path) else None
 
-    The copy of sd-comic-lettering is not edited. Its own register() writes its routes under
-    its own address, where an installed sd-comic-lettering has them already, so it is not
-    called: the routes are made here, each answered by the tool's own function. The tool needs
-    no model, so it asks nothing of the host. Returns the tool's web module."""
+    def image(parts):
+        session = lettering.get_session(parts["id"])
+        if session is None or parts["which"] not in ("original", "result"):
+            return None
+        return "image.png", lettering.session_png(session, parts["which"])
+
+    return [
+        ("GET", "/letter/options", "json", lambda query: (200, lettering.options_payload())),
+        ("GET", "/letter/font", "file", font),
+        ("GET", "/letter/image/{id}/{which}", "picture", image),
+        ("POST", "/letter/settings", "json", lettering.answer_settings),
+        ("POST", "/letter/session", "bytes", lambda data, query: lettering.answer_upload(data, query.get("name", ""))),
+        ("POST", "/letter/render", "json", lettering.answer_render),
+    ]
+
+
+FOREVER = "max-age=31536000, immutable"
+NOT_HERE = (404, {"error": "There is no such thing here."})
+
+
+def add_fastapi(app, found):
+    """Add routes of the form routes() gives to a FastAPI app."""
     from fastapi import Request
     from fastapi.responses import FileResponse, JSONResponse, Response
     from starlette.concurrency import run_in_threadpool
 
+    def reply(answer):
+        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+
+    def make(method, kind, handler):
+        async def route(request: Request):
+            parts = dict(request.path_params)
+            query = dict(request.query_params)
+            if kind == "json":
+                given = query
+                if method == "POST":
+                    try:
+                        given = await request.json()
+                    except Exception:
+                        given = None
+                    given = given if isinstance(given, dict) else {}
+                return reply(await run_in_threadpool(handler, given))
+            if kind == "bytes":
+                data = await request.body()
+                return reply(await run_in_threadpool(handler, data, query))
+            answer = await run_in_threadpool(handler, dict(query, **parts))
+            if answer is None:
+                return reply(NOT_HERE)
+            if kind == "file":
+                return FileResponse(answer[0], media_type=answer[1],
+                                    headers={"Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
+            if kind == "picture":
+                return Response(answer[1], media_type="image/png", headers={"Cache-Control": "no-store"})
+            # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
+            return Response(answer[1], media_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
+        return route
+
+    for method, path, kind, handler in found:
+        app.add_api_route(PREFIX + path, make(method, kind, handler), methods=[method])
+
+
+def add_aiohttp(table, found):
+    """Add routes of the form routes() gives to an aiohttp route table (ComfyUI's)."""
+    import asyncio
+
+    from aiohttp import web as aio
+
+    def reply(answer):
+        return aio.json_response(answer[1], status=answer[0], headers={"Cache-Control": "no-store"})
+
+    async def threaded(function, *args):
+        return await asyncio.get_running_loop().run_in_executor(None, function, *args)
+
+    def make(method, kind, handler):
+        async def route(request):
+            parts = dict(request.match_info)
+            query = dict(request.query)
+            if kind == "json":
+                given = query
+                if method == "POST":
+                    try:
+                        given = await request.json()
+                    except Exception:
+                        given = None
+                    given = given if isinstance(given, dict) else {}
+                return reply(await threaded(handler, given))
+            if kind == "bytes":
+                data = await request.read()
+                return reply(await threaded(handler, data, query))
+            answer = await threaded(handler, dict(query, **parts))
+            if answer is None:
+                return reply(NOT_HERE)
+            if kind == "file":
+                return aio.FileResponse(answer[0], headers={"Content-Type": answer[1],
+                                                            "Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
+            if kind == "picture":
+                return aio.Response(body=answer[1], content_type="image/png", headers={"Cache-Control": "no-store"})
+            return aio.Response(body=answer[1], content_type="application/json",
+                                headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
+        return route
+
+    for method, path, kind, handler in found:
+        (table.get if method == "GET" else table.post)(PREFIX + path)(make(method, kind, handler))
+
+
+STATIC = PREFIX + "/static"
+
+
+def static_file(path):
+    # type: (str) -> Optional[Tuple[str, str]]
+    """(file, media type) of a file of the built page, or None for what is not one of them.
+
+    The page's files are served by NyxxWorks itself on every host: not through the A1111
+    family's /file= route, which is not there when the host runs without its own page, and not
+    from the folder ComfyUI loads node scripts from, which would run the page's script on
+    ComfyUI's own page."""
+    import mimetypes
+
+    dist = os.path.realpath(os.path.join(BASE_DIR, "ui", "dist"))
+    full = os.path.realpath(os.path.join(dist, path))
+    if not full.startswith(dist + os.sep) or not os.path.isfile(full):
+        return None
+    kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
+    if full.endswith(".js"):
+        kind = "text/javascript"  # Windows sometimes has this as text/plain, and a module then will not load
+    return full, kind
+
+
+def register(app, host):
+    """Add the routes to the FastAPI app of an A1111-family host. Returns the Works."""
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+    works = Works(host)
+
+    @app.get(PREFIX + "/ui")
+    async def page():
+        try:
+            return HTMLResponse(ui_html(STATIC), headers={"Cache-Control": "no-store"})
+        except (IOError, OSError):
+            return HTMLResponse(MISSING_PAGE, status_code=500)
+
+    @app.get(STATIC + "/{path:path}")
+    async def files(path: str):
+        found = static_file(path)
+        if found is None:
+            return JSONResponse({"error": "no such file"}, status_code=404)
+        # The page names its files with a fresh ?v= each time, so they are asked for anew.
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "no-cache"})
+
+    lettering = attach_lettering(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy.register(app, host.anatomy() or anatomy.Host())
+    textfix.register(app, host.text() or textfix.Host())
+    tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
+    add_fastapi(app, routes(works, tools) + lettering_routes(lettering))
+    return works
+
+
+def register_aiohttp(table, host):
+    """Add the same routes to ComfyUI's PromptServer.instance.routes. Returns the Works."""
+    from aiohttp import web as aio
+
+    works = Works(host)
+
+    @table.get(PREFIX + "/ui")
+    async def page(request):
+        try:
+            return aio.Response(text=ui_html(STATIC), content_type="text/html", headers={"Cache-Control": "no-store"})
+        except (IOError, OSError):
+            return aio.Response(text=MISSING_PAGE, content_type="text/html", status=500)
+
+    @table.get(STATIC + "/{path:.*}")
+    async def files(request):
+        found = static_file(request.match_info["path"])
+        if found is None:
+            return aio.json_response({"error": "no such file"}, status=404)
+        with open(found[0], "rb") as handle:
+            return aio.Response(body=handle.read(), content_type=found[1], headers={"Cache-Control": "no-cache"})
+
+    lettering = attach_lettering(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
+    textfix.register_aiohttp(table, host.text() or textfix.Host())
+    tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
+    add_aiohttp(table, routes(works, tools) + lettering_routes(lettering))
+    return works
+
+
+def attach_lettering(folder):
+    """Point the Letter station's tool at NyxxWorks' folders: its settings in the data folder,
+    its fonts in fonts/ of NyxxWorks. Returns the tool's web module.
+
+    The copy of sd-comic-lettering is not edited. Its own register() writes its routes under
+    its own address, where an installed sd-comic-lettering has them already, so it is not
+    called: the routes are in lettering_routes(), each answered by the tool's own function.
+    The tool needs no model, so it asks nothing of the host."""
     from .tools.lettering import fonts
     from .tools.lettering import web as lettering
 
-    prefix = PREFIX + "/letter"
     lettering.SETTINGS_FILE = os.path.join(folder, "letter-settings.json")
     lettering.BASE_DIR = BASE_DIR
     fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
     fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
     os.makedirs(folder, exist_ok=True)
-
-    def reply(answer):
-        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
-
-    async def body_of(request):
-        try:
-            body = await request.json()
-        except Exception:
-            body = None
-        return body if isinstance(body, dict) else {}
-
-    @app.get(prefix + "/options")
-    async def options():
-        return reply((200, await run_in_threadpool(lettering.options_payload)))
-
-    @app.get(prefix + "/font")
-    async def font(name: str = ""):
-        path = lettering.list_fonts().get(name)
-        if not path or not os.path.isfile(path):
-            return reply((404, {"error": "unknown font"}))
-        return FileResponse(path, headers={"Cache-Control": "max-age=86400"})
-
-    @app.post(prefix + "/settings")
-    async def settings(request: Request):
-        return reply(await run_in_threadpool(lettering.answer_settings, await body_of(request)))
-
-    @app.post(prefix + "/session")
-    async def upload(request: Request, name: str = ""):
-        data = await request.body()
-        return reply(await run_in_threadpool(lettering.answer_upload, data, name))
-
-    @app.get(prefix + "/image/{session_id}/{which}")
-    async def image_bytes(session_id: str, which: str):
-        session = lettering.get_session(session_id)
-        if session is None or which not in ("original", "result"):
-            return reply((404, {"error": "unknown image"}))
-        data = await run_in_threadpool(lettering.session_png, session, which)
-        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
-
-    @app.post(prefix + "/render")
-    async def render(request: Request):
-        return reply(await run_in_threadpool(lettering.answer_render, await body_of(request)))
-
     return lettering
 
 
-def attach_textfix(app, host, folder):
-    """Add the routes of the text tool under NyxxWorks' own address and point the tool at
-    NyxxWorks' folders: its settings and presets in the data folder, its fonts in fonts/ of
-    NyxxWorks. As with the anatomy tool, the copy of sd-text-fix is not edited; these are
-    module values set before its routes are made. Returns the tool's web module."""
+def attach_textfix(folder):
+    """Point the text tool at NyxxWorks' own address and folders: its settings and presets in
+    the data folder, its fonts in fonts/ of NyxxWorks. As with the anatomy tool, the copy of
+    sd-text-fix is not edited; these are module values set before its routes are made by its
+    own register() or register_aiohttp(). Returns the tool's web module."""
     from .tools.textfix import fonts
     from .tools.textfix import web as textfix
 
@@ -877,20 +949,18 @@ def attach_textfix(app, host, folder):
     fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
     fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
     os.makedirs(folder, exist_ok=True)
-    textfix.register(app, host.text() or textfix.Host())
     return textfix
 
 
-def attach_anatomy(app, host, folder):
-    """Add the routes of the anatomy tool under NyxxWorks' own address and point the tool at
-    NyxxWorks' data folder. The tool is a copy of sd-anatomy-fix that is not edited: its
-    address and its settings file are module values, set here before its routes are made, so
-    it never shares them with an installed sd-anatomy-fix. Returns the tool's web module."""
+def attach_anatomy(folder):
+    """Point the anatomy tool at NyxxWorks' own address and data folder. The tool is a copy of
+    sd-anatomy-fix that is not edited: its address and its settings file are module values,
+    set here before its routes are made, so it never shares them with an installed
+    sd-anatomy-fix. Returns the tool's web module."""
     from .tools.anatomy import web as anatomy
 
     anatomy.PREFIX = PREFIX + "/anatomy"
     anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
     anatomy.BASE_DIR = BASE_DIR
     os.makedirs(folder, exist_ok=True)
-    anatomy.register(app, host.anatomy() or anatomy.Host())
     return anatomy

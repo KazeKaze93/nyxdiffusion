@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image
 
+from .shared import Guard
+
 KINDS = ("pose", "character", "style")
 MAX_IN_REQUEST = 3
 MAX_SIDE = 2048            # a larger picture is made smaller when it is taken in
@@ -30,16 +32,24 @@ class References(object):
         # type: (str) -> None
         self.folder = folder
         self.index_file = os.path.join(folder, "index.json")
-        self._lock = threading.Lock()
         self._cards = {}  # type: Dict[str, Dict[str, Any]]
+        # Another host may keep the same cards: see shared.Guard.
+        self._lock = Guard(self.index_file, self._load)
+        if os.path.isdir(folder):
+            with self._lock:
+                pass
+
+    def _load(self):
+        cards = {}  # type: Dict[str, Dict[str, Any]]
         try:
             with io.open(self.index_file, encoding="utf-8") as handle:
                 saved = json.load(handle)
             for card in saved.get("cards", []) if isinstance(saved, dict) else []:
                 if isinstance(card, dict) and self._ours(card.get("id")) and os.path.isfile(self._file(card["id"], False)):
-                    self._cards[card["id"]] = card
+                    cards[card["id"]] = card
         except (IOError, OSError, ValueError):
             pass
+        self._cards = cards
 
     @staticmethod
     def _ours(card_id):
@@ -53,6 +63,7 @@ class References(object):
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"version": 1, "cards": list(self._cards.values())}, ensure_ascii=False))
         os.replace(temp, self.index_file)
+        self._lock.saved()
 
     def add(self, image, name=""):
         # type: (Image.Image, str) -> Dict[str, Any]
@@ -64,8 +75,8 @@ class References(object):
         card_id = uuid.uuid4().hex
         card = {"id": card_id, "name": str(name or "")[:MAX_NAME], "width": image.width, "height": image.height,
                 "created": time.time()}
+        os.makedirs(self.folder, exist_ok=True)
         with self._lock:
-            os.makedirs(self.folder, exist_ok=True)
             image.save(self._file(card_id, False), "PNG")
             thumb = image.copy()
             thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)

@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
+from .shared import Guard
+
 THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
 KINDS = ("draft", "final", "variant")
@@ -32,23 +34,28 @@ class Library(object):
         self.folder = folder
         self.images = os.path.join(folder, "images")
         self.index_file = os.path.join(folder, "index.json")
-        self._lock = threading.Lock()
         self._records = OrderedDict()  # type: OrderedDict
         os.makedirs(self.images, exist_ok=True)
-        self._load()
+        # Another host may keep the same library: the index is read again whenever it has
+        # changed on disk, and only one program is in it at a time (see shared.Guard).
+        self._lock = Guard(self.index_file, self._load)
+        with self._lock:
+            pass
 
     # ------------------------------------------------------------ the index
 
     def _load(self):
+        records = OrderedDict()  # type: OrderedDict
         try:
             with io.open(self.index_file, encoding="utf-8") as handle:
                 saved = json.load(handle)
         except (IOError, OSError, ValueError):
-            return
+            saved = None
         for record in saved.get("records", []) if isinstance(saved, dict) else []:
             # A record whose picture is gone is dropped: there is nothing to show for it.
             if isinstance(record, dict) and record.get("id") and os.path.isfile(self._file(record["id"], False)):
-                self._records[record["id"]] = record
+                records[record["id"]] = record
+        self._records = records
 
     def _save(self):
         """Write the index beside itself and swap it in, so a crash leaves the old one whole."""
@@ -56,6 +63,7 @@ class Library(object):
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"version": 1, "records": list(self._records.values())}, ensure_ascii=False))
         os.replace(temp, self.index_file)
+        self._lock.saved()
 
     def _file(self, picture_id, thumb):
         return os.path.join(self.images, "%s%s" % (picture_id, "-thumb.jpg" if thumb else ".png"))

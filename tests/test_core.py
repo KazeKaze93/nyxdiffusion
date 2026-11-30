@@ -437,7 +437,8 @@ class FixTest(Temp):
         from nyxxworks import web
 
         app = FastAPI()
-        anatomy = web.attach_anatomy(app, FakeHost(), self.folder)
+        anatomy = web.attach_anatomy(self.folder)
+        anatomy.register(app, FakeHost().anatomy())
         self.assertEqual(anatomy.PREFIX, "/nyxxworks/anatomy")
         self.assertEqual(anatomy.SETTINGS_FILE, os.path.join(self.folder, "anatomy-settings.json"))
         paths = set(route.path for route in app.routes)
@@ -541,10 +542,11 @@ class FixTest(Temp):
         from nyxxworks import web
 
         app = FastAPI()
-        lettering = web.attach_lettering(app, self.folder)
+        lettering = web.attach_lettering(self.folder)
+        web.add_fastapi(app, web.lettering_routes(lettering))
         self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
         paths = set(route.path for route in app.routes)
-        for path in ("/options", "/font", "/settings", "/session", "/image/{session_id}/{which}", "/render"):
+        for path in ("/options", "/font", "/settings", "/session", "/image/{id}/{which}", "/render"):
             self.assertIn("/nyxxworks/letter" + path, paths)
         self.assertFalse(any(path.startswith("/comic_lettering") for path in paths))
         options = lettering.options_payload()
@@ -586,7 +588,8 @@ class FixTest(Temp):
         from nyxxworks import web
 
         app = FastAPI()
-        textfix = web.attach_textfix(app, FakeHost(), self.folder)
+        textfix = web.attach_textfix(self.folder)
+        textfix.register(app, FakeHost().text())
         self.assertEqual(textfix.PREFIX, "/nyxxworks/text")
         self.assertEqual(textfix.SETTINGS_FILE, os.path.join(self.folder, "text-settings.json"))
         self.assertEqual(textfix.PRESETS_FILE, os.path.join(self.folder, "text-presets.json"))
@@ -935,3 +938,106 @@ class ReferencesTest(Temp):
         status, answer = works.answer_reference_from({"id": picture["id"]})
         self.assertEqual((status, answer["card"]["name"], answer["card"]["width"]), (200, "Seed 40", 256))
         self.assertEqual(works.answer_reference_from({"id": "nope"})[0], 404)
+
+
+class TwoHostsTest(Temp):
+    """reForge and ComfyUI can load NyxxWorks from one folder and keep one library."""
+
+    def picture(self, color=(10, 20, 30)):
+        return Image.new("RGB", (64, 64), color)
+
+    def test_what_one_host_writes_the_other_sees_and_keeps(self):
+        one, two = Library(self.folder), Library(self.folder)
+        first = one.add(self.picture(), {"prompt": "a"}, "s1")
+        self.assertEqual([record["id"] for record in two.records()], [first["id"]])
+        # Each writes in turn; neither undoes the other.
+        second = two.add(self.picture(), {"prompt": "b"}, "s1")
+        one.mark(first["id"], {"picked": True})
+        two.mark(second["id"], {"rejected": True})
+        for library in (one, two, Library(self.folder)):
+            marks = dict((record["id"], (record["picked"], record["rejected"])) for record in library.records())
+            self.assertEqual(marks, {first["id"]: (True, False), second["id"]: (False, True)})
+        self.assertFalse(os.path.exists(one.index_file + ".lock"))
+
+    def test_a_lock_left_by_a_program_that_died_is_taken_over(self):
+        from nyxxworks import shared
+
+        library = Library(self.folder)
+        with io.open(library.index_file + ".lock", "w") as handle:
+            handle.write(u"")
+        old = time.time() - shared.STALE - 5
+        os.utime(library.index_file + ".lock", (old, old))
+        started = time.time()
+        library.add(self.picture(), {"prompt": "a"}, "s1")
+        self.assertLess(time.time() - started, 2.0)
+        self.assertEqual(len(Library(self.folder).records()), 1)
+
+    def test_many_threads_of_two_hosts_lose_nothing(self):
+        one, two = Library(self.folder), Library(self.folder)
+
+        def work(library, count):
+            for _ in range(count):
+                library.add(self.picture(), {"prompt": "x"}, "s")
+
+        threads = [threading.Thread(target=work, args=(library, 6)) for library in (one, two, one, two)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(Library(self.folder).records()), 24)
+
+    def test_reference_cards_are_shared_too(self):
+        from nyxxworks.references import References
+
+        folder = os.path.join(self.folder, "references")
+        one, two = References(folder), References(folder)
+        card = one.add(self.picture(), "pose")
+        self.assertEqual([entry["id"] for entry in two.list()], [card["id"]])
+        self.assertTrue(two.delete(card["id"]))
+        self.assertEqual(one.list(), [])
+
+
+class RouteTableTest(Temp):
+    def table(self):
+        from nyxxworks import web
+
+        works = Works(FakeHost(), self.folder)
+        return web, works, web.routes(works, {})
+
+    def test_every_route_is_of_a_known_kind_and_said_once(self):
+        web, works, table = self.table()
+        table += web.lettering_routes(web.attach_lettering(self.folder))
+        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "file", "picture", "download"]))
+        seen = [(method, path) for method, path, _kind, _handler in table]
+        self.assertEqual(len(seen), len(set(seen)))
+        for method, path, _kind, handler in table:
+            self.assertIn(method, ("GET", "POST"))
+            self.assertTrue(path.startswith("/") and callable(handler))
+
+    def test_the_same_table_goes_to_fastapi_and_to_aiohttp(self):
+        web, works, table = self.table()
+        try:
+            from fastapi import FastAPI
+        except ImportError:
+            self.skipTest("fastapi is not installed here")
+        app = FastAPI()
+        web.add_fastapi(app, table)
+        fast = set((sorted(route.methods - set(["HEAD"]))[0], route.path) for route in app.routes if route.path.startswith("/nyxxworks"))
+        self.assertEqual(fast, set((method, "/nyxxworks" + path) for method, path, _kind, _handler in table))
+        try:
+            from aiohttp import web as aio
+        except ImportError:
+            self.skipTest("aiohttp is not installed here")
+        routes = aio.RouteTableDef()
+        web.add_aiohttp(routes, table)
+        self.assertEqual(set((route.method, route.path) for route in routes), fast)
+
+    def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
+        web, works, table = self.table()
+        by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
+        self.assertEqual(by_path[("GET", "/cards/find")]({"q": "x", "offset": "5"})[0], 200)
+        self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
+        self.assertIsNone(by_path[("GET", "/image/{id}/{size}")]({"id": "nope", "size": "full"}))
+        self.assertIsNone(by_path[("GET", "/image/{id}/{size}")]({"id": "nope", "size": "../x"}))
+        self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
+        self.assertEqual(by_path[("POST", "/import")](b"", {})[0], 400)
