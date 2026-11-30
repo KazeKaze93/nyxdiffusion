@@ -103,7 +103,7 @@ The stations in the top bar are the usual order of work: **Compose › Pick › 
 A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
 
 - On the left the packs and their categories, in the middle the cards with a search over names, descriptions and tags, on the right the request: the chosen cards, your own words, and the prompt as it will be.
-- A card is a tile with its name. Tiles stand in groups by category, and a category has its color, worked out from its name the way Style Grid does it. What a card adds is read in the line under the grid, for the card under the pointer.
+- A card is a tile with its name. Tiles stand in groups by category, and a category has its color, worked out from its name the way Style Grid does it. What a card adds is read in the line under the grid, for the card under the pointer. A card that adds nothing and only holds back has a minus before its name.
 - A click chooses a card, one more takes it out. A chosen tile and its chip in the request show a number: the card's place in the prompt.
 - A card is known by its pack and its name together, so the same name in two packs is two cards.
 - The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.

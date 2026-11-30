@@ -141,6 +141,13 @@ const CardTile = memo(function CardTile({ card, place, toggle }: { card: Card; p
         {place === 0 && (
           <span aria-hidden className="absolute bottom-[10px] left-[7px] top-[10px] w-[3px] rounded-[2px]" style={{ background: categoryColor(card.category) }} />
         )}
+        {/* A card that adds nothing and only holds back: the one thing about a card that
+            changes what a click on it does, so it is said on the tile itself. */}
+        {!card.prompt && !!card.negative && (
+          <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+            −
+          </span>
+        )}
         <span ref={name} className={cn('min-w-0 flex-1 whitespace-nowrap text-[13px] font-semibold', !wide && 'truncate')}>
           {card.title}
         </span>
