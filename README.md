@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, all five stations work on AUTOMATIC1111 / Forge / reForge.** In ComfyUI everything works but the reference pictures. The page has no design yet.
+> **Status: in development, all five stations work on AUTOMATIC1111 / Forge / reForge.** In ComfyUI everything works too; of the reference pictures, pose and character. The page has no design yet.
 
 ## Requirements
 
@@ -55,6 +55,22 @@ What the host cannot do is not offered. Things to know, from trying it on reForg
 - A pose together with a character reference: in the one try made, the character came over and the pose did not.
 - The host's `reference_adain` is not used: there it changed nothing at all.
 - Reference pictures are not part of a recipe: a recipe holds no pictures.
+
+In ComfyUI:
+
+| Followed for | How | Needs |
+|---|---|---|
+| Pose | The skeleton of the reference, read by the DWPose node, handed to a ControlNet model with `openpose` in its name | The node pack `comfyui_controlnet_aux` and such a model. The node fetches its detector files the first time it is used, if it does not have them |
+| Character | The reference goes through the model beside the picture being made, and the picture may look at it in every self-attention layer: the "reference only" of the A1111 family | Nothing |
+| Style | Not offered: it cannot be told apart from what is in the picture here | |
+
+Things to know, from trying it with an SDXL checkpoint and `OpenPoseXL2`:
+
+- A pose is followed when the words leave room for it. A full-body reference with words that draw a close view from behind lost to the words, also at a weight of 1.6; with `full body` added, the same reference was followed exactly.
+- When no person is found in a pose reference (a small figure, an unusual drawing), the job stops and says so, instead of making a picture that follows nothing.
+- The weight of a character reference is the share of the steps it is followed for: 0.5 is the first half, 1 and above all of them. At 0.5 the hair came over paler, the dress still did.
+- Pose and character together work: the pose of one picture, the one in another.
+- A character reference makes a picture take about twice as long, and each further one adds as much.
 
 ## What works: the Fix station
 
@@ -126,6 +142,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 | `javascript/` | The button on the host page that opens NyxxWorks |
 | `__init__.py`, `nyxxworks/comfy.py` | Entry for ComfyUI and its host adapter |
 | `comfy_web/` | `Open NyxxWorks` in ComfyUI's menu |
+| `pyproject.toml`, `.comfyignore` | What the ComfyUI registry reads, and what its archive leaves out |
 | `ui/` | The page: React, Vite, TypeScript, Zustand, Tailwind |
 | `tests/` | Tests of the core, plain Python |
 | `SOURCES.md` | What was copied from which repository and commit |
@@ -136,7 +153,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 **ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
 
-What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, the three tools of Fix, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics). The reference pictures are not built there yet.
+What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, the three tools of Fix, reference pictures for pose and character, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
 
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes. The anatomy tool's Guide and the text tool's guide by the letters' edges use the ControlNet models of ComfyUI's `controlnet` folders; the anatomy tool's soft edges use ComfyUI's Differential Diffusion.
 - Repaint uses the checkpoint the picture was made with. Anatomy and Text use the one NyxxWorks used last; after ComfyUI is restarted that is the first one in the list, until a sheet is made.

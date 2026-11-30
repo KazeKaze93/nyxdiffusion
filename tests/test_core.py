@@ -1209,6 +1209,60 @@ class ComfyPartsTest(Temp):
         self.assertGreater(call["pixels"], 0)
         self.assertEqual((call["guide"]["model"], call["guide"]["kind"], call["guide"]["image"]), ("canny.safetensors", "outline", None))
 
+    def test_the_one_being_made_may_look_at_the_references_and_they_stay_as_they_are(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not installed here")
+        from PIL import Image
+
+        from nyxxworks.comfy import ComfyHost
+
+        class Sampling(object):
+            def percent_to_sigma(self, percent):
+                return 10.0 * (1.0 - percent)   # falls from 10 to 0 over the steps
+
+        class Model(object):
+            patch = None
+
+            def clone(self):
+                return Model()
+
+            def get_model_object(self, name):
+                return Sampling()
+
+            def set_model_attn1_patch(self, patch):
+                self.patch = patch
+
+        class Vae(object):
+            def encode(self, pixels):
+                return torch.full([1, 4, pixels.shape[1] // 8, pixels.shape[2] // 8], float(pixels.mean()))
+
+        host = ComfyHost()
+        looks = [{"kind": "character", "weight": 1.0, "image": Image.new("RGB", (40, 90), (255, 255, 255))},
+                 {"kind": "character", "weight": 0.5, "image": Image.new("RGB", (90, 40), (0, 0, 0))}]
+        own = {"samples": torch.zeros([1, 4, 8, 8])}
+        model, latent = host._like(Model(), Vae(), looks, own, 64, 64)
+        # The references stand before the picture, each cut to its shape, and are not repainted.
+        self.assertEqual(list(latent["samples"].shape), [3, 4, 8, 8])
+        self.assertEqual([float(latent["samples"][n].mean()) for n in range(3)], [1.0, 0.0, 0.0])
+        self.assertEqual([float(latent["noise_mask"][n].mean()) for n in range(3)], [0.0, 0.0, 1.0])
+
+        # Two halves of a batch, the positive and the negative: 3 pictures each, 5 tokens, 2 wide.
+        q = torch.arange(6 * 5 * 2, dtype=torch.float32).reshape(6, 5, 2)
+        k = -q
+        early = model.patch(q, k, k, {"sigmas": torch.tensor([9.0])})[1]
+        self.assertEqual(list(early.shape), [6, 15, 2])
+        for half in (0, 3):
+            self.assertTrue(torch.equal(early[half + 2, :5], k[half + 2]))          # its own keys
+            self.assertTrue(torch.equal(early[half + 2, 5:10], q[half]))            # the first reference
+            self.assertTrue(torch.equal(early[half + 2, 10:], q[half + 1]))         # the second
+            self.assertTrue(torch.equal(early[half, 5:10], k[half]))                # a reference looks at itself alone
+        # Past the half of the steps the reference of weight 0.5 is no longer followed.
+        late = model.patch(q, k, k, {"sigmas": torch.tensor([3.0])})[1]
+        self.assertTrue(torch.equal(late[2, 5:10], q[0]))
+        self.assertTrue(torch.equal(late[2, 10:], k[2]))
+
     def test_a_mix_of_two_noises_is_still_noise(self):
         try:
             import torch

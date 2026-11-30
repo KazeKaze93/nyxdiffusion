@@ -9,8 +9,9 @@ that node runs a function of this module when its turn comes. So a pass of NyxxW
 its turn among the user's own workflows, runs on the thread ComfyUI keeps for the model, and
 is made of the same calls ComfyUI's own nodes are made of.
 
-Built so far: sheets (with axes and "more like this"), finishing, and the three tools of Fix,
-which share one masked pass (_masked). The reference cards are not built for ComfyUI yet.
+Built so far: sheets (with axes and "more like this"), finishing, the three tools of Fix,
+which share one masked pass (_masked), and two ways of following a reference picture: its
+pose (_posed) and the one in it (_like).
 """
 import json
 import os
@@ -25,7 +26,11 @@ from .host import Host
 STOPPED = "ComfyUI was told to stop while the pass was running."
 # What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
 UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd"}
-PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
+# What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
+# the detector files it is set to when first put into a workflow.
+POSE_NODE = "DWPreprocessor"
+POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt"}
+PIXEL_UPSCALERS =["Lanczos", "Bicubic", "Nearest"]
 NODE = "NyxxWorksRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
@@ -40,6 +45,16 @@ def _files(kind):
         return list(folder_paths.get_filename_list(kind))
     except Exception:
         return []
+
+
+def _node_mappings():
+    # type: () -> Optional[Dict[str, Any]]
+    """The nodes ComfyUI has, its own and the installed ones, by name. None outside ComfyUI."""
+    try:
+        import nodes
+        return nodes.NODE_CLASS_MAPPINGS
+    except Exception:
+        return None
 
 
 def lora_name(file_name):
@@ -181,6 +196,25 @@ class ComfyHost(Host):
                     found.extend(os.path.join(folder, name) for name in sorted(os.listdir(folder))
                                  if name.lower().endswith(".csv"))
         return found
+
+    def _pose_model(self):
+        # type: () -> Optional[str]
+        """The ControlNet file to follow a pose with: the first with "openpose" in its name."""
+        return next((name for name in sorted(_files("controlnet"), key=str.lower) if "openpose" in name.lower()), None)
+
+    def references(self):
+        """A pose needs the DWPose node of comfyui_controlnet_aux and a ControlNet for poses.
+        The one in the picture needs nothing: the model reads the reference itself (_like).
+        A style apart from what is in the picture cannot be followed here, so it is not offered."""
+        mappings = _node_mappings()
+        if mappings is None:
+            return []  # outside ComfyUI
+        ways = []
+        pose = self._pose_model()
+        if POSE_NODE in mappings and pose is not None:
+            ways.append({"kind": "pose", "with": "DWPose with %s" % pose})
+        ways.append({"kind": "character", "with": "the model's own attention, no extra model"})
+        return ways
 
     def progress(self):
         return self._part
@@ -337,10 +371,17 @@ class ComfyHost(Host):
         import comfy.utils
         import latent_preview
 
+        import torch
+
         latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
-        noise = comfy.sample.prepare_noise(latent_image, int(seed))
+        # The picture is the last of the batch; reference pictures, when there are any, stand
+        # before it (_like). Its noise is the noise of its seed alone, with or without them.
+        own = latent_image[-1:]
+        noise = comfy.sample.prepare_noise(own, int(seed))
         if subseed is not None and strength > 0:
-            noise = _slerp(noise, comfy.sample.prepare_noise(latent_image, int(subseed)), float(strength))
+            noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
+        if latent_image.shape[0] > 1:
+            noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], int(seed) + 1), noise])
         steps = steps_for(request["steps"], float(denoise))
         shown = latent_preview.prepare_callback(model, steps)
 
@@ -476,6 +517,76 @@ class ComfyHost(Host):
         painted = np.asarray(self._picture(vae, samples))
         return P.paste(image, painted, area, box, float(blur))
 
+    @staticmethod
+    def _fitted(image, width, height):
+        """A reference picture at the size of the request, cut to its shape: as a batch of one."""
+        import numpy as np
+        import torch
+        from PIL import Image, ImageOps
+
+        fitted = ImageOps.fit(image.convert("RGB"), (int(width), int(height)), Image.LANCZOS)
+        return torch.from_numpy(np.asarray(fitted).astype(np.float32) / 255.0)[None]
+
+    def _posed(self, positive, negative, vae, reference, width, height):
+        """The conditioning made to follow the pose of a reference picture: its skeleton, read
+        by the DWPose node, handed to a ControlNet for poses."""
+        import nodes
+
+        node = (_node_mappings() or {}).get(POSE_NODE)
+        name = self._pose_model()
+        if node is None or name is None:
+            raise RuntimeError("ComfyUI can follow no pose any more: it needs the DWPose node of comfyui_controlnet_aux "
+                               "and a ControlNet model with openpose in its name.")
+        made = node().estimate_pose(self._fitted(reference["image"], width, height), detect_hand="enable",
+                                    detect_body="enable", detect_face="enable",
+                                    resolution=max(64, min(int(width), int(height)) // 64 * 64), **POSE_FILES)
+        skeleton, found = made["result"][:2] if isinstance(made, dict) else made[:2]
+        # A picture meant to follow a pose must not pass for one that did: with nobody found
+        # the skeleton is a black picture, and the pass would follow nothing.
+        if not any(frame.get("people") for frame in found or [] if isinstance(frame, dict)):
+            raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
+                               "Use a picture where the figure is large and whole, or take the pose reference out.")
+        return nodes.ControlNetApplyAdvanced().apply_controlnet(
+            positive, negative, self._control(name, "skeleton"), skeleton, float(reference["weight"]), 0.0, 1.0, vae=vae)[:2]
+
+    def _like(self, model, vae, looks, latent, width, height):
+        """(model, latent) made to follow the ones in the reference pictures `looks`.
+
+        The reference pictures go through the model beside the picture being made, in one
+        batch, each kept as it is by the noise mask. In every self-attention layer the picture
+        being made may look at them too, so it takes over who is there and how they are drawn.
+        This is the "reference only" of the A1111 family's ControlNet. Adapted from
+        reference_only.py of ComfyUI_experiments by comfyanonymous; see SOURCES.md.
+
+        The weight of a reference is the share of the steps it is followed for, from the
+        first: 0.5 is the first half, 1 and above all of them."""
+        import torch
+
+        shown = [vae.encode(self._fitted(one["image"], width, height)[:, :, :, :3]) for one in looks]
+        count, batch = len(shown), len(shown) + 1
+        sampling = model.get_model_object("model_sampling")
+        until = [float(sampling.percent_to_sigma(max(0.0, min(1.0, float(one["weight"]))))) for one in looks]
+
+        def follow(q, k, v, extra_options):
+            sigmas = extra_options.get("sigmas")
+            now = float(sigmas.max()) if sigmas is not None else None
+            tokens = q.shape[1]
+            # Every picture of the batch gets its own keys once for itself and once for each
+            # reference; for the picture being made those places are filled with the references.
+            wide = k.clone().repeat(1, batch, 1)
+            for start in range(0, q.shape[0] - batch + 1, batch):  # the positive and the negative halves
+                for place in range(count):
+                    if now is None or now >= until[place]:
+                        wide[start + count, (place + 1) * tokens:(place + 2) * tokens] = q[start + place]
+            return q, wide, wide
+
+        following = model.clone()
+        following.set_model_attn1_patch(follow)
+        own = latent["samples"]
+        samples = torch.cat([one.to(own.dtype) for one in shown] + [own])
+        mask = torch.cat([torch.zeros((count, 1) + tuple(own.shape[-2:])), torch.ones((1, 1) + tuple(own.shape[-2:]))])
+        return following, {"samples": samples, "noise_mask": mask}
+
     def _run(self, work):
         """work() in ComfyUI's queue; an error when ComfyUI was told to stop meanwhile."""
         made = self._on_queue(work, lambda: False)
@@ -486,8 +597,10 @@ class ComfyHost(Host):
     # ------------------------------------------------------------ what the core asks for
 
     def generate(self, request, count, on_image, stopped):
-        if request.get("_references"):
-            raise RuntimeError("Reference pictures are not built for ComfyUI yet: take them out of the request.")
+        references = request.get("_references") or []
+        unknown = [one["kind"] for one in references if one["kind"] not in ("pose", "character")]
+        if unknown:
+            raise RuntimeError("ComfyUI cannot follow a reference for its %s: take it out of the request." % unknown[0])
         variation = request.get("variation")
         for index in range(count):
             if stopped():
@@ -502,10 +615,17 @@ class ComfyHost(Host):
                 import torch
 
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
-                latent = {"samples": torch.zeros([1, 4, int(request["height"]) // 8, int(request["width"]) // 8])}
+                width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
+                latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+                for one in references:
+                    if one["kind"] == "pose":
+                        positive, negative = self._posed(positive, negative, vae, one, width, height)
+                looks = [one for one in references if one["kind"] == "character"]
+                if looks:
+                    model, latent = self._like(model, vae, looks, latent, width, height)
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0))
-                return self._picture(vae, samples), self._checkpoint
+                return self._picture(vae, samples[-1:]), self._checkpoint  # the last: references stand before it
 
             made = self._on_queue(work, stopped)
             if made is None or stopped():
