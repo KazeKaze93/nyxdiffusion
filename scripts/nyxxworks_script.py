@@ -7,6 +7,7 @@ no Gradio parts. The button on the host page that opens NyxxWorks is javascript/
 Nothing here may stop the host from starting: if anything fails, the host's console says so
 and the host goes on without NyxxWorks.
 """
+import os
 import sys
 import traceback
 
@@ -28,6 +29,8 @@ try:
     from nyxxworks.host import Host  # noqa: E402
     from nyxxworks.tools.anatomy import passes as anatomy_passes  # noqa: E402
     from nyxxworks.tools.anatomy import web as anatomy_web  # noqa: E402
+    from nyxxworks.tools.textfix import blend_mask as textfix_mask  # noqa: E402
+    from nyxxworks.tools.textfix import web as textfix_web  # noqa: E402
 
     class WebUIHost(Host):
         name = "a1111"
@@ -181,6 +184,134 @@ try:
 
         def anatomy(self):
             return AnatomyHost()
+
+        def text(self):
+            return TextHost()
+
+    class TextHost(textfix_web.Host):
+        """What the text tool needs of the A1111 family: its blending pass over the new
+        letters, guided by their edges with the host's ControlNet when asked. Taken from
+        scripts/text_fix_script.py of sd-text-fix; see SOURCES.md."""
+
+        name = "a1111"
+
+        def can_blend(self):
+            return True
+
+        def samplers(self):
+            try:
+                return [sampler.name for sampler in sd_samplers.samplers_for_img2img]
+            except Exception:
+                return []
+
+        @staticmethod
+        def controlnet_script():
+            """The ControlNet script of the img2img tab: built into Forge and reForge, an
+            extension in AUTOMATIC1111. None when there is none."""
+            runner = getattr(scripts, "scripts_img2img", None)
+            for script in getattr(runner, "alwayson_scripts", []) or []:
+                try:
+                    if script.title() == "ControlNet":
+                        return script
+                except Exception:
+                    continue
+            return None
+
+        def controlnets(self):
+            if self.controlnet_script() is None:
+                return []
+            names = []
+            try:  # Forge and reForge
+                from lib_controlnet import global_state
+                names = list(global_state.get_all_controlnet_names())
+            except ImportError:
+                try:  # the AUTOMATIC1111 extension
+                    from scripts import global_state
+                    names = list(getattr(global_state, "cn_models", {}).keys())
+                except ImportError:
+                    names = []
+            return [name for name in names if name and name != "None"]
+
+        def guide(self, p, image, model):
+            """Guide the pass by the edges of the drawn letters: a ControlNet unit with the canny
+            preprocessor over the image as drawn, so the model may repaint the surface but keeps
+            the letters' shapes. Only the ControlNet script runs alongside the pass."""
+            import base64
+            import io
+
+            script = self.controlnet_script()
+            if script is None:
+                raise RuntimeError("ControlNet is not installed: turn off the guide by the letters' edges.")
+            buffer = io.BytesIO()
+            image.save(buffer, "PNG")
+            unit = {
+                "enabled": True, "module": "canny", "model": model["guide"], "weight": float(model["guideWeight"]),
+                "image": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
+                "resize_mode": "Crop and Resize", "processor_res": int(model["resolution"]), "threshold_a": 100,
+                "threshold_b": 200, "guidance_start": 0.0, "guidance_end": 1.0, "pixel_perfect": True,
+                "control_mode": "Balanced",
+            }
+            count = script.args_to - script.args_from
+            units = [unit] + [{"enabled": False} for _ in range(max(0, count - 1))]
+            runner = scripts.ScriptRunner()
+            runner.scripts = [script]
+            runner.alwayson_scripts = [script]
+            p.scripts = runner
+            p.script_args = [None] * script.args_from + units
+
+        def model_dir(self):
+            # The same folder as sd-text-fix uses: the detector's models are downloaded once
+            # for both.
+            from modules import paths
+            return os.path.join(paths.models_path, "text_fix")
+
+        def blend(self, image, selection, model):
+            """A light inpainting pass over the new text: the model adds the light, the fabric
+            and the soft edges, the letters keep their shape. Waits for the host's queue."""
+            from modules.call_queue import queue_lock
+
+            with queue_lock:
+                shared.state.begin(job="nyxxworks text")
+                try:
+                    return self.pass_now(image, selection, model)
+                finally:
+                    shared.state.end()
+
+        def pass_now(self, image, selection, model):
+            mask = Image.fromarray(textfix_mask(image.size[::-1], selection).astype(np.uint8) * 255, "L")
+            p = processing.StableDiffusionProcessingImg2Img(
+                sd_model=shared.sd_model,
+                outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
+                prompt=model.get("prompt") or "",
+                negative_prompt=model.get("negative") or "",
+                init_images=[image],
+                mask=mask,
+                mask_blur=int(max(2, round(0.3 * selection.height()))),
+                inpainting_fill=1,  # start from what is there: the letters just drawn
+                inpaint_full_res=True,
+                inpaint_full_res_padding=int(model["padding"]),
+                denoising_strength=float(model["strength"]),
+                steps=int(model["steps"]),
+                cfg_scale=float(model["cfg"]),
+                sampler_name=model["sampler"],
+                width=int(model["resolution"]),
+                height=int(model["resolution"]),
+                seed=int(model.get("seed", -1)),
+                do_not_save_samples=True,
+                do_not_save_grid=True,
+            )
+            # No scripts of the page take part in this pass, but ControlNet when the pass is
+            # guided by the letters. reForge still reads p.scripts, so it gets a runner with
+            # nothing in it rather than None.
+            p.scripts = scripts.ScriptRunner()
+            p.script_args = []
+            if model.get("guide"):
+                self.guide(p, image, model)
+            try:
+                processed = processing.process_images(p)
+            finally:
+                p.close()
+            return processed.images[0] if processed.images else image
 
     # The host's soft inpainting (extensions-builtin/soft-inpainting in A1111 1.8+, Forge and
     # reForge), and its arguments: enabled, then its own defaults for schedule bias, preservation

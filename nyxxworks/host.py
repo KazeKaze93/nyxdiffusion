@@ -79,6 +79,12 @@ class Host(object):
         that can run its masked model pass. None: the tool only draws drafts here."""
         return None
 
+    def text(self):
+        # type: () -> Any
+        """What the text tool needs of the host: an object of nyxxworks.tools.textfix.web.Host
+        that can run its blending pass. None: the tool only writes the new text here."""
+        return None
+
 
 class FakeHost(Host):
     """A host that draws instead of generating: for the tests and for running the page with
@@ -165,6 +171,29 @@ class FakeHost(Host):
                 return np.clip(out, 0, 255).astype(np.uint8)
 
         return FakeAnatomy()
+
+    def text(self):
+        """A blending pass that hands the picture back as it is: the new text is already
+        written into it, so the tool can be gone through with no model."""
+        from .tools.textfix import web as textfix
+
+        delay = self.delay
+
+        class FakeText(textfix.Host):
+            name = "fake"
+
+            def can_blend(self):
+                return True
+
+            def samplers(self):
+                return ["Euler a", "Euler"]
+
+            def blend(self, image, selection, model):
+                if delay:
+                    time.sleep(delay)
+                return image
+
+        return FakeText()
 
     @staticmethod
     def draw(seed, width, height, subseed=None, strength=0.0):

@@ -68,8 +68,13 @@ class Library(object):
         a final is not shown on the sheets, it stands in for its parent in the tray."""
         picture_id = uuid.uuid4().hex
         image = image.convert("RGB")
-        extra = PngImagePlugin.PngInfo()
-        extra.add_text("parameters", infotext or describe(params, image.size))
+        # A picture that says nothing of how it was made (taken in from outside, with no prompt)
+        # is kept that way: made-up parameters would be read back as its prompt.
+        text = infotext or (describe(params, image.size) if str(params.get("prompt") or "").strip() else "")
+        extra = None
+        if text:
+            extra = PngImagePlugin.PngInfo()
+            extra.add_text("parameters", text)
         image.save(self._file(picture_id, False), "PNG", pnginfo=extra)
         thumb = image.copy()
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)

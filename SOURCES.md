@@ -27,6 +27,26 @@ From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a
 
 Not taken: the ComfyUI node and its page script, the tests of the tool (they import it by its own name), `dev/`.
 
+## The Fix station: text
+
+From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`.
+
+| Here | Taken from | What was changed |
+|---|---|---|
+| `nyxxworks/tools/textfix/*.py` (5 files) | `text_fix/*.py` | nothing: the files are the same byte for byte. The tool's address, its settings and presets files and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_textfix()` |
+| `fonts/` (the bundled fonts with their licenses, and `README.txt`) | `fonts/` | nothing |
+| `scripts/nyxxworks_script.py`: `TextHost` | `scripts/text_fix_script.py`: `WebUIHost` | the imports; `save()`, the folder mode and the Gradio parts of the script are left out |
+| `ui/src/stations/text/store.ts`, `types.ts`, `fonts.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only |
+| `ui/src/stations/text/api.ts` | `ui/src/api.ts` | the address: `/text_fix` became `/nyxxworks/text` |
+| `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; the name; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; `To gallery` is `Keep` |
+| `ui/src/stations/text/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the anatomy tool |
+| `ui/src/stations/text/TextStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop or paste of its own, always dark |
+| `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing. It replaces the copy from sd-anatomy-fix: the two differ only in that this one lets a `Select` have a placeholder |
+
+Not taken: the whole-folder mode with its page (`components/Batch.tsx`), the ComfyUI nodes and their page script, `docs/`.
+
+The detector's models are kept where sd-text-fix keeps them, `text_fix` in the host's models folder, so they are downloaded once for both.
+
 Rules for copies:
 
 - A Python core is copied as a whole folder and not edited inside, so an update is a replacement of the folder.

@@ -376,15 +376,36 @@ def register(app, host):
         data = await request.body()
         return reply(await run_in_threadpool(works.answer_import, data, name))
 
-    anatomy = attach_anatomy(app, host, works.folder)
+    tools = {"anatomy": attach_anatomy(app, host, works.folder), "text": attach_textfix(app, host, works.folder)}
 
     @app.post(PREFIX + "/fix/keep")
     async def keep(request: Request):
         body = await body_of(request)
-        body["tool"] = "anatomy"
-        return reply(await run_in_threadpool(works.answer_keep, body, anatomy.result_image))
+        tool = tools.get(str(body.get("tool") or ""))
+        if tool is None:
+            return reply((400, {"error": "There is no such tool."}))
+        return reply(await run_in_threadpool(works.answer_keep, body, tool.result_image))
 
     return works
+
+
+def attach_textfix(app, host, folder):
+    """Add the routes of the text tool under NyxxWorks' own address and point the tool at
+    NyxxWorks' folders: its settings and presets in the data folder, its fonts in fonts/ of
+    NyxxWorks. As with the anatomy tool, the copy of sd-text-fix is not edited; these are
+    module values set before its routes are made. Returns the tool's web module."""
+    from .tools.textfix import fonts
+    from .tools.textfix import web as textfix
+
+    textfix.PREFIX = PREFIX + "/text"
+    textfix.SETTINGS_FILE = os.path.join(folder, "text-settings.json")
+    textfix.PRESETS_FILE = os.path.join(folder, "text-presets.json")
+    textfix.BASE_DIR = BASE_DIR
+    fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
+    fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    os.makedirs(folder, exist_ok=True)
+    textfix.register(app, host.text() or textfix.Host())
+    return textfix
 
 
 def attach_anatomy(app, host, folder):

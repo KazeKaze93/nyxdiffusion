@@ -4,6 +4,7 @@ import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
 import { FixStation } from './stations/fix/FixStation'
+import { TextStation } from './stations/text/TextStation'
 import { useStore } from './store'
 
 export default function App() {
@@ -11,6 +12,7 @@ export default function App() {
   const notice = useStore((state) => state.notice)
   const ready = useStore((state) => state.options !== null)
   const station = useStore((state) => state.station)
+  const fixTool = useStore((state) => state.fixTool)
   const [over, setOver] = useState(false)
 
   useEffect(() => {
@@ -63,7 +65,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         {ready ? (
           station === 'fix' ? (
-            <FixStation />
+            fixTool === 'text' ? <TextStation /> : <FixStation />
           ) : (
             <>
               <RequestPanel />

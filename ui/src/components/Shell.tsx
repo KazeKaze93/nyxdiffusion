@@ -8,7 +8,7 @@ import type { Picture } from '@/types'
 const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = [
   { id: 'compose', label: 'Compose', hint: 'What to make: style, character and scene cards', built: false },
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best', built: true },
-  { id: 'fix', label: 'Fix', hint: 'Anatomy: fingers, limbs, eyes, teeth', built: true },
+  { id: 'fix', label: 'Fix', hint: 'Anatomy and the text in the picture', built: true },
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: false },
   { id: 'compare', label: 'Compare', hint: 'The same sheet with named axes', built: false },
 ]
@@ -34,8 +34,14 @@ export function StationRail() {
   const current = useStore((state) => state.station)
   const picked = useStore((state) => state.tray.length)
   const goTo = useStore((state) => state.goTo)
+  const fixTool = useStore((state) => state.fixTool)
+  const setFixTool = useStore((state) => state.setFixTool)
+  const tools: { id: 'anatomy' | 'text'; label: string; hint: string }[] = [
+    { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
+    { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
+  ]
   return (
-    <nav aria-label="Stations" className="flex shrink-0 gap-1 border-b bg-card px-3 py-2">
+    <nav aria-label="Stations" className="flex shrink-0 items-center gap-1 border-b bg-card px-3 py-2">
       {STATIONS.map((station) => {
         // Fix works on a picked picture: with none picked there is nothing to open.
         const open = station.built && (station.id !== 'fix' || picked > 0)
@@ -59,6 +65,25 @@ export function StationRail() {
           </button>
         )
       })}
+      {current === 'fix' && (
+        <div role="group" aria-label="Tool of the Fix station" className="ml-auto flex gap-1 rounded-md bg-secondary p-0.5">
+          {tools.map((tool) => (
+            <button
+              key={tool.id}
+              type="button"
+              aria-pressed={fixTool === tool.id}
+              title={tool.hint}
+              onClick={() => setFixTool(tool.id)}
+              className={cn(
+                'rounded px-2.5 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                fixTool === tool.id ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tool.label}
+            </button>
+          ))}
+        </div>
+      )}
     </nav>
   )
 }

@@ -99,6 +99,7 @@ export function Select({
   className,
   renderOption,
   disabled,
+  placeholder,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -106,6 +107,7 @@ export function Select({
   className?: string
   renderOption?: (option: string) => React.ReactNode
   disabled?: boolean
+  placeholder?: string
 }) {
   return (
     <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
@@ -115,7 +117,7 @@ export function Select({
           className,
         )}
       >
-        <SelectPrimitive.Value />
+        <SelectPrimitive.Value placeholder={placeholder} />
         <SelectPrimitive.Icon asChild>
           <ChevronDown className="size-4 shrink-0 opacity-60" />
         </SelectPrimitive.Icon>

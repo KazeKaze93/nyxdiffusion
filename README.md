@@ -8,7 +8,7 @@ For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
 ## Requirements
 
-`numpy`, `opencv-python` and `Pillow` 9.2 or newer. AUTOMATIC1111, Forge and reForge have all three.
+`numpy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone. AUTOMATIC1111, Forge and reForge have all of them.
 
 ## What works: the Pick station
 
@@ -28,11 +28,20 @@ Changing the checkpoint changes it for the host too, as picking it on the host p
 
 ## What works: the Fix station
 
-A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station is the editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. Its own guide, linked from that repository, explains every tool.
+A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has two tools, switched at the right of the station bar:
 
-`Keep` puts the chosen variant into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
+| Tool | What it does |
+|---|---|
+| **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. |
+| **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): it finds the gibberish text on clothes, signs and equipment, you click a line and type what it should say, and the model blends the new letters in. |
 
-NyxxWorks carries its own copy of the tool under its own address. An installed sd-anatomy-fix is not needed and is not disturbed: the two keep separate settings.
+Each repository explains its tool in full.
+
+`Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
+
+NyxxWorks carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
+
+Fonts for the text tool: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
 ## What is here
 

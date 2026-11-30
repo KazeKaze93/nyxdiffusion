@@ -3,3 +3,11 @@ __pycache__/
 # What the user makes and marks: pictures, the index, the last settings.
 data/
 ui/node_modules/
+*.tsbuildinfo
+# The user's own fonts go into fonts/; the ones that come with NyxxWorks are in fonts/bundled/.
+fonts/*.ttf
+fonts/*.otf
+fonts/*.ttc
+# Models a tool downloads when no host gives it a folder for them.
+models/
+saved/

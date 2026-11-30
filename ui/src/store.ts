@@ -17,6 +17,9 @@ interface State {
   station: 'pick' | 'fix'
   /** The picked picture the Fix station is open for, or null. */
   fixing: string | null
+  /** Which tool of the Fix station is on the page. */
+  fixTool: 'anatomy' | 'text'
+  setFixTool: (tool: 'anatomy' | 'text') => void
   error: string
   notice: string
   /** Send a picked picture to the Fix station. */
@@ -89,6 +92,9 @@ export const useStore = create<State>((set, get) => {
     viewing: null,
     station: 'pick',
     fixing: null,
+    fixTool: 'anatomy',
+
+    setFixTool: (fixTool) => set({ fixTool, error: '', notice: '' }),
     error: '',
     notice: '',
 
@@ -108,7 +114,7 @@ export const useStore = create<State>((set, get) => {
       const id = get().fixing
       if (!id) return
       try {
-        const { tray } = await api.keep(session, id)
+        const { tray } = await api.keep(session, id, get().fixTool)
         set({ tray, error: '', notice: 'Kept: the fixed picture stands in the tray in place of the one it was made from.' })
       } catch (error) {
         fail(error)

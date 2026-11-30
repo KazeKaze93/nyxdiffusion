@@ -382,6 +382,8 @@ class SecondStepTest(Temp):
         Image.new("RGB", (300, 200)).save(plain, "JPEG")
         status, body = works.answer_import(plain.getvalue(), "plain.jpg")
         self.assertEqual((status, body["read"], body["request"]["seed"]), (200, False, -1))
+        with Image.open(works.library.path(body["picture"]["id"])) as kept:
+            self.assertNotIn("parameters", kept.info)   # it said nothing, and nothing is made up for it
         self.assertEqual((body["request"]["width"], body["request"]["height"]), (304, 256))
 
 
@@ -452,6 +454,40 @@ class FixTest(Temp):
         self.assertTrue(anatomy.answer_options(FakeHost().anatomy())[1]["canInpaint"])
         self.assertEqual(anatomy.answer_settings({})[0], 200)
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "anatomy-settings.json")))
+
+
+    def test_the_text_tool_lives_under_the_name_of_nyxxworks(self):
+        try:
+            from fastapi import FastAPI
+        except ImportError:
+            self.skipTest("fastapi is not installed here")
+        from nyxxworks import web
+
+        app = FastAPI()
+        textfix = web.attach_textfix(app, FakeHost(), self.folder)
+        self.assertEqual(textfix.PREFIX, "/nyxxworks/text")
+        self.assertEqual(textfix.SETTINGS_FILE, os.path.join(self.folder, "text-settings.json"))
+        self.assertEqual(textfix.PRESETS_FILE, os.path.join(self.folder, "text-presets.json"))
+        paths = set(route.path for route in app.routes)
+        for path in ("/options", "/session", "/pick", "/find", "/preview", "/blend", "/apply", "/undo", "/settings", "/font"):
+            self.assertIn("/nyxxworks/text" + path, paths)
+        self.assertFalse(any(path.startswith("/text_fix") for path in paths))
+        # Its fonts are the ones that come with NyxxWorks.
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        from nyxxworks.tools.textfix import fonts
+        self.assertEqual(fonts.BUNDLED_DIR, os.path.join(root, "fonts", "bundled"))
+        bundled = [path for path in fonts.list_fonts().values() if path.startswith(fonts.BUNDLED_DIR)]
+        self.assertGreaterEqual(len(bundled), 10)
+        options = textfix.answer_options(FakeHost().text())[1]
+        self.assertEqual((options["host"], options["canBlend"]), ("fake", True))
+        self.assertGreaterEqual(len(options["fonts"]), 10)
+        # A picture goes in, and what the tool holds for it comes out for keeping.
+        buffer = io.BytesIO()
+        Image.new("RGB", (256, 256), (90, 90, 90)).save(buffer, "PNG")
+        status, session = textfix.answer_upload(buffer.getvalue(), "x.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(textfix.result_image(session["session"]).size, (256, 256))
+        self.assertIsNone(textfix.result_image("nope"))
 
 
 if __name__ == "__main__":

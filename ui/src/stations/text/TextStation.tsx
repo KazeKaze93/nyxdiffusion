@@ -1,0 +1,143 @@
+import { useEffect } from 'react'
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
+
+import { api as works } from '@/api'
+import { TooltipProvider } from '@/components/ui/controls'
+import { cn } from '@/lib/utils'
+import { useStore as useWorks } from '@/store'
+
+import { api } from './api'
+import { onEditorMessage, tellHost } from './bridge'
+import { Canvas } from './components/Canvas'
+import { SidePanel } from './components/SidePanel'
+import { TopBar } from './components/TopBar'
+import { declareFonts } from './fonts'
+import { useStore } from './store'
+
+const TONES = {
+  info: { icon: Info, className: 'text-muted-foreground' },
+  success: { icon: CircleCheck, className: 'text-chosen' },
+  warning: { icon: TriangleAlert, className: 'text-warning' },
+  error: { icon: CircleAlert, className: 'text-destructive' },
+}
+
+function StatusBar() {
+  const status = useStore((state) => state.status)
+  const session = useStore((state) => state.session)
+  const tone = TONES[status.tone]
+  const Icon = tone.icon
+  return (
+    <footer className="flex h-8 shrink-0 items-center gap-2 border-t bg-card px-3 text-xs">
+      <Icon className={cn('size-3.5 shrink-0', tone.className)} />
+      <span className={cn('truncate', status.tone === 'info' ? 'text-muted-foreground' : tone.className)}>{status.text}</span>
+      {session && (
+        <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+          {session.name ? `${session.name} · ` : ''}
+          {session.width} × {session.height}
+        </span>
+      )}
+    </footer>
+  )
+}
+
+/** The text tool of the Fix station: the editor of sd-text-fix, with NyxxWorks as its host.
+ * The picture comes from the tray; what is kept goes back to the tray in its place.
+ *
+ * The editor listens to the keys of the whole window. That is safe here because a tool is on
+ * the page only while it is the one in use. */
+export function TextStation() {
+  const fixing = useWorks((state) => state.fixing)
+  const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
+  // The newest version of the picture: what was finished or fixed last, or the draft.
+  const shown = picture ? picture.final || picture.id : null
+  const ready = useStore((state) => state.options !== null)
+  const items = useStore((state) => state.items)
+  const look = useStore((state) => state.look)
+  const model = useStore((state) => state.model)
+  const reach = useStore((state) => state.reach)
+  const showFound = useStore((state) => state.showFound)
+  const search = useStore((state) => state.search)
+  const readOld = useStore((state) => state.readOld)
+
+  // Start: the tool's options, and NyxxWorks listening to what the editor says.
+  useEffect(() => {
+    const { init, setStatus } = useStore.getState()
+    api
+      .options()
+      .then((options) => {
+        declareFonts(options.fonts)
+        init(options)
+      })
+      .catch((error: Error) => setStatus(`The text tool's server does not answer: ${error.message}`, 'error'))
+    return onEditorMessage((message) => {
+      const { closeFix, keepFix } = useWorks.getState()
+      if (message.type === 'TF_CLOSE') closeFix()
+      else if (message.type === 'TF_TO_GALLERY') void keepFix(message.session)
+    })
+  }, [])
+
+  // The editor opens what the tray sent, once its options are there.
+  useEffect(() => {
+    if (!ready || !fixing || !shown) return
+    void useStore.getState().openUrl(works.imageUrl(shown, 'full'), `seed ${String(picture?.params.seed ?? '')}`)
+    // Only a change of the picture sent opens anew, not every change of the tray.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, fixing])
+
+  // The preview follows every change of the texts and the look, a moment after the last one.
+  const textKey = items.map((item) => `${item.key}:${item.erase ? 1 : 0}:${JSON.stringify(item.recipe)}:${item.text}`).join('\n')
+  const lookKey = JSON.stringify(look)
+  useEffect(() => {
+    const timer = window.setTimeout(() => void useStore.getState().preview(), 160)
+    return () => window.clearTimeout(timer)
+  }, [textKey, lookKey])
+
+  // The tool's settings are kept between sessions.
+  const settingsKey = JSON.stringify({ look, model, reach, showFound, search, readOld })
+  useEffect(() => {
+    if (!ready) return
+    const timer = window.setTimeout(() => {
+      void api.saveSettings({ look, model, reach, showFound, search, readOld }).catch(() => undefined)
+    }, 800)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey, ready])
+
+  // Keys: Esc goes back, Ctrl+Enter blends, O shows the original and the result in turn.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const state = useStore.getState()
+      const target = event.target as HTMLElement | null
+      const typing = !!target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+      if (event.key === 'Escape' && !typing && !document.querySelector('[data-radix-popper-content-wrapper]')) {
+        if (state.mode === 'brush' || state.mode === 'path' || state.mode === 'warp') state.setMode('new')
+        else tellHost({ type: 'TF_CLOSE' })
+      } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        void state.blend()
+      } else if (!typing && (event.key === 'o' || event.key === 'O') && state.resultVersion !== null) {
+        state.setView(state.view === 'image' ? 'result' : 'image')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // With no picture the editor's own empty view offers to open a file; here that leads back.
+  const back = () => useWorks.getState().closeFix()
+
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <TopBar />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Canvas onOpenFile={back} />
+            <StatusBar />
+          </div>
+          <SidePanel />
+        </div>
+      </div>
+    </TooltipProvider>
+  )
+}
