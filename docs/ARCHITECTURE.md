@@ -79,4 +79,6 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 | `references/` | The reference cards |
 | `letter-settings.json`, `text-settings.json`, `anatomy-settings.json` | The settings of the Letter station, the text tool and the anatomy tool |
 
+The library keeps the drafts of the newest `KEEP_SHEETS` sheets (12, what Pick shows; `library.newest_first` is the one order both use). When it is opened and each time a new sheet begins, the other drafts lose their files; their records stay in the index marked `"gone"`, so that `Statistics` counts them, and are left out of everything else. A draft that is picked, or that is the parent of a final or a variant, is never thrown away.
+
 Two hosts given the same folder keep one library. Every reading and change of an index goes through a `Guard` (`shared.py`): one writer at a time across both programs, and the index is read again when the other program has changed the file.

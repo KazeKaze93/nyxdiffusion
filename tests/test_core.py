@@ -18,6 +18,7 @@ from PIL import Image, PngImagePlugin  # noqa: E402
 
 from nyxxworks.host import FakeHost, Host  # noqa: E402
 from nyxxworks.jobs import Queue  # noqa: E402
+from nyxxworks import library as library_module  # noqa: E402
 from nyxxworks.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
 from nyxxworks import detail as _detail
@@ -105,6 +106,54 @@ class LibraryTest(Temp):
         again = Library(self.folder)
         self.assertIsNotNone(again.get(kept["id"]))
         self.assertIsNone(again.get(lost["id"]))
+
+    def small(self, library, sheet, seed=1):
+        return library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": seed}, sheet)
+
+    def test_the_drafts_of_sheets_no_longer_shown_are_thrown_away(self):
+        library = Library(self.folder)
+        dropped, picked, finished = self.small(library, "s0", 1), self.small(library, "s0", 2), self.small(library, "s0", 3)
+        library.mark(picked["id"], {"picked": True})
+        library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat"}, "s0", parent=finished["id"], kind="final")
+        for number in range(1, library_module.KEEP_SHEETS + 1):
+            self.small(library, "s%d" % number)
+        # The oldest sheet is off the page now: its plain draft is gone, files and all.
+        self.assertEqual(len(library.sheets()), library_module.KEEP_SHEETS)
+        self.assertNotIn("s0", [sheet["id"] for sheet in library.sheets()])
+        self.assertIsNone(library.get(dropped["id"]))
+        self.assertIsNone(library.path(dropped["id"]))
+        self.assertIsNone(library.mark(dropped["id"], {"picked": True}))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "images", dropped["id"] + ".png")))
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "images", dropped["id"] + "-thumb.jpg")))
+        # What was picked, and what something was finished from, stays whole.
+        for kept in (picked, finished):
+            self.assertTrue(os.path.isfile(library.path(kept["id"])))
+        self.assertEqual([record["id"] for record in library.tray()], [picked["id"]])
+        # Statistics still counts the thrown-away draft, also after a restart.
+        again = Library(self.folder)
+        gone = [record for record in again.records() if record["id"] == dropped["id"]]
+        self.assertEqual(len(gone), 1)
+        self.assertTrue(gone[0]["gone"])
+        self.assertIsNone(again.get(dropped["id"]))
+
+    def test_the_newest_sheets_are_never_thrown_away(self):
+        library = Library(self.folder)
+        made = [self.small(library, "s%d" % number) for number in range(library_module.KEEP_SHEETS)]
+        again = Library(self.folder)
+        self.assertTrue(all(again.get(record["id"]) for record in made))
+        self.assertEqual(len(again.sheets()), library_module.KEEP_SHEETS)
+
+    def test_opening_the_library_throws_away_what_is_not_shown(self):
+        library = Library(self.folder)
+        old, new = self.small(library, "old"), self.small(library, "new")
+        kept = library_module.KEEP_SHEETS
+        library_module.KEEP_SHEETS = 1
+        try:
+            again = Library(self.folder)
+        finally:
+            library_module.KEEP_SHEETS = kept
+        self.assertIsNone(again.get(old["id"]))
+        self.assertIsNotNone(again.get(new["id"]))
 
     def test_sheets_are_newest_first_with_pictures_in_order(self):
         library = Library(self.folder)

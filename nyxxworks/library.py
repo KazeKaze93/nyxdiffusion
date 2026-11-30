@@ -4,6 +4,12 @@ Every picture made is a record in one index file and a PNG beside it, with a sma
 the sheet. The index is what the page shows after a restart: the sheets, what was picked and
 rejected, and which station each picked picture is at. A PNG carries its generation
 parameters the way the A1111 family writes them, so any picture can be taken back into work.
+
+Only the newest KEEP_SHEETS sheets are shown, so the drafts of older sheets that nobody can
+see any more are thrown away: when the library is opened and each time a new sheet starts.
+What was picked, and what anything was finished or fixed from, is never thrown away. The
+record of a thrown-away draft stays in the index, marked "gone" and without its files, so that
+Statistics still counts it.
 """
 import io
 import json
@@ -26,6 +32,7 @@ LETTERED = "letter"        # params["fixed"] of a picture the Letter station mad
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
+KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are thrown away
 
 
 class Library(object):
@@ -40,7 +47,8 @@ class Library(object):
         # changed on disk, and only one program is in it at a time (see shared.Guard).
         self._lock = Guard(self.index_file, self._load)
         with self._lock:
-            pass
+            if self._prune():
+                self._save()
 
     # ------------------------------------------------------------ the index
 
@@ -52,8 +60,9 @@ class Library(object):
         except (IOError, OSError, ValueError):
             saved = None
         for record in saved.get("records", []) if isinstance(saved, dict) else []:
-            # A record whose picture is gone is dropped: there is nothing to show for it.
-            if isinstance(record, dict) and record.get("id") and os.path.isfile(self._file(record["id"], False)):
+            # A record whose picture is missing is dropped: there is nothing to show for it. One
+            # thrown away on purpose stays, for Statistics.
+            if isinstance(record, dict) and record.get("id") and (record.get("gone") or os.path.isfile(self._file(record["id"], False))):
                 records[record["id"]] = record
         self._records = records
 
@@ -67,6 +76,37 @@ class Library(object):
 
     def _file(self, picture_id, thumb):
         return os.path.join(self.images, "%s%s" % (picture_id, "-thumb.jpg" if thumb else ".png"))
+
+    def _live(self, picture_id):
+        """The record of a picture that is still there, or None; the caller holds the lock."""
+        record = self._records.get(picture_id)
+        return record if record is not None and not record.get("gone") else None
+
+    def _prune(self):
+        # type: () -> int
+        """Throw away the drafts of the sheets older than the newest KEEP_SHEETS: their files go,
+        their records stay marked "gone". A draft that was picked, or that something was finished,
+        fixed or offered from, stays whole. Says how many were thrown away; the caller holds the
+        lock and saves the index."""
+        drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
+        older = [pictures for _sheet, pictures in newest_first(drafts)[KEEP_SHEETS:]]
+        if not older:
+            return 0
+        parents = set(record.get("parent") for record in self._records.values()
+                      if record.get("kind") in ("final", "variant") and record.get("parent"))
+        count = 0
+        for pictures in older:
+            for record in pictures:
+                if record.get("picked") or record["id"] in parents:
+                    continue
+                for thumb in (False, True):
+                    try:
+                        os.remove(self._file(record["id"], thumb))
+                    except OSError:
+                        pass
+                record["gone"] = True
+                count += 1
+        return count
 
     # ------------------------------------------------------------ pictures
 
@@ -96,13 +136,18 @@ class Library(object):
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
                   "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
         with self._lock:
+            new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
+            # A new sheet pushes the oldest one shown off the page: its drafts go now.
+            if new_sheet:
+                self._prune()
             self._save()
         return dict(record)
 
     def records(self):
         # type: () -> List[Dict[str, Any]]
-        """Every record, in the order of making."""
+        """Every record, in the order of making, also those thrown away ("gone"): Statistics
+        counts them."""
         with self._lock:
             return [dict(record) for record in self._records.values()]
 
@@ -120,7 +165,7 @@ class Library(object):
     def get(self, picture_id):
         # type: (str) -> Optional[Dict[str, Any]]
         with self._lock:
-            record = self._records.get(picture_id)
+            record = self._live(picture_id)
             return dict(record) if record else None
 
     def path(self, picture_id, thumb=False):
@@ -128,7 +173,7 @@ class Library(object):
         """The file of a picture, or None for an id that is not in the library. The id is looked
         up, never joined into a path as it came."""
         with self._lock:
-            if picture_id not in self._records:
+            if self._live(picture_id) is None:
                 return None
         return self._file(picture_id, thumb)
 
@@ -137,7 +182,7 @@ class Library(object):
         """Pick or reject a picture, or move it to a station. A picked picture is not rejected
         and the other way round."""
         with self._lock:
-            record = self._records.get(picture_id)
+            record = self._live(picture_id)
             if record is None:
                 return None
             for key, kind in MARKS.items():
@@ -152,15 +197,13 @@ class Library(object):
             self._save()
             return dict(record)
 
-    def sheets(self, limit=12):
+    def sheets(self, limit=KEEP_SHEETS):
         # type: (int) -> List[Dict[str, Any]]
         """The latest sheets, newest first, each with its pictures in the order they were made."""
         with self._lock:
-            records = [dict(record) for record in self._records.values() if record.get("kind", "draft") == "draft"]
-        grouped = OrderedDict()  # type: OrderedDict
-        for record in records:
-            grouped.setdefault(record["sheet"], []).append(record)
-        latest = sorted(grouped.items(), key=lambda item: -item[1][0]["created"])[:max(1, int(limit))]
+            records = [dict(record) for record in self._records.values()
+                       if record.get("kind", "draft") == "draft" and not record.get("gone")]
+        latest = newest_first(records)[:max(1, int(limit))]
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures} for sheet, pictures in latest]
 
     def tray(self):
@@ -193,7 +236,7 @@ class Library(object):
         """The newest version of a picture of a sheet: what was finished or fixed from it last,
         or the picture itself. None for an id that is not a picture of a sheet."""
         with self._lock:
-            record = self._records.get(picture_id)
+            record = self._live(picture_id)
             if record is None or record.get("kind", "draft") != "draft":
                 return None
             newest = picture_id
@@ -207,7 +250,7 @@ class Library(object):
         """A variant chosen: it becomes the newest final of its parent. The other variants of
         that parent are thrown away. None when it is not a variant of that parent."""
         with self._lock:
-            record = self._records.get(variant_id)
+            record = self._live(variant_id)
             if record is None or record.get("kind") != "variant" or record.get("parent") != parent:
                 return None
             record["kind"] = "final"
@@ -246,6 +289,18 @@ class Library(object):
             return None
         with Image.open(path) as image:
             return image.convert("RGB")
+
+
+def newest_first(drafts):
+    # type: (List[Dict[str, Any]]) -> List[Tuple[str, List[Dict[str, Any]]]]
+    """The drafts by sheet, the newest sheet first, each with its pictures in the order of making.
+    A sheet is as new as its first picture; of two sheets begun at the same moment the one put
+    into the index later is the newer. Pick shows and the library keeps by this one order."""
+    grouped = OrderedDict()  # type: OrderedDict
+    for record in drafts:
+        grouped.setdefault(record["sheet"], []).append(record)
+    ranked = sorted(enumerate(grouped.items()), key=lambda item: (-item[1][1][0]["created"], -item[0]))
+    return [entry for _place, entry in ranked]
 
 
 def clean_strokes(given, width, height):

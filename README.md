@@ -309,6 +309,8 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | Your own fonts | `fonts/` |
 | What was written on Letter for each picture | The browser, for the last 40 pictures |
 
+Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxxWorks throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXXWORKS_DATA` at another folder.
+
 ## Limits
 
 - Compose has no previews on the cards, no editing of packs, no Style Grid `{sg:...}` wildcards and no favorites.
