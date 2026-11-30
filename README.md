@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, all five stations work on AUTOMATIC1111 / Forge / reForge.** In ComfyUI everything works too; of the reference pictures, pose and character. The page has no design yet.
+> **Status: in development. For SD and SDXL checkpoints only.** All five stations work on AUTOMATIC1111 / Forge / reForge, and in ComfyUI with the same checkpoints; of the reference pictures there, pose and character. Models that ComfyUI loads in parts (Anima, Flux, Z-Image and the like) are not seen at all. Everything was tried with two SDXL checkpoints of the NoobAI line and nothing else. The page has no design yet.
 
 ## Requirements
 
@@ -184,6 +184,12 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 **AUTOMATIC1111 / Forge / reForge.** Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page. The page is also there when the host runs with `--nowebui`.
 
 **ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
+
+What is not there in ComfyUI, and what was not tried:
+
+- **Only checkpoints.** NyxxWorks lists the files of ComfyUI's `checkpoints` folders and loads a checkpoint whole. A model kept as a diffusion model with a text encoder and a VAE of its own (Anima, Flux, Z-Image) is not listed and cannot be used. The request it starts with (CFG 5, `euler_ancestral`, `karras`, a negative prompt, 896 by 1152) is also that of SDXL.
+- **Tried only beside an almost empty ComfyUI**: NyxxWorks, and for some checks `comfyui_controlnet_aux`. It was not run in a ComfyUI with many node packs installed.
+- The pose reference, the character reference and LoRA tags are for SD and SDXL models.
 
 What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, the three tools of Fix, reference pictures for pose and character, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
 
