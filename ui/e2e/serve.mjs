@@ -27,7 +27,7 @@ const pack = (rows) =>
   '\r\n'
 
 writeFileSync(
-  join(run, 'styles', 'styles_bestiary.csv'),
+  join(run, 'styles', 'styles_creatures.csv'),
   pack([
     ['CREATURE_Dragon', 'dragon, scales, wings'],
     ['CREATURE_Griffin', 'griffin, feathers'],

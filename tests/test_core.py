@@ -1108,7 +1108,7 @@ class ReferencesTest(Temp):
 
 
 class DetailTest(Temp):
-    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8m.pt", r"C:\m\ntd11_anime_nsfw_segm_v5-variant1.pt",
+    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8m.pt", r"C:\m\ntd11_anime_segm.pt",
              r"C:\m\person_yolov8n-seg.pt", r"C:\m\notes.txt"]
 
     def test_the_chain_takes_the_detectors_there_are_in_its_own_order(self):
@@ -1116,7 +1116,7 @@ class DetailTest(Temp):
 
         steps = detail.plan(self.FILES)
         self.assertEqual([(step["name"], os.path.basename(step["model"])) for step in steps],
-                         [("parts", "ntd11_anime_nsfw_segm_v5-variant1.pt"), ("face", "face_yolov8m.pt"), ("hands", "hand_yolov8s.pt")])
+                         [("parts", "ntd11_anime_segm.pt"), ("face", "face_yolov8m.pt"), ("hands", "hand_yolov8s.pt")])
         self.assertEqual([step["name"] for step in detail.plan(self.FILES[:1])], ["hands"])
         self.assertEqual(detail.plan([]), [])
         self.assertEqual(detail.plan([r"C:\m\face.txt"]), [])   # not a detector file
@@ -1207,7 +1207,7 @@ class DetailTest(Temp):
             return out, ""
 
         out, report = detail.run(picture, {"prompt": "a cat", "seed": 100}, repaint, detail.plan(self.FILES), finder=finder)
-        self.assertEqual(report, [{"name": "parts", "model": "ntd11_anime_nsfw_segm_v5-variant1.pt", "found": 4, "done": 4},
+        self.assertEqual(report, [{"name": "parts", "model": "ntd11_anime_segm.pt", "found": 4, "done": 4},
                                   {"name": "face", "model": "face_yolov8m.pt", "found": 4, "done": 4},
                                   {"name": "hands", "model": "hand_yolov8s.pt", "found": 2, "done": 2}])   # hands: two at most
         # Every step looks at the picture as the steps before it left it.

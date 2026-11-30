@@ -15,30 +15,30 @@ test('the pack row: the name chooses, the chevron only folds', async ({ page }) 
   await goTo(page, 'Compose')
 
   // A pack not chosen: chosen and unfolded.
-  await name(page, 'bestiary').click()
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'true')
+  await name(page, 'creatures').click()
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
   await expect(headings(page)).toHaveText([/^CREATURE/, /^PLACE/, /^LIGHT/])
 
   // A category, then the name: the whole pack again, in one click, still unfolded.
   await category(page, 'PLACE').click()
   await expect(headings(page)).toHaveText([/^PLACE/])
-  await name(page, 'bestiary').click()
+  await name(page, 'creatures').click()
   await expect(headings(page)).toHaveText([/^CREATURE/, /^PLACE/, /^LIGHT/])
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'true')
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
 
   // The name of the chosen pack with no category: folds, then unfolds.
-  await name(page, 'bestiary').click()
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'false')
+  await name(page, 'creatures').click()
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
   await expect(category(page, 'CREATURE')).toHaveCount(0)
-  await name(page, 'bestiary').click()
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'true')
+  await name(page, 'creatures').click()
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
 
   // The chevron with a category as the filter: folds, the filter and the grid stay.
   await category(page, 'CREATURE').click()
-  await chevron(page, 'bestiary').click()
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'false')
+  await chevron(page, 'creatures').click()
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
   await expect(headings(page)).toHaveText([/^CREATURE/])
-  await expect(name(page, 'bestiary')).toHaveAttribute('aria-pressed', 'true')
+  await expect(name(page, 'creatures')).toHaveAttribute('aria-pressed', 'true')
 
   // The chevron of a pack not chosen: unfolds it; what is chosen and the grid stay.
   await chevron(page, 'adventure').click()
@@ -54,11 +54,11 @@ test('the pack row: the name chooses, the chevron only folds', async ({ page }) 
 test('the chevron and the name are two stops for the keyboard', async ({ page }) => {
   await open(page)
   await goTo(page, 'Compose')
-  await chevron(page, 'bestiary').focus()
+  await chevron(page, 'creatures').focus()
   await page.keyboard.press('Enter')
-  await expect(chevron(page, 'bestiary')).toHaveAttribute('aria-expanded', 'true')
+  await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
   await page.keyboard.press('Tab')
-  await expect(name(page, 'bestiary')).toBeFocused()
+  await expect(name(page, 'creatures')).toBeFocused()
   await page.keyboard.press('Space')
-  await expect(name(page, 'bestiary')).toHaveAttribute('aria-pressed', 'true')
+  await expect(name(page, 'creatures')).toHaveAttribute('aria-pressed', 'true')
 })
