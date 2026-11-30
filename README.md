@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima, Z-Image and FLUX.2 klein 4B models. Reference pictures in ComfyUI: pose and character with SD and SDXL checkpoints, pose with Anima. Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The page has no design yet.
+> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima, Z-Image and FLUX.2 klein 4B models. Reference pictures in ComfyUI: pose and character with SD and SDXL checkpoints and with Anima as it was published (not with models of another depth trained from it). Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The page has no design yet.
 
 ## Requirements
 
@@ -95,6 +95,7 @@ In ComfyUI:
 | Pose | The skeleton of the reference, read by the DWPose node, handed to a ControlNet model with `openpose` in its name | The node pack `comfyui_controlnet_aux` and such a model. The node fetches its detector files the first time it is used, if it does not have them |
 | Pose, with an Anima model | The outlines of the reference, handed to Anima's control patch | `anima-lllite-any...` in `model_patches`. See the models in ComfyUI, below |
 | Character | The reference goes through the model beside the picture being made, and the picture may look at it in every self-attention layer: the "reference only" of the A1111 family | Nothing |
+| Character, with an Anima model | The reference is read by SigLIP2 and handed to Anima's IP-Adapter. One reference picture | `ip_adapter-Character_Reference...` in `ipadapter` and the folder `siglip2-base-patch16-512` (the files of `google/siglip2-base-patch16-512`) in `clip_vision`. Nothing is fetched: both have to be on disk |
 | Style | Not offered: it cannot be told apart from what is in the picture here | |
 
 Things to know, from trying it with an SDXL checkpoint and `OpenPoseXL2`:
@@ -200,7 +201,9 @@ Models in ComfyUI:
   All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the scheduler of the form is not used with it.
 - When such a model is picked, the form takes these values; when a checkpoint is picked after it, the usual ones come back.
 - Tried with each family: a sheet, the same seed giving the same picture, finishing to 1536 by 1536, the details of a face and hands, repainting a spot. A sheet picture took about 3 seconds with FLUX.2 klein 4B, 6 with Z-Image Turbo and 12 to 17 with Anima; a LoRA of the Anima family by a `<lora:...>` tag worked.
-- A pose reference with an Anima model follows the outlines of the reference with Anima's control patch (`anima-lllite-any...` in `model_patches`), not a skeleton: given a skeleton, the patch draws the sticks. So the outline of the whole figure comes over, its hair and clothes too; a lower weight leaves the model more room. It held the figure on `anima-base-v1.0` and did next to nothing on a model made from Anima by further training.
+- A pose reference with an Anima model follows the outlines of the reference with Anima's control patch (`anima-lllite-any...` in `model_patches`), not a skeleton: given a skeleton, the patch draws the sticks. So the outline of the whole figure comes over, its hair and clothes too; a lower weight leaves the model more room. It held the figure on `anima-base-v1.0`.
+- A character reference with an Anima model goes through Anima's IP-Adapter (by LuciferTC; its nodes are part of NyxxWorks, see `SOURCES.md`). On `anima-base-v1.0` the one in the reference came over with hair, eyes and clothes at weights from 0.6 to 1.3, alone and together with a pose reference; a picture made without a reference afterwards was the same as before.
+- Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
 - With Z-Image and FLUX.2 there are no reference pictures; with any of the three the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 

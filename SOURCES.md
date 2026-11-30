@@ -87,4 +87,5 @@ Rules for copies:
 
 | Here | Taken from | License | What was changed |
 |---|---|---|---|
+| `nyxxworks/tools/animaip/nodes.py`, `LICENSE` | [ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter) by LuciferTC9527, `nodes.py`, commit `6b77cd0` | Apache-2.0 | nothing: the file is the same byte for byte. Its nodes are not registered in ComfyUI; `nyxxworks/comfy.py`, `_like_anima()`, calls the loader and the apply node itself, names the folder of the picture reader from outside and never asks for a download; `_unlike_anima()` takes the adapter's low-rank weights out of the loaded model again after each picture |
 | `nyxxworks/comfy.py`: `_like()` | [ComfyUI_experiments](https://github.com/comfyanonymous/ComfyUI_experiments) by comfyanonymous, `reference_only.py` (`ReferenceOnlySimple`) | GPL-3.0 | several references instead of one; each followed for the share of the steps its weight is; the picture is the last of the batch and keeps the noise of its own seed; the reference is encoded here, cut to the shape of the request |

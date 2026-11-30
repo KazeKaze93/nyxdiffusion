@@ -1338,6 +1338,17 @@ class ComfyPartsTest(Temp):
         # What another host called its sampler is not known here: this host's own is used.
         self.assertEqual(Works(Named(), self.folder).clean({"sampler": "Euler a"})["sampler"], "euler_ancestral")
 
+    def test_the_blocks_of_a_model_are_counted_by_the_header_of_its_file(self):
+        from nyxxworks import comfy
+
+        names = ["net.blocks.%d.cross_attn.q_proj.weight" % place for place in range(28)]
+        inside = ["net.llm_adapter.blocks.%d.cross_attn.q_proj.weight" % place for place in range(60)]
+        base = dict((name, {"shape": [1]}) for name in names + inside)
+        deeper = dict(base, **{"net.blocks.39.mlp.layer1.weight": {"shape": [1]}})
+        bare = {"blocks.3.adaln_ip.1.weight": {"shape": [1]}}
+        self.assertEqual([comfy.depth_of(one) for one in (base, deeper, bare, {})], [28, 40, 4, 0])
+        self.assertEqual(comfy.ANIMA_DEPTH, 28)
+
     def test_a_model_loaded_in_parts_is_told_by_the_header_of_its_file(self):
         import json
         import struct

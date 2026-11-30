@@ -64,6 +64,12 @@ FAMILIES = {
 }  # type: Dict[str, Dict[str, Any]]
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
+# The parts made for Anima are made for the model as it was published: 28 blocks. A model with
+# more of them (some trained further from it have 40) runs with such a part and ignores it.
+ANIMA_DEPTH = 28
+# The picture reader of Anima's IP-Adapter: a folder of this name with the files of
+# google/siglip2-base-patch16-512, in clip_vision or where the adapter's own node keeps it.
+ANIMA_READER = "siglip2-base-patch16-512"
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 NODE = "NyxxWorksRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
@@ -89,6 +95,18 @@ def _node_mappings():
         return nodes.NODE_CLASS_MAPPINGS
     except Exception:
         return None
+
+
+def depth_of(tensors):
+    # type: (Dict[str, Any]) -> int
+    """How many blocks a diffusion transformer has, by the header of its file; 0 when it names
+    none. The blocks of a part inside it (Anima's llm_adapter) are not counted."""
+    last = -1
+    for name in tensors:
+        found = re.match(r"(?:.*\.)?blocks\.(\d+)\.", name)
+        if found and "llm_adapter" not in name:
+            last = max(last, int(found.group(1)))
+    return last + 1
 
 
 def family_of(path):
@@ -240,6 +258,7 @@ class ComfyHost(Host):
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._patch = None          # type: Any  # (name, control patch) of the one used last
+        self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
         self._part = 0.0            # how far the picture being made has got
         self._lock = threading.Lock()
 
@@ -347,9 +366,41 @@ class ComfyHost(Host):
 
     def _anima_control(self):
         # type: () -> Optional[str]
-        """The control patch to follow a pose with on an Anima model, or None."""
-        return next((name for name in sorted(_files("model_patches"), key=str.lower)
+        """The control patch to follow a pose with on an Anima model, or None: the last by name,
+        which is the newest of the ones published so far."""
+        return next((name for name in sorted(_files("model_patches"), key=str.lower, reverse=True)
                      if all(word in name.lower() for word in ANIMA_CONTROL)), None)
+
+    def _anima_adapter(self):
+        # type: () -> Optional[Tuple[str, str]]
+        """(the IP-Adapter file for Anima models, the folder of its picture reader), or None
+        when either is not on disk. The adapter is told by what is in the file, not by its name."""
+        try:
+            import folder_paths
+            folder_paths.folder_names_and_paths.setdefault(
+                "ipadapter", ([os.path.join(folder_paths.models_dir, "ipadapter")], {".safetensors"}))
+            places = [os.path.join(folder, ANIMA_READER) for folder in folder_paths.get_folder_paths("clip_vision")]
+            places.append(os.path.join(folder_paths.models_dir, "siglip2", ANIMA_READER))
+            reader = next((place for place in places if all(os.path.isfile(os.path.join(place, name))
+                                                            for name in ("config.json", "model.safetensors"))), None)
+            if reader is None:
+                return None
+            for name in sorted(_files("ipadapter"), key=str.lower):
+                tensors = tensors_of(folder_paths.get_full_path("ipadapter", name) or "")
+                if "blocks.0.adaln_ip.1.weight" in tensors and tensors.get("blocks.0.ip_k_proj.weight", {}).get("shape") == [2048, 768]:
+                    return name, reader
+        except Exception:
+            pass
+        return None
+
+    def _anima_depth(self, name):
+        # type: (Any) -> int
+        """How many blocks the Anima model `name` has."""
+        try:
+            import folder_paths
+            return depth_of(tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))
+        except Exception:
+            return 0
 
     def references(self, model=None):
         """What can be followed depends on the model the pictures are made with.
@@ -359,15 +410,24 @@ class ComfyHost(Host):
         reference itself (_like). A style apart from what is in the picture cannot be followed
         here, so it is not offered.
         An Anima model: a pose, by the outlines of the picture with Anima's own control patch
-        (_posed_anima). Nothing else.
+        (_posed_anima), and the one in the picture, with Anima's IP-Adapter (_like_anima). Both
+        parts were made for Anima as it was published; a model with another number of blocks
+        ignores them, so it is offered nothing.
         Any other model loaded in parts: nothing."""
         mappings = _node_mappings()
         if mappings is None:
             return []  # outside ComfyUI
         family = self.family(model if model else self.model())
         if family == "anima":
-            patch = self._anima_control()
-            return [{"kind": "pose", "with": "the outlines of the picture, with %s" % patch}] if patch else []
+            if self._anima_depth(model if model else self.model()) != ANIMA_DEPTH:
+                return []
+            ways = []
+            patch, adapter = self._anima_control(), self._anima_adapter()
+            if patch:
+                ways.append({"kind": "pose", "with": "the outlines of the picture, with %s" % patch})
+            if adapter:
+                ways.append({"kind": "character", "with": "Anima's IP-Adapter, %s" % adapter[0]})
+            return ways
         if family:
             return []
         ways = []
@@ -825,6 +885,47 @@ class ComfyHost(Host):
             self._patch = (name, ModelPatchLoader().load_model_patch(name)[0])
         return AnimaLLLiteApply().apply_patch(model, self._patch[1], guide, float(reference["weight"]), 0.0, 1.0)[0]
 
+    def _like_anima(self, model, looks):
+        """An Anima model made to follow the one in a reference picture, with Anima's IP-Adapter:
+        the picture is read by SigLIP2 and every block of the model may look at what was read.
+        The nodes of ComfyUI-Anima_IP-Adapter, copied unchanged; see SOURCES.md.
+
+        One picture: the adapter takes one. Its weight is the adapter's strength. The adapter
+        writes into the blocks of the loaded model itself, and those are shared by every later
+        picture, so _unlike_anima() has to be called when this picture is done."""
+        import numpy as np
+        import torch
+        from .tools import animaip
+
+        found = self._anima_adapter()
+        if found is None:
+            raise RuntimeError("An Anima model can follow nobody from a picture any more: it needs Anima's IP-Adapter "
+                               "in the ipadapter folder and its picture reader, %s, in clip_vision." % ANIMA_READER)
+        if len(looks) > 1:
+            raise RuntimeError("An Anima model follows the one in a single reference picture: leave one of the %d in the request." % len(looks))
+        from .tools.animaip import nodes as taken
+
+        name, reader = found
+        if self._adapter is None or self._adapter[0] != name:
+            self._adapter = None
+            animaip.SIGLIP2_DIR = reader  # a folder that is there: nothing is fetched
+            self._adapter = (name, taken.AnimaIPAdapterLoader().load(name, False)[0])
+        shown = torch.from_numpy(np.asarray(looks[0]["image"].convert("RGB")).astype(np.float32) / 255.0)[None]
+        return taken.AnimaIPAdapterApply().apply(model, self._adapter[1], shown, float(looks[0]["weight"]))[0]
+
+    @staticmethod
+    def _unlike_anima(model):
+        """Take out of the loaded model what _like_anima() left in its blocks for good: the
+        adapter's own low-rank weights around the layers that read the prompt. Left there, they
+        would change every later picture made without a reference. What else the adapter added
+        does nothing as long as no picture is handed to it."""
+        for block in model.model.diffusion_model.blocks:
+            reading = getattr(block, "cross_attn", None)
+            for name in ("q_proj", "k_proj", "v_proj", "output_proj"):
+                layer = getattr(reading, name, None)
+                if type(layer).__name__ == "_LoRALinear":
+                    setattr(reading, name, layer.base)
+
     def _like(self, model, vae, looks, latent, width, height):
         """(model, latent) made to follow the ones in the reference pictures `looks`.
 
@@ -902,10 +1003,16 @@ class ComfyHost(Host):
                     elif one["kind"] == "pose":
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
                 looks = [one for one in references if one["kind"] == "character"]
-                if looks:
+                if looks and family == "anima":
+                    model = self._like_anima(model, looks)
+                elif looks:
                     model, latent = self._like(model, vae, looks, latent, width, height)
-                samples = self._sample(model, positive, negative, latent, request, params["seed"],
-                                       subseed=params.get("subseed"), strength=float(variation or 0.0))
+                try:
+                    samples = self._sample(model, positive, negative, latent, request, params["seed"],
+                                           subseed=params.get("subseed"), strength=float(variation or 0.0))
+                finally:
+                    if looks and family == "anima":
+                        self._unlike_anima(model)
                 return self._picture(vae, samples[-1:]), self._checkpoint  # the last: references stand before it
 
             made = self._on_queue(work, stopped)
