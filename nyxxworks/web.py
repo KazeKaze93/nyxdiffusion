@@ -451,7 +451,7 @@ class Works(object):
             notes.append("Cards that are not in your packs, written into the texts instead: %s." % ", ".join(loose))
         given.update(prompt=prompt, negative=negative, cards=picks)
         wanted = given.get("model") or ""
-        short = lambda name: os.path.basename(re.sub(r"\s*\[[0-9a-f]+\]$", "", name).replace("\\", "/"))  # noqa: E731
+        short = recipes.model_file
         match = next((name for name in self.host.models() if name == wanted), None) or \
             next((name for name in self.host.models() if wanted and short(name) == short(wanted)), None)
         if wanted and match is None and short(wanted) != short(self.host.model()):

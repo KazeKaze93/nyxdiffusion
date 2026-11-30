@@ -168,6 +168,15 @@ def file_name(recipe):
     return stem + ".nyxx.json"
 
 
+def model_file(name):
+    # type: (Any) -> str
+    """A checkpoint by its file alone: without the folder a host lists it under and without the
+    hash a host of the A1111 family writes after it. The hosts name the same file differently
+    ("sd\\nyx.safetensors [0123abcd]" and "nyx.safetensors"); two files of different names
+    stay two."""
+    return os.path.basename(re.sub(r"\s*\[[0-9a-f]+\]$", "", str(name)).replace("\\", "/"))
+
+
 def statistics(records, title_of):
     # type: (List[Dict[str, Any]], Any) -> Dict[str, Any]
     """What was picked and what never is, counted over the pictures of the sheets.
@@ -175,7 +184,11 @@ def statistics(records, title_of):
     For every card and every value of a setting: how many pictures were made with it, how many
     of those were picked and how many rejected. Only pictures of sheets count: what was
     finished or fixed from a picture is the same choice, not another one. title_of(source,
-    name) gives what a card is called and its category, or None for one no pack has now."""
+    name) gives what a card is called and its category, or None for one no pack has now.
+
+    A checkpoint is counted by its file (model_file), so the same file is one value whichever
+    host made the picture. Samplers and schedules are counted by the name the picture has:
+    NyxxWorks has no table of which names of the two hosts are the same thing."""
     drafts = [record for record in records if record.get("kind", "draft") == "draft"
               and "imported" not in record.get("params", {})]
     cards = {}  # type: Dict[Any, Dict[str, Any]]
@@ -200,6 +213,8 @@ def statistics(records, title_of):
         for key in ("model", "sampler", "scheduler", "steps", "cfg"):
             value = params.get(key)
             if value not in (None, ""):
+                if key == "model":
+                    value = model_file(value)
                 count(settings[key], value, {"value": value}, record)
         size = "%sx%s" % (record.get("width"), record.get("height"))
         count(settings["size"], size, {"value": size}, record)

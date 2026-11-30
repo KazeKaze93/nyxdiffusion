@@ -1358,6 +1358,22 @@ class ComfyPartsTest(Temp):
         self.assertEqual([comfy.depth_of(one) for one in (base, deeper, bare, {})], [28, 40, 4, 0])
         self.assertEqual(comfy.ANIMA_DEPTH, 28)
 
+    def test_a_checkpoint_is_counted_by_its_file_whichever_host_names_it(self):
+        from nyxxworks import recipes
+
+        def made(model, sampler, picked=False):
+            return {"kind": "draft", "picked": picked, "rejected": False, "width": 8, "height": 8,
+                    "params": {"model": model, "sampler": sampler}}
+
+        records = [made("sd\\nyx.safetensors [0123abcd]", "Euler a", picked=True), made("nyx.safetensors", "euler_ancestral"),
+                   made("sd/nyx.safetensors", "Euler a"), made("other.safetensors", "Euler a")]
+        counted = recipes.statistics(records, lambda source, name: None)["settings"]
+        self.assertEqual([(row["value"], row["made"], row["picked"]) for row in counted["model"]],
+                         [("nyx.safetensors", 3, 1), ("other.safetensors", 1, 0)])
+        # The names of samplers are counted as the pictures have them: there is no table of
+        # which names of the two hosts are one sampler.
+        self.assertEqual(sorted((row["value"], row["made"]) for row in counted["sampler"]), [("Euler a", 3), ("euler_ancestral", 1)])
+
     def test_a_model_loaded_in_parts_is_told_by_the_header_of_its_file(self):
         import json
         import struct

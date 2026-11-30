@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
+import { DISABLED } from '@/components/Shell'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, Recipe } from '@/types'
 
@@ -54,11 +56,11 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
     else setName(recipe.name)
   }
   return (
-    <article className="flex flex-col gap-2 rounded-md border bg-card p-3">
+    <article className="flex flex-col gap-2.5 rounded-lg border bg-card p-3.5">
       <div className="flex items-center gap-2">
         <input
           aria-label="Name of the recipe"
-          className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-medium outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="-mx-1 min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-bold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/60"
           value={name}
           maxLength={80}
           onChange={(event) => setName(event.target.value)}
@@ -67,10 +69,10 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
             if (event.key === 'Enter') event.currentTarget.blur()
           }}
         />
-        <span className="shrink-0 text-[11px] text-muted-foreground">{new Date(recipe.created * 1000).toLocaleDateString()}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{new Date(recipe.created * 1000).toLocaleDateString()}</span>
       </div>
-      {recipe.note && <p className="px-1 text-xs text-muted-foreground">{recipe.note}</p>}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-1 text-xs">
+      {recipe.note && <p className="text-xs text-muted-foreground">{recipe.note}</p>}
+      <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 text-xs">
         {lines(recipe).map(([label, text]) => (
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
@@ -81,13 +83,19 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
         ))}
       </dl>
       <div className="flex items-center gap-2">
-        <Button size="sm" onClick={() => void useRecipe(recipe.id)} title="Fills the forms and goes to Pick. Nothing is made until you ask.">
+        {/* Not the page's main button: that one is Save as a recipe, in the form. */}
+        <button
+          type="button"
+          onClick={() => void useRecipe(recipe.id)}
+          title="Fills the forms and goes to Pick. Nothing is made until you ask."
+          className="h-[30px] rounded-md bg-foreground px-3 text-[13px] font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
           Use
-        </Button>
+        </button>
         <a
           href={api.recipeFileUrl(recipe.id)}
           download
-          className="inline-flex h-8 items-center rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="inline-flex h-[30px] items-center rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
           title="The recipe as a file to hand to someone else"
         >
           Download
@@ -103,9 +111,13 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
             </Button>
           </>
         ) : (
-          <Button variant="ghost" size="sm" onClick={() => setSure(true)}>
+          <button
+            type="button"
+            onClick={() => setSure(true)}
+            className="h-[30px] rounded-md px-2 text-xs text-destructive outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
             Delete
-          </Button>
+          </button>
         )}
       </div>
     </article>
@@ -162,7 +174,7 @@ export function RecipesView() {
             With the axes of Compare
           </label>
         )}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-secondary p-2 text-xs">
+        <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 rounded-[6px] border bg-background p-2.5 text-xs">
           {now.length === 0 && <dd className="col-span-2 text-muted-foreground">Nothing to save yet: the request is empty.</dd>}
           {now.map(([label, text]) => (
             <div key={label} className="contents">
@@ -173,10 +185,10 @@ export function RecipesView() {
             </div>
           ))}
         </dl>
-        <Button disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
+        <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
           Save as a recipe
         </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-xs leading-snug text-muted-foreground">
           A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is
           saved as it is on Pick; -1 means a new one each time.
         </p>
@@ -192,26 +204,32 @@ export function RecipesView() {
             event.target.value = ''
           }}
         />
-        <Button variant="outline" onClick={() => file.current?.click()}>
+        <Button variant="outline" className="h-9 shrink-0" onClick={() => file.current?.click()}>
           Open a recipe file
         </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <p className="text-xs leading-snug text-muted-foreground">
           Or drop a <code>.nyxx.json</code> file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by
           itself.
         </p>
       </aside>
-      <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+      <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {recipes.length === 0 ? (
           <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
             No recipes yet. Set up a request you like, save it on the left, and it is here to use again or to hand to someone else. A picture
             opened large can also be saved as a recipe of how it was made.
           </p>
         ) : (
-          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
-            {recipes.map((recipe) => (
-              <RecipeCard key={`${recipe.id}:${recipe.name}`} recipe={recipe} />
-            ))}
-          </div>
+          <>
+            <p className="mb-2 text-xs tabular-nums text-muted-foreground">
+              {recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}
+            </p>
+            {/* A card is as tall as its own content: the cards of a row stand at their tops. */}
+            <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
+              {recipes.map((recipe) => (
+                <RecipeCard key={`${recipe.id}:${recipe.name}`} recipe={recipe} />
+              ))}
+            </div>
+          </>
         )}
       </main>
     </div>
