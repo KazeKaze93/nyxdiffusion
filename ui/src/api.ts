@@ -9,6 +9,8 @@ import type {
   Pack,
   Picture,
   Recipe,
+  ReferenceCard,
+  RefWay,
   Sheet,
   SheetRequest,
   Stats,
@@ -66,6 +68,16 @@ export const api = {
     post<{ job: Job }>('/fix/repaint', body),
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
+  /** The reference cards, and the ways this host can follow one. */
+  references: () => get<{ cards: ReferenceCard[]; ways: RefWay[] }>('/references'),
+  addReference: (file: Blob, name: string) =>
+    fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+      unwrap<{ card: ReferenceCard; cards: ReferenceCard[] }>(response),
+    ),
+  /** A picture of the library kept as a reference card. */
+  referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
+  deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
+  referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
   recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm } | null }) =>

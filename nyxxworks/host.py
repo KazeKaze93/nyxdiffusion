@@ -48,9 +48,21 @@ class Host(object):
         own styles folder."""
         return []
 
+    def references(self):
+        # type: () -> List[Dict[str, str]]
+        """The ways this host can follow a reference picture, as [{"kind", "with"}]: kind is
+        "pose", "character" or "style" (references.KINDS), "with" says in a few words what does
+        it here. A kind that is not listed cannot be asked for."""
+        return []
+
     def generate(self, request, count, on_image, stopped):
         # type: (Dict[str, Any], int, Callable[[Image.Image, Dict[str, Any], str], None], Callable[[], bool]) -> None
-        """Make `count` pictures for a request, one after another. Each one is handed to
+        """Make `count` pictures for a request, one after another.
+
+        request["_references"], when there, is [{"kind", "weight", "image"}]: pictures to
+        follow, each in one of the ways of references(). Keys that start with _ are for the
+        host only and are not part of how a picture is described.
+ Each one is handed to
         on_image(image, params, infotext) as soon as it is made: params is the request as that
         picture was made, infotext the host's own description of it or "". Ends early when
         stopped() says so.
@@ -129,6 +141,9 @@ class FakeHost(Host):
     def upscalers(self):
         return ["Lanczos", "Nearest"]
 
+    def references(self):
+        return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
+
     def generate(self, request, count, on_image, stopped):
         self.interrupted = False
         strength = request.get("variation")
@@ -145,6 +160,14 @@ class FakeHost(Host):
                 params["subseed"] = int(request["subseed"]) + index
                 image = self.draw(int(request["seed"]), int(request["width"]), int(request["height"]),
                                   params["subseed"], float(strength))
+            # Each reference shows as a small copy of itself along the bottom, with its kind.
+            for place, reference in enumerate(request.get("_references") or []):
+                small = reference["image"].copy()
+                small.thumbnail((image.width // 4, image.height // 4))
+                left = 8 + place * (image.width // 4 + 8)
+                image.paste(small, (left, image.height - small.height - 8))
+                ImageDraw.Draw(image).text((left + 4, image.height - small.height - 4),
+                                           "%s %.2f" % (reference["kind"], reference["weight"]), fill=(255, 255, 255))
             on_image(image, params, "")
 
     def finish(self, image, params, how):

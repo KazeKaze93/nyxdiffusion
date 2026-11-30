@@ -88,9 +88,104 @@ try:
                 pass
             return found
 
-        def _pass(self, p, request, job):
+        # How a reference picture is followed with what Forge and reForge have built in. A pose
+        # needs a ControlNet model for poses. The other two need none: they are the host's
+        # "reference_only" preprocessor, which reads the picture through the checkpoint itself,
+        # at two settings of its "style fidelity" (threshold_a). Tried on reForge with an SDXL
+        # checkpoint: at 0.5 the one in the picture comes over and the prompt keeps the scene;
+        # at 1.0 the palette and the linework come over too, and more of the picture with them.
+        # "reference_adain" is not used: there it changed nothing at all.
+        POSE_MODULES = ("dw_openpose_full", "openpose_full", "openpose")
+        LOOK_MODULE = "reference_only"
+        LOOK_FIDELITY = {"character": 0.5, "style": 1.0}
+
+        @staticmethod
+        def _controlnet_script():
+            """The ControlNet script of the txt2img tab: built into Forge and reForge, an
+            extension in A1111. None when it is not there."""
+            try:
+                for script in scripts.scripts_txt2img.alwayson_scripts:
+                    if script.title() == "ControlNet":
+                        return script
+            except Exception:
+                pass
+            return None
+
+        def _pose_model(self):
+            """(preprocessor, model) to follow a pose with, or None. A model made for poses
+            alone is taken before one that does many things."""
+            try:
+                from lib_controlnet import global_state
+                global_state.update_controlnet_filenames()
+                modules = global_state.get_all_preprocessor_names()
+                models = [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
+            except Exception:
+                return None
+            module = next((name for name in self.POSE_MODULES if name in modules), None)
+            model = next((name for name in models if "openpose" in name.lower()), None)
+            return (module, model) if module and model else None
+
+        def references(self):
+            if self._controlnet_script() is None:
+                return []
+            ways = []
+            pose = self._pose_model()
+            if pose is not None:
+                ways.append({"kind": "pose", "with": "%s with %s" % pose})
+            try:
+                from lib_controlnet import global_state
+                modules = global_state.get_all_preprocessor_names()
+            except Exception:
+                modules = []
+            if self.LOOK_MODULE in modules:
+                for kind in ("character", "style"):
+                    ways.append({"kind": kind, "with": "%s, style fidelity %g" % (self.LOOK_MODULE, self.LOOK_FIDELITY[kind])})
+            return ways
+
+        def _reference_runner(self, references):
+            """A script runner with the host's ControlNet alone, one unit for each reference.
+            Returns (runner, script_args, done): `done` gets an entry when ControlNet has handed
+            the references to the sampler."""
+            import copy
+
+            from lib_controlnet.external_code import ControlNetUnit
+
+            found = self._controlnet_script()
+            if found is None:
+                raise RuntimeError("The host's ControlNet is not loaded: take the reference cards out of the request.")
+            units = []
+            for reference in references:
+                picture = np.ascontiguousarray(np.asarray(reference["image"].convert("RGB")))
+                if reference["kind"] == "pose":
+                    pose = self._pose_model()
+                    if pose is None:
+                        raise RuntimeError("The host has no ControlNet model for poses any more.")
+                    module, model = pose
+                    fidelity = -1  # not a setting of a pose
+                else:
+                    module, model = self.LOOK_MODULE, "None"
+                    fidelity = self.LOOK_FIDELITY[reference["kind"]]
+                units.append(ControlNetUnit(enabled=True, module=module, model=model, weight=float(reference["weight"]),
+                                            image={"image": picture, "mask": np.zeros_like(picture)}, threshold_a=fidelity,
+                                            guidance_start=0.0, guidance_end=1.0, pixel_perfect=True))
+            net = copy.copy(found)  # its args_from and args_to belong to the page
+            net.args_from, net.args_to = 0, len(units)
+            done = []
+
+            def before_sampling(p, *given, **kwargs):
+                type(found).process_before_every_sampling(net, p, *given, **kwargs)
+                done.append(True)
+
+            net.process_before_every_sampling = before_sampling
+            runner = scripts.ScriptRunner()
+            runner.alwayson_scripts = [net]
+            runner.scripts = [net]
+            return runner, units, done
+
+        def _pass(self, p, request, job, runner=None, args=None):
             """Run one model pass and say (processed, interrupted). It waits its turn in the
-            host's queue like a generation of the host's own page would; the caller holds no lock."""
+            host's queue like a generation of the host's own page would; the caller holds no lock.
+            runner, args: the host scripts that take part and what they are given; none by default."""
             from modules.call_queue import queue_lock
 
             with queue_lock:
@@ -104,8 +199,9 @@ try:
                 # The scripts of the host page (ADetailer, style pickers, letterers) take no
                 # part: NyxxWorks does those things at its own stations. reForge reads
                 # p.scripts, so it gets a runner with nothing in it rather than None.
-                p.scripts = scripts.ScriptRunner()
-                p.script_args = []
+                # A request with reference cards brings a runner with the host's ControlNet alone.
+                p.scripts = runner if runner is not None else scripts.ScriptRunner()
+                p.script_args = list(args or [])
                 shared.state.begin(job=job)
                 try:
                     processed = processing.process_images(p)
@@ -144,9 +240,14 @@ try:
                     do_not_save_samples=True,
                     do_not_save_grid=True,
                 )
-                processed, interrupted = self._pass(p, request, "nyxxworks")
+                references = request.get("_references") or []
+                runner, units, followed = self._reference_runner(references) if references else (None, None, None)
+                processed, interrupted = self._pass(p, request, "nyxxworks", runner, units)
                 if interrupted or stopped():
                     return  # a picture given up half-way is not a picture
+                # A picture meant to follow a reference must not pass for one that did.
+                if references and not followed:
+                    raise RuntimeError("ControlNet did not take part in the pass; see the host's console.")
                 if not processed.images:
                     raise RuntimeError("The model pass gave no image.")
                 infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""

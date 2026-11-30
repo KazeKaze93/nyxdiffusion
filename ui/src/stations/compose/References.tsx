@@ -1,0 +1,179 @@
+import { useRef, useState } from 'react'
+
+import { api } from '@/api'
+import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
+import type { RefKind } from '@/types'
+
+const WORDS: Record<RefKind, { label: string; hint: string }> = {
+  pose: { label: 'Pose', hint: 'The pose of the body is followed. Who it is and where comes from your words and cards.' },
+  character: {
+    label: 'Character',
+    hint: 'Who is in the picture comes over: the hair, the face, how they are drawn. Your words and cards set the scene.',
+  },
+  style: {
+    label: 'Style',
+    hint: 'The palette and the linework come over, and much of the picture with them. The strongest of the three: lower the weight to keep more of your own request.',
+  },
+}
+
+/** The reference cards as tiles: click puts one into the request, or takes it out. */
+export function ReferenceGrid() {
+  const cards = useStore((state) => state.refCards)
+  const ways = useStore((state) => state.refWays)
+  const chosen = useStore((state) => state.request?.refs ?? [])
+  const { addReference, toggleRef, deleteReference } = useStore.getState()
+  const file = useRef<HTMLInputElement>(null)
+  const [sure, setSure] = useState<string | null>(null)
+  const full = chosen.length >= 3
+  return (
+    <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
+      {ways.length === 0 && (
+        <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
+          This host cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.
+        </p>
+      )}
+      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+        <input
+          ref={file}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            for (const picked of Array.from(event.target.files ?? [])) void addReference(picked)
+            event.target.value = ''
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => file.current?.click()}
+          className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <span className="text-xl leading-none">+</span>
+          Add a picture
+        </button>
+        {cards.map((card) => {
+          const on = chosen.some((pick) => pick.id === card.id)
+          return (
+            <div key={card.id} className="group relative">
+              <button
+                type="button"
+                aria-pressed={on}
+                aria-label={`${card.name || 'Reference picture'}: ${on ? 'in the request, press to take out' : 'press to put into the request'}`}
+                disabled={!on && (full || ways.length === 0)}
+                title={!on && full ? 'A request follows three reference pictures at most' : card.name}
+                onClick={() => toggleRef(card.id)}
+                className={cn(
+                  'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
+                  on ? 'border-chosen ring-1 ring-chosen' : 'hover:border-input',
+                )}
+              >
+                <img src={api.referenceUrl(card.id, 'thumb')} alt="" loading="lazy" className="aspect-[3/4] w-full object-cover" />
+                <span className="block truncate px-2 py-1 text-left text-xs">{card.name || 'Picture'}</span>
+              </button>
+              {on && (
+                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-[11px] font-medium text-black">
+                  Chosen
+                </span>
+              )}
+              {sure === card.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSure(null)
+                    void deleteReference(card.id)
+                  }}
+                  onBlur={() => setSure(null)}
+                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-[11px] text-white"
+                >
+                  Delete for good
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Delete ${card.name || 'the reference picture'}`}
+                  title="Delete this reference card"
+                  onClick={() => setSure(card.id)}
+                  className="absolute right-1.5 top-1.5 hidden size-6 items-center justify-center rounded bg-background/90 text-xs leading-none ring-1 ring-border hover:bg-accent group-focus-within:flex group-hover:flex"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p className="mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground">
+        A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your
+        disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.
+      </p>
+    </div>
+  )
+}
+
+/** The reference cards of the request, each with what of it is followed and how strongly. */
+export function ChosenReferences() {
+  const chosen = useStore((state) => state.request?.refs ?? [])
+  const cards = useStore((state) => state.refCards)
+  const ways = useStore((state) => state.refWays)
+  const { toggleRef, setRef } = useStore.getState()
+  if (!chosen.length) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-xs text-muted-foreground">
+        Reference pictures <span className="tabular-nums text-foreground">{chosen.length}</span>
+      </span>
+      {chosen.map((pick) => {
+        const card = cards.find((entry) => entry.id === pick.id)
+        const way = ways.find((entry) => entry.kind === pick.kind)
+        return (
+          <div key={pick.id} className="flex gap-2 rounded-md border p-1.5">
+            <img src={api.referenceUrl(pick.id, 'thumb')} alt="" className="h-20 w-[60px] shrink-0 rounded object-cover" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex items-center gap-1">
+                <select
+                  aria-label={`What of ${card?.name || 'the picture'} is followed`}
+                  className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  value={pick.kind}
+                  onChange={(event) => setRef(pick.id, { kind: event.target.value as RefKind })}
+                >
+                  {ways.map((entry) => (
+                    <option key={entry.kind} value={entry.kind}>
+                      {WORDS[entry.kind].label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  aria-label={`Take out ${card?.name || 'the reference picture'}`}
+                  title="Take out of the request"
+                  onClick={() => toggleRef(pick.id)}
+                  className="size-7 shrink-0 rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  ×
+                </button>
+              </div>
+              <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                Weight
+                <input
+                  type="range"
+                  className="h-4 min-w-0 flex-1 accent-[hsl(var(--primary))]"
+                  min={0.1}
+                  max={2}
+                  step={0.05}
+                  value={pick.weight}
+                  onChange={(event) => setRef(pick.id, { weight: Number(event.target.value) })}
+                />
+                <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
+              </label>
+              <p className="text-[11px] leading-snug text-muted-foreground" title={way ? `Here: ${way.with}` : undefined}>
+                {WORDS[pick.kind].hint}
+              </p>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

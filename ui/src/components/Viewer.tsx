@@ -126,6 +126,14 @@ export function Viewer() {
               >
                 Save as a recipe
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void useStore.getState().referenceFrom(id)}
+                title="Keep this picture as a reference card: for its pose, for who is in it, or for its style"
+              >
+                Use as a reference
+              </Button>
             </>
           )}
           <Button variant="outline" size="sm" onClick={() => view({ ...viewing, beside: viewing.beside === null ? id : null })}>

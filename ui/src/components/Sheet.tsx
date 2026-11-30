@@ -163,10 +163,17 @@ export function RequestPanel() {
           />
         )}
       </Labeled>
-      {request.cards.length > 0 && (
+      {request.cards.length + request.refs.length > 0 && (
         <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
           <span className="min-w-0 flex-1">
-            Plus {request.cards.length} {request.cards.length === 1 ? 'card' : 'cards'} from Compose
+            Plus{' '}
+            {[
+              request.cards.length ? `${request.cards.length} ${request.cards.length === 1 ? 'card' : 'cards'}` : '',
+              request.refs.length ? `${request.refs.length} reference ${request.refs.length === 1 ? 'picture' : 'pictures'}` : '',
+            ]
+              .filter(Boolean)
+              .join(' and ')}{' '}
+            from Compose
           </span>
           <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
             Show
@@ -174,7 +181,7 @@ export function RequestPanel() {
           <button
             type="button"
             className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => setRequest({ cards: [] })}
+            onClick={() => setRequest({ cards: [], refs: [] })}
           >
             Take out
           </button>

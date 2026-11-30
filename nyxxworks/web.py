@@ -20,6 +20,7 @@ from . import axes, recipes
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
+from .references import MAX_BYTES as MAX_REFERENCE, References
 from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,6 +66,7 @@ class Works(object):
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
         self.library = Library(self.folder)
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
+        self.references = References(os.path.join(self.folder, "references"))
         self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
@@ -98,6 +100,8 @@ class Works(object):
             request["model"] = given["model"]
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
+        # The reference cards to follow, each in a way this host can.
+        request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references()])
         return request
 
     def clean_finish(self, given):
@@ -159,6 +163,8 @@ class Works(object):
         request = job.request
 
         def on_image(image, params, infotext):
+            # What starts with _ was for the host only (the reference pictures themselves).
+            params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
             record = self.library.add(image, params, request["sheet"], infotext, parent=request.get("parent"))
             job.pictures.append(record["id"])
             job.done += 1
@@ -168,9 +174,20 @@ class Works(object):
             for cell in request["cells"]:
                 if job.stop:
                     return
-                self.host.generate(cell, 1, on_image, lambda: job.stop)
+                self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
             return
-        self.host.generate(request, job.total, on_image, lambda: job.stop)
+        self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
+
+    def _with_references(self, request):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """The request with the pictures of its reference cards opened for the host, in
+        "_references". A card deleted since the request was made is simply not followed."""
+        opened = []
+        for pick in request.get("refs") or []:
+            image = self.references.open(pick["id"])
+            if image is not None:
+                opened.append({"kind": pick["kind"], "weight": pick["weight"], "image": image})
+        return dict(request, _references=opened) if opened else request
 
     def _run_finish(self, job):
         # type: (Job) -> None
@@ -275,6 +292,48 @@ class Works(object):
             return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
                      "sheet": request["sheet"]}
+
+    # ------------------------------------------------------------ reference cards
+
+    def answer_references(self, _body=None):
+        """The reference cards, and the ways this host can follow one."""
+        return 200, {"cards": self.references.list(), "ways": self.host.references()}
+
+    def answer_reference_add(self, data, name=""):
+        """Keep a picture from outside as a reference card: the bytes of the file."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_REFERENCE:
+            return 400, {"error": "That file is too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        card = self.references.add(image, os.path.splitext(os.path.basename(str(name or "")))[0])
+        return 200, {"card": card, "cards": self.references.list()}
+
+    def answer_reference_from(self, body):
+        """Keep a picture of the library as a reference card: body["id"]."""
+        record = self.library.get(str((body or {}).get("id") or ""))
+        image = self.library.open(record["id"]) if record is not None else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        seed = record["params"].get("subseed", record["params"].get("seed", ""))
+        card = self.references.add(image, "Seed %s" % seed if seed != "" else "")
+        return 200, {"card": card, "cards": self.references.list()}
+
+    def answer_reference_delete(self, body):
+        if not self.references.delete(str((body or {}).get("id") or "")):
+            return 404, {"error": "There is no such reference card."}
+        return 200, {"cards": self.references.list()}
+
+    def reference_file(self, card_id, size):
+        # type: (str, str) -> Optional[Tuple[str, str]]
+        path = self.references.path(card_id, thumb=(size == "thumb"))
+        if path is None or not os.path.isfile(path):
+            return None
+        return path, "image/jpeg" if size == "thumb" else "image/png"
 
     # ------------------------------------------------------------ recipes and statistics
 
@@ -674,8 +733,26 @@ def register(app, host):
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
-                           ("/recipes/delete", works.answer_recipe_delete)):
+                           ("/recipes/delete", works.answer_recipe_delete),
+                           ("/references/from", works.answer_reference_from),
+                           ("/references/delete", works.answer_reference_delete)):
         add_post(path, function)
+
+    @app.get(PREFIX + "/references")
+    async def reference_list():
+        return reply(await run_in_threadpool(works.answer_references))
+
+    @app.post(PREFIX + "/references/add")
+    async def reference_add(request: Request, name: str = ""):
+        data = await request.body()
+        return reply(await run_in_threadpool(works.answer_reference_add, data, name))
+
+    @app.get(PREFIX + "/reference/{card_id}/{size}")
+    async def reference_image(card_id: str, size: str):
+        found = works.reference_file(card_id, size) if size in ("thumb", "full") else None
+        if found is None:
+            return reply((404, {"error": "unknown reference"}))
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "max-age=31536000, immutable"})
 
     @app.get(PREFIX + "/recipes")
     async def recipe_list():

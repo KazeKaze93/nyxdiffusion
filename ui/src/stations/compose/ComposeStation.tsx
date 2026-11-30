@@ -7,9 +7,14 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardRef, Composed, Pack } from '@/types'
 
+import { ChosenReferences, ReferenceGrid } from './References'
+
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+
+/** In place of a pack's file name: the reference pictures are shown instead of cards. */
+const REFERENCES = '\u0000references'
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 /** A pack is called by its file, without what every pack's file has. */
@@ -19,12 +24,14 @@ const packName = (source: string) => source.replace(/\.csv$/i, '').replace(/^sty
 function PackList({
   packs,
   total,
+  references,
   source,
   category,
   choose,
 }: {
   packs: Pack[]
   total: number
+  references: number
   source: string
   category: string
   choose: (source: string, category: string) => void
@@ -45,6 +52,8 @@ function PackList({
   )
   return (
     <nav aria-label="Packs of cards" className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
+      {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
+      <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
       {packs.map((pack) => (
         <div key={pack.source} className="flex flex-col gap-0.5">
@@ -100,8 +109,10 @@ export function ComposeStation() {
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
   const asked = useRef(0)
+  const refCount = useStore((state) => state.refCards.length)
 
   useEffect(() => {
+    void useStore.getState().loadReferences()
     api
       .cards()
       .then((answer) => {
@@ -114,6 +125,7 @@ export function ComposeStation() {
   // The cards shown follow the pack, the category and the search, a moment after the last change.
   useEffect(() => {
     const mine = ++asked.current
+    if (source === REFERENCES) return
     const timer = window.setTimeout(() => {
       api
         .findCards(source, category, query, 0)
@@ -154,10 +166,11 @@ export function ComposeStation() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      {packs && packs.length > 0 && (
+      {packs && (
         <PackList
           packs={packs}
           total={total}
+          references={refCount}
           source={source}
           category={category}
           choose={(nextSource, nextCategory) => {
@@ -172,7 +185,9 @@ export function ComposeStation() {
             {failed}
           </p>
         )}
-        {packs && packs.length === 0 ? (
+        {source === REFERENCES ? (
+          <ReferenceGrid />
+        ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
             <p className="text-foreground">No packs of cards found.</p>
             <p className="mt-2">
@@ -259,6 +274,7 @@ export function ComposeStation() {
             </ul>
           )}
         </div>
+        <ChosenReferences />
         <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
           {(id) => (
             <textarea

@@ -39,6 +39,23 @@ The request put together from cards. A card is one style of a pack; a pack is a 
 
 Not here yet: previews on the cards, editing packs, Style Grid's `{sg:...}` wildcards, favorites.
 
+### Reference pictures
+
+A reference card is a picture the model is asked to follow. `Reference pictures` at the top of the list on Compose: add pictures from your disk, or open any picture of a sheet large and press `Use as a reference`. A request follows three at most, each with a weight.
+
+| Followed for | What comes over | How, on Forge and reForge |
+|---|---|---|
+| Pose | The pose of the body. Who it is and where comes from the words and cards | The host's ControlNet: `dw_openpose_full` with a ControlNet model that has `openpose` in its name. Needs such a model |
+| Character | Who is in the picture: the hair, the face, how they are drawn. The words set the scene | `reference_only`, style fidelity 0.5. Needs no model |
+| Style | The palette and the linework, and much of the picture with them | `reference_only`, style fidelity 1. Needs no model |
+
+What the host cannot do is not offered. Things to know, from trying it on reForge with an SDXL checkpoint:
+
+- Character and style are two strengths of the same thing. Style is not separate from content: it brings the one in the picture along. Telling the two apart needs an IP-Adapter model, which is not wired up.
+- A pose together with a character reference: in the one try made, the character came over and the pose did not.
+- The host's `reference_adain` is not used: there it changed nothing at all.
+- Reference pictures are not part of a recipe: a recipe holds no pictures.
+
 ## What works: the Fix station
 
 A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has three tools, switched at the right of the station bar:
@@ -115,7 +132,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page.
 
-Pictures, their index, the last settings and the recipes are kept in `data/` inside the extension folder.
+Pictures, their index, the last settings, the recipes and the reference cards are kept in `data/` inside the extension folder.
 
 ## Building the page
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Recipe, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Recipe, ReferenceCard, RefPick, RefWay, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -15,6 +15,17 @@ interface State {
   viewing: Viewing | null
   /** The station on the page. */
   station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats'
+  /** The reference cards, and the ways this host can follow one. */
+  refCards: ReferenceCard[]
+  refWays: RefWay[]
+  loadReferences: () => Promise<void>
+  addReference: (file: File) => Promise<void>
+  /** Keep a picture of the library as a reference card. */
+  referenceFrom: (id: string) => Promise<void>
+  deleteReference: (id: string) => Promise<void>
+  /** Put a reference card into the request, or take it out. */
+  toggleRef: (id: string) => void
+  setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight'>>) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
@@ -161,6 +172,59 @@ export const useStore = create<State>((set, get) => {
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
       if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
+    },
+
+    refCards: [],
+    refWays: [],
+
+    loadReferences: async () => {
+      try {
+        const { cards, ways } = await api.references()
+        set({ refCards: cards, refWays: ways })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    addReference: async (file) => {
+      try {
+        set({ refCards: (await api.addReference(file, file.name)).cards, error: '' })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    referenceFrom: async (id) => {
+      try {
+        const { card, cards } = await api.referenceFrom(id)
+        set({ refCards: cards, error: '', notice: `Kept as the reference card “${card.name || 'picture'}”. It is on Compose, under Reference pictures.` })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    deleteReference: async (id) => {
+      try {
+        const { cards } = await api.deleteReference(id)
+        const request = get().request
+        set({ refCards: cards, request: request ? { ...request, refs: request.refs.filter((pick) => pick.id !== id) } : request })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    toggleRef: (id) => {
+      const { request, refWays } = get()
+      if (!request) return
+      if (request.refs.some((pick) => pick.id === id)) return set({ request: { ...request, refs: request.refs.filter((pick) => pick.id !== id) } })
+      // Three at most, and only in a way the host can follow.
+      if (request.refs.length >= 3 || !refWays.length) return
+      set({ request: { ...request, refs: [...request.refs, { id, kind: refWays[0].kind, weight: 1 }] } })
+    },
+
+    setRef: (id, changes) => {
+      const request = get().request
+      if (request) set({ request: { ...request, refs: request.refs.map((pick) => (pick.id === id ? { ...pick, ...changes } : pick)) } })
     },
 
     recipes: [],

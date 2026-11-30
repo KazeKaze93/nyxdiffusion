@@ -15,6 +15,32 @@ export interface SheetRequest {
   model: string
   /** The cards the request is put together from, beside the text; in their order. */
   cards: CardRef[]
+  /** The reference cards the pictures follow: three at most, each card once. */
+  refs: RefPick[]
+}
+
+export type RefKind = 'pose' | 'character' | 'style'
+
+/** A reference card in a request: which picture, what of it is followed, and how strongly. */
+export interface RefPick {
+  id: string
+  kind: RefKind
+  weight: number
+}
+
+/** A picture kept to be followed. */
+export interface ReferenceCard {
+  id: string
+  name: string
+  width: number
+  height: number
+  created: number
+}
+
+/** A way this host can follow a reference, and what does it there. */
+export interface RefWay {
+  kind: RefKind
+  with: string
 }
 
 /** A card is known by its pack and its name together: the same name can be in several packs. */

@@ -864,3 +864,74 @@ class RecipesTest(Temp):
         samplers = dict((row["value"], (row["made"], row["picked"])) for row in stats["settings"]["sampler"])
         self.assertEqual(samplers, {"Euler": (3, 1), "Euler a": (2, 1)})
         self.assertEqual(stats["settings"]["size"][0]["value"], "256x320")
+
+
+class ReferencesTest(Temp):
+    sheet = SecondStepTest.sheet
+
+    def card(self, works, color=(200, 30, 30), name="pose.png"):
+        buffer = io.BytesIO()
+        Image.new("RGB", (300, 400), color).save(buffer, "PNG")
+        status, answer = works.answer_reference_add(buffer.getvalue(), name)
+        self.assertEqual(status, 200)
+        return answer["card"]
+
+    def test_a_reference_card_is_kept_listed_and_deleted(self):
+        works = Works(FakeHost(), self.folder)
+        card = self.card(works, name="C:\\somewhere\\a pose.png")
+        self.assertEqual((card["name"], card["width"], card["height"]), ("a pose", 300, 400))
+        listed = works.answer_references()[1]
+        self.assertEqual([entry["id"] for entry in listed["cards"]], [card["id"]])
+        self.assertEqual([way["kind"] for way in listed["ways"]], ["pose", "character", "style"])
+        self.assertEqual(works.reference_file(card["id"], "thumb")[1], "image/jpeg")
+        self.assertIsNone(works.reference_file("../index", "full"))
+        # It is there after a restart.
+        again = Works(FakeHost(), self.folder)
+        self.assertEqual([entry["id"] for entry in again.answer_references()[1]["cards"]], [card["id"]])
+        self.assertEqual(again.answer_reference_delete({"id": card["id"]})[1]["cards"], [])
+        self.assertEqual(again.answer_reference_delete({"id": card["id"]})[0], 404)
+        self.assertEqual(works.answer_reference_add(b"not a picture", "x.png")[0], 400)
+
+    def test_a_request_names_its_references_and_the_host_gets_the_pictures(self):
+        works = Works(FakeHost(), self.folder)
+        card = self.card(works)
+        refs = [{"id": card["id"], "kind": "pose", "weight": 5}, {"id": card["id"], "kind": "style"}, {"id": "nope", "kind": "pose"},
+                {"id": card["id"], "kind": "flavour"}]
+        cleaned = works.clean({"refs": refs})["refs"]
+        self.assertEqual(cleaned, [{"id": card["id"], "kind": "pose", "weight": 2.0}])  # each card once, the weight in its limits
+        plain = self.sheet(works, count=1, seed=3)[0]
+        made = self.sheet(works, count=1, seed=3, refs=refs)[0]
+        # The picture names the card; the picture of the card itself is not written into the index.
+        self.assertEqual(made["params"]["refs"], cleaned)
+        self.assertFalse([key for key in made["params"] if key.startswith("_")])
+        json.dumps(works.library.records())
+        # The fake host shows what it was given in a corner: red where the plain one has none.
+        corner = lambda picture: works.library.open(picture["id"]).getpixel((40, 300))  # noqa: E731
+        self.assertEqual(corner(made), (200, 30, 30))
+        self.assertNotEqual(corner(plain), (200, 30, 30))
+        self.assertEqual(works.settings()["refs"], cleaned)
+        # More like it follows the same card; a card deleted since is simply not followed.
+        works.answer_sheet({"like": {"id": made["id"], "strength": 0.3, "count": 1}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        like = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        self.assertEqual((like["params"]["refs"], corner(like)), (cleaned, (200, 30, 30)))
+        works.answer_reference_delete({"id": card["id"]})
+        self.assertEqual(works.clean({"refs": refs})["refs"], [])
+
+    def test_a_host_that_cannot_follow_a_kind_is_not_asked_to(self):
+        class PoseOnly(FakeHost):
+            def references(self):
+                return [{"kind": "pose", "with": "x"}]
+
+        works = Works(PoseOnly(), self.folder)
+        card = self.card(works)
+        self.assertEqual(works.clean({"refs": [{"id": card["id"], "kind": "style"}]})["refs"], [])
+        self.assertEqual(len(works.clean({"refs": [{"id": card["id"], "kind": "pose"}]})["refs"]), 1)
+        self.assertEqual(Works(Host(), os.path.join(self.folder, "bare")).answer_references()[1]["ways"], [])
+
+    def test_a_picture_of_the_library_becomes_a_reference_card(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.sheet(works, count=1)[0]
+        status, answer = works.answer_reference_from({"id": picture["id"]})
+        self.assertEqual((status, answer["card"]["name"], answer["card"]["width"]), (200, "Seed 40", 256))
+        self.assertEqual(works.answer_reference_from({"id": "nope"})[0], 404)
