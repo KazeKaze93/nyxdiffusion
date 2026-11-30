@@ -42,6 +42,12 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def defaults(self):
+        # type: () -> Dict[str, Any]
+        """Values of a request this host starts with in place of the usual ones: a host that
+        calls its samplers by other names says here which of them to begin with."""
+        return {}
+
     def style_files(self):
         # type: () -> List[str]
         """The styles CSV files the host knows of: packs of cards, beside those in NyxxWorks'

@@ -1041,3 +1041,80 @@ class RouteTableTest(Temp):
         self.assertIsNone(by_path[("GET", "/image/{id}/{size}")]({"id": "nope", "size": "../x"}))
         self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
         self.assertEqual(by_path[("POST", "/import")](b"", {})[0], 400)
+
+
+class ComfyPartsTest(Temp):
+    """The parts of the ComfyUI host that need no ComfyUI."""
+
+    def test_lora_tags_are_taken_out_of_a_prompt(self):
+        from nyxxworks.comfy import split_loras
+
+        text, tags = split_loras("1girl, <lora:Style One:0.8>, park, <lora:detail>, <LORA:style one:0.2>, trees <lora:x:abc:1>")
+        self.assertEqual(text, "1girl, park, trees")
+        self.assertEqual(tags, [("Style One", 0.8), ("detail", 1.0), ("x", 1.0)])
+        self.assertEqual(split_loras("<lora:only:1>"), ("", [("only", 1.0)]))
+        self.assertEqual(split_loras("a cat, (window:1.2)\nsecond line"), ("a cat, (window:1.2)\nsecond line", []))
+        self.assertEqual(split_loras(None), ("", []))
+
+    def test_a_lora_is_called_by_its_file_without_folder_and_ending(self):
+        from nyxxworks.comfy import finish_size, lora_name
+
+        self.assertEqual(lora_name("styles\\nyx\\Flat Color v2.safetensors"), "Flat Color v2")
+        self.assertEqual(lora_name("a/b/c.d.pt"), "c.d")
+        self.assertEqual(finish_size(896, 1152, 1.5), (1344, 1728))
+        self.assertEqual(finish_size(100, 100, 1.03), (104, 104))
+
+    def test_the_node_runs_what_waits_under_its_token_once(self):
+        from nyxxworks import comfy
+
+        ran = []
+        comfy.PENDING["abc"] = lambda: ran.append(1)
+        node = comfy.RunNode()
+        self.assertEqual((node.run("abc"), node.run("abc"), node.run("nope")), ({}, {}, {}))
+        self.assertEqual(ran, [1])
+        self.assertNotEqual(comfy.RunNode.IS_CHANGED("abc"), comfy.RunNode.IS_CHANGED("abc"))  # never cached
+        self.assertEqual(list(comfy.NODE_CLASS_MAPPINGS), ["NyxxWorksRun"])
+
+    def test_outside_comfyui_the_host_has_nothing_and_says_so(self):
+        from nyxxworks.comfy import ComfyHost
+
+        host = ComfyHost()
+        self.assertEqual((host.model(), host.models(), host.loras(), host.samplers(), host.defaults()), ("", [], [], [], {}))
+        self.assertEqual(host.upscalers(), ["Lanczos", "Bicubic", "Nearest"])
+        works = Works(host, self.folder)
+        self.assertEqual(works.answer_options()[1]["host"], "comfyui")
+        self.assertEqual(works.answer_references()[1]["ways"], [])
+
+    def test_a_host_names_the_values_a_request_starts_with(self):
+        class Named(FakeHost):
+            def samplers(self):
+                return ["euler", "euler_ancestral"]
+
+            def schedulers(self):
+                return ["normal", "karras"]
+
+            def defaults(self):
+                return {"sampler": "euler_ancestral", "scheduler": "karras"}
+
+        request = Works(Named(), self.folder).clean({})
+        self.assertEqual((request["sampler"], request["scheduler"]), ("euler_ancestral", "karras"))
+        # What another host called its sampler is not known here: this host's own is used.
+        self.assertEqual(Works(Named(), self.folder).clean({"sampler": "Euler a"})["sampler"], "euler_ancestral")
+
+    def test_a_mix_of_two_noises_is_still_noise(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch is not installed here")
+        from nyxxworks.comfy import _slerp
+
+        generator = torch.Generator().manual_seed(1)
+        first = torch.randn([1, 4, 32, 32], generator=generator)
+        second = torch.randn([1, 4, 32, 32], generator=generator)
+        self.assertTrue(torch.equal(_slerp(first, first, 0.3), first))
+        self.assertTrue(torch.allclose(_slerp(first, second, 0.0), first, atol=1e-5))
+        self.assertTrue(torch.allclose(_slerp(first, second, 1.0), second, atol=1e-5))
+        half = _slerp(first, second, 0.5)
+        self.assertEqual(half.shape, first.shape)
+        self.assertAlmostEqual(float(half.std()), 1.0, delta=0.08)          # a straight mix would give about 0.7
+        self.assertLess(float((0.5 * first + 0.5 * second).std()), 0.8)

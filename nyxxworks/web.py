@@ -77,7 +77,7 @@ class Works(object):
         """A request with every value usable: numbers in their limits, a sampler and a
         scheduler the host has. Sizes are multiples of 8."""
         given = given if isinstance(given, dict) else {}
-        request = dict(DEFAULTS)
+        request = dict(DEFAULTS, **self.host.defaults())
         for key in ("prompt", "negative"):
             if isinstance(given.get(key), str):
                 request[key] = given[key][:MAX_TEXT]

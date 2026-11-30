@@ -136,7 +136,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 **ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
 
-What works in ComfyUI so far is what needs no model: the library with what was made elsewhere, Compose with its cards, Letter, recipes and statistics. Asking for pictures answers that it is not built yet. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed, and from `styles/` of NyxxWorks.
+What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics). The tools of Fix and the reference pictures are not built there yet. A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows. `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags; the checkpoint "loaded now" is the one NyxxWorks used last. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed, and from `styles/` of NyxxWorks.
 
 **Both from one folder.** The folder can be linked into both hosts. They then keep one library, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
 
