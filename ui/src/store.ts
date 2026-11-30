@@ -10,6 +10,8 @@ interface State {
   /** How different "more like this" is, 0 to 1. */
   likeness: number
   sheets: Sheet[]
+  /** How many sheets the library keeps; the drafts of older ones are deleted (library.KEEP_SHEETS). */
+  keep: number
   tray: Picture[]
   jobs: Job[]
   viewing: Viewing | null
@@ -173,8 +175,8 @@ export const useStore = create<State>((set, get) => {
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
 
   const loadLibrary = async () => {
-    const { sheets, tray } = await api.library()
-    set({ sheets, tray })
+    const { sheets, tray, keep } = await api.library()
+    set(keep ? { sheets, tray, keep } : { sheets, tray })
   }
 
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
@@ -210,6 +212,7 @@ export const useStore = create<State>((set, get) => {
     finish: null,
     likeness: 0.25,
     sheets: [],
+    keep: 0, // the server's number arrives with the library before the page is shown
     tray: [],
     jobs: [],
     viewing: null,
@@ -499,7 +502,8 @@ export const useStore = create<State>((set, get) => {
       try {
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
-        const { sheets, tray } = await api.library()
+        const { sheets, tray, keep } = await api.library()
+        if (keep) set({ keep })
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         const request = { ...options.settings, cards: [], prompt: '', refs: [] }
@@ -598,11 +602,18 @@ export const useStore = create<State>((set, get) => {
       }
       set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })) })
       try {
-        const { picture, tray } = await api.mark(id, changes)
+        const { picture, cleared, sheets, tray } = await api.mark(id, changes)
+        // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
+        // nothing went wrong either. The sheet goes with the answer's sheets.
+        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: 'That sheet was just cleared, so nothing was picked.' })
+        if (!picture) return
+        // How many drafts each sheet would lose follows the marks: it comes with the answer.
+        const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, sheet.deletable]))
         set({
           tray,
           sheets: get().sheets.map((sheet) => ({
             ...sheet,
+            deletable: deletable.has(sheet.id) ? deletable.get(sheet.id) : sheet.deletable,
             pictures: sheet.pictures.map((entry) => (entry.id === picture.id ? picture : entry)),
           })),
         })

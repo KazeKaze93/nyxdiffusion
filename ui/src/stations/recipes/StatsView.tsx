@@ -1,7 +1,85 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Copy } from 'lucide-react'
 
 import { api } from '@/api'
-import type { Stats, Tally } from '@/types'
+import { useStore } from '@/store'
+import type { Disk, Stats, Tally } from '@/types'
+
+/** A size as people read it: whole megabytes, gigabytes with one decimal from 1,000 MB. */
+const size = (bytes: number) => {
+  const mb = bytes / (1024 * 1024)
+  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
+}
+
+/** Where the pictures are and how much room they take, counted when the page is opened. */
+function OnDisk({ disk }: { disk: Disk }) {
+  const path = useRef<HTMLSpanElement>(null)
+  const copy = () => {
+    // Over plain http from another machine the page is not a secure context and has no
+    // clipboard: the path is selected instead, for Ctrl+C.
+    if (window.isSecureContext && navigator.clipboard) {
+      void navigator.clipboard.writeText(disk.folder).catch(() => select())
+    } else select()
+  }
+  const select = () => {
+    const range = document.createRange()
+    if (path.current) range.selectNodeContents(path.current)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    useStore.setState({ error: '', notice: 'Press Ctrl+C to copy.' })
+  }
+  const open = () => {
+    api.openFolder().catch(() => useStore.setState({ notice: '', error: 'The folder could not be opened.' }))
+  }
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-bold">On disk</h2>
+      <dl className="grid grid-cols-[96px_1fr] items-start gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-[13px]">
+        <dt className="text-xs leading-5 text-muted-foreground">Pictures</dt>
+        <dd className="tabular-nums">
+          {disk.files} {disk.files === 1 ? 'file' : 'files'} · {size(disk.bytes)}
+        </dd>
+        <dt className="text-xs leading-5 text-muted-foreground">Folder</dt>
+        <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span ref={path} className="min-w-0 break-all text-xs leading-5">
+            {disk.folder}
+          </span>
+          <button
+            type="button"
+            aria-label="Copy the folder path"
+            title="Copy the folder path"
+            onClick={copy}
+            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <Copy className="size-3.5" aria-hidden />
+          </button>
+          {disk.open && (
+            <button
+              type="button"
+              onClick={open}
+              className="h-7 shrink-0 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              Open folder
+            </button>
+          )}
+        </dd>
+        {disk.gone > 0 && (
+          <>
+            <dt className="text-xs leading-5 text-muted-foreground">Deleted so far</dt>
+            <dd className="tabular-nums">
+              {disk.gone} older {disk.gone === 1 ? 'draft' : 'drafts'}
+            </dd>
+          </>
+        )}
+      </dl>
+      <p className="text-xs leading-snug text-muted-foreground">
+        Drafts of sheets older than the {disk.keep} newest are deleted on their own.
+        {disk.inside && ' To keep the pictures when the extension is removed, keep the folder outside it (NYXXWORKS_DATA).'}
+      </p>
+    </section>
+  )
+}
 
 const SETTINGS: [string, string][] = [
   ['model', 'Checkpoint'],
@@ -81,9 +159,12 @@ export function StatsView() {
   if (!stats) return <p className="m-auto text-sm text-muted-foreground">Counting…</p>
   if (stats.pictures === 0) {
     return (
-      <p className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
-        Nothing to count yet. Make sheets and pick from them: this page then says which cards and settings you take and which you never do.
-      </p>
+      <div className="m-auto flex max-w-md flex-col gap-6 p-8">
+        <p className="text-center text-sm text-muted-foreground">
+          Nothing to count yet. Make sheets and pick from them: this page then says which cards and settings you take and which you never do.
+        </p>
+        {stats.disk && <OnDisk disk={stats.disk} />}
+      </div>
     )
   }
   const never = stats.cards.filter((card) => card.picked === 0 && card.made >= 4)
@@ -156,6 +237,7 @@ export function StatsView() {
               </Table>
             ))}
             <p className="text-xs text-muted-foreground">Finishing or fixing a picture is not a second choice and is not counted.</p>
+            {stats.disk && <OnDisk disk={stats.disk} />}
           </div>
         </div>
       </div>

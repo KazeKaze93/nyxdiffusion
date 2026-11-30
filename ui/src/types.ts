@@ -162,6 +162,7 @@ export interface Stats {
   rejected: number
   cards: (Tally & { source: string; name: string; title: string; category: string })[]
   settings: Record<string, (Tally & { value: string | number })[]>
+  disk?: Disk
 }
 
 export type Station = 'pick' | 'fix' | 'letter' | 'done'
@@ -199,6 +200,26 @@ export interface Sheet {
   id: string
   created: number
   pictures: Picture[]
+  /** How many of its pictures are deleted once the sheet is no longer among the newest kept
+   * ones: those that are not picked and nothing was made from. Counted by the server with the
+   * rule the deleting itself follows. */
+  deletable?: number
+}
+
+/** What the data folder holds, counted when Statistics is opened. */
+export interface Disk {
+  /** Picture files; thumbnails are not counted here but are in `bytes`. */
+  files: number
+  bytes: number
+  folder: string
+  /** Drafts deleted so far. */
+  gone: number
+  /** How many sheets are kept. */
+  keep: number
+  /** The folder is inside the extension's own folder. */
+  inside: boolean
+  /** `Open folder` may be offered to this page. */
+  open: boolean
 }
 
 export interface Job {

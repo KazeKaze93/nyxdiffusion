@@ -44,7 +44,7 @@ const post = <T,>(path: string, body: unknown) =>
 
 export const api = {
   options: () => get<Options>('/options'),
-  library: () => get<{ sheets: Sheet[]; tray: Picture[] }>('/library'),
+  library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   sheet: (request: SheetRequest) => post<{ job: Job; sheet: string }>('/sheet', { request }),
   /** A sheet varied along one or two axes, every picture with the same seed. */
@@ -54,7 +54,7 @@ export const api = {
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
-    post<{ picture: Picture; tray: Picture[] }>('/mark', { id, ...changes }),
+    post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
   /** A picture from outside: kept as a sheet of one, and read for how it was made. */
   takeIn: (file: Blob, name: string) =>
     fetch(`${BASE}/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
@@ -93,6 +93,8 @@ export const api = {
     fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
   recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
   stats: () => get<Stats>('/stats'),
+  /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
+  openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
   findCards: (source: string, category: string, query: string, offset: number) =>

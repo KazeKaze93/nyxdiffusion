@@ -531,7 +531,7 @@ const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([]
 
 /** A sheet: one line that says which it is, then its tiles. While it is being made, the
  * pictures still to come stand in their places as dashed tiles. */
-function SheetBlock({ sheet, waiting }: { sheet: SheetData; waiting?: { what: string } }) {
+function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { what: string }; oldest?: boolean }) {
   const job = useStore((state) => active(state.jobs).find((entry) => entry.sheet === sheet.id))
   const size = useStore((state) => TILE_WIDTH[state.tileSize])
   const request = useStore((state) => state.request)
@@ -550,6 +550,8 @@ function SheetBlock({ sheet, waiting }: { sheet: SheetData; waiting?: { what: st
         `${sheet.pictures.length} ${sheet.pictures.length === 1 ? 'picture' : 'pictures'}`,
         picked ? `${picked} picked` : '',
         rejected ? `${rejected} rejected` : '',
+        // The oldest of the kept sheets: what the next sheet deletes of it, by the server's count.
+        oldest ? (sheet.deletable ? `the next sheet deletes ${sheet.deletable} ${sheet.deletable === 1 ? 'draft' : 'drafts'}` : 'nothing here will be deleted') : '',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -604,6 +606,7 @@ function SheetBlock({ sheet, waiting }: { sheet: SheetData; waiting?: { what: st
  * dashed tile for every picture to come, so nothing moves when its pictures arrive. */
 export function Sheets() {
   const sheets = useStore((state) => state.sheets)
+  const keep = useStore((state) => state.keep)
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
   const known = new Set(sheets.map((sheet) => sheet.id))
@@ -629,9 +632,15 @@ export function Sheets() {
           waiting={{ what: job.kind === 'like' ? 'More like one of the pictures' : job.kind === 'matrix' ? 'A sheet from Compare' : words }}
         />
       ))}
-      {sheets.map((sheet) => (
-        <SheetBlock key={sheet.id} sheet={sheet} />
+      {sheets.map((sheet, place) => (
+        <SheetBlock key={sheet.id} sheet={sheet} oldest={keep > 0 && sheets.length >= keep && place === sheets.length - 1} />
       ))}
+      {sheets.length > 0 && keep > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Pick keeps the {keep} newest sheets. When a new sheet starts, the drafts of the oldest are deleted from disk; picked pictures and
+          everything made from them stay.
+        </p>
+      )}
     </div>
   )
 }
