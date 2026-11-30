@@ -4,12 +4,12 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
-/** The stations a picture goes through, in their usual order. Only Pick is built so far. */
+/** The stations a picture goes through, in their usual order. */
 const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = [
   { id: 'compose', label: 'Compose', hint: 'What to make: style, character and scene cards', built: false },
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best', built: true },
   { id: 'fix', label: 'Fix', hint: 'Anatomy, the text in the picture, any spot', built: true },
-  { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: false },
+  { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: true },
   { id: 'compare', label: 'Compare', hint: 'The same sheet with named axes', built: false },
 ]
 
@@ -44,8 +44,8 @@ export function StationRail() {
   return (
     <nav aria-label="Stations" className="flex shrink-0 items-center gap-1 border-b bg-card px-3 py-2">
       {STATIONS.map((station) => {
-        // Fix works on a picked picture: with none picked there is nothing to open.
-        const open = station.built && (station.id !== 'fix' || picked > 0)
+        // Fix and Letter work on a picked picture: with none picked there is nothing to open.
+        const open = station.built && (station.id === 'pick' || picked > 0)
         const why = !station.built ? `${station.hint}. Not built yet.` : open ? station.hint : `${station.hint}. Pick a picture first.`
         return (
           <button
@@ -54,7 +54,7 @@ export function StationRail() {
             disabled={!open}
             aria-current={station.id === current ? 'page' : undefined}
             title={why}
-            onClick={() => goTo(station.id as 'pick' | 'fix')}
+            onClick={() => goTo(station.id as 'pick' | 'fix' | 'letter')}
             className={cn(
               'rounded-md px-3 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               station.id === current ? 'bg-primary/15 text-foreground ring-1 ring-primary/50' : 'text-muted-foreground',
@@ -142,8 +142,8 @@ function FinishControls({ waiting }: { waiting: number }) {
 }
 
 function TrayItem({ picture }: { picture: Picture }) {
-  const { mark, view, openFix } = useStore.getState()
-  const inFix = useStore((state) => state.station === 'fix' && state.fixing === picture.id)
+  const { mark, view, openFix, openLetter } = useStore.getState()
+  const inFix = useStore((state) => state.station !== 'pick' && state.fixing === picture.id)
   const shown = picture.final || picture.id
   return (
     <div className={cn('group relative shrink-0 rounded', inFix && 'ring-2 ring-primary ring-offset-2 ring-offset-card')}>
@@ -155,6 +155,15 @@ function TrayItem({ picture }: { picture: Picture }) {
         className="absolute -left-1 -top-1 z-10 hidden h-4 items-center justify-center rounded-full bg-background px-1 text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
       >
         Fix
+      </button>
+      <button
+        type="button"
+        aria-label={`Seed ${String(picture.params.seed ?? '')}: letter`}
+        title="Send to Letter"
+        onClick={() => openLetter(picture.id)}
+        className="absolute -left-1 top-4 z-10 hidden h-4 items-center justify-center rounded-full bg-background px-1 text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
+      >
+        Letter
       </button>
       <button
         type="button"

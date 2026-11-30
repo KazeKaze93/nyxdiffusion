@@ -18,7 +18,7 @@ from PIL import Image
 
 from .host import Host
 from .jobs import Job, Queue
-from .library import Library, clean_strokes, read_parameters, stroke_mask
+from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
@@ -282,7 +282,8 @@ class Works(object):
         """Keep what a tool made of a picture: body["session"] is the tool's own name for its
         work, body["id"] the picked picture it was opened for. take(session) gives the tool's
         result as an image, or None. The result stands in the tray for that picture, like a
-        finished one, and the picture goes on to the next station."""
+        finished one, and the picture goes on to the next station: to Letter after a tool of
+        Fix, and past the last built station after Letter."""
         body = body or {}
         record = self.library.get(str(body.get("id") or ""))
         if record is None or record.get("kind", "draft") != "draft":
@@ -295,7 +296,7 @@ class Works(object):
         tool = str(body.get("tool") or "tool")[:40]
         final = self.library.add(image, dict(record["params"], fixed=tool), record["sheet"], text,
                                  parent=record["id"], kind="final")
-        self.library.mark(record["id"], {"station": "letter"})
+        self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
     def answer_repaint(self, body):
@@ -448,7 +449,8 @@ def register(app, host):
         data = await request.body()
         return reply(await run_in_threadpool(works.answer_import, data, name))
 
-    tools = {"anatomy": attach_anatomy(app, host, works.folder), "text": attach_textfix(app, host, works.folder)}
+    tools = {"anatomy": attach_anatomy(app, host, works.folder), "text": attach_textfix(app, host, works.folder),
+             "letter": attach_lettering(app, works.folder)}
 
     @app.post(PREFIX + "/fix/keep")
     async def keep(request: Request):
@@ -459,6 +461,73 @@ def register(app, host):
         return reply(await run_in_threadpool(works.answer_keep, body, tool.result_image))
 
     return works
+
+
+def attach_lettering(app, folder):
+    """Add the routes of the Letter station under NyxxWorks' own address and point the tool at
+    NyxxWorks' folders: its settings in the data folder, its fonts in fonts/ of NyxxWorks.
+
+    The copy of sd-comic-lettering is not edited. Its own register() writes its routes under
+    its own address, where an installed sd-comic-lettering has them already, so it is not
+    called: the routes are made here, each answered by the tool's own function. The tool needs
+    no model, so it asks nothing of the host. Returns the tool's web module."""
+    from fastapi import Request
+    from fastapi.responses import FileResponse, JSONResponse, Response
+    from starlette.concurrency import run_in_threadpool
+
+    from .tools.lettering import fonts
+    from .tools.lettering import web as lettering
+
+    prefix = PREFIX + "/letter"
+    lettering.SETTINGS_FILE = os.path.join(folder, "letter-settings.json")
+    lettering.BASE_DIR = BASE_DIR
+    fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
+    fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    os.makedirs(folder, exist_ok=True)
+
+    def reply(answer):
+        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+
+    async def body_of(request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        return body if isinstance(body, dict) else {}
+
+    @app.get(prefix + "/options")
+    async def options():
+        return reply((200, await run_in_threadpool(lettering.options_payload)))
+
+    @app.get(prefix + "/font")
+    async def font(name: str = ""):
+        path = lettering.list_fonts().get(name)
+        if not path or not os.path.isfile(path):
+            return reply((404, {"error": "unknown font"}))
+        return FileResponse(path, headers={"Cache-Control": "max-age=86400"})
+
+    @app.post(prefix + "/settings")
+    async def settings(request: Request):
+        return reply(await run_in_threadpool(lettering.answer_settings, await body_of(request)))
+
+    @app.post(prefix + "/session")
+    async def upload(request: Request, name: str = ""):
+        data = await request.body()
+        return reply(await run_in_threadpool(lettering.answer_upload, data, name))
+
+    @app.get(prefix + "/image/{session_id}/{which}")
+    async def image_bytes(session_id: str, which: str):
+        session = lettering.get_session(session_id)
+        if session is None or which not in ("original", "result"):
+            return reply((404, {"error": "unknown image"}))
+        data = await run_in_threadpool(lettering.session_png, session, which)
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.post(prefix + "/render")
+    async def render(request: Request):
+        return reply(await run_in_threadpool(lettering.answer_render, await body_of(request)))
+
+    return lettering
 
 
 def attach_textfix(app, host, folder):

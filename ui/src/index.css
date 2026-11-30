@@ -27,6 +27,9 @@
     --found: 45 100% 50%;
     --chosen: 152 76% 45%;
     --warning: 38 92% 50%;
+    /* The Letter station: text in the accent color, and what was placed by hand. */
+    --primary-text: 24 90% 40%;
+    --hand: 268 62% 52%;
     --radius: 0.5rem;
     color-scheme: light;
   }
@@ -48,6 +51,8 @@
     --destructive: 0 72% 58%;
     --border: 222 12% 21%;
     --input: 222 12% 27%;
+    --primary-text: 24 96% 68%;
+    --hand: 270 100% 77%;
     color-scheme: dark;
   }
 
@@ -72,6 +77,27 @@
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--input)) transparent;
+}
+
+/* The Letter station. The swatch of a color field: the browser's own color input, with
+   nothing of its own frame left. */
+.cl-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.cl-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+.cl-swatch::-moz-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
+/* Over the swatch while the color is left to the script: a checker, as where no color is set. */
+.cl-checker {
+  background-color: hsl(var(--card));
+  background-image: repeating-conic-gradient(hsl(var(--input)) 0% 25%, transparent 0% 50%);
+  background-size: 8px 8px;
 }
 
 /* The selected outline on the canvas: a slow march of its dashes. */

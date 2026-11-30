@@ -4,11 +4,11 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, two stations of five.** Only the A1111 family is wired up, and the page has no design yet.
+> **Status: in development, three stations of five.** Only the A1111 family is wired up, and the page has no design yet.
 
 ## Requirements
 
-`numpy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone. AUTOMATIC1111, Forge and reForge have all of them.
+`numpy`, `scipy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone. AUTOMATIC1111, Forge and reForge have all of them.
 
 ## What works: the Pick station
 
@@ -42,7 +42,19 @@ The repositories of the first two explain them in full.
 
 NyxxWorks carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
 
-Fonts for the text tool: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
+## What works: the Letter station
+
+A picked picture is sent to Letter from the tray (`Letter` on a picture there, or the `Letter` station at the top). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
+
+- Text is lettered when you leave the field or press `Ctrl+Enter`.
+- `Keep` puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
+- Lettering always starts from the newest version of the picture that has no lettering on it, so keeping again replaces the letters instead of writing over them.
+- While the page is open, coming back to the same picture brings back what was written and placed. Another picture starts empty.
+- `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
+
+Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
+
+Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
 ## What is here
 

@@ -58,6 +58,8 @@ export interface Picture {
   parent: string
   /** In the tray: the picture finished from this one last, or ''. */
   final?: string
+  /** In the tray: the newest version with no lettering on it, the picture itself when there is none. */
+  clean?: string
 }
 
 export interface Sheet {

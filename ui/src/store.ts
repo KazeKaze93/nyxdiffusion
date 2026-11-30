@@ -14,8 +14,8 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The station on the page. */
-  station: 'pick' | 'fix'
-  /** The picked picture the Fix station is open for, or null. */
+  station: 'pick' | 'fix' | 'letter'
+  /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
   fixTool: 'anatomy' | 'text' | 'repaint'
@@ -28,10 +28,12 @@ interface State {
   notice: string
   /** Send a picked picture to the Fix station. */
   openFix: (id: string) => void
+  /** Send a picked picture to the Letter station. */
+  openLetter: (id: string) => void
   closeFix: () => void
-  /** Keep what the Fix station made: `session` is the editor's name for its work. */
+  /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
-  goTo: (station: 'pick' | 'fix') => void
+  goTo: (station: 'pick' | 'fix' | 'letter') => void
   start: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
@@ -130,22 +132,29 @@ export const useStore = create<State>((set, get) => {
 
     openFix: (id) => set({ station: 'fix', fixing: id, viewing: null, error: '', notice: '' }),
 
+    openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
+
     closeFix: () => set({ station: 'pick' }),
 
     goTo: (station) => {
       if (station === 'pick') return set({ station })
-      // Fix needs a picture: the one it had, or the first of the tray.
+      // Fix and Letter need a picture: the one in work, or the first of the tray.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
-      if (id) set({ station: 'fix', fixing: id, viewing: null })
+      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
     },
 
     keepFix: async (session) => {
       const id = get().fixing
       if (!id) return
+      const lettered = get().station === 'letter'
       try {
-        const { tray } = await api.keep(session, id, get().fixTool)
-        set({ tray, error: '', notice: 'Kept: the fixed picture stands in the tray in place of the one it was made from.' })
+        const { tray } = await api.keep(session, id, lettered ? 'letter' : get().fixTool)
+        set({
+          tray,
+          error: '',
+          notice: `Kept: the ${lettered ? 'lettered' : 'fixed'} picture stands in the tray in place of the one it was made from.`,
+        })
       } catch (error) {
         fail(error)
       }

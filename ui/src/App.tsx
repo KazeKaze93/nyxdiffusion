@@ -4,6 +4,7 @@ import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
 import { FixStation } from './stations/fix/FixStation'
+import { LetterStation } from './stations/letter/LetterStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { useStore } from './store'
@@ -67,6 +68,8 @@ export default function App() {
         {ready ? (
           station === 'fix' ? (
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : <FixStation />
+          ) : station === 'letter' ? (
+            <LetterStation />
           ) : (
             <>
               <RequestPanel />

@@ -532,6 +532,51 @@ class FixTest(Temp):
         self.assertEqual(works.answer_repaint({"id": variant, "strokes": self.STROKE, "prompt": "x"})[0], 404)
         self.assertEqual(works.answer_promote({"id": "other", "variant": variant})[0], 404)
 
+    def test_the_letter_station_lives_under_the_name_of_nyxxworks(self):
+        try:
+            from fastapi import FastAPI
+        except ImportError:
+            self.skipTest("fastapi is not installed here")
+        from nyxxworks import web
+
+        app = FastAPI()
+        lettering = web.attach_lettering(app, self.folder)
+        self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
+        paths = set(route.path for route in app.routes)
+        for path in ("/options", "/font", "/settings", "/session", "/image/{session_id}/{which}", "/render"):
+            self.assertIn("/nyxxworks/letter" + path, paths)
+        self.assertFalse(any(path.startswith("/comic_lettering") for path in paths))
+        options = lettering.options_payload()
+        self.assertIn("Comic Relief Bold", options["fonts"])
+        # A picture goes in, is lettered, and what the tool holds for it comes out for keeping.
+        buffer = io.BytesIO()
+        plain = Image.new("RGB", (512, 640), (120, 150, 180))
+        plain.save(buffer, "PNG")
+        status, session = lettering.answer_upload(buffer.getvalue(), "x.png")
+        self.assertEqual(status, 200)
+        status, made = lettering.answer_render({"session": session["session"], "text": "Hello there", "settings": {}})
+        self.assertEqual((status, made["empty"]), (200, False))
+        lettered = lettering.result_image(session["session"])
+        self.assertEqual(lettered.size, (512, 640))
+        self.assertNotEqual(lettered.convert("RGB").tobytes(), plain.tobytes())
+        self.assertIsNone(lettering.result_image("nope"))
+        # Its settings are kept in NyxxWorks' folder.
+        self.assertEqual(lettering.answer_settings({"settings": {"font_size": 30}})[0], 200)
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "letter-settings.json")))
+
+    def test_a_lettered_picture_is_lettered_anew_from_the_clean_one(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        self.assertEqual(works.answer_library()[1]["tray"][0]["clean"], picture["id"])
+        image = Image.new("RGB", (256, 320), (10, 200, 10))
+        fixed = works.answer_keep({"session": "s", "id": picture["id"], "tool": "text"}, lambda session: image)[1]
+        self.assertEqual((fixed["tray"][0]["clean"], fixed["tray"][0]["station"]), (fixed["picture"]["id"], "letter"))
+        lettered = works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: image)[1]
+        entry = lettered["tray"][0]
+        # The lettered one is what the tray shows; the one before it is what is lettered again.
+        self.assertEqual((entry["final"], entry["clean"], entry["station"]),
+                         (lettered["picture"]["id"], fixed["picture"]["id"], "done"))
+
     def test_the_text_tool_lives_under_the_name_of_nyxxworks(self):
         try:
             from fastapi import FastAPI

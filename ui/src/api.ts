@@ -1,6 +1,6 @@
 import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke } from './types'
 
-type FixTool = 'anatomy' | 'text' | 'repaint'
+type FixTool = 'anatomy' | 'text' | 'repaint' | 'letter'
 
 const BASE = '/nyxxworks'
 

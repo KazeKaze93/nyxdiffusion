@@ -47,6 +47,23 @@ Not taken: the whole-folder mode with its page (`components/Batch.tsx`), the Com
 
 The detector's models are kept where sd-text-fix keeps them, `text_fix` in the host's models folder, so they are downloaded once for both.
 
+## The Letter station
+
+From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), commit `4a2effc` (version 1.10.0).
+
+| Here | Taken from | What was changed |
+|---|---|---|
+| `nyxxworks/tools/lettering/*.py` (9 files) | `comic_lettering/*.py` | nothing: the files are the same byte for byte. The tool's settings file and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_lettering()` |
+| `nyxxworks/web.py`: the routes in `attach_lettering()` | `comic_lettering/web.py`: `register()` | written anew under `/nyxxworks/letter`, each answered by the tool's own function. The tool's `register()` has its address written into it, so it is not called. No `/ui`, `/save`, `/session/last` |
+| `fonts/bundled/` (13 more fonts with their licenses) | `fonts/bundled/` | nothing. The 16 fonts both tools ship are the same files |
+| `ui/src/stations/letter/store.ts`, `types.ts`, `geometry.ts`, `lines.ts`, `regionKinds.ts`, `assetStyles.ts`, `components/*.tsx` (6 files) | `ui/src/` of the same names | nothing: the files are the same byte for byte |
+| `ui/src/stations/letter/api.ts` | `ui/src/api.ts` | the address: `/comic_lettering` became `/nyxxworks/letter` |
+| `ui/src/stations/letter/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the tools of Fix |
+| `ui/src/stations/letter/LetterStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray; in the top bar the name, no choice of source, no automatic mode, no `Save`, `To gallery` is `Keep`; a dropped file is taken into the library instead of opened |
+| `ui/tailwind.config.js`: the `cl-*` colors; `ui/src/index.css`: `.cl-swatch`, `.cl-checker` | `ui/tailwind.config.js`, `ui/src/index.css` | the editor's color names point at the colors of NyxxWorks instead of its own palette |
+
+Not taken: the host script with the automatic lettering of new images and the saving to the host's folders, the ComfyUI node and its page script, the tests of the tool (they import it by its own name).
+
 Rules for copies:
 
 - A Python core is copied as a whole folder and not edited inside, so an update is a replacement of the folder.

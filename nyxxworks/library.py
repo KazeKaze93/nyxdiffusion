@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, PngImagePlugin
 THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
 KINDS = ("draft", "final", "variant")
+LETTERED = "letter"        # params["fixed"] of a picture the Letter station made
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
@@ -140,13 +141,18 @@ class Library(object):
     def tray(self):
         # type: () -> List[Dict[str, Any]]
         """The picked pictures, in the order they were made. Each says in "final" which picture
-        was finished from it last, or "" for none yet."""
+        was finished from it last, or "" for none yet, and in "clean" the newest version with
+        no lettering on it, the picture itself when there is none: what is lettered anew."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
+            cleans = {}  # type: Dict[str, str]
             for record in self._records.values():
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
-            return [dict(record, final=finals.get(record["id"], "")) for record in self._records.values()
+                    if record["params"].get("fixed") != LETTERED:
+                        cleans[record["parent"]] = record["id"]
+            return [dict(record, final=finals.get(record["id"], ""), clean=cleans.get(record["id"], record["id"]))
+                    for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft"]
 
     def latest(self, picture_id):
