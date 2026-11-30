@@ -20,6 +20,7 @@ from nyxxworks.host import FakeHost, Host  # noqa: E402
 from nyxxworks.jobs import Queue  # noqa: E402
 from nyxxworks import library as library_module  # noqa: E402
 from nyxxworks.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
+from nyxxworks import web  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
 from nyxxworks import detail as _detail
 
@@ -226,6 +227,86 @@ class QueueTest(unittest.TestCase):
         states = queue.state()
         self.assertEqual([job["state"] for job in states], ["failed", "done"])
         self.assertEqual(states[0]["error"], "ValueError: boom")
+
+
+class DiskTest(Temp):
+    """What the page is told about deleting old drafts and about the data folder."""
+
+    def small(self, works, sheet, seed=1):
+        return works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": seed}, sheet)
+
+    def test_a_sheet_says_how_many_of_its_drafts_would_go(self):
+        works = Works(FakeHost(), self.folder)
+        pictures = [self.small(works, "s0", seed) for seed in range(4)]
+        self.assertEqual(works.answer_library()[1]["sheets"][0]["deletable"], 4)
+        # Picking one lowers the count, and the answer of the pick says so.
+        status, body = works.answer_mark({"id": pictures[0]["id"], "picked": True})
+        self.assertEqual((status, body["sheets"][0]["deletable"]), (200, 3))
+        # So does something made from one.
+        works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat"}, "s0", parent=pictures[1]["id"], kind="final")
+        self.assertEqual(works.answer_library()[1]["sheets"][0]["deletable"], 2)
+        self.assertEqual(works.answer_library()[1]["keep"], library_module.KEEP_SHEETS)
+        # The count is exactly what the next sheets delete.
+        for number in range(1, library_module.KEEP_SHEETS + 1):
+            self.small(works, "s%d" % number)
+        self.assertEqual([works.library.get(p["id"]) is None for p in pictures], [False, False, True, True])
+
+    def test_a_pick_of_a_picture_just_deleted_is_not_an_error(self):
+        works = Works(FakeHost(), self.folder)
+        old = self.small(works, "old")
+        for number in range(library_module.KEEP_SHEETS):
+            self.small(works, "s%d" % number)
+        status, body = works.answer_mark({"id": old["id"], "picked": True})
+        self.assertEqual((status, body.get("cleared")), (200, True))
+        self.assertNotIn("old", [sheet["id"] for sheet in body["sheets"]])
+        # Any other unknown picture stays an error.
+        self.assertEqual(works.answer_mark({"id": "nope", "picked": True})[0], 404)
+
+    def test_statistics_says_what_is_on_disk(self):
+        works = Works(FakeHost(), self.folder)
+        self.small(works, "old")
+        for number in range(library_module.KEEP_SHEETS):
+            self.small(works, "s%d" % number)
+        disk = works.answer_stats({web.CLIENT: "127.0.0.1"})[1]["disk"]
+        images = os.path.join(self.folder, "images")
+        on_disk = sum(os.path.getsize(os.path.join(images, name)) for name in os.listdir(images))
+        self.assertEqual((disk["files"], disk["bytes"], disk["gone"]), (library_module.KEEP_SHEETS, on_disk, 1))
+        self.assertEqual((disk["folder"], disk["keep"], disk["inside"]), (os.path.realpath(self.folder), library_module.KEEP_SHEETS, False))
+
+    def test_the_folder_opens_only_for_this_machine_and_where_the_host_allows_it(self):
+        opened = []
+        real = web.open_folder
+        web.open_folder = opened.append
+        try:
+            works = Works(FakeHost(), self.folder)
+            for client, allowed in (("127.0.0.1", True), ("::1", True), ("::ffff:127.0.0.1", True),
+                                    ("192.168.1.20", False), ("", False), ("not an address", False)):
+                self.assertEqual(works.answer_stats({web.CLIENT: client})[1]["disk"]["open"], allowed, client)
+                self.assertEqual(works.answer_open_folder({web.CLIENT: client})[0], 200 if allowed else 403, client)
+            # Nothing in the request names what is opened: only the data folder ever is.
+            works.answer_open_folder({web.CLIENT: "127.0.0.1", "path": "C:\\Windows"})
+            self.assertEqual(set(opened), {os.path.realpath(self.folder)})
+
+            class Hidden(FakeHost):
+                def can_open_folder(self):
+                    return False
+
+            hidden = Works(Hidden(), self.folder)
+            self.assertFalse(hidden.answer_stats({web.CLIENT: "127.0.0.1"})[1]["disk"]["open"])
+            self.assertEqual(hidden.answer_open_folder({web.CLIENT: "127.0.0.1"})[0], 403)
+        finally:
+            web.open_folder = real
+
+    def test_the_client_address_comes_from_the_framework_not_the_request(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        works = Works(FakeHost(), self.folder)
+        app = FastAPI()
+        web.add_fastapi(app, web.routes(works, {}))
+        client = TestClient(app)  # its address is "testclient", not this machine
+        answer = client.get(web.PREFIX + "/stats", params={web.CLIENT: "127.0.0.1"}).json()
+        self.assertFalse(answer["disk"]["open"])
+        self.assertEqual(client.post(web.PREFIX + "/folder/open", json={web.CLIENT: "127.0.0.1"}).status_code, 403)
 
 
 class WorksTest(Temp):

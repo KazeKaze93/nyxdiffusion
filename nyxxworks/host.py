@@ -67,6 +67,12 @@ class Host(object):
         schedules, from the host's own lists (recipes.same_names). Empty on any other host."""
         return {}
 
+    def can_open_folder(self):
+        # type: () -> bool
+        """Whether this host lets its page open folders on its machine at all: an A1111-family
+        host started with --hide-ui-dir-config does not. The page asks from that machine only."""
+        return True
+
     def style_files(self):
         # type: () -> List[str]
         """The styles CSV files the host knows of: packs of cards, beside those in NyxxWorks'

@@ -22,7 +22,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import detail
-from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
+from .library import KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxxworks"
@@ -56,6 +56,42 @@ VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
 MAX_FINISH = 64           # pictures finished by one job
 MAX_IMPORT = 64 * 1024 * 1024
+# The key a route that needs to know who asks finds the client's address under. It is set by
+# the framework glue after the query or the body is read, over anything sent with that name.
+CLIENT = "\u0000client"
+
+
+def is_loopback(address):
+    # type: (str) -> bool
+    """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
+    import ipaddress
+    try:
+        found = ipaddress.ip_address(str(address or "").split("%")[0])
+    except ValueError:
+        return False
+    mapped = getattr(found, "ipv4_mapped", None)
+    return bool((mapped or found).is_loopback)
+
+
+def open_folder(path):
+    # type: (str) -> None
+    """Open a folder in the file manager of the machine this runs on."""
+    import subprocess
+    import sys
+    if os.name == "nt":
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+def wants_client(handler):
+    """Mark a route's handler as one that is given the client's address under CLIENT."""
+    def route(given):
+        return handler(given)
+    route.wants_client = True  # type: ignore[attr-defined]
+    return route
 
 
 class Works(object):
@@ -556,9 +592,55 @@ class Works(object):
             return own
         return own or kept
 
-    def answer_stats(self, _body=None):
-        """What is picked and what never is: see recipes.statistics()."""
-        return 200, recipes.statistics(self.library.records(), self.cards.get, self.names())
+    def answer_stats(self, query=None):
+        """What is picked and what never is: see recipes.statistics(). With it, in "disk", what
+        the data folder holds (see disk())."""
+        answer = recipes.statistics(self.library.records(), self.cards.get, self.names())
+        answer["disk"] = self.disk(str((query or {}).get(CLIENT) or ""))
+        return 200, answer
+
+    def disk(self, client=""):
+        # type: (str) -> Dict[str, Any]
+        """What the data folder holds, counted now: the pictures (full files counted, thumbnails
+        only in the size), the folder, how many drafts the pruning has thrown away, and whether
+        the folder can be opened for this client (may_open())."""
+        files, size = 0, 0
+        for folder in (self.library.images, self.references.folder):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for name in names:
+                lower = name.lower()
+                if not lower.endswith((".png", ".jpg")):
+                    continue
+                try:
+                    size += os.path.getsize(os.path.join(folder, name))
+                except OSError:
+                    continue
+                if lower.endswith(".png"):
+                    files += 1
+        folder = os.path.realpath(self.folder)
+        inside = folder.startswith(os.path.realpath(BASE_DIR) + os.sep)
+        return {"files": files, "bytes": size, "folder": folder, "gone": self.library.gone_count(),
+                "keep": KEEP_SHEETS, "inside": inside, "open": self.may_open(client)}
+
+    def may_open(self, client):
+        # type: (str) -> bool
+        """Whether the data folder may be opened on the host's machine for a request from
+        `client`: only from that machine itself, and only where the host shows folders at all."""
+        return is_loopback(client) and bool(self.host.can_open_folder())
+
+    def answer_open_folder(self, body):
+        """Open the data folder, and only it, on the host's machine. Nothing in the request names
+        a path; the rules of may_open() are checked here again."""
+        if not self.may_open(str((body or {}).get(CLIENT) or "")):
+            return 403, {"error": "The folder can be opened only on the machine the host runs on."}
+        try:
+            open_folder(os.path.realpath(self.folder))
+        except Exception:
+            return 500, {"error": "The folder could not be opened."}
+        return 200, {}
 
     def answer_cards(self, _body=None):
         """The packs of cards with their categories."""
@@ -634,14 +716,20 @@ class Works(object):
         return 200, {"job": job}
 
     def answer_library(self, _body=None):
-        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray()}
+        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": KEEP_SHEETS}
 
     def answer_mark(self, body):
+        """Pick or reject a picture. The answer brings the sheets again: picking changes how many
+        drafts of a sheet the pruning would throw away. A picture the pruning has just thrown away
+        is not an error: the answer says "cleared", and the page says so calmly."""
         body = body or {}
-        record = self.library.mark(str(body.get("id") or ""), body)
+        picture_id = str(body.get("id") or "")
+        record = self.library.mark(picture_id, body)
         if record is None:
+            if self.library.cleared(picture_id):
+                return 200, {"cleared": True, "sheets": self.library.sheets(), "tray": self.library.tray()}
             return 404, {"error": "That picture is not in the library."}
-        return 200, {"picture": record, "tray": self.library.tray()}
+        return 200, {"picture": record, "sheets": self.library.sheets(), "tray": self.library.tray()}
 
     def answer_keep(self, body, take):
         """Keep what a tool made of a picture: body["session"] is the tool's own name for its
@@ -783,7 +871,7 @@ def routes(works, tools):
         ("GET", "/cards/find", "json", works.answer_cards_find),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/recipes", "json", works.answer_recipes),
-        ("GET", "/stats", "json", works.answer_stats),
+        ("GET", "/stats", "json", wants_client(works.answer_stats)),
         ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
@@ -791,6 +879,7 @@ def routes(works, tools):
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
+        ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
@@ -854,6 +943,8 @@ def add_fastapi(app, found):
                     except Exception:
                         given = None
                     given = given if isinstance(given, dict) else {}
+                if getattr(handler, "wants_client", False):
+                    given = dict(given, **{CLIENT: request.client.host if request.client else ""})
                 return reply(await run_in_threadpool(handler, given))
             if kind == "bytes":
                 data = await request.body()
@@ -899,6 +990,8 @@ def add_aiohttp(table, found):
                     except Exception:
                         given = None
                     given = given if isinstance(given, dict) else {}
+                if getattr(handler, "wants_client", False):
+                    given = dict(given, **{CLIENT: request.remote or ""})
                 return reply(await threaded(handler, given))
             if kind == "bytes":
                 data = await request.read()

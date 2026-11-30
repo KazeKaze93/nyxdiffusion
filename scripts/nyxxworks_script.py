@@ -53,6 +53,11 @@ try:
             except Exception:
                 return []  # an A1111 older than 1.9 has no schedule types
 
+        def can_open_folder(self):
+            # The host hides its own folder buttons when started with --hide-ui-dir-config
+            # (modules/ui_common.py); NyxxWorks follows it.
+            return not getattr(shared.cmd_opts, "hide_ui_dir_config", False)
+
         def names(self):
             # The host's own lists say what its samplers and schedules are underneath: a
             # sampler's k-diffusion function, a schedule's short name. ComfyUI calls them by those.

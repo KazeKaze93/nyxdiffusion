@@ -82,22 +82,25 @@ class Library(object):
         record = self._records.get(picture_id)
         return record if record is not None and not record.get("gone") else None
 
+    def _parents(self):
+        """The pictures something was finished, fixed or offered from; the caller holds the lock."""
+        return set(record.get("parent") for record in self._records.values()
+                   if record.get("kind") in ("final", "variant") and record.get("parent"))
+
     def _prune(self):
         # type: () -> int
         """Throw away the drafts of the sheets older than the newest KEEP_SHEETS: their files go,
-        their records stay marked "gone". A draft that was picked, or that something was finished,
-        fixed or offered from, stays whole. Says how many were thrown away; the caller holds the
-        lock and saves the index."""
+        their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
+        were thrown away; the caller holds the lock and saves the index."""
         drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
         older = [pictures for _sheet, pictures in newest_first(drafts)[KEEP_SHEETS:]]
         if not older:
             return 0
-        parents = set(record.get("parent") for record in self._records.values()
-                      if record.get("kind") in ("final", "variant") and record.get("parent"))
+        parents = self._parents()
         count = 0
         for pictures in older:
             for record in pictures:
-                if record.get("picked") or record["id"] in parents:
+                if survives_pruning(record, parents):
                     continue
                 for thumb in (False, True):
                     try:
@@ -199,12 +202,30 @@ class Library(object):
 
     def sheets(self, limit=KEEP_SHEETS):
         # type: (int) -> List[Dict[str, Any]]
-        """The latest sheets, newest first, each with its pictures in the order they were made."""
+        """The latest sheets, newest first, each with its pictures in the order they were made,
+        and in "deletable" how many of them the pruning would throw away once the sheet is no
+        longer among the newest KEEP_SHEETS (survives_pruning(), as the pruning itself)."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone")]
+            parents = self._parents()
         latest = newest_first(records)[:max(1, int(limit))]
-        return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures} for sheet, pictures in latest]
+        return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
+                 "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents))}
+                for sheet, pictures in latest]
+
+    def cleared(self, picture_id):
+        # type: (str) -> bool
+        """Whether a picture was thrown away by the pruning (its record is there, marked gone)."""
+        with self._lock:
+            record = self._records.get(picture_id)
+            return bool(record and record.get("gone"))
+
+    def gone_count(self):
+        # type: () -> int
+        """How many drafts the pruning has thrown away so far."""
+        with self._lock:
+            return sum(1 for record in self._records.values() if record.get("gone"))
 
     def tray(self):
         # type: () -> List[Dict[str, Any]]
@@ -289,6 +310,14 @@ class Library(object):
             return None
         with Image.open(path) as image:
             return image.convert("RGB")
+
+
+def survives_pruning(record, parents):
+    # type: (Dict[str, Any], Any) -> bool
+    """Whether a draft stays whole when its sheet is pruned: it is picked, or something was
+    finished, fixed or offered from it (its id is among `parents`, Library._parents()). The one
+    rule the pruning keeps by, and the one the page's count of what would go is made by."""
+    return bool(record.get("picked")) or record["id"] in parents
 
 
 def newest_first(drafts):
