@@ -156,36 +156,6 @@ function LoraField() {
   )
 }
 
-/** The jobs that are waiting or running, each with how far it got and a way to stop it, as a
- * bar of its own. Only the Compare station still has it; Pick shows a job in its request strip. */
-export function QueueBar() {
-  const jobs = useStore((state) => state.jobs)
-  const cancel = useStore((state) => state.cancel)
-  const running = active(jobs)
-  if (!running.length) return null
-  return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2">
-      {running.map((job) => (
-        <div key={job.id} className="flex items-center gap-3">
-          <span className="w-40 shrink-0 text-xs tabular-nums text-muted-foreground">{jobLine(job)}</span>
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(job.progress * 100)}
-            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-secondary"
-          >
-            <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${Math.round(job.progress * 100)}%` }} />
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => void cancel(job.id)}>
-            Cancel
-          </Button>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 const KEYS: [string, string][] = [
   ['Click or Space', 'picks a picture, or puts it back'],
   ['X', 'rejects it, or takes the rejection back'],

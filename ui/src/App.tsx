@@ -83,7 +83,7 @@ export default function App() {
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">Opening NyxxWorks…</p>
         )}
-        {/* On Pick the line runs along the request strip instead; Compare still has its own bar. */}
+        {/* On Pick the line runs along the request strip instead, on Compare along its sheet area. */}
         {ready && station !== 'pick' && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
         <Message />
       </div>

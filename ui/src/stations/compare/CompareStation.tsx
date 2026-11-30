@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { FIELD, Labeled, QueueBar, Tile } from '@/components/Sheet'
+import { FIELD, Labeled, Tile } from '@/components/Sheet'
+import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
+import { useClosing } from '@/lib/closing'
+import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, Composed, Sheet } from '@/types'
 
@@ -77,7 +80,7 @@ function AxisField({
                   placeholder={form.kind === 'sampler' ? samplers.slice(0, 3).join('\n') : SAMPLES[form.kind]}
                   onChange={(event) => setAxis(which, { values: event.target.value })}
                 />
-                <p className="text-[11px] leading-snug text-muted-foreground">{HINTS[form.kind]}</p>
+                <p className="text-xs leading-snug text-muted-foreground">{HINTS[form.kind]}</p>
               </>
             )
           )}
@@ -87,59 +90,137 @@ function AxisField({
   )
 }
 
-/** A sheet with axes as a table: the first axis across, the second down. */
-function MatrixBlock({ sheet }: { sheet: Sheet }) {
-  const matrix = sheet.pictures[0]?.params.matrix
-  if (!matrix) return null
+type Size = 'whole' | 'large'
+const SIZE_KEY = 'nyxxworks.compare.tiles'
+const storedSize = (): Size => {
+  try {
+    return window.localStorage.getItem(SIZE_KEY) === 'large' ? 'large' : 'whole'
+  } catch {
+    return 'whole'
+  }
+}
+
+/** The column of the row headings, the gap between cells, and the narrowest a tile may get. */
+const ROW_HEAD = 150
+const GAP = 8
+const FLOOR = 120
+/** Above the tiles of a sheet: its heading and the headings of its columns. */
+const HEADING = 28
+const COLUMN_HEAD = 24
+
+/** A value of an axis as its heading: the one that adds nothing is said in words. */
+const named = (name: string) => (name === '—' || name === '-' ? 'nothing added' : name)
+
+/** A sheet with axes as a table: the first axis across, the second down.
+ *
+ * `shape` is given for a sheet that was asked for and has no picture yet: only how many cells
+ * it has is known then. `room` is the size of the area the sheets are in; with `size` 'whole'
+ * the tiles are made so small that every row and column of the sheet is in view at once. */
+function MatrixBlock({
+  sheet,
+  shape,
+  room,
+  size,
+  tools,
+}: {
+  sheet: Sheet
+  shape?: { across: number; down: number }
+  room: { width: number; height: number }
+  size: Size
+  tools?: ReactNode
+}) {
+  const job = useStore((state) => active(state.jobs).find((entry) => entry.sheet === sheet.id))
+  const request = useStore((state) => state.request)
   const first = sheet.pictures[0]
-  const rows = matrix.ys.length ? matrix.ys : ['']
+  const matrix = first?.params.matrix
+  if (!matrix && !shape) return null
+  const columns = matrix ? matrix.xs.map(named) : Array.from({ length: shape?.across ?? 1 }, () => '')
+  const rows = matrix ? (matrix.ys.length ? matrix.ys.map(named) : ['']) : Array.from({ length: Math.max(1, shape?.down ?? 0) }, () => '')
+  // A sheet of one row has no headings of rows, so it spends no column on them.
+  const headed = matrix ? !!matrix.yname : (shape?.down ?? 0) > 0
+  const width = first?.width ?? request?.width ?? 1
+  const height = first?.height ?? request?.height ?? 1
   const at = (x: number, y: number) => sheet.pictures.find((picture) => picture.params.matrix?.x === x && picture.params.matrix?.y === y)
-  const chosen = sheet.pictures.filter((picture) => picture.picked).length
+  const picked = sheet.pictures.filter((picture) => picture.picked).length
+  const rejected = sheet.pictures.filter((picture) => picture.rejected).length
+  const total = columns.length * rows.length
+  // The first cell with no picture yet is the one being made: cells are made row by row.
+  const cells = rows.flatMap((_, y) => columns.map((__, x) => ({ x, y })))
+  const next = job?.state === 'running' ? cells.findIndex((cell) => !at(cell.x, cell.y)) : -1
+
+  // Whole sheet: the largest tile with which every row and column is in view, never under the floor.
+  const across = room.width - 32 - (headed ? ROW_HEAD + GAP : 0) - GAP * (columns.length - 1)
+  const down = room.height - GAP - HEADING - COLUMN_HEAD - GAP * rows.length
+  const tile = Math.max(FLOOR, Math.floor(Math.min(across / columns.length, ((down / rows.length) * width) / height)))
+  const template =
+    (headed ? `${ROW_HEAD}px ` : '') + (size === 'whole' ? `repeat(${columns.length}, ${tile}px)` : `repeat(${columns.length}, minmax(110px, 1fr))`)
+
   return (
-    <section className="flex flex-col gap-2">
-      <header className="flex items-baseline gap-3">
-        <h2 className="shrink-0 text-sm font-medium">
-          {matrix.xname}
-          {matrix.yname ? ` × ${matrix.yname}` : ''}
-        </h2>
-        <span className="min-w-0 truncate text-xs text-muted-foreground" title={String(first.params.prompt ?? '')}>
-          seed {String(first.params.seed ?? '')} · {sheet.pictures.length} of {matrix.xs.length * rows.length}
-          {chosen ? ` · ${chosen} picked` : ''}
+    <section className="flex flex-col">
+      <header className="flex h-7 shrink-0 items-center gap-3" title={first ? String(first.params.prompt ?? '') : undefined}>
+        <span className="shrink-0 text-[13px] font-semibold tabular-nums">
+          {first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'now'}
         </span>
+        <h2 className="shrink-0 text-[13px]">{matrix ? `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}` : 'A sheet with axes'}</h2>
+        <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+          {[
+            first ? `seed ${String(first.params.seed ?? '')}` : '',
+            job ? `${sheet.pictures.length} of ${total} arrived` : `${sheet.pictures.length} ${sheet.pictures.length === 1 ? 'picture' : 'pictures'}`,
+            picked ? `${picked} picked` : '',
+            rejected ? `${rejected} rejected` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        {tools && <span className="ml-auto flex shrink-0 items-center gap-2">{tools}</span>}
       </header>
       <div
         role="table"
-        aria-label={`${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}`}
-        className="grid items-stretch gap-2"
-        style={{ gridTemplateColumns: `${matrix.yname ? 'minmax(64px, max-content) ' : ''}repeat(${matrix.xs.length}, minmax(110px, 1fr))` }}
+        aria-label={matrix ? `${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}` : 'A sheet with axes'}
+        className="grid gap-2"
+        style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'start' : 'stretch' }}
       >
+        {/* In the large size the headings of the columns stay at the top while the sheet is scrolled. */}
         <div role="row" className="contents">
-          {matrix.yname && <span role="columnheader" className="self-end text-[11px] text-muted-foreground" />}
-          {matrix.xs.map((name, x) => (
-            <span role="columnheader" key={x} className="line-clamp-2 self-end break-words text-xs font-medium" title={name}>
-              {name}
+          {headed && <span role="columnheader" className={cn('h-6 bg-background', size === 'large' && 'sticky top-0 z-10')} />}
+          {columns.map((name, x) => (
+            <span
+              role="columnheader"
+              key={x}
+              className={cn('flex h-6 min-w-0 items-center bg-background text-[13px] font-semibold', size === 'large' && 'sticky top-0 z-10')}
+              title={name}
+            >
+              <span className="truncate">{name}</span>
             </span>
           ))}
         </div>
         {rows.map((name, y) => (
           <div role="row" key={y} className="contents">
-            {matrix.yname && (
-              <span role="rowheader" className="line-clamp-4 max-w-[160px] self-center break-words text-xs font-medium" title={name}>
-                {name}
-              </span>
+            {headed && (
+              <div
+                role="rowheader"
+                title={name}
+                className={cn('flex justify-end rounded-[6px] bg-card p-3 text-right text-[13px] font-semibold', size === 'whole' ? 'items-center' : 'items-start')}
+              >
+                {/* Large: the words stay in view for as long as any part of their row is. */}
+                <span className={cn('min-w-0 break-words', size === 'large' && 'sticky top-8')}>{name}</span>
+              </div>
             )}
-            {matrix.xs.map((_, x) => {
+            {columns.map((_, x) => {
               const picture = at(x, y)
+              const number = y * columns.length + x + 1
               return (
-                <div role="cell" key={x}>
+                <div role="cell" key={x} className="min-w-0">
                   {picture ? (
                     <Tile picture={picture} sheet={sheet} />
                   ) : (
                     <div
-                      className="rounded-md border border-dashed"
-                      style={{ aspectRatio: `${first.width} / ${first.height}` }}
-                      title="Not made yet, or given up"
-                    />
+                      className="flex items-center justify-center rounded-[6px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
+                      style={{ aspectRatio: `${width} / ${height}` }}
+                      title={job ? undefined : 'Not made, or given up'}
+                    >
+                      {job ? `${number}${number - 1 === next ? ' · being made' : ''}` : ''}
+                    </div>
                   )}
                 </div>
               )
@@ -157,10 +238,29 @@ export function CompareStation() {
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
   const sheets = useStore((state) => state.sheets)
+  const jobs = useStore((state) => state.jobs)
+  const asked = useStore((state) => state.matrixAsked)
   const axisX = useStore((state) => state.axisX)
   const axisY = useStore((state) => state.axisY)
-  const { makeMatrix, goTo } = useStore.getState()
+  const { makeMatrix, goTo, cancel } = useStore.getState()
   const [composed, setComposed] = useState<Composed | null>(null)
+  const [size, setSize] = useState<Size>(storedSize)
+  const [keys, setKeys] = useState(false)
+  const keysInside = useRef<HTMLSpanElement>(null)
+  useClosing(keys, () => setKeys(false), keysInside)
+  // The room the sheets have, for the size of the tiles.
+  const area = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState({ width: 0, height: 0 })
+  const ready = !!request && !!options
+  useLayoutEffect(() => {
+    const element = area.current
+    if (!element) return
+    const measure = () => setRoom({ width: element.clientWidth, height: element.clientHeight })
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(element)
+    return () => watch.disconnect()
+  }, [ready])
 
   // The request is the one of Compose and Pick; here it is only shown, with the cards' categories.
   const prompt = request?.prompt ?? ''
@@ -206,6 +306,64 @@ export function CompareStation() {
               ? `That is ${total} pictures; a sheet with axes has ${options.axes.cells} at most.`
               : ''
   const matrices = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
+  const known = new Set(sheets.map((sheet) => sheet.id))
+  // Asked for and not begun: the sheet stands at the top at once, with a dashed cell for every picture.
+  const coming = active(jobs)
+    .filter((job) => job.kind === 'matrix' && job.sheet && !known.has(job.sheet) && asked[job.sheet])
+    .reverse()
+  const job = active(jobs)[0]
+  const waiting = active(jobs).length - 1
+  const choose = (next: Size) => {
+    try {
+      window.localStorage.setItem(SIZE_KEY, next)
+    } catch {
+      // Without storage the choice lasts until the page is loaded anew.
+    }
+    setSize(next)
+  }
+  /** At the right of the newest sheet's heading: the size of the tiles, and the keys. */
+  const tools = (
+    <>
+      <span className="text-xs text-muted-foreground">Tiles</span>
+      <span role="group" aria-label="Size of the tiles" className="flex rounded-md bg-secondary p-0.5">
+        {(['whole', 'large'] as Size[]).map((entry) => (
+          <button
+            key={entry}
+            type="button"
+            aria-pressed={size === entry}
+            title={entry === 'whole' ? 'Every row and column of the sheet in view at once' : 'Tiles as wide as the columns allow; the sheet scrolls'}
+            onClick={() => choose(entry)}
+            className={cn(
+              'h-6 rounded px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              size === entry ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {entry === 'whole' ? 'Whole sheet' : 'Large'}
+          </button>
+        ))}
+      </span>
+      <span ref={keysInside} className="relative flex">
+        <button
+          type="button"
+          aria-label="Keys"
+          aria-expanded={keys}
+          title="The keys of this page"
+          onClick={() => setKeys(!keys)}
+          className={cn(
+            'flex size-7 items-center justify-center rounded-md border border-input text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            keys && 'bg-accent',
+          )}
+        >
+          ?
+        </button>
+        {keys && (
+          <p role="dialog" aria-label="Keys" className="absolute right-0 top-full z-30 mt-1 w-[340px] rounded-lg border bg-card p-3 text-xs leading-relaxed text-muted-foreground shadow-lg">
+            Click or Space picks · X rejects · V or a double click opens large, and C there keeps a picture beside the next
+          </p>
+        )}
+      </span>
+    </>
+  )
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -226,33 +384,66 @@ export function CompareStation() {
         </div>
         <AxisField which="axisX" label="Across" categories={categories} cardTitles={cardTitles} />
         <AxisField which="axisY" label="Down" optional categories={categories} cardTitles={cardTitles} />
-        <Button disabled={!!problem} onClick={() => void makeMatrix()} title={problem || 'Every picture is made with the same seed'}>
+        {/* A sheet can be asked for while a job runs: it waits its turn. */}
+        <Button
+          className={cn('shrink-0', DISABLED)}
+          disabled={!!problem}
+          onClick={() => void makeMatrix(across, axisY.kind === 'none' ? 0 : down)}
+          title={problem || 'Every picture is made with the same seed'}
+        >
           {problem ? 'Make the sheet' : `Make the sheet: ${across}${axisY.kind === 'none' ? '' : ` × ${down}`} = ${total} ${total === 1 ? 'picture' : 'pictures'}`}
         </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        {/* Under the button, so that the button stays under the pointer that pressed it. */}
+        {job && (
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <span className="min-w-0 truncate">
+              {jobLine(job)}
+              {waiting > 0 && <span className="text-muted-foreground"> · {waiting} waiting</span>}
+            </span>
+            <button
+              type="button"
+              onClick={() => void cancel(job.id)}
+              className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        <p className="text-xs leading-snug text-muted-foreground">
           {problem ||
             'Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Pick; -1 takes a new one for the whole sheet.'}
         </p>
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
-        <QueueBar />
-        {matrices.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-            <p className="max-w-md">
-              No sheets with axes yet. Say on the left what changes across and what changes down, and press{' '}
-              <span className="text-foreground">Make the sheet</span>.
-            </p>
-          </div>
-        ) : (
-          <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-4">
-            <p className="text-[11px] text-muted-foreground">
-              Click or Space picks · X rejects · V or a double click opens large, and C there keeps a picture beside the next
-            </p>
-            {matrices.map((sheet) => (
-              <MatrixBlock key={sheet.id} sheet={sheet} />
-            ))}
-          </div>
-        )}
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        <ProgressLine className="top-0 z-20" />
+        <div ref={area} className="flex min-h-0 flex-1 flex-col">
+          {matrices.length + coming.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
+              <p className="max-w-md">
+                No sheets with axes yet. Say on the left what changes across and what changes down, and press{' '}
+                <span className="text-foreground">Make the sheet</span>.
+              </p>
+            </div>
+          ) : (
+            <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [&>section+section]:mt-4">
+              {/* Room above the first sheet that scrolls away, so the headings that stick reach the very top. */}
+              <div aria-hidden className="h-2 shrink-0" />
+              {coming.map((entry, index) => (
+                <MatrixBlock
+                  key={entry.sheet}
+                  sheet={{ id: entry.sheet, created: 0, pictures: [] }}
+                  shape={asked[entry.sheet]}
+                  room={room}
+                  size={size}
+                  tools={index === 0 ? tools : undefined}
+                />
+              ))}
+              {matrices.map((sheet, index) => (
+                <MatrixBlock key={sheet.id} sheet={sheet} room={room} size={size} tools={coming.length === 0 && index === 0 ? tools : undefined} />
+              ))}
+            </div>
+          )}
+        </div>
       </main>
     </div>
   )

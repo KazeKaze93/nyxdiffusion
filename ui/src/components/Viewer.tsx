@@ -214,9 +214,12 @@ export function Viewer() {
   const size =
     loaded && loaded.id === id ? { width: loaded.width, height: loaded.height } : current ? { width: current.width, height: current.height } : null
   const fitted = (width: number, height: number) => (size ? Math.min(width / size.width, height / size.height, 1) : 1)
-  // Room at both sides of the picture fitted to the whole window: the panels stand there.
+  // Room at both sides of the picture fitted to the whole window: the panels stand there. A
+  // finished picture whose file is not there yet has the proportions of its draft.
+  const shape = size ?? (draft ? { width: draft.width, height: draft.height } : null)
   const whole = fitted(box.width, box.height)
-  const side = !beside && !!size && (box.width - size.width * whole) / 2 >= SIDE_ROOM
+  const side =
+    !beside && !!shape && (box.width - (size ? size.width * whole : (box.height * shape.width) / shape.height)) / 2 >= SIDE_ROOM
   const fit = side ? whole : fitted(beside ? (box.width - 1) / 2 : box.width, box.height - STRIP)
   const scale = fit * lens.zoom
   const one = Math.abs(scale - 1) < 0.005
