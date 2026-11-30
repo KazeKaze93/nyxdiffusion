@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test'
+
+import { goTo, makeSheet, notice, open, sheets } from './helpers'
+
+// Keeping the newest sheets and saying so (the draft pruning, handoff 11). Runs last: it fills
+// the library past what is kept.
+test.describe.configure({ mode: 'serial' })
+
+test('the oldest of the kept sheets says what the next sheet deletes', async ({ page, request }) => {
+  const { keep } = await (await request.get('/nyxxworks/library')).json()
+  let made = (await sheets(request)).length
+  // One sheet short of what is kept: no warning anywhere.
+  while (made < keep - 1) await makeSheet(request, `sheet ${++made}`)
+  await open(page)
+  await goTo(page, 'Pick')
+  const headers = page.locator('main section > header')
+  await expect(headers).toHaveCount(keep - 1)
+  await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(0)
+  await expect(page.getByText(`Pick keeps the ${keep} newest sheets.`)).toBeVisible()
+
+  // The last one kept: the oldest says how many of its drafts go, as the server counts them.
+  await makeSheet(request, `sheet ${++made}`)
+  await page.reload()
+  await expect(headers).toHaveCount(keep)
+  const oldest = headers.last()
+  const expected = (await sheets(request)).at(-1)!.deletable
+  await expect(oldest).toContainText(expected ? `the next sheet deletes ${expected} draft` : 'nothing here will be deleted')
+  await expect(headers.filter({ hasText: /deletes|will be deleted/ })).toHaveCount(1)
+})
+
+test('picking on the oldest sheet lowers the count, and the next sheet deletes exactly that many', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Pick')
+  const oldestSection = page.locator('main section').last()
+  const before = (await sheets(request)).at(-1)!
+  await oldestSection.scrollIntoViewIfNeeded()
+  await oldestSection.getByRole('button', { name: /: press to pick$/ }).first().click()
+  await expect(oldestSection.locator('header')).toContainText(
+    before.deletable - 1 ? `the next sheet deletes ${before.deletable - 1} draft` : 'nothing here will be deleted',
+  )
+
+  const marked = (await sheets(request)).at(-1)!
+  const going = marked.pictures.filter((picture) => !picture.picked).map((picture) => picture.id)
+  await makeSheet(request, 'one more')
+  const statuses = await Promise.all(marked.pictures.map(async (picture) => (await request.get(`/nyxxworks/image/${picture.id}/full`)).status()))
+  const gone = marked.pictures.filter((_, index) => statuses[index] === 404).map((picture) => picture.id)
+  // What went is the drafts that were neither picked nor made into anything.
+  expect(gone.length).toBe(marked.deletable)
+  expect(gone.every((id) => going.includes(id))).toBe(true)
+})
+
+test('a click on a picture deleted a moment ago is a calm notice, not an error', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Pick')
+  const oldestSection = page.locator('main section').last()
+  await oldestSection.scrollIntoViewIfNeeded()
+  const tile = oldestSection.getByRole('button', { name: /: press to pick$/ }).first()
+  await expect(tile).toBeVisible()
+  // A new sheet arrives while this page still shows the oldest one.
+  await makeSheet(request, 'behind the page')
+  await tile.click()
+  await expect(notice(page)).toContainText('That sheet was just cleared, so nothing was picked.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('Statistics says what is on disk and how many drafts were deleted', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Statistics')
+  const { disk } = await (await request.get('/nyxxworks/stats')).json()
+  const block = page.getByRole('heading', { name: 'On disk' }).locator('..')
+  await expect(block).toContainText(`${disk.files} files`)
+  await expect(block).toContainText(disk.folder)
+  expect(disk.gone).toBeGreaterThan(0)
+  await expect(block).toContainText(`${disk.gone} older draft`)
+  // The page is opened from this machine: the folder can be opened from here.
+  expect(disk.open).toBe(true)
+  await expect(block.getByRole('button', { name: 'Open folder' })).toBeVisible()
+})

@@ -1,0 +1,45 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
+
+/** The button of a station in the top bar. */
+export const station = (page: Page, name: string) => page.locator('header').getByRole('button', { name, exact: true }).first()
+
+/** The station the page is on. */
+export const current = (page: Page) => page.locator('header [aria-current]')
+
+export async function goTo(page: Page, name: string) {
+  await station(page, name).click()
+  await expect(current(page)).toHaveText(name)
+}
+
+/** Open the page and wait until it has opened on a station. */
+export async function open(page: Page) {
+  await page.goto('/nyxxworks/ui')
+  await expect(current(page)).toBeVisible()
+}
+
+/** Wait until no job is waiting or running. */
+export async function settled(request: APIRequestContext) {
+  await expect
+    .poll(async () => {
+      const { jobs } = await (await request.get('/nyxxworks/jobs')).json()
+      return jobs.some((job: { state: string }) => job.state === 'waiting' || job.state === 'running')
+    }, { timeout: 30_000 })
+    .toBe(false)
+}
+
+/** Make a sheet through the server, behind the page's back, and wait for it. */
+export async function makeSheet(request: APIRequestContext, prompt: string, count = 2) {
+  const { settings } = await (await request.get('/nyxxworks/options')).json()
+  const answer = await request.post('/nyxxworks/sheet', { data: { request: { ...settings, prompt, count, cards: [], refs: [] } } })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+}
+
+/** The sheets as the server has them, newest first. */
+export async function sheets(request: APIRequestContext) {
+  const { sheets: found } = await (await request.get('/nyxxworks/library')).json()
+  return found as { id: string; deletable: number; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
+}
+
+/** The floating notice of the page. */
+export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ })

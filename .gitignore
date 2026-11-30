@@ -3,6 +3,10 @@ __pycache__/
 # What the user makes and marks: pictures, the index, the last settings.
 data/
 ui/node_modules/
+# What the end-to-end tests make: their library, the reports of a run.
+ui/e2e/.run/
+ui/test-results/
+ui/playwright-report/
 *.tsbuildinfo
 # The user's own fonts go into fonts/; the ones that come with NyxxWorks are in fonts/bundled/.
 fonts/*.ttf

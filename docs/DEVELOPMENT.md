@@ -28,6 +28,20 @@ python -m unittest discover tests
 
 Plain Python against the core, with no host and no model: the library, the queue, cards, axes, recipes, the routes' functions, detailing with a stub detector, the header reader.
 
+### End-to-end
+
+```
+cd ui
+npm run build
+npm run e2e
+```
+
+Playwright drives the built page (`ui/dist`) in a real browser against the fake host: no model and no GPU. `e2e/serve.mjs` starts `python -m nyxxworks` on port 7871 over a library and two small packs of cards made anew in `ui/e2e/.run` on every run. Set `NYXX_PYTHON` to a Python that has `fastapi`, `uvicorn` and Pillow (the venv of an A1111-family host has them) when plain `python` does not. The browser is Edge on the machine (`channel: 'msedge'`); elsewhere set `NYXX_E2E_CHANNEL=chromium` after `npx playwright install chromium`.
+
+The files run in the order of their names on one library: `01-smoke` goes once through every station from an empty library, `02-packs` checks the pack list on Compose, `03-storage` fills the library past the 12 kept sheets and checks the warning, the deleting and `On disk`. A failure leaves a screenshot and a trace in `ui/test-results`: `npx playwright show-trace <trace.zip>`.
+
+Not covered there: the layer over the host's own page and the host's buttons (they need the host's page), the work of the real models, and `Open folder` (it would open a window on the machine).
+
 ## Trying it on real hosts without touching your own library
 
 Set `NYXXWORKS_DATA` to an empty folder before starting the host: pictures, the index and the settings then go there instead of into `data/`.
