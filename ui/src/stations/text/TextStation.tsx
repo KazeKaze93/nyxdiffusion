@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore as useWorks } from '@/store'
 
@@ -87,6 +88,10 @@ export function TextStation() {
   // The preview follows every change of the texts and the look, a moment after the last one.
   const textKey = items.map((item) => `${item.key}:${item.erase ? 1 : 0}:${JSON.stringify(item.recipe)}:${item.text}`).join('\n')
   const lookKey = JSON.stringify(look)
+  // Lines written or erased, or a result blended, and not kept yet: leaving the page asks first.
+  const blendedVersion = useStore((state) => state.resultVersion)
+  const written = items.some((item) => item.text.trim() || item.erase)
+  useUnkept('Text has lines you have not kept', written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
   useEffect(() => {
     const timer = window.setTimeout(() => void useStore.getState().preview(), 160)
     return () => window.clearTimeout(timer)

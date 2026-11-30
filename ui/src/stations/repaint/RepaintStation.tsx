@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { Button } from '@/components/ui/button'
+import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Stroke } from '@/types'
@@ -175,6 +176,8 @@ export function RepaintStation() {
     return <p className="m-auto text-sm text-muted-foreground">Pick a picture and send it here from the tray.</p>
   }
   const onShow = shown && !original ? shown : source
+  // Strokes painted or variants made, and none kept yet: leaving the page asks first.
+  useUnkept('Repaint has strokes you have not kept', strokes.length || shown ? `${strokes.length}:${shown ?? ''}` : '')
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">

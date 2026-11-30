@@ -170,7 +170,14 @@ export interface Picture {
   width: number
   height: number
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
-  params: Partial<SheetRequest> & { subseed?: number; variation?: number; imported?: string; matrix?: Matrix }
+  params: Partial<SheetRequest> & {
+    subseed?: number
+    variation?: number
+    imported?: string
+    matrix?: Matrix
+    /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
+    own?: { prompt: string; negative: string }
+  }
   picked: boolean
   rejected: boolean
   station: Station

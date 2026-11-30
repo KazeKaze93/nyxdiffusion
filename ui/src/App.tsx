@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
-import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
-import { StationRail, TopBar, Tray } from './components/Shell'
+import { RequestStrip, Sheets } from './components/Sheet'
+import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
 import { CompareStation } from './stations/compare/CompareStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
@@ -15,7 +15,6 @@ import { useStore } from './store'
 
 export default function App() {
   const error = useStore((state) => state.error)
-  const notice = useStore((state) => state.notice)
   const ready = useStore((state) => state.options !== null)
   const station = useStore((state) => state.station)
   const fixTool = useStore((state) => state.fixTool)
@@ -60,19 +59,8 @@ export default function App() {
   return (
     <div className="relative flex h-full flex-col">
       <TopBar />
-      <StationRail />
-      {error ? (
-        <p role="alert" className="shrink-0 border-b bg-destructive/15 px-4 py-1.5 text-xs text-destructive">
-          {error}
-        </p>
-      ) : (
-        notice && (
-          <p role="status" className="shrink-0 border-b px-4 py-1.5 text-xs text-muted-foreground">
-            {notice}
-          </p>
-        )
-      )}
-      <div className="flex min-h-0 flex-1">
+      {/* The work area. Messages and the line of a job's progress lie over it and move nothing. */}
+      <div className="relative flex min-h-0 flex-1">
         {ready ? (
           station === 'fix' ? (
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : <FixStation />
@@ -87,17 +75,17 @@ export default function App() {
           ) : station === 'stats' ? (
             <StatsView />
           ) : (
-            <>
-              <RequestPanel />
-              <main className="flex min-w-0 flex-1 flex-col">
-                <QueueBar />
-                <Sheets />
-              </main>
-            </>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <RequestStrip />
+              <Sheets />
+            </main>
           )
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">Opening NyxxWorks…</p>
         )}
+        {/* On Pick the line runs along the request strip instead; Compare still has its own bar. */}
+        {ready && station !== 'pick' && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
+        <Message />
       </div>
       <Tray />
       <Viewer />

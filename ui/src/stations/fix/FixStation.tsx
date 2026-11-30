@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage } from './bridge'
@@ -47,6 +48,10 @@ export function FixStation() {
   const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const shown = picture ? picture.final || picture.id : null
+  // Marks made or a result drawn, and not kept yet: leaving the page asks first.
+  const marked = useStore((s) => s.past.length)
+  const drawn = useStore((s) => s.resultVersion)
+  useUnkept('Anatomy has marks you have not kept', marked || drawn ? `${marked}:${drawn}` : '')
 
   useEffect(() => {
     void start(true)

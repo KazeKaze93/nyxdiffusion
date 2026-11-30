@@ -1,6 +1,7 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
+import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
 import { onEditorMessage, tellHost } from './bridge'
@@ -174,6 +175,9 @@ export function LetterStation() {
   const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
   const clean = picture ? picture.clean || picture.id : null
   const ready = useStore((state) => state.options !== null)
+  // Something lettered and not kept yet: leaving the page asks first.
+  const own = useStore((state) => state.slots[state.source])
+  useUnkept('Letter has text you have not kept', own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
 
   // Start: the editor's options, and NyxxWorks listening to what the editor says.
   useEffect(() => {

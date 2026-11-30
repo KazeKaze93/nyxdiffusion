@@ -1,10 +1,13 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, CopyPlus, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
-import type { Job, Picture, Sheet as SheetData, SheetRequest } from '@/types'
+import { useStore, type TileSize } from '@/store'
+import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -153,8 +156,49 @@ function LoraField() {
   )
 }
 
-/** What to make: the plain generation settings and the button that asks for a sheet. */
-export function RequestPanel() {
+/** The jobs that are waiting or running, each with how far it got and a way to stop it, as a
+ * bar of its own. Only the Compare station still has it; Pick shows a job in its request strip. */
+export function QueueBar() {
+  const jobs = useStore((state) => state.jobs)
+  const cancel = useStore((state) => state.cancel)
+  const running = active(jobs)
+  if (!running.length) return null
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2">
+      {running.map((job) => (
+        <div key={job.id} className="flex items-center gap-3">
+          <span className="w-40 shrink-0 text-xs tabular-nums text-muted-foreground">{jobLine(job)}</span>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(job.progress * 100)}
+            className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-secondary"
+          >
+            <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${Math.round(job.progress * 100)}%` }} />
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => void cancel(job.id)}>
+            Cancel
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const KEYS: [string, string][] = [
+  ['Click or Space', 'picks a picture, or puts it back'],
+  ['X', 'rejects it, or takes the rejection back'],
+  ['V or a double click', 'opens it large'],
+  ['M', 'makes more like it'],
+  ['Left and right arrows', 'go from picture to picture'],
+  ['Ctrl+Enter in the prompt', 'makes a sheet'],
+]
+
+const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
+
+/** The fields of a request, as a panel under the request strip. */
+function RequestForm() {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
@@ -167,12 +211,17 @@ export function RequestPanel() {
     }
   }
   return (
-    <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
+    <div
+      role="dialog"
+      aria-label="The request"
+      className="scroll-thin absolute left-4 top-full z-30 mt-1 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-3 shadow-lg"
+    >
       <Labeled label="Prompt">
         {(id) => (
           <textarea
             id={id}
             rows={6}
+            autoFocus
             className={AREA}
             value={request.prompt}
             spellCheck={false}
@@ -184,16 +233,7 @@ export function RequestPanel() {
       </Labeled>
       {request.cards.length + request.refs.length > 0 && (
         <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
-          <span className="min-w-0 flex-1">
-            Plus{' '}
-            {[
-              request.cards.length ? `${request.cards.length} ${request.cards.length === 1 ? 'card' : 'cards'}` : '',
-              request.refs.length ? `${request.refs.length} reference ${request.refs.length === 1 ? 'picture' : 'pictures'}` : '',
-            ]
-              .filter(Boolean)
-              .join(' and ')}{' '}
-            from Compose
-          </span>
+          <span className="min-w-0 flex-1">Plus {fromCompose(request)} from Compose</span>
           <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
             Show
           </button>
@@ -231,9 +271,6 @@ export function RequestPanel() {
         <NumberField name="seed" label="Seed (-1: new)" />
         <NumberField name="count" label="Pictures" />
       </div>
-      <Button onClick={() => void makeSheet()} disabled={!request.prompt.trim() && !request.cards.length} title="Ctrl+Enter">
-        Make a sheet
-      </Button>
       <Labeled label="More like this: how different" hint="How far the pictures of “More like this” may go from the one they are like">
         {(id) => (
           <div className="flex items-center gap-2">
@@ -251,56 +288,157 @@ export function RequestPanel() {
           </div>
         )}
       </Labeled>
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        Drop a PNG on the page to take it in: its settings fill this form.
-      </p>
-    </aside>
+      <p className="text-xs leading-snug text-muted-foreground">Drop a PNG on the page to take it in: its settings fill this form.</p>
+    </div>
   )
 }
 
-const JOB_WORDS: Record<Job['kind'], string> = {
-  sheet: 'Picture',
-  like: 'Like this',
-  finish: 'Finishing',
-  repaint: 'Repainting',
-  matrix: 'Cell',
+/** What of Compose a request has beside its words: "7 cards and 1 reference picture". */
+function fromCompose(request: SheetRequest) {
+  return [
+    request.cards.length ? `${request.cards.length} ${request.cards.length === 1 ? 'card' : 'cards'}` : '',
+    request.refs.length ? `${request.refs.length} reference ${request.refs.length === 1 ? 'picture' : 'pictures'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ')
 }
 
-/** The jobs that are waiting or running, each with how far it got and a way to stop it. */
-export function QueueBar() {
+const SMALL_BUTTON =
+  'flex h-7 shrink-0 items-center justify-center rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+
+/** The request in one line above the sheets: its words (a button that opens the whole form),
+ * its settings as a sentence, the size of the tiles, and the button that asks for a sheet.
+ * While a job runs, how far it has got stands in place of that button. */
+export function RequestStrip() {
+  const options = useStore((state) => state.options)
+  const request = useStore((state) => state.request)
   const jobs = useStore((state) => state.jobs)
-  const cancel = useStore((state) => state.cancel)
-  const active = jobs.filter((job) => job.state === 'waiting' || job.state === 'running')
-  const failed = jobs[jobs.length - 1]?.state === 'failed' ? jobs[jobs.length - 1] : undefined
-  if (!active.length && !failed) return null
-  const line = (job: Job) => (
-    <div key={job.id} className="flex items-center gap-3">
-      <span className="w-40 shrink-0 text-xs text-muted-foreground tabular-nums">
-        {job.state === 'waiting' ? 'Waiting' : `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}`}
-      </span>
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(job.progress * 100)}
-        className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-secondary"
-      >
-        <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${Math.round(job.progress * 100)}%` }} />
-      </div>
-      <Button variant="ghost" size="sm" onClick={() => void cancel(job.id)}>
-        Cancel
-      </Button>
-    </div>
-  )
+  const tileSize = useStore((state) => state.tileSize)
+  const { setRequest, makeSheet, cancel, goTo, setTileSize } = useStore.getState()
+  const [form, setForm] = useState(false)
+  const [keys, setKeys] = useState(false)
+  const formInside = useRef<HTMLDivElement>(null)
+  const keysInside = useRef<HTMLDivElement>(null)
+  useClosing(form, () => setForm(false), formInside)
+  useClosing(keys, () => setKeys(false), keysInside)
+  if (!options || !request) return null
+  const running = active(jobs)
+  const job = running[0]
+  const limits = options.limits.count
+  const settings = [
+    `${request.width} × ${request.height}`,
+    `${request.steps} steps`,
+    `CFG ${request.cfg}`,
+    request.sampler,
+    request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b px-4 py-2">
-      {active.map(line)}
-      {!active.length && failed && <p className="text-xs text-destructive">The last job failed. {failed.error}</p>}
+    <div className="relative flex h-10 shrink-0 items-center gap-3 border-b px-4">
+      <div ref={formInside} className="flex min-w-0 shrink items-center">
+        <button
+          type="button"
+          aria-expanded={form}
+          aria-label={`The request: ${request.prompt || 'no words yet'}. Press to change it.`}
+          title="The words and the settings of the next sheet"
+          onClick={() => setForm(!form)}
+          className={cn(SMALL_BUTTON, 'min-w-[140px] max-w-[440px] shrink justify-start gap-1.5 px-2 text-[13px]', form && 'bg-accent')}
+        >
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className={cn('min-w-0 truncate', !request.prompt.trim() && 'text-muted-foreground')}>
+            {request.prompt.trim() || 'Write what the pictures should show'}
+          </span>
+        </button>
+        {form && <RequestForm />}
+      </div>
+      {request.cards.length + request.refs.length > 0 && (
+        <button
+          type="button"
+          title="Chosen on Compose. Press to see them."
+          onClick={() => goTo('compose')}
+          className="h-6 shrink-0 rounded-full border border-chosen/50 px-2 text-xs text-chosen outline-none hover:bg-chosen/10 focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          + {fromCompose(request)}
+        </button>
+      )}
+      <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground" title={settings}>
+        {settings}
+      </span>
+      <div role="group" aria-label="Size of the tiles" className="flex shrink-0 items-center gap-1">
+        <span className="mr-1 text-xs text-muted-foreground">Tiles</span>
+        {(['S', 'M', 'L'] as TileSize[]).map((size) => (
+          <button
+            key={size}
+            type="button"
+            aria-pressed={tileSize === size}
+            title={`Tiles at least ${TILE_WIDTH[size]} pixels wide`}
+            onClick={() => setTileSize(size)}
+            className={cn(
+              'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              tileSize === size ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {size}
+          </button>
+        ))}
+      </div>
+      <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
+      {job ? (
+        <>
+          <span className="shrink-0 text-xs tabular-nums text-foreground">
+            {jobLine(job)}
+            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} waiting</span>}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => void cancel(job.id)}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            Pictures
+            <input
+              type="number"
+              className="h-7 w-10 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+              min={limits?.[0]}
+              max={limits?.[1]}
+              value={request.count}
+              onChange={(event) => {
+                const parsed = Number(event.target.value)
+                if (event.target.value !== '' && !Number.isNaN(parsed)) setRequest({ count: parsed })
+              }}
+            />
+          </label>
+          <Button size="sm" className={DISABLED} onClick={() => void makeSheet()} disabled={!request.prompt.trim() && !request.cards.length} title="Ctrl+Enter in the prompt">
+            Make a sheet
+          </Button>
+        </>
+      )}
+      <div ref={keysInside} className="flex shrink-0">
+        <button type="button" aria-label="Keys" aria-expanded={keys} title="The keys of this page" onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
+          ?
+        </button>
+        {keys && (
+          <dl role="dialog" aria-label="Keys" className="absolute right-4 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
+            {KEYS.map(([key, does]) => [
+              <dt key={key} className="text-foreground">
+                {key}
+              </dt>,
+              <dd key={`${key}-does`} className="text-muted-foreground">
+                {does}
+              </dd>,
+            ])}
+          </dl>
+        )}
+      </div>
+      <ProgressLine className="bottom-0" />
     </div>
   )
 }
 
-const CORNER = 'size-6 items-center justify-center rounded bg-background/90 text-xs leading-none ring-1 ring-border hover:bg-accent'
+const CORNER =
+  'flex size-[26px] items-center justify-center rounded bg-[hsl(var(--canvas)/0.85)] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
  * more like it; the arrows go to the pictures beside it. */
@@ -327,102 +465,155 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       <button
         type="button"
         data-tile
+        data-seed={seed}
         aria-pressed={picture.picked}
-        aria-label={`Seed ${seed}: ${picture.picked ? 'picked, press to put back' : 'press to pick'}`}
+        aria-label={`Seed ${seed}: ${picture.picked ? 'picked, press to put back' : picture.rejected ? 'rejected, press to pick' : 'press to pick'}`}
         onClick={() => void mark(picture.id, { picked: !picture.picked })}
         onDoubleClick={open}
         onKeyDown={onKey}
+        // The keyboard cursor: a line of the text color, clear of the ring of a picked tile.
         className={cn(
-          'block w-full overflow-hidden rounded-md outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring/60',
-          picture.picked && 'ring-2 ring-chosen',
-          picture.rejected && 'opacity-30',
+          'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
+          picture.picked && 'ring-[3px] ring-chosen',
         )}
       >
         <img
           src={api.imageUrl(picture.id, 'thumb')}
           alt=""
           loading="lazy"
-          className="block w-full"
+          className={cn('block w-full', picture.rejected && 'opacity-20 saturate-[.3]')}
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>
       {picture.picked && (
-        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-[11px] font-medium text-black">
-          Picked
+        <span className="pointer-events-none absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-background">
+          <Check className="size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
-      <div className={cn('absolute right-1.5 top-1.5 gap-1', picture.rejected ? 'flex' : 'hidden group-focus-within:flex group-hover:flex')}>
-        {!picture.rejected && (
-          <>
-            <button type="button" aria-label={`Seed ${seed}: view large`} title="View large (V)" onClick={open} className={cn(CORNER, 'flex')}>
-              ⤢
-            </button>
-            <button
-              type="button"
-              aria-label={`Seed ${seed}: more like this`}
-              title="More like this (M)"
-              onClick={() => void moreLike(picture.id)}
-              className={cn(CORNER, 'flex')}
-            >
-              ≈
-            </button>
-          </>
-        )}
+      {picture.rejected ? (
         <button
           type="button"
-          aria-label={picture.rejected ? `Seed ${seed}: bring back` : `Seed ${seed}: reject`}
-          title={picture.rejected ? 'Bring back (X)' : 'Reject (X)'}
-          onClick={() => void mark(picture.id, { rejected: !picture.rejected })}
-          className={cn(CORNER, 'flex')}
+          aria-label="Take back the rejection"
+          title="Take back the rejection (X)"
+          onClick={() => void mark(picture.id, { rejected: false })}
+          className={cn(CORNER, 'absolute right-1.5 top-1.5')}
         >
-          {picture.rejected ? '↺' : '×'}
+          <Undo2 className="size-3.5" aria-hidden />
         </button>
-      </div>
-      <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-background/80 px-1 text-[11px] tabular-nums text-muted-foreground">
-        {seed}
-      </span>
+      ) : (
+        <div className="absolute right-1.5 top-1.5 hidden gap-1 group-focus-within:flex group-hover:flex">
+          <button type="button" aria-label={`Seed ${seed}: view large`} title="View large (V)" onClick={open} className={CORNER}>
+            <Maximize2 className="size-3.5" aria-hidden />
+          </button>
+          <button type="button" aria-label={`Seed ${seed}: more like this`} title="More like this (M)" onClick={() => void moreLike(picture.id)} className={CORNER}>
+            <CopyPlus className="size-3.5" aria-hidden />
+          </button>
+          <button type="button" aria-label={`Seed ${seed}: reject`} title="Reject (X)" onClick={() => void mark(picture.id, { rejected: true })} className={CORNER}>
+            <X className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
 
-/** What a sheet is, in a few words: like another picture, taken in from outside, or its prompt. */
-function title(sheet: SheetData) {
+/** What tells a sheet from its neighbours: the user's own words, its axes, or what it is like. */
+function naming(sheet: SheetData): { what: string; more: string } {
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
-  if (matrix) return `Axes: ${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''} · ${String(first.params.seed ?? '')}`
-  if (first?.parent) return `Like seed ${String(first.params.seed ?? '')}`
-  if (first?.params.imported !== undefined) return `Taken in: ${first.params.imported || 'a picture'}`
-  return String(first?.params.prompt ?? '') || 'Sheet'
+  if (matrix) return { what: `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`, more: `from Compare · seed ${String(first.params.seed ?? '')}` }
+  if (first?.parent) return { what: `Like seed ${String(first.params.seed ?? '')}`, more: '' }
+  if (first?.params.imported !== undefined) return { what: `Taken in: ${first.params.imported || 'a picture'}`, more: '' }
+  // The words as written, apart from what the cards added, when the picture keeps them apart.
+  const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
+  return own.trim() ? { what: own, more: '' } : { what: '', more: 'no words of your own' }
 }
 
-function SheetBlock({ sheet }: { sheet: SheetData }) {
-  const chosen = sheet.pictures.filter((picture) => picture.picked).length
-  const prompt = String(sheet.pictures[0]?.params.prompt ?? '')
+const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+/** A sheet: one line that says which it is, then its tiles. While it is being made, the
+ * pictures still to come stand in their places as dashed tiles. */
+function SheetBlock({ sheet, waiting }: { sheet: SheetData; waiting?: { what: string } }) {
+  const job = useStore((state) => active(state.jobs).find((entry) => entry.sheet === sheet.id))
+  const size = useStore((state) => TILE_WIDTH[state.tileSize])
+  const request = useStore((state) => state.request)
+  const [cursor, setCursor] = useState('') // the seed the keyboard cursor is on, in this sheet
+  const first = sheet.pictures[0]
+  const prompt = String(first?.params.prompt ?? '')
+  const { what, more } = waiting ? { what: waiting.what, more: '' } : naming(sheet)
+  const cards = first?.params.cards?.length ?? 0
+  const picked = sheet.pictures.filter((picture) => picture.picked).length
+  const rejected = sheet.pictures.filter((picture) => picture.rejected).length
+  const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
+  const shape = first ? `${first.width} / ${first.height}` : `${request?.width ?? 1} / ${request?.height ?? 1}`
+  const counts = job
+    ? `${sheet.pictures.length} of ${job.total} arrived`
+    : [
+        `${sheet.pictures.length} ${sheet.pictures.length === 1 ? 'picture' : 'pictures'}`,
+        picked ? `${picked} picked` : '',
+        rejected ? `${rejected} rejected` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
   return (
-    <section className="flex flex-col gap-2">
-      <header className="flex items-baseline gap-3">
-        <h2 className="min-w-0 truncate text-sm font-medium" title={prompt}>
-          {title(sheet)}
+    <section
+      className="flex flex-col gap-1"
+      onFocus={(event) => {
+        const tile = event.target as HTMLElement
+        setCursor(tile.matches('[data-tile]:focus-visible') ? (tile.dataset.seed ?? '') : '')
+      }}
+      onBlur={() => setCursor('')}
+    >
+      <header className="flex h-7 items-center gap-3" title={prompt || undefined}>
+        <span className="shrink-0 text-[13px] font-semibold tabular-nums">{waiting && !first ? 'now' : time(sheet.created)}</span>
+        <h2 className="min-w-0 truncate text-[13px]">
+          {what}
+          {more && <span className={cn('text-xs text-muted-foreground', what && 'ml-2')}>{more}</span>}
         </h2>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {sheet.pictures.length}{' '}
-          {sheet.pictures.length === 1 ? 'picture' : 'pictures'}
-          {chosen ? ` · ${chosen} picked` : ''}
+        {cards > 0 && (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {cards} {cards === 1 ? 'card' : 'cards'}
+          </span>
+        )}
+        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+          {cursor && `cursor on seed ${cursor} · `}
+          {counts}
         </span>
       </header>
-      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
         {sheet.pictures.map((picture) => (
           <Tile key={picture.id} picture={picture} sheet={sheet} />
         ))}
+        {Array.from({ length: coming }, (_, place) => {
+          const number = sheet.pictures.length + place + 1
+          return (
+            <div
+              key={`coming-${number}`}
+              className="flex items-center justify-center rounded-[6px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
+              style={{ aspectRatio: shape }}
+            >
+              {number}
+              {place === 0 && job?.state === 'running' ? ' · being made' : ''}
+            </div>
+          )
+        })}
       </div>
     </section>
   )
 }
 
-/** The sheets, newest first. */
+/** The sheets, newest first. A sheet that was asked for stands at the top at once, with a
+ * dashed tile for every picture to come, so nothing moves when its pictures arrive. */
 export function Sheets() {
   const sheets = useStore((state) => state.sheets)
-  if (!sheets.length) {
+  const jobs = useStore((state) => state.jobs)
+  const words = useStore((state) => state.request?.prompt ?? '')
+  const known = new Set(sheets.map((sheet) => sheet.id))
+  // Asked for and not begun: no picture of it is in the library yet.
+  const asked = active(jobs)
+    .filter((job) => job.sheet && !known.has(job.sheet) && job.kind !== 'finish' && job.kind !== 'repaint')
+    .reverse()
+  if (!sheets.length && !asked.length) {
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         <p>
@@ -432,10 +623,14 @@ export function Sheets() {
     )
   }
   return (
-    <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-      <p className="text-[11px] text-muted-foreground">
-        Click or Space picks · X rejects · V or a double click opens large · M makes more like it · arrows move
-      </p>
+    <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-2">
+      {asked.map((job) => (
+        <SheetBlock
+          key={job.sheet}
+          sheet={{ id: job.sheet, created: 0, pictures: [] }}
+          waiting={{ what: job.kind === 'like' ? 'More like one of the pictures' : job.kind === 'matrix' ? 'A sheet from Compare' : words }}
+        />
+      ))}
       {sheets.map((sheet) => (
         <SheetBlock key={sheet.id} sheet={sheet} />
       ))}

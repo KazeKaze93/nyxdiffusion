@@ -25,7 +25,7 @@
     --input: 220 13% 80%;
     --ring: 24 95% 53%;
     --found: 45 100% 50%;
-    --chosen: 152 76% 45%;
+    --chosen: 205 90% 42%;
     --warning: 38 92% 50%;
     /* The Letter station: text in the accent color, and what was placed by hand. */
     --primary-text: 24 90% 40%;
@@ -51,6 +51,7 @@
     --destructive: 0 72% 58%;
     --border: 222 12% 21%;
     --input: 222 12% 27%;
+    --chosen: 205 90% 60%;
     --primary-text: 24 96% 68%;
     --hand: 270 100% 77%;
     color-scheme: dark;

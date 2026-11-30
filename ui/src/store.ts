@@ -54,6 +54,16 @@ interface State {
   promote: (variant: string) => Promise<boolean>
   error: string
   notice: string
+  /** Close the message on the page, whichever it is. */
+  dismiss: () => void
+  /** The smallest width of a tile on a sheet: small, medium or large. Kept across reloads. */
+  tileSize: TileSize
+  setTileSize: (size: TileSize) => void
+  /** What the tool on the page holds that was not kept, as the title of a question (''. none). */
+  unkept: string
+  setUnkept: (title: string) => void
+  /** Counts up each time something is kept from a tool, so the tool knows its work is kept. */
+  kept: number
   /** Send a picked picture to the Fix station. */
   openFix: (id: string) => void
   /** Send a picked picture to the Letter station. */
@@ -76,6 +86,17 @@ interface State {
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
+}
+
+export type TileSize = 'S' | 'M' | 'L'
+const TILE_KEY = 'nyxxworks.tiles'
+const storedTiles = (): TileSize => {
+  try {
+    const value = window.localStorage.getItem(TILE_KEY)
+    return value === 'S' || value === 'L' ? value : 'M'
+  } catch {
+    return 'M'
+  }
 }
 
 const POLL_MS = 700
@@ -152,7 +173,7 @@ export const useStore = create<State>((set, get) => {
       if (!id) return false
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', notice: 'Kept: the repainted picture stands in the tray in place of the one it was made from.' })
+        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: 'Kept: the repainted picture stands in the tray in place of the one it was made from.' })
         return true
       } catch (error) {
         fail(error)
@@ -161,6 +182,23 @@ export const useStore = create<State>((set, get) => {
     },
     error: '',
     notice: '',
+    dismiss: () => set({ error: '', notice: '' }),
+
+    tileSize: storedTiles(),
+    setTileSize: (tileSize) => {
+      try {
+        window.localStorage.setItem(TILE_KEY, tileSize)
+      } catch {
+        // Without storage the choice lasts until the page is loaded anew.
+      }
+      set({ tileSize })
+    },
+
+    unkept: '',
+    setUnkept: (unkept) => {
+      if (get().unkept !== unkept) set({ unkept })
+    },
+    kept: 0,
 
     openFix: (id) => set({ station: 'fix', fixing: id, viewing: null, error: '', notice: '' }),
 
@@ -352,6 +390,8 @@ export const useStore = create<State>((set, get) => {
         set({
           tray,
           error: '',
+          unkept: '',
+          kept: get().kept + 1,
           notice: `Kept: the ${lettered ? 'lettered' : 'fixed'} picture stands in the tray in place of the one it was made from.`,
         })
       } catch (error) {
