@@ -138,13 +138,18 @@ class Cards(object):
     def find(self, source="", category="", query="", offset=0):
         # type: (str, str, str, int) -> Dict[str, Any]
         """The cards of a pack (of every pack for ""), of a category (of every one for ""),
-        that have every word of the query in their title, name, description or prompt."""
+        that have every word of the query in their title, name, description or prompt.
+
+        They come in groups, by pack and in a pack by category; "groups" names each group of
+        the whole answer with how many cards it has, whatever part of it this page holds."""
         self._load()
         words = [word for word in (query or "").lower().split() if word]
         found = []
+        groups = []
         for pack, cards in self._packs.items():
             if source and pack != source:
                 continue
+            mine = []
             for card in cards:
                 if category and card["category"] != category:
                     continue
@@ -152,9 +157,22 @@ class Cards(object):
                     text = " ".join((card["title"], card["name"], card["description"], card["prompt"])).lower()
                     if not all(word in text for word in words):
                         continue
-                found.append(card)
+                mine.append(card)
+            # In a pack the categories come as packs() lists them: the largest first. A card
+            # keeps its place of the file among the cards of its category.
+            sizes = {}  # type: Dict[str, int]
+            for card in cards:
+                sizes[card["category"]] = sizes.get(card["category"], 0) + 1
+            mine.sort(key=lambda card: (-sizes[card["category"]], card["category"].lower()))
+            for card in mine:
+                if groups and groups[-1]["source"] == pack and groups[-1]["category"] == card["category"]:
+                    groups[-1]["count"] += 1
+                else:
+                    groups.append({"source": pack, "category": card["category"], "count": 1})
+            found.extend(mine)
         offset = max(0, int(offset or 0))
-        return {"total": len(found), "offset": offset, "cards": [dict(card) for card in found[offset:offset + PAGE]]}
+        return {"total": len(found), "offset": offset, "groups": groups,
+                "cards": [dict(card) for card in found[offset:offset + PAGE]]}
 
     def clean(self, given):
         # type: (Any) -> List[Dict[str, str]]

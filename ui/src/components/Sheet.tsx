@@ -198,7 +198,7 @@ const KEYS: [string, string][] = [
 const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
 
 /** The fields of a request, as a panel under the request strip. */
-function RequestForm() {
+export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string }) {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
@@ -214,7 +214,10 @@ function RequestForm() {
     <div
       role="dialog"
       aria-label="The request"
-      className="scroll-thin absolute left-4 top-full z-30 mt-1 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-3 shadow-lg"
+      className={cn(
+        'scroll-thin absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-3 text-left shadow-lg',
+        place,
+      )}
     >
       <Labeled label="Prompt">
         {(id) => (
@@ -384,7 +387,7 @@ export function RequestStrip() {
         ))}
       </div>
       <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
-      {job ? (
+      {job && (
         <>
           <span className="shrink-0 text-xs tabular-nums text-foreground">
             {jobLine(job)}
@@ -394,9 +397,9 @@ export function RequestStrip() {
             Cancel
           </Button>
         </>
-      ) : (
-        <>
-          <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      )}
+      {/* A sheet can be asked for while a job runs: it waits its turn. */}
+      <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             Pictures
             <input
               type="number"
@@ -413,8 +416,6 @@ export function RequestStrip() {
           <Button size="sm" className={DISABLED} onClick={() => void makeSheet()} disabled={!request.prompt.trim() && !request.cards.length} title="Ctrl+Enter in the prompt">
             Make a sheet
           </Button>
-        </>
-      )}
       <div ref={keysInside} className="flex shrink-0">
         <button type="button" aria-label="Keys" aria-expanded={keys} title="The keys of this page" onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
           ?

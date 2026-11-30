@@ -96,7 +96,7 @@ export const api = {
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
   findCards: (source: string, category: string, query: string, offset: number) =>
-    get<{ total: number; offset: number; cards: Card[] }>(
+    get<{ total: number; offset: number; cards: Card[]; groups?: { source: string; category: string; count: number }[] }>(
       `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}`,
     ),
   /** What a text and cards give together, to show before a sheet is asked for. */

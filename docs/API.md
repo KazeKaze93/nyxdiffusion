@@ -45,7 +45,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /cards` | | `packs` with their categories, and `total` |
-| `GET /cards/find` | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out |
+| `GET /cards/find` | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
 | `POST /cards/compose` | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
 
 ## Reference pictures

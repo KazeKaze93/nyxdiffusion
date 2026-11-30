@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { FIELD, Labeled } from '@/components/Sheet'
+import { FIELD, Labeled, RequestForm } from '@/components/Sheet'
+import { DISABLED } from '@/components/Shell'
+import { categoryColor } from '@/lib/category'
+import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardRef, Composed, Pack } from '@/types'
@@ -17,8 +21,27 @@ const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-x
 const REFERENCES = '\u0000references'
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
+const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
 /** A pack is called by its file, without what every pack's file has. */
 const packName = (source: string) => source.replace(/\.csv$/i, '').replace(/^styles[_-]?/i, '') || source
+
+/** The card under the mouse or the keyboard, for the line under the grid. It is kept apart from
+ * the station's own state, so that pointing at a card redraws that one line and not the grid. */
+let pointed: Card | null = null
+const watchers = new Set<() => void>()
+const point = (card: Card | null) => {
+  if (pointed === card) return
+  pointed = card
+  watchers.forEach((tell) => tell())
+}
+const usePointed = () =>
+  useSyncExternalStore(
+    (tell) => {
+      watchers.add(tell)
+      return () => watchers.delete(tell)
+    },
+    () => pointed,
+  )
 
 /** Which packs and categories there are; a pack unfolds into its categories when chosen. */
 function PackList({
@@ -42,7 +65,7 @@ function PackList({
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={cn(ROW, inner && 'pl-5', on ? 'bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      className={cn(ROW, inner && 'pl-5', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
@@ -68,46 +91,121 @@ function PackList({
   )
 }
 
-function CardTile({ card, chosen, toggle }: { card: Card; chosen: boolean; toggle: () => void }) {
-  const holdsBack = !card.prompt && !!card.negative
+/** The round number of a chosen card: its place in the prompt. */
+function Place({ place }: { place: number }) {
   return (
-    <button
-      type="button"
-      aria-pressed={chosen}
-      title={[card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
-      onClick={toggle}
-      className={cn(
-        'flex min-h-[76px] flex-col gap-1 rounded-md border bg-card p-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-        chosen ? 'border-chosen ring-1 ring-chosen' : 'hover:border-input hover:bg-accent/40',
-      )}
-    >
-      <span className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{card.title}</span>
-        {chosen && <span className="shrink-0 text-[11px] text-chosen">chosen</span>}
-      </span>
-      <span className="truncate text-[11px] text-muted-foreground">
-        {card.category} · {packName(card.source)}
-        {holdsBack ? ' · only holds back' : ''}
-      </span>
-      {(card.description || card.prompt) && (
-        <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">{card.description || card.prompt}</span>
-      )}
-    </button>
+    <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-chosen px-1 text-xs font-bold tabular-nums text-[hsl(var(--canvas))]">
+      {place}
+    </span>
   )
 }
+
+/** A card as a tile of one line: its name. `place` is its place in the prompt, 0 when it is not
+ * chosen. A name that is cut is shown whole while the tile is pointed at: the tile grows over
+ * its neighbours, to the right, or to the left when there is no room at the right. */
+const CardTile = memo(function CardTile({ card, place, toggle }: { card: Card; place: number; toggle: (card: Card) => void }) {
+  const [wide, setWide] = useState<'' | 'right' | 'left'>('')
+  const name = useRef<HTMLSpanElement>(null)
+  const enter = (event: PointerEvent<HTMLButtonElement> | FocusEvent<HTMLButtonElement>) => {
+    point(card)
+    const label = name.current
+    const cell = event.currentTarget.parentElement
+    const grid = cell?.parentElement
+    if (!label || !cell || !grid || label.scrollWidth <= label.clientWidth) return
+    const more = label.scrollWidth - label.clientWidth
+    setWide(cell.getBoundingClientRect().right + more > grid.getBoundingClientRect().right ? 'left' : 'right')
+  }
+  return (
+    <div className="relative h-11">
+      <button
+        type="button"
+        aria-pressed={place > 0}
+        title={[card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
+        onClick={() => toggle(card)}
+        onPointerEnter={enter}
+        onPointerLeave={() => setWide('')}
+        onFocus={enter}
+        onBlur={() => {
+          setWide('')
+          point(null)
+        }}
+        className={cn(
+          'absolute inset-y-0 flex items-center gap-2 rounded-[6px] pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+          wide ? 'z-10 w-max min-w-full shadow-lg' : 'w-full',
+          wide === 'left' ? 'right-0' : 'left-0',
+          place > 0
+            ? 'bg-[color-mix(in_srgb,hsl(var(--chosen))_14%,hsl(var(--card)))] shadow-[inset_0_0_0_2px_hsl(var(--chosen))]'
+            : 'bg-card shadow-[inset_0_0_0_1px_hsl(var(--border))]',
+        )}
+      >
+        {place === 0 && (
+          <span aria-hidden className="absolute bottom-[10px] left-[7px] top-[10px] w-[3px] rounded-[2px]" style={{ background: categoryColor(card.category) }} />
+        )}
+        <span ref={name} className={cn('min-w-0 flex-1 whitespace-nowrap text-[13px] font-semibold', !wide && 'truncate')}>
+          {card.title}
+        </span>
+        {place > 0 && <Place place={place} />}
+      </button>
+    </div>
+  )
+})
+
+/** What the card pointed at adds, in one line that never changes its height. */
+function InfoLine() {
+  const card = usePointed()
+  return (
+    <p aria-live="polite" className="mx-4 mb-2 flex h-9 shrink-0 items-center gap-3 overflow-hidden rounded-[6px] bg-card px-3 text-xs">
+      {card ? (
+        <>
+          <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
+          <span className="shrink-0 text-muted-foreground">
+            {card.category} · {packName(card.source)}
+            {!card.prompt && card.negative ? ' · only holds back' : ''}
+          </span>
+          <span className="min-w-0 truncate">{card.description || card.prompt}</span>
+        </>
+      ) : (
+        <span className="text-muted-foreground">Point at a card to read what it adds.</span>
+      )}
+    </p>
+  )
+}
+
+const HELD_KEY = 'nyxxworks.heldBack'
+const heldOpen = () => {
+  try {
+    return window.localStorage.getItem(HELD_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The model as a few words: its file without the folder, the ending and the hash. */
+const modelName = (name: string) =>
+  name
+    .replace(/^.*[\\/]/, '')
+    .replace(/\s*\[[0-9a-f]+\]$/i, '')
+    .replace(/\.(safetensors|sft|ckpt)$/i, '')
+
+type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number }[] }
 
 /** The Compose station: the request put together from cards, with the text as the other way in. */
 export function ComposeStation() {
   const request = useStore((state) => state.request)
+  const loaded = useStore((state) => state.options?.model ?? '')
   const { setRequest, toggleCard, makeSheet, goTo } = useStore.getState()
   const [packs, setPacks] = useState<Pack[] | null>(null)
   const [total, setTotal] = useState(0)
   const [source, setSource] = useState('')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<{ total: number; cards: Card[] }>({ total: 0, cards: [] })
+  const [found, setFound] = useState<Found>({ total: 0, cards: [], groups: [] })
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
+  const [held, setHeld] = useState(heldOpen)
+  const [form, setForm] = useState(false)
+  const formInside = useRef<HTMLDivElement>(null)
+  useClosing(form, () => setForm(false), formInside)
   const asked = useRef(0)
   const refCount = useStore((state) => state.refCards.length)
 
@@ -120,6 +218,7 @@ export function ComposeStation() {
         setTotal(answer.total)
       })
       .catch((error: Error) => setFailed(error.message))
+    return () => point(null)
   }, [])
 
   // The cards shown follow the pack, the category and the search, a moment after the last change.
@@ -130,7 +229,7 @@ export function ComposeStation() {
       api
         .findCards(source, category, query, 0)
         .then((answer) => {
-          if (mine === asked.current) setFound({ total: answer.total, cards: answer.cards })
+          if (mine === asked.current) setFound({ total: answer.total, cards: answer.cards, groups: answer.groups ?? [] })
         })
         .catch((error: Error) => setFailed(error.message))
     }, 180)
@@ -140,7 +239,7 @@ export function ComposeStation() {
   const more = () => {
     const mine = asked.current
     void api.findCards(source, category, query, found.cards.length).then((answer) => {
-      if (mine === asked.current) setFound((now) => ({ total: answer.total, cards: [...now.cards, ...answer.cards] }))
+      if (mine === asked.current) setFound((now) => ({ total: answer.total, cards: [...now.cards, ...answer.cards], groups: answer.groups ?? now.groups }))
     })
   }
 
@@ -148,7 +247,7 @@ export function ComposeStation() {
   const prompt = request?.prompt ?? ''
   const negative = request?.negative ?? ''
   const cards = request?.cards ?? []
-  const cardsKey = cards.map((card) => `${card.source}\n${card.name}`).join('\n\n')
+  const cardsKey = cards.map(keyOf).join('\n\n')
   useEffect(() => {
     const timer = window.setTimeout(() => {
       api
@@ -163,6 +262,38 @@ export function ComposeStation() {
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   const ready = !!composed?.prompt.trim()
+  /** The place of each chosen card in the prompt, by pack and name. */
+  const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
+  const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
+  const heldTags = composed?.negative ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
+  const settings = [
+    modelName(request.model || loaded),
+    `${request.width} × ${request.height}`,
+    `${request.steps} steps`,
+    `CFG ${request.cfg}`,
+    request.sampler,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const limits = useStore.getState().options?.limits.count
+
+  // The grid: a heading where the pack or the category changes, then the cards of that group.
+  const cells: React.ReactNode[] = []
+  let before = ''
+  for (const card of found.cards) {
+    const group = `${card.source}\n${card.category}`
+    if (group !== before) {
+      before = group
+      cells.push(
+        <h3 key={`group:${group}`} className="col-span-full flex h-6 items-center gap-2 text-xs tracking-[0.04em] text-muted-foreground">
+          <span aria-hidden className="size-2 shrink-0" style={{ background: categoryColor(card.category) }} />
+          {card.category} · {sizes.get(group) ?? ''}
+          {source === '' && <span className="opacity-70">· {packName(card.source)}</span>}
+        </h3>,
+      )
+    }
+    cells.push(<CardTile key={keyOf(card)} card={card} place={places.get(keyOf(card)) ?? 0} toggle={toggleCard} />)
+  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -197,33 +328,26 @@ export function ComposeStation() {
           </div>
         ) : (
           <>
-            <div className="flex shrink-0 items-center gap-3 border-b px-4 py-2">
+            <div className="flex shrink-0 items-center gap-3 px-4 pt-[10px]">
               <input
                 type="search"
                 aria-label="Find a card"
-                className={cn(FIELD, 'max-w-sm')}
+                className={cn(FIELD, 'max-w-[420px]')}
                 value={query}
                 placeholder="Find a card by its name, its description or its tags"
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {found.total} {found.total === 1 ? 'card' : 'cards'}
+              <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen · the number on a chosen card is its place in the prompt
               </span>
             </div>
-            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
+            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2" onPointerLeave={() => point(null)}>
               {packs && found.total === 0 ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">No card matches. Try fewer words or another pack.</p>
               ) : (
-                <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}>
-                  {found.cards.map((card) => (
-                    <CardTile
-                      key={`${card.source}\n${card.name}`}
-                      card={card}
-                      chosen={cards.some((entry) => same(entry, card))}
-                      toggle={() => toggleCard(card)}
-                    />
-                  ))}
+                <div className="grid gap-[6px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+                  {cells}
                 </div>
               )}
               {found.cards.length < found.total && (
@@ -234,104 +358,161 @@ export function ComposeStation() {
                 </div>
               )}
             </div>
+            <InfoLine />
           </>
         )}
       </main>
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-            <span>Chosen cards</span>
-            <span className="tabular-nums text-foreground">{cards.length}</span>
-            {cards.length > 0 && (
-              <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                Take all out
-              </button>
+      <aside className="flex w-[360px] shrink-0 flex-col border-l bg-card">
+        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
+              <span>Chosen cards, in prompt order</span>
+              <span className="tabular-nums text-foreground">{cards.length}</span>
+              {cards.length > 0 && (
+                <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
+                  Take all out
+                </button>
+              )}
+            </div>
+            {cards.length === 0 ? (
+              <p className="text-xs leading-snug text-muted-foreground">None yet. Click a card to put it into the request; click it again to take it out.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-1">
+                {cards.map((card, index) => {
+                  const known = title(card)
+                  return (
+                    <li key={keyOf(card)} className="max-w-full">
+                      <button
+                        type="button"
+                        aria-label={`Take out ${known?.title ?? card.name}, number ${index + 1} in the prompt`}
+                        title={`${known?.category ?? ''} · ${packName(card.source)}. Click to take out.`}
+                        onClick={() => toggleCard(card)}
+                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
+                      >
+                        <Place place={index + 1} />
+                        <span className="truncate">{known?.title ?? card.name}</span>
+                        <span aria-hidden className="text-muted-foreground">
+                          ×
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
           </div>
-          {cards.length === 0 ? (
-            <p className="text-xs leading-snug text-muted-foreground">None yet. Click a card to put it into the request; click it again to take it out.</p>
-          ) : (
-            <ul className="flex flex-wrap gap-1">
-              {cards.map((card) => {
-                const known = title(card)
-                return (
-                  <li key={`${card.source}\n${card.name}`}>
-                    <button
-                      type="button"
-                      aria-label={`Take out ${known?.title ?? card.name}`}
-                      title={`${known?.category ?? ''} · ${packName(card.source)}. Click to take out.`}
-                      onClick={() => toggleCard(card)}
-                      className="flex max-w-full items-center gap-1 rounded-full border border-chosen/60 bg-chosen/10 px-2 py-0.5 text-xs outline-none hover:bg-chosen/20 focus-visible:ring-2 focus-visible:ring-ring/60"
-                    >
-                      <span className="truncate">{known?.title ?? card.name}</span>
-                      <span aria-hidden className="text-muted-foreground">
-                        ×
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-        <ChosenReferences />
-        <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
-          {(id) => (
-            <textarea
-              id={id}
-              rows={4}
-              className={AREA}
-              value={request.prompt}
-              spellCheck={false}
-              placeholder="What the cards do not say: who, how many, what is happening"
-              onChange={(event) => setRequest({ prompt: event.target.value })}
-            />
-          )}
-        </Labeled>
-        <Labeled label="Negative prompt">
-          {(id) => (
-            <textarea
-              id={id}
-              rows={2}
-              className={AREA}
-              value={request.negative}
-              spellCheck={false}
-              onChange={(event) => setRequest({ negative: event.target.value })}
-            />
-          )}
-        </Labeled>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">The prompt as it will be</span>
-          <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-            {composed?.prompt || <span className="text-muted-foreground">Nothing yet.</span>}
-          </p>
-          {composed?.negative && (
-            <>
-              <span className="mt-1 text-xs text-muted-foreground">Held back</span>
-              <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-                {composed.negative}
-              </p>
-            </>
-          )}
-          {composed && composed.dropped.length > 0 && (
-            <p className="text-[11px] leading-snug text-muted-foreground">
-              Left out of the negative because the prompt asks for them: {composed.dropped.join(', ')}
+          <ChosenReferences />
+          <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
+            {(id) => (
+              <textarea
+                id={id}
+                rows={3}
+                className={AREA}
+                value={request.prompt}
+                spellCheck={false}
+                placeholder="What the cards do not say: who, how many, what is happening"
+                onChange={(event) => setRequest({ prompt: event.target.value })}
+              />
+            )}
+          </Labeled>
+          <Labeled label="Negative prompt">
+            {(id) => (
+              <textarea
+                id={id}
+                rows={2}
+                className={AREA}
+                value={request.negative}
+                spellCheck={false}
+                onChange={(event) => setRequest({ negative: event.target.value })}
+              />
+            )}
+          </Labeled>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">The prompt as it will be</span>
+            <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
+              {composed?.prompt || <span className="text-muted-foreground">Nothing yet.</span>}
             </p>
+            <span className="text-xs text-muted-foreground">Tags said twice are said once.</span>
+          </div>
+          {composed?.negative && (
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                aria-expanded={held}
+                onClick={() => {
+                  try {
+                    window.localStorage.setItem(HELD_KEY, held ? '0' : '1')
+                  } catch {
+                    // Without storage the choice lasts until the page is loaded anew.
+                  }
+                  setHeld(!held)
+                }}
+                className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
+                <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
+                Held back · {heldTags} {heldTags === 1 ? 'tag' : 'tags'}
+              </button>
+              {held && (
+                <>
+                  <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
+                    {composed.negative}
+                  </p>
+                  {composed.dropped.length > 0 && (
+                    <p className="text-xs leading-snug text-muted-foreground">
+                      Left out of the negative because the prompt asks for them: {composed.dropped.join(', ')}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
-        <Button
-          disabled={!ready}
-          onClick={() => {
-            void makeSheet()
-            goTo('pick')
-          }}
-          title="Makes the sheet and goes to Pick"
-        >
-          Make a sheet of {request.count}
-        </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          The model, the size, the steps and how many pictures are on Pick. Tags said twice are said once.
-        </p>
+        <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
+          <div ref={formInside} className="relative flex">
+            <button
+              type="button"
+              aria-expanded={form}
+              aria-label={`The settings of the next sheet: ${settings}. Press to change them.`}
+              title="The model, the size and the rest of the next sheet"
+              onClick={() => setForm(!form)}
+              className={cn(
+                'flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+                form && 'bg-accent text-foreground',
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate tabular-nums">{settings}</span>
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+            </button>
+            {form && <RequestForm place="bottom-full right-0 mb-1" />}
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              Pictures
+              <input
+                type="number"
+                className="h-9 w-11 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+                min={limits?.[0]}
+                max={limits?.[1]}
+                value={request.count}
+                onChange={(event) => {
+                  const parsed = Number(event.target.value)
+                  if (event.target.value !== '' && !Number.isNaN(parsed)) setRequest({ count: parsed })
+                }}
+              />
+            </label>
+            <Button
+              className={cn('h-9 min-w-0 flex-1', DISABLED)}
+              disabled={!ready}
+              onClick={() => {
+                void makeSheet()
+                goTo('pick')
+              }}
+              title="Makes the sheet and goes to Pick"
+            >
+              Make a sheet of {request.count}
+            </Button>
+          </div>
+        </div>
       </aside>
     </div>
   )

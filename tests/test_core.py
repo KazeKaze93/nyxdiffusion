@@ -671,8 +671,17 @@ class CardsTest(Temp):
         self.assertEqual(packs["packs"][0]["categories"][0], {"name": "BASE", "count": 2})
         # A pack with no header and no category column: the category is read from the name.
         found = works.answer_cards_find({"source": "two.csv"})[1]
-        self.assertEqual([(card["category"], card["title"]) for card in found["cards"]],
-                         [("SCENE", "Park"), ("plain", "name"), ("Two", "lonely")])
+        self.assertEqual(sorted((card["category"], card["title"]) for card in found["cards"]),
+                         [("SCENE", "Park"), ("Two", "lonely"), ("plain", "name")])
+        # The cards of an answer stand in groups, by pack and in a pack by category, the largest
+        # category first as in the list of packs; a group is named once, with how many it has.
+        grouped = works.answer_cards_find({})[1]
+        self.assertEqual([(card["source"], card["name"]) for card in grouped["cards"][:4]],
+                         [("one.csv", "BASE_Frame"), ("one.csv", "BASE_Anti"), ("one.csv", "CLOTHES_Coat"), ("one.csv", "SCENE_Park")])
+        self.assertEqual(grouped["groups"][:3], [{"source": "one.csv", "category": "BASE", "count": 2},
+                                                 {"source": "one.csv", "category": "CLOTHES", "count": 1},
+                                                 {"source": "one.csv", "category": "SCENE", "count": 1}])
+        self.assertEqual(sum(group["count"] for group in grouped["groups"]), grouped["total"])
         # The same name in two packs is two cards.
         self.assertEqual(works.cards.get("one.csv", "SCENE_Park")["prompt"], "park, trees, blue sky")
         self.assertEqual(works.cards.get("two.csv", "SCENE_Park")["prompt"], "night park")

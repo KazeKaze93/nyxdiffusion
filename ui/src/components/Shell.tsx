@@ -286,7 +286,6 @@ function Finishing({ waiting }: { waiting: number }) {
   // Two plain values: a selector that makes an object anew each time would never settle.
   const width = useStore((state) => state.request?.width ?? 0)
   const height = useStore((state) => state.request?.height ?? 0)
-  const job = useStore((state) => active(state.jobs)[0])
   const { setFinish, finishPicked } = useStore.getState()
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
@@ -341,12 +340,11 @@ function Finishing({ waiting }: { waiting: number }) {
       </button>
       <Button
         className={cn('shrink-0', DISABLED)}
-        disabled={!waiting || !!job}
+        disabled={!waiting}
         onClick={() => void finishPicked()}
         title="Enlarge the picked pictures and go over them with the model"
       >
         Finish {waiting || ''}
-        {job && waiting ? ` · waits for the ${job.kind === 'finish' || job.kind === 'repaint' ? 'job' : 'sheet'}` : ''}
       </Button>
       {open && (
         <div
