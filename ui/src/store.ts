@@ -149,13 +149,14 @@ const storedStation = (): { station: State['station'] | null; fixing: string | n
 }
 
 /** The station to open on: the one the page was left on, if it can be opened now. Fix and
- * Letter open again only for the picture they were open for, while it is still in work.
- * Otherwise Compose when there are no sheets yet, Pick when there are. */
+ * Letter open again only for the picture they were open for, while it is still in work; Pick
+ * only when there is a sheet on it. Otherwise Compose when there are no sheets, Pick when
+ * there are. */
 const opening = (sheets: Sheet[], tray: Picture[]): Pick<State, 'station' | 'fixing'> => {
   const { station, fixing } = storedStation()
   if (station === 'fix' || station === 'letter') {
     if (fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing }
-  } else if (station) return { station, fixing: null }
+  } else if (station && (station !== 'pick' || sheets.length)) return { station, fixing: null }
   return { station: sheets.length ? 'pick' : 'compose', fixing: null }
 }
 
