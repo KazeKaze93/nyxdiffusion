@@ -168,6 +168,8 @@ function TrayItem({ picture }: { picture: Picture }) {
   const { mark, view, openFix, openLetter } = useStore.getState()
   const inFix = useStore((state) => (state.station === 'fix' || state.station === 'letter') && state.fixing === picture.id)
   const shown = picture.final || picture.id
+  // What was done to the picture last: finished, fixed or lettered.
+  const done = picture.last || 'finished'
   return (
     <div className={cn('group relative shrink-0 rounded', inFix && 'ring-2 ring-primary ring-offset-2 ring-offset-card')}>
       <button
@@ -190,8 +192,8 @@ function TrayItem({ picture }: { picture: Picture }) {
       </button>
       <button
         type="button"
-        aria-label={`Seed ${String(picture.params.seed ?? '')}: ${picture.final ? 'finished, compare with the draft' : 'view large'}`}
-        title={picture.final ? 'Finished. Open to compare with the draft.' : 'Picked. Not finished yet.'}
+        aria-label={`Seed ${String(picture.params.seed ?? '')}: ${picture.final ? `${done}, compare with the draft` : 'view large'}`}
+        title={picture.final ? `${done[0].toUpperCase()}${done.slice(1)}. Open to compare with the draft.` : 'Picked. Nothing done to it yet.'}
         // A finished picture opens beside the draft it came from.
         onClick={() => view({ ids: [shown], index: 0, beside: picture.final ? picture.id : null })}
         className="block rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -204,7 +206,7 @@ function TrayItem({ picture }: { picture: Picture }) {
       </button>
       {picture.final && (
         <span className="pointer-events-none absolute bottom-0 left-0 right-0 rounded-b bg-primary/90 text-center text-[9px] leading-[12px] text-primary-foreground">
-          finished
+          {done}
         </span>
       )}
       <button

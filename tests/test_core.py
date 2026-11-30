@@ -420,6 +420,30 @@ class FixTest(Temp):
         self.assertEqual(again["tray"][0]["final"], again["picture"]["id"])
         self.assertEqual(len(works.answer_library()[1]["sheets"][0]["pictures"]), 1)
 
+    def test_the_tray_says_what_was_done_to_a_picture_last(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        made = Image.new("RGB", (256, 320), (1, 2, 3))
+
+        def last():
+            return works.answer_library()[1]["tray"][0]["last"]
+
+        self.assertEqual(last(), "")
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(last(), "finished")
+        works.answer_keep({"session": "s", "id": picture["id"], "tool": "anatomy"}, lambda session: made)
+        self.assertEqual(last(), "fixed")
+        works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
+        self.assertEqual(last(), "lettered")
+        # A repainted spot is a fix too.
+        works.answer_repaint({"id": picture["id"], "prompt": "red balloon", "strength": 0.7, "count": 1, "seed": 3,
+                              "strokes": self.STROKE})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        variant = works.answer_jobs()[1]["jobs"][-1]["pictures"][0]
+        self.assertEqual(works.answer_promote({"id": picture["id"], "variant": variant})[0], 200)
+        self.assertEqual(last(), "fixed")
+
     def test_keeping_is_refused_for_what_is_not_there(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)
@@ -1179,7 +1203,10 @@ class ComfyPartsTest(Temp):
         # Anatomy: the tool's own settings, its strength map and its guide.
         tool = host.anatomy()
         self.assertTrue(tool.can_inpaint())
-        self.assertEqual((tool.name, tool.samplers()), ("comfyui", ["euler", "euler_ancestral"]))
+        # The sampler this host starts with comes first: the tool's page takes the first of the
+        # list when it has none of the name it knows.
+        self.assertEqual((tool.name, tool.samplers()), ("comfyui", ["euler_ancestral", "euler"]))
+        self.assertEqual(host.text().samplers(), ["euler_ancestral", "euler"])
         rgb = np.zeros((48, 64, 3), np.uint8)
         area = np.zeros((48, 64), bool)
         area[4:10, 4:10] = True

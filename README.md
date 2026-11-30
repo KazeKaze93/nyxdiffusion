@@ -95,7 +95,7 @@ A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the 
 
 The repositories of the first two explain them in full.
 
-`Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
+`Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. The tray says under each picture what was done to it last: `finished`, `fixed` or `lettered`. `Esc` goes back to Pick.
 
 NyxxWorks carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
 
@@ -106,7 +106,7 @@ A picked picture is sent to Letter from the tray (`Letter` on a picture there, o
 - Text is lettered when you leave the field or press `Ctrl+Enter`.
 - `Keep` puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
 - Lettering always starts from the newest version of the picture that has no lettering on it, so keeping again replaces the letters instead of writing over them.
-- While the page is open, coming back to the same picture brings back what was written and placed. Another picture starts empty.
+- What was written and placed is kept for each picture, in the browser, for the last 40 pictures: it is there again when you come back to the picture, also after the page is loaded anew. A picture that has changed its size since (finished after it was lettered) gets the texts back, not the places.
 - `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
 
 Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.

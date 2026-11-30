@@ -166,17 +166,25 @@ class Library(object):
     def tray(self):
         # type: () -> List[Dict[str, Any]]
         """The picked pictures, in the order they were made. Each says in "final" which picture
-        was finished from it last, or "" for none yet, and in "clean" the newest version with
-        no lettering on it, the picture itself when there is none: what is lettered anew."""
+        was finished from it last, or "" for none yet, in "last" what was done to make that one
+        ("finished", "fixed" or "lettered"; "" for none yet), and in "clean" the newest version
+        with no lettering on it, the picture itself when there is none: what is lettered anew."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
+            lasts = {}   # type: Dict[str, str]
             cleans = {}  # type: Dict[str, str]
             for record in self._records.values():
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
-                    if record["params"].get("fixed") != LETTERED:
+                    fixed = record["params"].get("fixed")
+                    # A repainted picture carries the marks of the version it was repainted from,
+                    # so its own mark is looked at first.
+                    lasts[record["parent"]] = ("fixed" if "repaint" in record["params"] else
+                                               "lettered" if fixed == LETTERED else "fixed" if fixed else "finished")
+                    if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
-            return [dict(record, final=finals.get(record["id"], ""), clean=cleans.get(record["id"], record["id"]))
+            return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
+                         clean=cleans.get(record["id"], record["id"]))
                     for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft"]
 

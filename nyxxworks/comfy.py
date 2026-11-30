@@ -431,6 +431,15 @@ class ComfyHost(Host):
         # The model enlarges by its own factor; the size asked for is reached from there.
         return Image.fromarray(array).resize((width, height), Image.LANCZOS)
 
+    def _tool_samplers(self):
+        # type: () -> List[str]
+        """The samplers as the tools of Fix are told them: the one this host starts with first.
+        A tool's own first choice is a sampler of the A1111 family; where ComfyUI has none of
+        that name, its page takes the first of the list."""
+        names = self.samplers()
+        first = self.defaults().get("sampler")
+        return [first] + [name for name in names if name != first] if first in names else names
+
     def _settings(self, sampler, scheduler, steps, cfg):
         # type: (Any, Any, Any, Any) -> Dict[str, Any]
         """How a pass over an existing picture is sampled. A sampler or a schedule ComfyUI does
@@ -692,7 +701,7 @@ class ComfyHost(Host):
                 return _differential(None, probe=True)
 
             def samplers(self):
-                return host.samplers()
+                return host._tool_samplers()
 
             def controlnets(self):
                 return sorted(_files("controlnet"), key=str.lower)
@@ -730,7 +739,7 @@ class ComfyHost(Host):
                 return True
 
             def samplers(self):
-                return host.samplers()
+                return host._tool_samplers()
 
             def controlnets(self):
                 return sorted(_files("controlnet"), key=str.lower)

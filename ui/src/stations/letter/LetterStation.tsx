@@ -9,7 +9,7 @@ import { SidePanel } from './components/SidePanel'
 import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
 import { useStore } from './store'
-import type { Tool } from './types'
+import type { Region, Slot, Tool } from './types'
 
 /** The keys that pick a tool, by their place on the keyboard: they work in any layout. */
 const TOOL_KEYS: Record<string, Tool> = { KeyV: 'off', KeyB: 'bubble', KeyP: 'brush', KeyE: 'eraser' }
@@ -23,8 +23,51 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
 }
 
 /** Which picture the editor holds, and which version of it: coming back to the station with
- * the same one keeps what was written and placed. */
-let held: { picture: string; clean: string } | null = null
+ * the same one keeps what was written and placed. `ready`: the picture is open and what was
+ * kept for it is back on it, so what the editor holds from now on is this picture's. */
+let held: { picture: string; clean: string; ready: boolean } | null = null
+
+/** What was written and placed for a picture, kept in the browser so that it is there again
+ * after the page is loaded anew. The look (fonts, colors) is the editor's own and is kept by it. */
+interface Kept {
+  at: number
+  width: number
+  height: number
+  text: string
+  caption: string
+  sfx: string
+  pins: Slot['pins']
+  regions: Region[]
+}
+const KEPT = 'nyxxworks.letter.'
+const KEPT_MOST = 40 // pictures; the oldest go first
+
+function readKept(picture: string): Kept | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT + picture) ?? 'null') as Kept | null
+    return kept && typeof kept.text === 'string' && Array.isArray(kept.regions) && typeof kept.pins === 'object' ? kept : null
+  } catch {
+    return null
+  }
+}
+
+function writeKept(picture: string, kept: Kept) {
+  try {
+    const nothing = !kept.text && !kept.caption && !kept.sfx && !kept.regions.length && !Object.keys(kept.pins).length
+    if (nothing) {
+      localStorage.removeItem(KEPT + picture)
+      return
+    }
+    localStorage.setItem(KEPT + picture, JSON.stringify(kept))
+    const keys = Object.keys(localStorage).filter((key) => key.startsWith(KEPT))
+    if (keys.length > KEPT_MOST) {
+      const age = (key: string) => (JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Kept>).at ?? 0
+      for (const key of keys.sort((a, b) => age(a) - age(b)).slice(0, keys.length - KEPT_MOST)) localStorage.removeItem(key)
+    }
+  } catch {
+    // No room, or no storage at all: the work is still there while the page is open.
+  }
+}
 
 function TopBar({ seed }: { seed: string }) {
   const slot = useStore((state) => state.slots[state.source])
@@ -147,11 +190,16 @@ export function LetterStation() {
     if (!ready || !fixing || !clean) return
     const editor = useStore.getState()
     if (held && held.picture === fixing && held.clean === clean && editor.slots.own) return
+    const kept = readKept(fixing)
     if (!held || held.picture !== fixing) {
-      // Another picture: what was written for the last one is not for this one.
-      for (const field of ['text', 'caption', 'sfx'] as const) if (editor[field]) editor.setField(field, '')
+      // Another picture: what was written for the last one is not for this one. What was kept
+      // for this one earlier comes back.
+      for (const field of ['text', 'caption', 'sfx'] as const) {
+        const value = kept ? kept[field] : ''
+        if (editor[field] !== value) editor.setField(field, value)
+      }
     }
-    held = { picture: fixing, clean }
+    held = { picture: fixing, clean, ready: false }
     const mine = held
     void fetch(works.imageUrl(clean, 'full'))
       .then((response) => {
@@ -162,6 +210,19 @@ export function LetterStation() {
         // The tray may have sent another picture meanwhile.
         if (held === mine) return useStore.getState().loadFile(blob, `seed ${String(picture?.params.seed ?? '')}`)
       })
+      .then(async () => {
+        if (held !== mine) return
+        // What was placed and drawn goes back onto the picture, if it is still the size it was.
+        const slot = useStore.getState().slots.own
+        const placed = kept && (kept.regions.length > 0 || Object.keys(kept.pins).length > 0)
+        if (kept && placed && slot && slot.width === kept.width && slot.height === kept.height) {
+          useStore.setState((state) => ({
+            slots: state.slots.own ? { ...state.slots, own: { ...state.slots.own, pins: kept.pins, regions: kept.regions } } : state.slots,
+          }))
+          await useStore.getState().render({ record: false })
+        }
+        if (held === mine) mine.ready = true
+      })
       .catch((error: Error) => {
         if (held === mine) held = null
         useStore.setState({ busy: false, error: error.message })
@@ -169,6 +230,32 @@ export function LetterStation() {
     // Only a change of the picture sent opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing, clean])
+
+  // What is written and placed is kept for the picture, a moment after the last change.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let waiting = false
+    const keep = () => {
+      waiting = false
+      const now = held
+      const { text, caption, sfx, slots } = useStore.getState()
+      const own = slots.own
+      if (now && now.ready && own) {
+        writeKept(now.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions })
+      }
+    }
+    const stop = useStore.subscribe((state) => {
+      if (!held || !held.ready || !state.slots.own) return
+      clearTimeout(timer)
+      waiting = true
+      timer = setTimeout(keep, 500)
+    })
+    return () => {
+      clearTimeout(timer)
+      stop()
+      if (waiting) keep() // leaving the station a moment after a change: it is kept all the same
+    }
+  }, [])
 
   // Keys, as in the editor itself; Esc goes back to Pick.
   useEffect(() => {
