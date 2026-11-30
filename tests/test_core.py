@@ -613,3 +613,81 @@ class FixTest(Temp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardsTest(Temp):
+    sheet = SecondStepTest.sheet
+
+    def packs(self):
+        """Two packs with a card of the same name and different content."""
+        styles = os.path.join(self.folder, "styles")
+        os.makedirs(styles)
+        with io.open(os.path.join(styles, "one.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write("name,prompt,negative_prompt,description,category\n"
+                         "SCENE_Park,\"park, trees, blue sky\",\"indoors\",A sunny park,SCENE\n"
+                         "CLOTHES_Coat,\"red coat, (scarf:1.2)\",\"trees\",A coat,CLOTHES\n"
+                         "BASE_Frame,\"masterpiece, {prompt}, absurdres\",\"\",Wraps the prompt,BASE\n"
+                         "BASE_Anti,,\"blurry, indoors\",Negative only,BASE\n")
+        with io.open(os.path.join(styles, "two.csv"), "w", encoding="utf-8-sig", newline="") as handle:
+            handle.write("SCENE_Park,night park,,\nplain-name,rain,,\nlonely,fog\n")
+        return styles
+
+    def test_packs_are_read_by_the_rules_of_style_grid(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        packs = works.answer_cards()[1]
+        self.assertEqual([(pack["source"], pack["count"]) for pack in packs["packs"]], [("one.csv", 4), ("two.csv", 3)])
+        self.assertEqual(packs["packs"][0]["categories"][0], {"name": "BASE", "count": 2})
+        # A pack with no header and no category column: the category is read from the name.
+        found = works.answer_cards_find({"source": "two.csv"})[1]
+        self.assertEqual([(card["category"], card["title"]) for card in found["cards"]],
+                         [("SCENE", "Park"), ("plain", "name"), ("Two", "lonely")])
+        # The same name in two packs is two cards.
+        self.assertEqual(works.cards.get("one.csv", "SCENE_Park")["prompt"], "park, trees, blue sky")
+        self.assertEqual(works.cards.get("two.csv", "SCENE_Park")["prompt"], "night park")
+        self.assertIsNone(works.cards.get("three.csv", "SCENE_Park"))
+        search = works.answer_cards_find({"q": "sunny PARK"})[1]
+        self.assertEqual([(card["source"], card["name"]) for card in search["cards"]], [("one.csv", "SCENE_Park")])
+        self.assertEqual(works.answer_cards_find({"category": "SCENE"})[1]["total"], 2)
+
+    def test_a_text_and_cards_give_one_prompt(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"},
+                 {"source": "gone.csv", "name": "x"}, {"source": "one.csv", "name": "SCENE_Park"}]
+        made = works.answer_compose({"prompt": "1girl, scarf, Park", "negative": "blurry", "cards": picks})[1]
+        # In order, each tag once; the weight of a tag said twice is the higher one.
+        self.assertEqual(made["prompt"], "1girl, (scarf:1.2), Park, trees, blue sky, red coat")
+        # "trees" is in the prompt, so it is not held against it.
+        self.assertEqual((made["negative"], made["dropped"]), ("blurry, indoors", ["trees"]))
+        self.assertEqual([card["name"] for card in made["used"]], ["SCENE_Park", "CLOTHES_Coat"])
+        framed = works.answer_compose({"prompt": "1girl", "cards": [{"source": "one.csv", "name": "BASE_Frame"}]})[1]
+        self.assertEqual(framed["prompt"], "masterpiece, 1girl, absurdres")
+        # With no cards the texts stay as they were written.
+        plain = works.answer_compose({"prompt": "a cat,  a cat", "negative": "a cat", "cards": []})[1]
+        self.assertEqual((plain["prompt"], plain["negative"]), ("a cat,  a cat", "a cat"))
+
+    def test_a_sheet_is_made_with_the_cards_and_names_them(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "BASE_Anti"}]
+        pictures = self.sheet(works, prompt="1girl", negative="text", cards=picks)
+        params = pictures[0]["params"]
+        self.assertEqual((params["prompt"], params["negative"]), ("1girl, park, trees, blue sky", "text, indoors, blurry"))
+        self.assertEqual(params["cards"], picks)
+        # The form gets back the text as it was written, with the cards beside it.
+        settings = works.settings()
+        self.assertEqual((settings["prompt"], settings["negative"], settings["cards"]), ("1girl", "text", picks))
+        # The picture says the whole prompt of itself.
+        with Image.open(works.library.path(pictures[0]["id"])) as image:
+            self.assertTrue(image.info["parameters"].startswith("1girl, park, trees, blue sky\nNegative prompt: text, indoors, blurry"))
+        # More like it is made with that prompt as it is, not with the cards a second time.
+        status, body = works.answer_sheet({"like": {"id": pictures[0]["id"], "strength": 0.3, "count": 1}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        like = works.answer_library()[1]["sheets"][0]["pictures"][0]["params"]
+        self.assertEqual((status, like["prompt"], like["cards"]), (200, params["prompt"], picks))
+
+    def test_cards_alone_are_enough_and_nothing_is_not(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        self.assertEqual(works.answer_sheet({"request": {"prompt": " ", "cards": []}})[0], 400)
+        # A card that only holds things back says nothing of what to show.
+        self.assertEqual(works.answer_sheet({"request": {"prompt": "", "cards": [{"source": "one.csv", "name": "BASE_Anti"}]}})[0], 400)
+        pictures = self.sheet(works, prompt="", cards=[{"source": "two.csv", "name": "SCENE_Park"}])
+        self.assertEqual(pictures[0]["params"]["prompt"], "night park")

@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
+from .cards import Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
 from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
@@ -24,6 +25,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
 PREFIX = "/nyxxworks"
 DATA_DIR = os.path.join(BASE_DIR, "data")
+STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by hand
 
 MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color:#ddd;padding:2em'>"
                 "<h3>NyxxWorks: the page is not built</h3><p>ui/dist/index.html is missing. Reinstall the "
@@ -53,10 +55,13 @@ MAX_IMPORT = 64 * 1024 * 1024
 class Works(object):
     """One NyxxWorks: its host, its library and its queue."""
 
-    def __init__(self, host, folder=None):
-        # type: (Host, Optional[str]) -> None
+    def __init__(self, host, folder=None, styles=None):
+        # type: (Host, Optional[str], Optional[str]) -> None
         self.host = host
         self.folder = folder or DATA_DIR
+        styles = styles or STYLES_DIR
+        # The packs of NyxxWorks' own folder come before the host's.
+        self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
         self.library = Library(self.folder)
         self.queue = Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
@@ -89,6 +94,8 @@ class Works(object):
         # "" is the checkpoint the host has loaded; a name the host does not have is taken as that.
         if isinstance(given.get("model"), str) and given["model"] in self.host.models():
             request["model"] = given["model"]
+        # The cards the request is put together from; those no pack has any more are left out.
+        request["cards"] = self.cards.clean(given.get("cards"))
         return request
 
     def clean_finish(self, given):
@@ -210,15 +217,44 @@ class Works(object):
             request["parent"] = base["id"]
         else:
             request = self.clean(body.get("request"))
-            if not request["prompt"].strip():
-                return 400, {"error": "Write what the pictures should show."}
+            composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+            if not composed["prompt"].strip():
+                return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+            # What is remembered for the form is the text as written and the cards beside it;
+            # what the pictures are made with, and what they say of themselves, is the two put
+            # together. The cards stay named on each picture.
             self._remember(request=request)
+            request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
         count = request.pop("count")
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
+
+    def answer_cards(self, _body=None):
+        """The packs of cards with their categories."""
+        packs = self.cards.packs()
+        return 200, {"packs": packs, "total": sum(pack["count"] for pack in packs)}
+
+    def answer_cards_find(self, query):
+        """Cards of a pack and a category that match a search: query["source"], ["category"],
+        ["q"], ["offset"]; each may be left out."""
+        query = query or {}
+        try:
+            offset = int(query.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        return 200, self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
+                                    str(query.get("q") or "")[:200], offset)
+
+    def answer_compose(self, body):
+        """What a text and cards give together, to show before a sheet is asked for:
+        body["prompt"], body["negative"], body["cards"]."""
+        body = body or {}
+        text = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        negative = body.get("negative") if isinstance(body.get("negative"), str) else ""
+        return 200, self.cards.compose(text[:MAX_TEXT], negative[:MAX_TEXT], body.get("cards"))
 
     def answer_finish(self, body):
         """Finish pictures from the pictures themselves: body["ids"], body["how"]."""
@@ -425,6 +461,15 @@ def register(app, host):
     async def library():
         return reply(await run_in_threadpool(works.answer_library))
 
+    @app.get(PREFIX + "/cards")
+    async def cards():
+        return reply(await run_in_threadpool(works.answer_cards))
+
+    @app.get(PREFIX + "/cards/find")
+    async def cards_find(source: str = "", category: str = "", q: str = "", offset: int = 0):
+        query = {"source": source, "category": category, "q": q, "offset": offset}
+        return reply(await run_in_threadpool(works.answer_cards_find, query))
+
     @app.get(PREFIX + "/image/{picture_id}/{size}")
     async def image(picture_id: str, size: str):
         found = works.image_file(picture_id, size) if size in ("thumb", "full") else None
@@ -441,7 +486,8 @@ def register(app, host):
 
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote)):
+                           ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote),
+                           ("/cards/compose", works.answer_compose)):
         add_post(path, function)
 
     @app.post(PREFIX + "/import")

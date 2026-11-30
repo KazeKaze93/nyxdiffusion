@@ -8,6 +8,8 @@ ui/node_modules/
 fonts/*.ttf
 fonts/*.otf
 fonts/*.ttc
+# The user's own packs of cards go into styles/.
+styles/*.csv
 # Models a tool downloads when no host gives it a folder for them.
 models/
 saved/

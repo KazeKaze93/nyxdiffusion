@@ -1,4 +1,4 @@
-import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke } from './types'
+import type { Card, CardRef, Composed, FinishHow, Job, Options, Pack, Picture, Sheet, SheetRequest, Stroke } from './types'
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'letter'
 
@@ -49,5 +49,13 @@ export const api = {
     post<{ job: Job }>('/fix/repaint', body),
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
+  /** The packs of cards with their categories. */
+  cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
+  findCards: (source: string, category: string, query: string, offset: number) =>
+    get<{ total: number; offset: number; cards: Card[] }>(
+      `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}`,
+    ),
+  /** What a text and cards give together, to show before a sheet is asked for. */
+  compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
 }

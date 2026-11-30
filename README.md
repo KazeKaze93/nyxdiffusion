@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, three stations of five.** Only the A1111 family is wired up, and the page has no design yet.
+> **Status: in development, four stations of five.** Only the A1111 family is wired up, and the page has no design yet.
 
 ## Requirements
 
@@ -25,6 +25,19 @@ For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them.
 
 Changing the checkpoint changes it for the host too, as picking it on the host page would.
+
+## What works: the Compose station
+
+The request put together from cards. A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
+
+- Packs are found where Style Grid finds them: the host's styles files and every CSV beside them in the host's folder. Packs put into `styles/` of NyxxWorks come first. Packs are only read.
+- On the left the packs and their categories, in the middle the cards with a search over names, descriptions and tags, on the right the request: the chosen cards, your own words, and the prompt as it will be.
+- A card is known by its pack and its name together, so the same name in two packs is two cards.
+- The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
+- `Make a sheet` makes the sheet and goes to Pick. The model, the size and the rest are on Pick, which says how many cards the request has.
+- A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
+
+Not here yet: previews on the cards, editing packs, Style Grid's `{sg:...}` wildcards, favorites.
 
 ## What works: the Fix station
 

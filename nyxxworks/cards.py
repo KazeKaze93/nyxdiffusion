@@ -1,0 +1,202 @@
+"""Cards: the styles of the CSV packs, as the pieces a request is put together from.
+
+A pack is a styles CSV of the A1111 family: name, prompt, negative_prompt, and in the packs of
+Style Grid also description and category. A card is one row. It is known by its pack and its
+name together, never by its name alone: the same name can be in several packs with different
+content.
+
+The packs are only read. The rules for reading a row and for putting prompts together are
+those of Style Grid, so a request made of cards here gives the prompt it would give there.
+"""
+import csv
+import io
+import os
+import threading
+from collections import OrderedDict
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from .tools.stylegrid.prompt_ops import dedup_prompt, drop_shared_tags
+
+MAX_CARDS = 40      # in one request
+PAGE = 200          # cards in one answer of find()
+PLACEHOLDER = "{prompt}"
+
+
+def csv_files(folder):
+    # type: (str) -> List[str]
+    """The CSV files of a folder, by name."""
+    if not folder or not os.path.isdir(folder):
+        return []
+    return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.lower().endswith(".csv")]
+
+
+def read_pack(path):
+    # type: (str) -> List[Dict[str, str]]
+    """The cards of one CSV, in its order. A file that cannot be read gives none."""
+    source = os.path.basename(path)
+    cards = []
+    try:
+        with io.open(path, "r", encoding="utf-8-sig", newline="") as handle:
+            header = False
+            for row in csv.reader(handle):
+                if not row or all(cell.strip() == "" for cell in row):
+                    continue
+                if not header:
+                    header = True
+                    if row[0].strip().lower() == "name":
+                        continue
+                cell = lambda index: row[index].strip() if len(row) > index else ""  # noqa: E731
+                if cell(0):
+                    category, title = _category(cell(0), cell(4), source)
+                    cards.append({"source": source, "name": cell(0), "title": title, "category": category,
+                                  "description": cell(3), "prompt": cell(1), "negative": cell(2)})
+    except Exception:
+        return []
+    return cards
+
+
+def _category(name, explicit, source):
+    # type: (str, str, str) -> Tuple[str, str]
+    """(category, title) of a card: the category the pack names, or the part of the name
+    before its first _ or -, or the name of the file."""
+    if explicit:
+        return explicit, (name.split("_", 1)[1].replace("_", " ") if "_" in name else name)
+    if "_" in name:
+        before, rest = name.split("_", 1)
+        return before.upper(), rest.replace("_", " ")
+    if "-" in name:
+        before, rest = name.split("-", 1)
+        return before, rest.replace("-", " ")
+    base = os.path.splitext(source)[0].strip()
+    return (base[0].upper() + base[1:]) if base else "OTHER", name
+
+
+def _join(parts):
+    return ", ".join(part for part in (piece.strip().strip(",").strip() for piece in parts) if part)
+
+
+class Cards(object):
+    """The cards of every pack found. `files` gives the paths of the CSVs each time it is asked;
+    they are read again only when one of them has changed."""
+
+    def __init__(self, files):
+        # type: (Callable[[], List[str]]) -> None
+        self._files = files
+        self._lock = threading.Lock()
+        self._stamp = None  # type: Any
+        self._packs = OrderedDict()  # type: OrderedDict
+        self._index = {}  # type: Dict[Tuple[str, str], Dict[str, str]]
+
+    def _load(self):
+        paths = []
+        seen = set()
+        for path in self._files():
+            key = os.path.normcase(os.path.abspath(path))
+            if key not in seen and os.path.isfile(path):
+                seen.add(key)
+                paths.append(path)
+        stamp = tuple((path, os.path.getmtime(path), os.path.getsize(path)) for path in paths)
+        with self._lock:
+            if stamp == self._stamp:
+                return
+            packs = OrderedDict()  # type: OrderedDict
+            index = {}  # type: Dict[Tuple[str, str], Dict[str, str]]
+            for path in paths:
+                source = os.path.basename(path)
+                if source in packs:
+                    continue  # two files of one name: the first found is the pack of that name
+                cards = []
+                for card in read_pack(path):
+                    key = (source, card["name"])
+                    if key not in index:  # a name twice in one pack: the first row is the card
+                        index[key] = card
+                        cards.append(card)
+                if cards:
+                    packs[source] = cards
+            self._packs, self._index, self._stamp = packs, index, stamp
+
+    def packs(self):
+        # type: () -> List[Dict[str, Any]]
+        """The packs with their categories, each with how many cards it has."""
+        self._load()
+        listing = []
+        for source, cards in self._packs.items():
+            counts = OrderedDict()  # type: OrderedDict
+            for card in cards:
+                counts[card["category"]] = counts.get(card["category"], 0) + 1
+            categories = sorted(counts.items(), key=lambda item: (-item[1], item[0].lower()))
+            listing.append({"source": source, "count": len(cards),
+                            "categories": [{"name": name, "count": count} for name, count in categories]})
+        return listing
+
+    def get(self, source, name):
+        # type: (str, str) -> Optional[Dict[str, str]]
+        self._load()
+        card = self._index.get((source, name))
+        return dict(card) if card else None
+
+    def find(self, source="", category="", query="", offset=0):
+        # type: (str, str, str, int) -> Dict[str, Any]
+        """The cards of a pack (of every pack for ""), of a category (of every one for ""),
+        that have every word of the query in their title, name, description or prompt."""
+        self._load()
+        words = [word for word in (query or "").lower().split() if word]
+        found = []
+        for pack, cards in self._packs.items():
+            if source and pack != source:
+                continue
+            for card in cards:
+                if category and card["category"] != category:
+                    continue
+                if words:
+                    text = " ".join((card["title"], card["name"], card["description"], card["prompt"])).lower()
+                    if not all(word in text for word in words):
+                        continue
+                found.append(card)
+        offset = max(0, int(offset or 0))
+        return {"total": len(found), "offset": offset, "cards": [dict(card) for card in found[offset:offset + PAGE]]}
+
+    def clean(self, given):
+        # type: (Any) -> List[Dict[str, str]]
+        """The cards of a request as [{"source", "name"}]: those that exist, each once, in the
+        order given."""
+        picks = []
+        seen = set()
+        for pick in given if isinstance(given, list) else []:
+            if not isinstance(pick, dict):
+                continue
+            key = (str(pick.get("source") or ""), str(pick.get("name") or ""))
+            if key in seen or self.get(*key) is None:
+                continue
+            seen.add(key)
+            picks.append({"source": key[0], "name": key[1]})
+            if len(picks) >= MAX_CARDS:
+                break
+        return picks
+
+    def compose(self, text, negative, picks):
+        # type: (str, str, Any) -> Dict[str, Any]
+        """The prompt and the negative prompt a text and cards give together.
+
+        The cards come after the text, in their order; a card that has {prompt} in it takes
+        what is before it into that place. Tags said twice are said once, and a negative tag
+        that is also in the prompt is left out: it would cancel it. With no cards the texts are
+        returned as they came."""
+        used = [self.get(pick["source"], pick["name"]) for pick in self.clean(picks)]
+        used = [card for card in used if card]
+        if not used:
+            return {"prompt": text or "", "negative": negative or "", "dropped": [], "used": []}
+        positive, against = text or "", negative or ""
+        for card in used:
+            for field in ("prompt", "negative"):
+                piece = card[field]
+                current = positive if field == "prompt" else against
+                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else _join([current, piece])
+                if field == "prompt":
+                    positive = merged
+                else:
+                    against = merged
+        positive = dedup_prompt(positive)
+        against, dropped = drop_shared_tags(dedup_prompt(against), positive)
+        return {"prompt": positive, "negative": against, "dropped": dropped,
+                "used": [dict((key, card[key]) for key in ("source", "name", "title", "category")) for card in used]}

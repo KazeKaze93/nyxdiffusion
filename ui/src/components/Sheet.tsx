@@ -139,7 +139,7 @@ export function RequestPanel() {
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
-  const { setRequest, makeSheet, setLikeness } = useStore.getState()
+  const { setRequest, makeSheet, setLikeness, goTo } = useStore.getState()
   if (!options || !request) return null
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -163,6 +163,23 @@ export function RequestPanel() {
           />
         )}
       </Labeled>
+      {request.cards.length > 0 && (
+        <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
+          <span className="min-w-0 flex-1">
+            Plus {request.cards.length} {request.cards.length === 1 ? 'card' : 'cards'} from Compose
+          </span>
+          <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
+            Show
+          </button>
+          <button
+            type="button"
+            className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
+            onClick={() => setRequest({ cards: [] })}
+          >
+            Take out
+          </button>
+        </p>
+      )}
       <LoraField />
       <Labeled label="Negative prompt">
         {(id) => (
@@ -188,7 +205,7 @@ export function RequestPanel() {
         <NumberField name="seed" label="Seed (-1: new)" />
         <NumberField name="count" label="Pictures" />
       </div>
-      <Button onClick={() => void makeSheet()} disabled={!request.prompt.trim()} title="Ctrl+Enter">
+      <Button onClick={() => void makeSheet()} disabled={!request.prompt.trim() && !request.cards.length} title="Ctrl+Enter">
         Make a sheet
       </Button>
       <Labeled label="More like this: how different" hint="How far the pictures of “More like this” may go from the one they are like">

@@ -1,4 +1,4 @@
-"""The page without a host: `python -m nyxxworks [port] [data folder]`.
+"""The page without a host: `python -m nyxxworks [port] [data folder] [folder of card packs]`.
 
 Starts a small server with the fake host, which draws pictures instead of generating them.
 For working on the page and for trying the queue and the library with no model loaded. Needs
@@ -19,6 +19,8 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8199
     if len(sys.argv) > 2:
         web.DATA_DIR = os.path.abspath(sys.argv[2])
+    if len(sys.argv) > 3:
+        web.STYLES_DIR = os.path.abspath(sys.argv[3])
     app = FastAPI()
     web.register(app, FakeHost(delay=0.4))
 

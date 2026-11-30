@@ -73,6 +73,21 @@ try:
             except Exception:
                 return []
 
+        def style_files(self):
+            # Where Style Grid looks, apart from its own folders: the host's styles files,
+            # then every CSV beside them in the host's folder, where downloaded packs are put.
+            found = []
+            try:
+                found.extend(str(path) for path in shared.prompt_styles.all_styles_files)
+            except Exception:
+                pass
+            try:
+                root = os.getcwd()
+                found.extend(os.path.join(root, name) for name in sorted(os.listdir(root)) if name.lower().endswith(".csv"))
+            except OSError:
+                pass
+            return found
+
         def _pass(self, p, request, job):
             """Run one model pass and say (processed, interrupted). It waits its turn in the
             host's queue like a generation of the host's own page would; the caller holds no lock."""

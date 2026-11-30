@@ -64,6 +64,19 @@ From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), com
 
 Not taken: the host script with the automatic lettering of new images and the saving to the host's folders, the ComfyUI node and its page script, the tests of the tool (they import it by its own name).
 
+## The Compose station
+
+From [sd-webui-style-organizer](https://github.com/KazeKaze93/sd-webui-style-organizer) (Style Grid), commit `e02f2a1` (version 5.6.0).
+
+| Here | Taken from | What was changed |
+|---|---|---|
+| `nyxxworks/tools/stylegrid/prompt_ops.py` | `stylegrid/prompt_ops.py` | nothing: the file is the same byte for byte |
+| `nyxxworks/cards.py`: `read_pack()`, `_category()` | `stylegrid/csv_io.py`: `parse_styles_csv()`, `enrich_style()` | written anew by the same rules, for Python 3.9 and with no ties to the host: which cell is what, the header row, the category and the title read from the name |
+| `nyxxworks/cards.py`: `Cards.compose()` | `scripts/style_grid.py`: `process()` and its helpers | written anew: the order of the parts, the cards' negatives after the user's, a negative tag dropped when the prompt has it |
+| `scripts/nyxxworks_script.py`: `style_files()` | `stylegrid/config.py`: `get_all_styles_file_paths()` | the host's styles files and the CSVs in the host's folder; Style Grid's own `styles/` and `samples/` folders are not looked into |
+
+Not taken: the rest of Style Grid (thumbnails, favorites, presets, wildcards, editing and saving of styles, the LoRA scan), its page and its host script. The packs themselves are not copied: they are read where they lie.
+
 Rules for copies:
 
 - A Python core is copied as a whole folder and not edited inside, so an update is a replacement of the folder.

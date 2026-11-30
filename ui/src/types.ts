@@ -13,6 +13,38 @@ export interface SheetRequest {
   count: number
   /** '': the checkpoint the host has loaded. */
   model: string
+  /** The cards the request is put together from, beside the text; in their order. */
+  cards: CardRef[]
+}
+
+/** A card is known by its pack and its name together: the same name can be in several packs. */
+export interface CardRef {
+  source: string
+  name: string
+}
+
+/** One row of a pack of styles. */
+export interface Card extends CardRef {
+  title: string
+  category: string
+  description: string
+  prompt: string
+  negative: string
+}
+
+export interface Pack {
+  source: string
+  count: number
+  categories: { name: string; count: number }[]
+}
+
+/** What a text and cards give together. */
+export interface Composed {
+  prompt: string
+  negative: string
+  /** Negative tags left out because the prompt has them too. */
+  dropped: string[]
+  used: Pick<Card, 'source' | 'name' | 'title' | 'category'>[]
 }
 
 /** How a picked picture is finished: enlarged, then gone over by the model. */
@@ -49,6 +81,7 @@ export interface Picture {
   created: number
   width: number
   height: number
+  /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
   params: Partial<SheetRequest> & { subseed?: number; variation?: number; imported?: string }
   picked: boolean
   rejected: boolean

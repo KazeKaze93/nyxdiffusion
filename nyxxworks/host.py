@@ -42,6 +42,12 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def style_files(self):
+        # type: () -> List[str]
+        """The styles CSV files the host knows of: packs of cards, beside those in NyxxWorks'
+        own styles folder."""
+        return []
+
     def generate(self, request, count, on_image, stopped):
         # type: (Dict[str, Any], int, Callable[[Image.Image, Dict[str, Any], str], None], Callable[[], bool]) -> None
         """Make `count` pictures for a request, one after another. Each one is handed to

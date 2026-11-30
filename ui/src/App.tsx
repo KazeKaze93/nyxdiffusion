@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
+import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
@@ -70,6 +71,8 @@ export default function App() {
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
+          ) : station === 'compose' ? (
+            <ComposeStation />
           ) : (
             <>
               <RequestPanel />

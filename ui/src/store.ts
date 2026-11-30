@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import type { CardRef, FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -14,7 +14,7 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The station on the page. */
-  station: 'pick' | 'fix' | 'letter'
+  station: 'compose' | 'pick' | 'fix' | 'letter'
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
@@ -33,7 +33,9 @@ interface State {
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
-  goTo: (station: 'pick' | 'fix' | 'letter') => void
+  goTo: (station: 'compose' | 'pick' | 'fix' | 'letter') => void
+  /** Put a card into the request, or take it out. */
+  toggleCard: (card: CardRef) => void
   start: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
@@ -137,11 +139,21 @@ export const useStore = create<State>((set, get) => {
     closeFix: () => set({ station: 'pick' }),
 
     goTo: (station) => {
-      if (station === 'pick') return set({ station })
+      if (station === 'pick' || station === 'compose') return set({ station, error: '', notice: '' })
       // Fix and Letter need a picture: the one in work, or the first of the tray.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
       if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
+    },
+
+    toggleCard: (card) => {
+      const request = get().request
+      if (!request) return
+      const same = (entry: CardRef) => entry.source === card.source && entry.name === card.name
+      const cards = request.cards.some(same)
+        ? request.cards.filter((entry) => !same(entry))
+        : [...request.cards, { source: card.source, name: card.name }]
+      set({ request: { ...request, cards } })
     },
 
     keepFix: async (session) => {
