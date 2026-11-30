@@ -11,6 +11,7 @@ import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
+import { reportToHost } from './lib/layer'
 import { useStore } from './store'
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
 
   useEffect(() => {
     void useStore.getState().start()
+    reportToHost()
   }, [])
 
   // A picture dropped anywhere on the page is taken in.

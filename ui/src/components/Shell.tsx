@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
+import { hideLayer, inLayer } from '@/lib/layer'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { DetailStep, Job, Picture } from '@/types'
@@ -63,6 +64,8 @@ export function ProgressLine({ className }: { className?: string }) {
 /** Close the tab NyxxWorks is in. A tab the script did not open cannot be closed by it: then
  * the host's own page is opened in it instead, when the host has one. */
 async function leave() {
+  // In the layer the tab is the host's: it is never closed, and nothing is loaded into it.
+  if (inLayer) return hideLayer()
   window.close()
   await new Promise((done) => window.setTimeout(done, 250))
   if (window.closed) return
@@ -80,11 +83,13 @@ async function leave() {
   useStore.setState({ error: '', notice: 'This host has no page of its own to go back to. Close the tab to leave NyxxWorks.' })
 }
 
-/** Leave NyxxWorks. It asks first while a job runs, and while a tool holds work that was not kept. */
+/** Leave NyxxWorks. As a page of its own it asks first while a job runs, and while a tool holds
+ * work that was not kept. As a layer over the host page it only hides: that loses nothing. */
 function LeaveButton() {
   const host = useStore((state) => state.options?.host ?? '')
   const [asking, setAsking] = useState<{ title: string; body: string; go: string } | null>(null)
   const press = () => {
+    if (inLayer) return hideLayer()
     const { jobs, unkept } = useStore.getState()
     const job = active(jobs)[0]
     if (job) {
@@ -109,7 +114,8 @@ function LeaveButton() {
       <button
         type="button"
         aria-label={`Leave NyxxWorks, back to the ${host || 'host'} page`}
-        title="Leave NyxxWorks"
+        title={inLayer ? 'Hide NyxxWorks' : 'Leave NyxxWorks'}
+        data-keeps-panels={inLayer || undefined}
         onClick={press}
         className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-input px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
       >
