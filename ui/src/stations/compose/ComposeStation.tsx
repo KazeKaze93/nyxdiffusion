@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { FIELD, Labeled, RequestForm } from '@/components/Sheet'
+import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
@@ -43,7 +43,8 @@ const usePointed = () =>
     () => pointed,
   )
 
-/** Which packs and categories there are; a pack unfolds into its categories when chosen. */
+/** Which packs and categories there are. A pack unfolds into its categories when chosen; a
+ * click on the chosen pack folds them or unfolds them again, and changes nothing else. */
 function PackList({
   packs,
   total,
@@ -59,14 +60,19 @@ function PackList({
   category: string
   choose: (source: string, category: string) => void
 }) {
-  const row = (label: string, count: number, on: boolean, onClick: () => void, inner = false) => (
+  const [folded, setFolded] = useState(false)
+  const row = (label: string, count: number, on: boolean, onClick: () => void, inner = false, open?: boolean) => (
     <button
       key={`${inner ? 'c' : 'p'}:${label}`}
       type="button"
       aria-pressed={on}
+      aria-expanded={open}
       onClick={onClick}
       className={cn(ROW, inner && 'pl-5', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
+      {open !== undefined && (
+        <ChevronRight aria-hidden className={cn('size-3 shrink-0 self-center text-muted-foreground transition-transform', open && 'rotate-90')} />
+      )}
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
       </span>
@@ -78,15 +84,31 @@ function PackList({
       {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
-      {packs.map((pack) => (
-        <div key={pack.source} className="flex flex-col gap-0.5">
-          {row(packName(pack.source), pack.count, source === pack.source && category === '', () => choose(pack.source, ''))}
-          {source === pack.source &&
-            pack.categories.map((entry) =>
-              row(entry.name, entry.count, category === entry.name, () => choose(pack.source, entry.name), true),
+      {packs.map((pack) => {
+        const chosen = source === pack.source
+        const open = chosen && !folded
+        return (
+          <div key={pack.source} className="flex flex-col gap-0.5">
+            {row(
+              packName(pack.source),
+              pack.count,
+              // A folded pack with one of its categories as the filter still shows it is on.
+              chosen && (category === '' || folded),
+              () => {
+                if (chosen) return setFolded(!folded)
+                setFolded(false)
+                choose(pack.source, '')
+              },
+              false,
+              open,
             )}
-        </div>
-      ))}
+            {open &&
+              pack.categories.map((entry) =>
+                row(entry.name, entry.count, category === entry.name, () => choose(pack.source, entry.name), true),
+              )}
+          </div>
+        )
+      })}
     </nav>
   )
 }
@@ -371,6 +393,12 @@ export function ComposeStation() {
       </main>
       <aside className="flex w-[360px] shrink-0 flex-col border-l bg-card">
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+          <div className="-my-1 flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">The request</span>
+            <span className="ml-auto">
+              <ClearButton />
+            </span>
+          </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
               <span>Chosen cards, in prompt order</span>

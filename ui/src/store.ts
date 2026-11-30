@@ -60,6 +60,10 @@ interface State {
   promote: (variant: string) => Promise<boolean>
   error: string
   notice: string
+  /** What `Undo` in the notice does, while that notice is on the page. */
+  noticeUndo: { notice: string; run: () => void } | null
+  /** Empty the request of its cards, its own words and its references; the rest stays. */
+  clearRequest: () => void
   /** Close the message on the page, whichever it is. */
   dismiss: () => void
   /** The smallest width of a tile on a sheet: small, medium or large. Kept across reloads. */
@@ -130,6 +134,33 @@ const storedTiles = (): TileSize => {
     return 'M'
   }
 }
+
+/** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
+const STATION_KEY = 'nyxxworks.station'
+const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats']
+const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
+    const station = STATIONS.find((entry) => entry === kept?.station) ?? null
+    return { station, fixing: typeof kept?.fixing === 'string' ? kept.fixing : null }
+  } catch {
+    return { station: null, fixing: null }
+  }
+}
+
+/** The station to open on: the one the page was left on, if it can be opened now. Fix and
+ * Letter open again only for the picture they were open for, while it is still in work.
+ * Otherwise Compose when there are no sheets yet, Pick when there are. */
+const opening = (sheets: Sheet[], tray: Picture[]): Pick<State, 'station' | 'fixing'> => {
+  const { station, fixing } = storedStation()
+  if (station === 'fix' || station === 'letter') {
+    if (fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing }
+  } else if (station) return { station, fixing: null }
+  return { station: sheets.length ? 'pick' : 'compose', fixing: null }
+}
+
+/** Whether the request has anything that `Clear` empties. */
+export const clearable = (request: SheetRequest | null) => !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0)
 
 const POLL_MS = 700
 let timer: number | null = null
@@ -214,7 +245,33 @@ export const useStore = create<State>((set, get) => {
     },
     error: '',
     notice: '',
-    dismiss: () => set({ error: '', notice: '' }),
+    noticeUndo: null,
+    dismiss: () => set({ error: '', notice: '', noticeUndo: null }),
+
+    clearRequest: () => {
+      const request = get().request
+      if (!request || !clearable(request)) return
+      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs }
+      const notice = 'The request is cleared.'
+      const run = () => {
+        const now = get().request
+        if (!now) return
+        // What was cleared comes back as it was; anything put in since stays after it.
+        const kept = new Set(get().refCards.map((card) => card.id))
+        const refs = [...cleared.refs.filter((pick) => kept.has(pick.id)), ...now.refs.filter((pick) => !cleared.refs.some((old) => old.id === pick.id))]
+        set({
+          request: {
+            ...now,
+            cards: [...cleared.cards, ...now.cards.filter((card) => !cleared.cards.some((old) => old.source === card.source && old.name === card.name))],
+            prompt: [cleared.prompt, now.prompt].filter(Boolean).join(', '),
+            refs: refs.slice(0, 3),
+          },
+          notice: '',
+          noticeUndo: null,
+        })
+      }
+      set({ request: { ...request, cards: [], prompt: '', refs: [] }, error: '', notice, noticeUndo: { notice, run } })
+    },
 
     tileSize: storedTiles(),
     setTileSize: (tileSize) => {
@@ -440,8 +497,9 @@ export const useStore = create<State>((set, get) => {
     start: async () => {
       try {
         const options = await api.options()
-        set({ options, request: options.settings, finish: options.finish, likeness: options.variation.default })
-        await loadLibrary()
+        // The library is read before the page is shown, so that it opens on its station at once.
+        const { sheets, tray } = await api.library()
+        set({ options, request: options.settings, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray) })
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded
@@ -559,5 +617,16 @@ export const useStore = create<State>((set, get) => {
       }
       return undefined
     },
+  }
+})
+
+// The station is kept from the moment the page has opened on one, each time it changes.
+useStore.subscribe((state, before) => {
+  if (!state.options || (state.station === before.station && state.fixing === before.fixing && before.options)) return
+  try {
+    const fixing = state.station === 'fix' || state.station === 'letter' ? state.fixing : null
+    window.localStorage.setItem(STATION_KEY, JSON.stringify({ station: state.station, fixing }))
+  } catch {
+    // Without storage the page opens by the sheets it finds.
   }
 })

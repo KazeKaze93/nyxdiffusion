@@ -276,6 +276,7 @@ export function Message() {
     return last?.state === 'failed' ? last : undefined
   })
   const dismiss = useStore((state) => state.dismiss)
+  const undo = useStore((state) => state.noticeUndo)
   const [closed, setClosed] = useState('') // the failed job whose message was closed
   const wrong = error || (failed && failed.id !== closed ? `The last job failed. ${failed.error}` : '')
   if (!wrong && !notice) return null
@@ -304,6 +305,15 @@ export function Message() {
           notice
         )}
       </p>
+      {!wrong && undo && undo.notice === notice && (
+        <button
+          type="button"
+          onClick={undo.run}
+          className="-my-0.5 h-6 shrink-0 rounded border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          Undo
+        </button>
+      )}
       <button
         type="button"
         aria-label="Close the message"

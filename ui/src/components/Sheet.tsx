@@ -1,12 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Maximize2, Undo2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
-import { useStore, type TileSize } from '@/store'
+import { clearable, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
 
 export const FIELD =
@@ -14,15 +14,42 @@ export const FIELD =
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 
-export function Labeled({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
+export function Labeled({ label, hint, aside, children }: { label: string; hint?: string; aside?: ReactNode; children: (id: string) => ReactNode }) {
   const id = useId()
+  const name = (
+    <label htmlFor={id} className="truncate text-xs text-muted-foreground" title={hint ?? label}>
+      {label}
+    </label>
+  )
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="truncate text-xs text-muted-foreground" title={hint ?? label}>
-        {label}
-      </label>
+      {aside ? (
+        <div className="flex min-w-0 items-center gap-2">
+          {name}
+          <span className="ml-auto shrink-0">{aside}</span>
+        </div>
+      ) : (
+        name
+      )}
       {children(id)}
     </div>
+  )
+}
+
+/** Empty the request of its cards, its own words and its references, with `Undo` in the notice. */
+export function ClearButton() {
+  const can = useStore((state) => clearable(state.request))
+  return (
+    <button
+      type="button"
+      aria-label="Clear the request"
+      disabled={!can}
+      onClick={() => useStore.getState().clearRequest()}
+      className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+    >
+      <Eraser className="size-3.5" aria-hidden />
+      Clear
+    </button>
   )
 }
 
@@ -189,7 +216,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         place,
       )}
     >
-      <Labeled label="Prompt">
+      <Labeled label="Prompt" aside={<ClearButton />}>
         {(id) => (
           <textarea
             id={id}
