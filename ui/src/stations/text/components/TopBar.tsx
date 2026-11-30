@@ -27,7 +27,6 @@ function Wide({ children }: { children: React.ReactNode }) {
 
 /** The tools for picking text, and what is done with the result. */
 export function TopBar() {
-  const options = useStore((state) => state.options)
   const session = useStore((state) => state.session)
   const mode = useStore((state) => state.mode)
   const setMode = useStore((state) => state.setMode)
@@ -44,7 +43,6 @@ export function TopBar() {
   const toGallery = useStore((state) => state.toGallery)
   const node = useStore((state) => state.node)
   const hasResult = resultVersion !== null
-  const a1111 = options?.host !== 'comfyui'
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3">
@@ -128,7 +126,8 @@ export function TopBar() {
             </Tooltip>
           </>
         )}
-        {a1111 && inFrame && !node && (
+        {/* NyxxWorks has its tray on every host, so the result can be kept on every host. */}
+        {inFrame && !node && (
           <Tooltip content="Keep the result in NyxxWorks: it takes the place of this picture in the tray">
             <Button size="sm" disabled={!session} onClick={toGallery}>
               <Images /> Keep

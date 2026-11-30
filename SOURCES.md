@@ -39,7 +39,7 @@ From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`.
 | `scripts/nyxxworks_script.py`: `TextHost` | `scripts/text_fix_script.py`: `WebUIHost` | the imports; `save()`, the folder mode and the Gradio parts of the script are left out |
 | `ui/src/stations/text/store.ts`, `types.ts`, `fonts.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only |
 | `ui/src/stations/text/api.ts` | `ui/src/api.ts` | the address: `/text_fix` became `/nyxxworks/text` |
-| `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; the name; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; `To gallery` is `Keep` |
+| `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; the name; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; `To gallery` is `Keep`, and it is there on every host, ComfyUI too |
 | `ui/src/stations/text/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the anatomy tool |
 | `ui/src/stations/text/TextStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop or paste of its own, always dark |
 | `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing. It replaces the copy from sd-anatomy-fix: the two differ only in that this one lets a `Select` have a placeholder |
