@@ -9,8 +9,8 @@ that node runs a function of this module when its turn comes. So a pass of NyxxW
 its turn among the user's own workflows, runs on the thread ComfyUI keeps for the model, and
 is made of the same calls ComfyUI's own nodes are made of.
 
-Built so far: sheets (with axes and "more like this") and finishing. The tools of Fix and the
-reference cards are not built for ComfyUI yet.
+Built so far: sheets (with axes and "more like this"), finishing, and the three tools of Fix,
+which share one masked pass (_masked). The reference cards are not built for ComfyUI yet.
 """
 import json
 import os
@@ -22,7 +22,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .host import Host
 
-NOT_YET = "This is not built for ComfyUI yet: there NyxxWorks makes sheets and finishes pictures, and Letter works."
+STOPPED = "ComfyUI was told to stop while the pass was running."
+# What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
+UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd"}
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 NODE = "NyxxWorksRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
@@ -76,6 +78,15 @@ def finish_size(width, height, scale):
     return max(64, int(round(width * scale / 8.0)) * 8), max(64, int(round(height * scale / 8.0)) * 8)
 
 
+def steps_for(steps, denoise):
+    # type: (int, float) -> int
+    """The steps a pass over an existing picture runs, by the A1111 family's rule: the share
+    of the steps that the strength is. ComfyUI's own rule is all of them at any strength,
+    which would make the same settings mean another thing on each host."""
+    steps = max(1, int(steps))
+    return steps if denoise >= 1.0 else max(1, int(round(steps * max(0.0, float(denoise)))))
+
+
 class RunNode(object):
     """The one node NyxxWorks puts into ComfyUI's queue. It is not for workflows: it runs what
     NyxxWorks is waiting to have run, named by a token, and gives nothing back to the graph."""
@@ -111,6 +122,7 @@ class ComfyHost(Host):
     def __init__(self):
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
+        self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._part = 0.0            # how far the picture being made has got
         self._lock = threading.Lock()
 
@@ -329,7 +341,7 @@ class ComfyHost(Host):
         noise = comfy.sample.prepare_noise(latent_image, int(seed))
         if subseed is not None and strength > 0:
             noise = _slerp(noise, comfy.sample.prepare_noise(latent_image, int(subseed)), float(strength))
-        steps = int(request["steps"])
+        steps = steps_for(request["steps"], float(denoise))
         shown = latent_preview.prepare_callback(model, steps)
 
         def callback(step, x0, x, total_steps):
@@ -378,6 +390,99 @@ class ComfyHost(Host):
         # The model enlarges by its own factor; the size asked for is reached from there.
         return Image.fromarray(array).resize((width, height), Image.LANCZOS)
 
+    def _settings(self, sampler, scheduler, steps, cfg):
+        # type: (Any, Any, Any, Any) -> Dict[str, Any]
+        """How a pass over an existing picture is sampled. A sampler or a schedule ComfyUI does
+        not have (a picture or a setting of the A1111 family) gives way to the ones it starts with."""
+        start = self.defaults()
+        return {"steps": int(steps or 25), "cfg": float(cfg or 5.0),
+                "sampler": sampler if sampler in self.samplers() else start.get("sampler", "euler"),
+                "scheduler": scheduler if scheduler in self.schedulers() else start.get("scheduler", "normal")}
+
+    def _control(self, name, kind):
+        """The ControlNet of that file, told the kind of guide it gets when it is a union model
+        (xinsir promax and the like). The one used last stays loaded."""
+        import comfy.controlnet
+        import folder_paths
+
+        if self._net is None or self._net[0] != name:
+            path = folder_paths.get_full_path("controlnet", name)
+            if not path:
+                raise RuntimeError("The ControlNet model %s is not in ComfyUI's controlnet folders." % name)
+            self._net = None  # let go of the other one before this one is loaded
+            net = comfy.controlnet.load_controlnet(path)
+            if net is None:
+                raise RuntimeError("ComfyUI could not read the ControlNet model %s." % name)
+            self._net = (name, net)
+        net = self._net[1]
+        if getattr(getattr(net, "control_model", None), "num_control_type", None) is None:
+            return net
+        try:
+            from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
+        except ImportError:
+            return net
+        number = UNION_CONTROLNET_TYPES.get(UNION_TYPES.get(kind, ""), -1)
+        told = net.copy()
+        told.set_extra_arg("control_type", [number] if number >= 0 else [])
+        return told
+
+    def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
+                levels=None, guide=None, checkpoint=None):
+        """One masked pass, done as the A1111 family's "only masked" does it: a square around
+        the area, enlarged to `resolution`, repainted from what is there, and pasted back
+        through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
+        comfy_nodes.py of sd-anatomy-fix; see SOURCES.md.
+
+        image    RGB uint8, the whole picture; area: bool mask of what may change
+        levels   the anatomy tool's strength map, or None. With it the model runs through
+                 ComfyUI's Differential Diffusion and each pixel is repainted as strongly as
+                 the map says
+        guide    None, or {"model", "kind", "weight", "end", "image"}: a ControlNet to follow.
+                 "image" is the guide, the size of the picture; None: the edges (canny) of the
+                 square as it is, which keeps the shapes of what is drawn there
+        Returns the whole picture, RGB uint8."""
+        import cv2
+        import nodes
+        import numpy as np
+        import torch
+
+        from .tools.anatomy import passes as P
+
+        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative)
+        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
+        x0, y0, size = box
+        side = int(resolution)
+        if levels is not None:
+            wrapped = _differential(model)
+            if wrapped is not None:
+                model = wrapped
+                given = P.soft_mask(area, levels, strength, float(blur))[y0:y0 + size, x0:x0 + size]
+                mask = (np.clip(cv2.resize(given, (side, side), interpolation=cv2.INTER_LINEAR), 0, 1) * 255).astype(np.uint8)
+        pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
+        noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
+        latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
+        if guide is not None:
+            if guide.get("image") is None:
+                edges = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_RGB2GRAY), 100, 200)
+                hint = np.stack([edges] * 3, axis=-1)
+            else:
+                hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + size, x0:x0 + size], (side, side),
+                                  interpolation=cv2.INTER_LINEAR)
+            hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
+            positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
+                positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
+                float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
+        samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength))
+        painted = np.asarray(self._picture(vae, samples))
+        return P.paste(image, painted, area, box, float(blur))
+
+    def _run(self, work):
+        """work() in ComfyUI's queue; an error when ComfyUI was told to stop meanwhile."""
+        made = self._on_queue(work, lambda: False)
+        if made is None:
+            raise RuntimeError(STOPPED)
+        return made
+
     # ------------------------------------------------------------ what the core asks for
 
     def generate(self, request, count, on_image, stopped):
@@ -413,9 +518,7 @@ class ComfyHost(Host):
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]))
         seed = params.get("seed")
-        request = {"steps": params.get("steps") or 25, "cfg": params.get("cfg") or 5.0,
-                   "sampler": params.get("sampler") if params.get("sampler") in self.samplers() else self.defaults().get("sampler", "euler"),
-                   "scheduler": params.get("scheduler") if params.get("scheduler") in self.schedulers() else self.defaults().get("scheduler", "normal")}
+        request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
 
         def work():
             import numpy as np
@@ -431,13 +534,141 @@ class ComfyHost(Host):
                                    denoise=float(how["denoise"]))
             return self._picture(vae, samples)
 
-        made = self._on_queue(work, lambda: False)
-        if made is None:
-            raise RuntimeError("ComfyUI was told to stop while the picture was being finished.")
-        return made, ""
+        return self._run(work), ""
 
     def repaint(self, image, mask, params, how):
-        raise RuntimeError(NOT_YET)
+        """The spot repainted large and put back, with the checkpoint the picture was made
+        with when ComfyUI has it. The same numbers as on the A1111 family: a 1024 square, 64
+        pixels around the spot, an edge 8 pixels soft."""
+        import numpy as np
+        from PIL import Image
+
+        settings = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
+        rgb = np.asarray(image.convert("RGB"))
+        area = np.asarray(mask.convert("L").resize(image.size)) > 127
+        if not area.any():
+            raise RuntimeError("Nothing is painted over: there is no spot to repaint.")
+
+        def work():
+            return self._masked(rgb, area, how["prompt"], str(params.get("negative") or ""), float(how["strength"]),
+                                int(how["seed"]), settings, 1024, 64, 8.0, checkpoint=params.get("model"))
+
+        return Image.fromarray(self._run(work)), ""
+
+    def anatomy(self):
+        """The anatomy tool's masked pass, with a ControlNet for its guide and Differential
+        Diffusion for its soft edges. The checkpoint is the one NyxxWorks used last."""
+        from .tools.anatomy import web as anatomy
+
+        host = self
+
+        class ComfyAnatomy(anatomy.Host):
+            name = "comfyui"
+
+            def can_inpaint(self):
+                return True
+
+            def can_soften(self):
+                return _differential(None, probe=True)
+
+            def samplers(self):
+                return host.samplers()
+
+            def controlnets(self):
+                return sorted(_files("controlnet"), key=str.lower)
+
+            def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+                settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
+                follow = None
+                if guide is not None:
+                    if not guide.model:
+                        raise RuntimeError("The Guide needs a ControlNet model: pick one, or turn the Guide off.")
+                    follow = {"model": guide.model, "kind": guide.kind, "weight": guide.weight, "end": guide.end,
+                              "image": guide.image}
+
+                def work():
+                    return host._masked(image, area, prompt, negative, float(strength), int(seed), settings,
+                                        int(model["resolution"]), int(model["padding"]), float(model["blur"]),
+                                        levels=model.get("levels"), guide=follow)
+
+                return host._run(work)
+
+        return ComfyAnatomy()
+
+    def text(self):
+        """The text tool's blending pass over the new letters, guided by their edges with a
+        ControlNet when asked. The checkpoint is the one NyxxWorks used last."""
+        from .tools.textfix import blend_mask
+        from .tools.textfix import web as textfix
+
+        host = self
+
+        class ComfyText(textfix.Host):
+            name = "comfyui"
+
+            def can_blend(self):
+                return True
+
+            def samplers(self):
+                return host.samplers()
+
+            def controlnets(self):
+                return sorted(_files("controlnet"), key=str.lower)
+
+            def model_dir(self):
+                # The detector's models are downloaded once for both, when the ComfyUI
+                # sd-text-fix is installed beside NyxxWorks.
+                try:
+                    import folder_paths
+                    for root in folder_paths.get_folder_paths("custom_nodes"):
+                        shared = os.path.join(root, "sd-text-fix", "models")
+                        if os.path.isdir(shared):
+                            return shared
+                except Exception:
+                    pass
+                return textfix.Host.model_dir(self)
+
+            def blend(self, image, selection, model):
+                import numpy as np
+                from PIL import Image
+
+                rgb = np.asarray(image.convert("RGB"))
+                area = np.asarray(blend_mask(rgb.shape[:2], selection)).astype(bool)
+                if not area.any():
+                    return image
+                settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
+                seed = int(model.get("seed", -1))
+                if seed < 0:
+                    seed = int(time.time() * 1000) % (2 ** 31)
+                follow = None
+                if model.get("guide"):
+                    follow = {"model": model["guide"], "kind": "outline", "weight": float(model["guideWeight"]),
+                              "end": 1.0, "image": None}
+
+                def work():
+                    return host._masked(rgb, area, model.get("prompt") or "", model.get("negative") or "",
+                                        float(model["strength"]), seed, settings, int(model["resolution"]),
+                                        int(model["padding"]), float(max(2, round(0.3 * selection.height()))), guide=follow)
+
+                return Image.fromarray(host._run(work))
+
+        return ComfyText()
+
+
+def _differential(model, probe=False):
+    """The model wrapped by ComfyUI's Differential Diffusion, or None where it is missing.
+    Newer ComfyUI has it as a schema node (execute), older as a plain one (apply).
+    probe: only say whether this ComfyUI has it."""
+    try:
+        from comfy_extras.nodes_differential_diffusion import DifferentialDiffusion
+    except ImportError:
+        return False if probe else None
+    if probe:
+        return True
+    if hasattr(DifferentialDiffusion, "execute"):
+        out = DifferentialDiffusion.execute(model)
+        return getattr(out, "result", out)[0]
+    return DifferentialDiffusion().apply(model)[0]
 
 
 def _slerp(first, second, amount):

@@ -1101,6 +1101,114 @@ class ComfyPartsTest(Temp):
         # What another host called its sampler is not known here: this host's own is used.
         self.assertEqual(Works(Named(), self.folder).clean({"sampler": "Euler a"})["sampler"], "euler_ancestral")
 
+    def test_a_pass_over_a_picture_runs_the_share_of_steps_its_strength_is(self):
+        from nyxxworks.comfy import steps_for
+
+        self.assertEqual((steps_for(25, 1.0), steps_for(25, 0.4), steps_for(28, 0.3)), (25, 10, 8))
+        self.assertEqual((steps_for(4, 0.05), steps_for(0, 0.5)), (1, 1))   # never none at all
+
+    def test_the_tools_of_fix_hand_their_passes_to_the_one_masked_pass(self):
+        import numpy as np
+        from PIL import Image
+
+        from nyxxworks.comfy import ComfyHost
+        from nyxxworks.tools.anatomy import passes
+
+        calls = []
+
+        class Stub(ComfyHost):
+            def samplers(self):
+                return ["euler", "euler_ancestral"]
+
+            def schedulers(self):
+                return ["normal", "karras"]
+
+            def _run(self, work):
+                return work()
+
+            def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
+                        levels=None, guide=None, checkpoint=None):
+                calls.append(dict(prompt=prompt, negative=negative, strength=strength, seed=seed, settings=settings,
+                                  resolution=resolution, padding=padding, blur=blur, levels=levels, guide=guide,
+                                  checkpoint=checkpoint, pixels=int(area.sum())))
+                out = image.copy()
+                out[area] = 255
+                return out
+
+        host = Stub()
+        picture = Image.new("RGB", (64, 48), (10, 20, 30))
+        mask = Image.new("L", (64, 48), 0)
+        mask.paste(255, (8, 8, 24, 20))
+
+        # Repaint: the spot's own words, the picture's negative, settings and checkpoint.
+        made, _ = host.repaint(picture, mask, {"negative": "blurry", "sampler": "Euler a", "scheduler": "karras",
+                                               "steps": 20, "cfg": 6, "model": "a.safetensors"},
+                               {"prompt": "red balloon", "strength": 0.7, "seed": 5})
+        self.assertEqual(made.size, picture.size)
+        self.assertEqual(made.getpixel((10, 10)), (255, 255, 255))
+        self.assertEqual(made.getpixel((40, 40)), (10, 20, 30))
+        call = calls.pop()
+        self.assertEqual((call["prompt"], call["negative"], call["strength"], call["seed"], call["pixels"]),
+                         ("red balloon", "blurry", 0.7, 5, 16 * 12))
+        # A sampler of the A1111 family gives way to this host's own; a schedule it has is kept.
+        self.assertEqual(call["settings"], {"steps": 20, "cfg": 6.0, "sampler": "euler_ancestral", "scheduler": "karras"})
+        self.assertEqual((call["resolution"], call["padding"], call["blur"], call["checkpoint"]), (1024, 64, 8.0, "a.safetensors"))
+        with self.assertRaises(RuntimeError):
+            host.repaint(picture, Image.new("L", (64, 48), 0), {}, {"prompt": "x", "strength": 0.5, "seed": 1})
+
+        # Anatomy: the tool's own settings, its strength map and its guide.
+        tool = host.anatomy()
+        self.assertTrue(tool.can_inpaint())
+        self.assertEqual((tool.name, tool.samplers()), ("comfyui", ["euler", "euler_ancestral"]))
+        rgb = np.zeros((48, 64, 3), np.uint8)
+        area = np.zeros((48, 64), bool)
+        area[4:10, 4:10] = True
+        levels = np.where(area, 0.5, 0.0).astype(np.float32)
+        model = {"sampler": "euler", "steps": 28, "cfg": 5.0, "resolution": 768, "padding": 120, "blur": 6, "levels": levels}
+        guide = passes.Guide(np.zeros((48, 64, 3), np.uint8), "depth", 0.7, 0.5, "promax.safetensors")
+        out = tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, model, guide=guide)
+        self.assertEqual(out.shape, rgb.shape)
+        call = calls.pop()
+        self.assertEqual((call["prompt"], call["strength"], call["seed"], call["resolution"], call["padding"], call["blur"]),
+                         ("hand", 0.45, 9, 768, 120, 6.0))
+        self.assertEqual(call["settings"]["sampler"], "euler")
+        self.assertIs(call["levels"], levels)
+        self.assertEqual((call["guide"]["model"], call["guide"]["kind"], call["guide"]["weight"], call["guide"]["end"]),
+                         ("promax.safetensors", "depth", 0.7, 0.5))
+        self.assertIsNone(call["checkpoint"])   # the one NyxxWorks used last
+        with self.assertRaises(RuntimeError):   # a guide with no model named must not pass for one
+            tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, model, guide=passes.Guide(rgb, "depth"))
+
+        # Text: the mask of the selection, an edge as soft as the letters are tall, the guide by edges.
+        words = host.text()
+        self.assertTrue(words.can_blend())
+        box = np.array([[16, 16], [44, 16], [44, 28], [16, 28]], np.float32)
+
+        class Line(object):   # what the pass reads of a text tool's selection
+            def outline_points(self):
+                return box
+
+            def letters_area(self):
+                return box
+
+            def letters_height(self):
+                return 10.0
+
+            def height(self):
+                return 12.0
+
+        selection = Line()
+        blended = words.blend(picture, selection, {"prompt": "shirt", "negative": "", "strength": 0.3, "steps": 24,
+                                                    "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 64,
+                                                    "seed": 3, "guide": "canny.safetensors", "guideWeight": 0.6})
+        self.assertEqual(blended.size, picture.size)
+        call = calls.pop()
+        self.assertEqual((call["prompt"], call["strength"], call["seed"], call["resolution"], call["padding"]),
+                         ("shirt", 0.3, 3, 1024, 64))
+        self.assertEqual(call["blur"], float(max(2, round(0.3 * selection.height()))))
+        self.assertGreater(call["pixels"], 0)
+        self.assertEqual((call["guide"]["model"], call["guide"]["kind"], call["guide"]["image"]), ("canny.safetensors", "outline", None))
+
     def test_a_mix_of_two_noises_is_still_noise(self):
         try:
             import torch

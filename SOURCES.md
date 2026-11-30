@@ -18,6 +18,7 @@ From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a
 |---|---|---|
 | `nyxxworks/tools/anatomy/*.py` (15 files) | `anatomy_fix/*.py` | nothing: the files are the same byte for byte. The tool's address and settings file are set from outside, in `nyxxworks/web.py`, `attach_anatomy()` |
 | `scripts/nyxxworks_script.py`: `AnatomyHost` | `scripts/anatomy_fix_script.py`: `WebUIHost` | the imports; `save()` and the Gradio parts of the script are left out |
+| `nyxxworks/comfy.py`: `_masked()`, `_control()`, `_differential()`, `UNION_TYPES` | `comfy_nodes.py`: `Pass`, `_union()`, `_differential()` | one pass for all three tools of Fix: it loads the checkpoint and the ControlNet itself instead of taking them from a workflow, tells a union ControlNet by the model instead of by a switch, takes the blur from the caller, can make the guide from the edges of the square (the text tool), and runs the share of the steps its strength is |
 | `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only: `@/store` became `@/stations/fix/store`, and so on |
 | `ui/src/stations/fix/api.ts` | `ui/src/api.ts` | the address: `/anatomy_fix` became `/nyxxworks/anatomy` |
 | `ui/src/stations/fix/components/Bars.tsx` | `ui/src/components/Bars.tsx` | the import paths; in the top bar the name, no `Save`, `To gallery` is `Keep` |
