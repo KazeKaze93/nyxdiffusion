@@ -8,7 +8,7 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 
 ![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
 
-> **Status: in development.** Every station works on both hosts and is described below as it is today. The page has no visual design yet: what the screenshots show is the working layout. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
+> **Status: in development.** Every station works on both hosts and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
 
 ## Contents
 
@@ -89,23 +89,25 @@ Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the gra
 1. Open the page.
    - A1111 family: press the `NyxxWorks` button on the host page, or open `/nyxxworks/ui` on the host's address. The page is also there when the host runs with `--nowebui`.
    - ComfyUI: run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search), or open `/nyxxworks/ui` on its address.
-2. On **Pick**, write a prompt and press `Make a sheet` (`Ctrl+Enter`).
+2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
-5. Hover a picture in the tray and send it to `Fix` or `Letter`. `Keep` there puts the result back into the tray.
+5. Point at a picture in the tray and send it to `Fix` or `Letter` from the small panel above it. `Keep` in the top bar puts the result back into the tray.
 
-The stations at the top are the usual order of work: **Compose → Pick → Fix → Letter**, with **Compare** beside them. `Recipes` and `Statistics` are in the top bar.
+The stations in the top bar are the usual order of work: **Compose › Pick › Fix › Letter**, with **Compare** beside them and `Recipes` and `Statistics` at the right. The button at the far left leaves NyxxWorks; it asks first while a job runs or a tool holds work that was not kept.
 
 ## Compose: the request from cards
 
-![Compose: packs and categories on the left, cards in the middle, the request on the right](docs/images/compose.jpg)
+![Compose: packs and categories on the left, cards as tiles in the middle with their place in the prompt, the request on the right](docs/images/compose.jpg)
 
 A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
 
 - On the left the packs and their categories, in the middle the cards with a search over names, descriptions and tags, on the right the request: the chosen cards, your own words, and the prompt as it will be.
+- A card is a tile with its name. Tiles stand in groups by category, and a category has its color, worked out from its name the way Style Grid does it. What a card adds is read in the line under the grid, for the card under the pointer.
+- A click chooses a card, one more takes it out. A chosen tile and its chip in the request show a number: the card's place in the prompt.
 - A card is known by its pack and its name together, so the same name in two packs is two cards.
 - The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
-- `Make a sheet` makes the sheet and goes to Pick. The model, the size and the rest are on Pick, which says how many cards the request has.
+- `Make a sheet of N` makes the sheet and goes to Pick. The settings of the sheet are one line above the button; pressing it opens the same form as on Pick.
 - A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
 
 Where packs are found:
@@ -144,16 +146,19 @@ Reference pictures are not part of a recipe: a recipe holds no pictures.
 
 ## Pick: sheets and choosing
 
-![Pick: the form on the left, sheets with picked and rejected drafts, the tray at the bottom](docs/images/pick.jpg)
+![Pick: the request in one line, sheets with picked and rejected drafts, the tray in groups at the bottom](docs/images/pick.jpg)
 
 | | |
 |---|---|
-| **A sheet** | Prompt, negative, size, steps, CFG, sampler, schedule, seed and how many. The checkpoint can be the loaded one or another of the host's; a LoRA is found by typing a part of its name and added to the prompt as a tag. |
-| **Picking** | Click or `Space` picks, `X` rejects, the arrows go from picture to picture. Picked pictures stay in the tray at the bottom, also after a restart. |
+| **A sheet** | The request is one line above the sheets; pressing its words opens the form: prompt, negative, size, steps, CFG, sampler, schedule, seed and how many. The checkpoint can be the loaded one or another of the host's; a LoRA is found by typing a part of its name and added to the prompt as a tag. |
+| **Picking** | Click or `Space` picks, `X` rejects, the arrows go from picture to picture. Picked pictures stay in the tray at the bottom, also after a restart. `?` at the right of the line lists the keys. |
+| **Tiles** | Three sizes, `S` `M` `L`. A sheet's heading says its time, your own words and how many were picked and rejected. |
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
-| **Looking closely** | `V` or a double click opens a picture large. The wheel zooms, a drag moves. `C` keeps the picture on the left, and the arrows then bring the others beside it: both always show the same spot at the same size. |
+| **Looking closely** | `V` or a double click opens a picture large. The wheel zooms, a drag moves, `1 : 1` shows it pixel for pixel. Beside it: how it was made (your words, the cards in their order, the settings). `C` keeps the picture on the left, and the arrows then bring the others beside it: both always show the same spot at the same size. |
 | **Taking a picture in** | A PNG dropped on the page joins the library, and the settings it carries fill the form. |
-| **The queue** | One job at a time, with progress and cancel. A cancelled job ends after the picture being made. |
+| **The queue** | One job at a time, the rest wait their turn. A sheet that was asked for stands on the page at once, with a dashed tile for every picture to come, so nothing moves when they arrive. A cancelled job ends after the picture being made. |
+
+![A picture large: what is known of it at the left, what can be done at the right](docs/images/viewer.jpg)
 
 ![Two drafts side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
@@ -161,13 +166,15 @@ Every picture is kept as a PNG with its generation parameters, in the form the A
 
 ## Finishing and details
 
-The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. The tray says under each picture what was done to it last: `finished`, `fixed` or `lettered`.
+The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. The pictures of the tray stand in groups by what was done to them last: `draft`, `finished`, `fixed`, `lettered`.
 
 ![A draft on the left and the same picture finished on the right](docs/images/finished-compare.jpg)
 
-A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on beside `Finish`, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
+How pictures are finished is said in one line beside `Finish`; pressing it opens the panel with the upscaler, how much larger, the strength and the details. Everything there applies by itself.
 
-![The steps of going over the details, opened from the tray](docs/images/details-steps.jpg)
+A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
+
+![How pictures are finished: the panel that opens from the tray](docs/images/details-steps.jpg)
 
 | Step | Detector file whose name has | How sure | Places at most | Strength |
 |---|---|---|---|---|
@@ -177,14 +184,14 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 
 - The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on the A1111 family; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
-- The `…` beside `Details` opens the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings the numbers of the table back. What is set is remembered and goes into a recipe.
+- Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings the numbers of the table back. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
 ## Fix: anatomy, text, any spot
 
-A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has three tools, switched at the right of the station bar.
+A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has three tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
 
 | Tool | What it does |
 |---|---|
@@ -194,7 +201,7 @@ A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the 
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
 
-For Repaint, describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs.
+For Repaint, describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. The strip of variants stands under the picture from the moment `Repaint` is pressed. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs.
 
 ![The anatomy tool](docs/images/fix-anatomy.jpg)
 
@@ -210,10 +217,10 @@ NyxxWorks carries its own copies of the tools under its own address. The install
 
 ![Letter: a caption and a sound effect placed on a finished picture](docs/images/letter.jpg)
 
-A picked picture is sent to Letter from the tray (`Letter` on a picture there, or the `Letter` station at the top). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
+A picked picture is sent to Letter from the tray (`Letter` in the panel above a picture there, or `Letter` in the top bar). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
 
 - Text is lettered when you leave the field or press `Ctrl+Enter`.
-- `Keep` puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
+- `Keep`, in the top bar, puts the lettered picture into the tray in place of the one it was made from. It is active once something is lettered.
 - Lettering always starts from the newest version of the picture that has no lettering on it, so keeping again replaces the letters instead of writing over them.
 - What was written and placed is kept for each picture, in the browser, for the last 40 pictures: it is there again when you come back to the picture, also after the page is loaded anew. A picture that has changed its size since (finished after it was lettered) gets the texts back, not the places.
 - `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
@@ -236,6 +243,8 @@ Every picture of such a sheet has the same seed and the same settings, and diffe
 
 The request is the one of Compose and Pick. An axis has 12 values at most, a sheet 36 pictures. The sheet is shown as a table with the first axis across and the second down; pictures are picked, rejected and opened large from it as on Pick, and `C` in the large view keeps one beside the next, zoomed together. The same sheet is also on Pick, as a plain one.
 
+`Tiles` at the right of a sheet's heading has two sizes. `Whole sheet` makes the tiles as small as it takes to see every row and column at once; `Large` makes them as wide as the columns allow, and the headings of columns and rows stay in view while the sheet is scrolled.
+
 ## Recipes
 
 ![Recipes: the request the forms hold now on the left, the kept recipes on the right](docs/images/recipes.jpg)
@@ -255,6 +264,8 @@ On the same host a recipe with a seed gives the same picture again. (The very fi
 ![Statistics: how often each card and each value of a setting was used and picked](docs/images/statistics.jpg)
 
 `Statistics` counts, over every picture on the sheets, how often each card and each value of a setting was used and how often the picture was then picked or rejected. Cards used four times or more and never picked are named at the top. Pictures taken in from outside are not counted, and finishing or fixing a picture is not a second choice.
+
+A setting gets a table when the sheets have more than one value of it; the ones with a single value are listed in a box. With both hosts on one library, a checkpoint is counted by its file, and a sampler or a schedule that ComfyUI calls by another name is counted under the name of the A1111 family (`euler_ancestral` with `Euler a`). Which names are the same is taken from the lists of the A1111-family host itself, so that works once such a host has run on the data folder; a name it does not know is counted as it is.
 
 ## ComfyUI
 
@@ -300,7 +311,6 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 
 ## Limits
 
-- The page has no design yet.
 - Compose has no previews on the cards, no editing of packs, no Style Grid `{sg:...}` wildcards and no favorites.
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
