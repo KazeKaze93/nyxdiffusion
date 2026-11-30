@@ -16,6 +16,8 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from . import detail
+
 VERSION = 1
 MARK = "nyxxworks-recipe"
 MAX_FILE = 512 * 1024
@@ -74,6 +76,8 @@ def clean(given):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
         if isinstance(finish.get("detail"), bool):
             how["detail"] = finish["detail"]
+        if isinstance(finish.get("steps"), dict):
+            how["steps"] = detail.clean_steps(finish["steps"])
         recipe["finish"] = how
     axes = given.get("axes")
     if isinstance(axes, dict):

@@ -80,6 +80,15 @@ export interface FinishHow {
   upscaler: string
   /** After that, go over the faces, the hands and the like, where the host has detectors. */
   detail: boolean
+  /** What was set by hand for the steps of that, by the step's name. */
+  steps: Record<string, DetailStep>
+}
+
+/** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */
+export interface DetailStep {
+  on: boolean
+  confidence: number
+  strength: number
 }
 
 export interface Options {
@@ -96,7 +105,7 @@ export interface Options {
   settings: SheetRequest
   finish: FinishHow
   /** What is gone over after finishing, in this order, and the detector file of each. Empty: this host has none. */
-  detail: { name: string; model: string }[]
+  detail: { name: string; model: string; confidence: number; strength: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */

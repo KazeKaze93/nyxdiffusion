@@ -45,7 +45,7 @@ const post = <T,>(path: string, body: unknown) =>
 export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[] }>('/library'),
-  jobs: () => get<{ jobs: Job[] }>('/jobs'),
+  jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   sheet: (request: SheetRequest) => post<{ job: Job; sheet: string }>('/sheet', { request }),
   /** A sheet varied along one or two axes, every picture with the same seed. */
   matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),

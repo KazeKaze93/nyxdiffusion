@@ -100,8 +100,10 @@ export const useStore = create<State>((set, get) => {
       timer = null
       try {
         const before = get().jobs
-        const { jobs } = await api.jobs()
-        set({ jobs })
+        const { jobs, model } = await api.jobs()
+        // A job may have loaded another checkpoint: the page says which one is loaded now.
+        const options = get().options
+        set(options && typeof model === 'string' && model !== options.model ? { jobs, options: { ...options, model } } : { jobs })
         if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) await loadLibrary()
         if (busy(jobs)) timer = window.setTimeout(() => void tick(), POLL_MS)
       } catch (error) {

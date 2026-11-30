@@ -1,8 +1,10 @@
+import { useState } from 'react'
+
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Picture } from '@/types'
+import type { DetailStep, Picture } from '@/types'
 
 /** The stations a picture goes through, in their usual order. */
 const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = [
@@ -120,7 +122,15 @@ function FinishControls({ waiting }: { waiting: number }) {
   const detail = useStore((state) => state.options?.detail ?? [])
   const finish = useStore((state) => state.finish)
   const { setFinish, finishPicked } = useStore.getState()
+  const [stepsOpen, setStepsOpen] = useState(false)
   if (!finish) return null
+  /** A step as it is set now: what was set by hand, else what the host starts it with. */
+  const stepOf = (name: string): DetailStep => {
+    const start = detail.find((step) => step.name === name)
+    const mine: Partial<DetailStep> = finish.steps?.[name] ?? {}
+    return { on: mine.on ?? true, confidence: mine.confidence ?? start?.confidence ?? 0.5, strength: mine.strength ?? start?.strength ?? 0.3 }
+  }
+  const setStep = (name: string, change: Partial<DetailStep>) => setFinish({ steps: { ...finish.steps, [name]: { ...stepOf(name), ...change } } })
   const number = (key: 'scale' | 'denoise', label: string, min: number, max: number, step: number) => (
     <label className="flex items-center gap-1 text-xs text-muted-foreground" title={label}>
       {key === 'scale' ? '×' : 'Strength'}
@@ -166,6 +176,68 @@ function FinishControls({ waiting }: { waiting: number }) {
           <input type="checkbox" checked={finish.detail} onChange={(event) => setFinish({ detail: event.target.checked })} />
           Details
         </label>
+      )}
+      {detail.length > 0 && (
+        <div className="relative">
+          <button
+            type="button"
+            aria-label="The steps of going over the details"
+            aria-expanded={stepsOpen}
+            title="Which details are gone over, how sure the detector must be, and how strongly each place is repainted"
+            className={cn(SMALL, 'px-2')}
+            onClick={() => setStepsOpen(!stepsOpen)}
+          >
+            …
+          </button>
+          {stepsOpen && (
+            <div className="absolute bottom-9 right-0 z-20 w-80 rounded-md border bg-card p-3 text-xs shadow-lg">
+              <div className="mb-2 grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-x-2 gap-y-1.5">
+                <span className="text-muted-foreground">Step</span>
+                <span className="text-muted-foreground" title="How sure the detector must be that it has found the thing, 0 to 1">
+                  How sure
+                </span>
+                <span className="text-muted-foreground" title="How strongly a found place is repainted, 0 to 1">
+                  Strength
+                </span>
+                {detail.map((step) => {
+                  const now = stepOf(step.name)
+                  const field = (key: 'confidence' | 'strength') => (
+                    <input
+                      type="number"
+                      aria-label={`${step.name}: ${key === 'confidence' ? 'how sure' : 'strength'}`}
+                      className={cn(SMALL, 'w-full tabular-nums')}
+                      min={step.limits[key][0]}
+                      max={step.limits[key][1]}
+                      step={0.05}
+                      disabled={!now.on}
+                      value={now[key]}
+                      onChange={(event) => {
+                        const parsed = Number(event.target.value)
+                        if (event.target.value !== '' && !Number.isNaN(parsed)) {
+                          setStep(step.name, { [key]: Math.min(step.limits[key][1], Math.max(step.limits[key][0], parsed)) })
+                        }
+                      }}
+                    />
+                  )
+                  return [
+                    <label key={`${step.name}-on`} className="flex min-w-0 items-center gap-1.5" title={step.model}>
+                      <input type="checkbox" checked={now.on} onChange={(event) => setStep(step.name, { on: event.target.checked })} />
+                      <span className="truncate">{step.name}</span>
+                    </label>,
+                    <span key={`${step.name}-confidence`}>{field('confidence')}</span>,
+                    <span key={`${step.name}-strength`}>{field('strength')}</span>,
+                  ]
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Done in this order, after finishing.</span>
+                <button type="button" className={cn(SMALL, 'px-2')} onClick={() => setFinish({ steps: {} })}>
+                  As at first
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       <Button size="sm" disabled={!waiting} onClick={() => void finishPicked()} title="Enlarge the picked pictures and go over them with the model">
         Finish {waiting || ''}

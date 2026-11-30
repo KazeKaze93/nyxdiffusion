@@ -26,7 +26,9 @@ from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_m
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxxworks"
-DATA_DIR = os.path.join(BASE_DIR, "data")
+# Where the pictures and the rest are kept. NYXXWORKS_DATA names another folder: two hosts
+# given the same one keep one library, with no need to link the extension folder into both.
+DATA_DIR = os.environ.get("NYXXWORKS_DATA") or os.path.join(BASE_DIR, "data")
 STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by hand
 
 MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color:#ddd;padding:2em'>"
@@ -43,7 +45,8 @@ LIMITS = {
 }
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
-FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True}
+# "steps": what was set by hand for the steps of detailing (detail.clean_steps).
+FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
@@ -117,14 +120,16 @@ class Works(object):
         how["upscaler"] = given["upscaler"] if isinstance(given.get("upscaler"), str) and given["upscaler"] in names \
             else (names[0] if names else "")
         # Detailing is on unless it was turned off, and off where there is nothing to do it with.
-        how["detail"] = given.get("detail") is not False and bool(self.detail_plan())
+        how["steps"] = detail.clean_steps(given.get("steps"))
+        how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
 
-    def detail_plan(self):
-        # type: () -> List[Dict[str, Any]]
-        """The steps of detailing this host can do now: none without detectors or ultralytics."""
+    def detail_plan(self, settings=None):
+        # type: (Any) -> List[Dict[str, Any]]
+        """The steps of detailing this host can do now: none without detectors or ultralytics.
+        settings: what was set by hand for them; a step turned off is left out."""
         try:
-            return detail.plan(self.host.detectors()) if detail.available() else []
+            return detail.plan(self.host.detectors(), settings) if detail.available() else []
         except Exception:
             return []
 
@@ -217,7 +222,7 @@ class Works(object):
             params = dict(record["params"], finish=how)
             if how.get("detail"):
                 try:
-                    out, params["detailed"] = detail.run(out, record["params"], self.host.repaint, self.detail_plan(),
+                    out, params["detailed"] = detail.run(out, record["params"], self.host.repaint, self.detail_plan(how.get("steps")),
                                                          stopped=lambda: job.stop)
                 except Exception as error:
                     # The finished picture is not lost to a detector that failed: it is kept
@@ -243,7 +248,9 @@ class Works(object):
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
-                     "detail": [{"name": step["name"], "model": os.path.basename(step["model"])} for step in self.detail_plan()],
+                     "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
+                                 "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
+                                for step in self.detail_plan()],
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items())),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
@@ -564,7 +571,8 @@ class Works(object):
         return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
 
     def answer_jobs(self, _body=None):
-        return 200, {"jobs": self.queue.state()}
+        # The checkpoint the host has loaded goes along: a job may have changed it.
+        return 200, {"jobs": self.queue.state(), "model": self.host.model()}
 
     def answer_cancel(self, body):
         job = self.queue.cancel(str((body or {}).get("job") or ""))

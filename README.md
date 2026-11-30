@@ -39,6 +39,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 
 - The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on AUTOMATIC1111, Forge and reForge; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
+- The `…` beside `Details` opens the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings the numbers of the table back. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
@@ -80,6 +81,8 @@ What the host cannot do is not offered. Things to know, from trying it on reForg
 - The adapter has to fit the checkpoint. On a NoobAI-line checkpoint the standard adapters gave color casts and stripes instead of the style; on SDXL base they worked. NyxxWorks cannot tell the line of a checkpoint, so with a NoobAI adapter in the folder it is used for every SDXL checkpoint: take it out of the folder to use a standard one.
 - With `NOOB-IPA-MARK1` at weight 1 a neon night reference turned a daylight beach into dusk with pink light; at 0.6 the change was mild. The red of the reference's dress came over into the clothes both times. The linework did not visibly come over.
 - A pose and a style reference together worked: the pose of one picture, the palette of another.
+- A style and a character reference together: the style came over and the character did not (its hair and glasses were lost). Alone, the same character reference brought the hair over.
+- On a second checkpoint of the same line the style came over the same way.
 - A pose together with a character reference: in the one try made, the character came over and the pose did not.
 - The host's `reference_adain` is not used: there it changed nothing at all.
 - Reference pictures are not part of a recipe: a recipe holds no pictures.
@@ -189,9 +192,9 @@ What works in ComfyUI so far: sheets, sheets with axes, "more like this", finish
 
 A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows. `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags; the checkpoint "loaded now" is the one NyxxWorks used last. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed, and from `styles/` of NyxxWorks.
 
-**Both from one folder.** The folder can be linked into both hosts. They then keep one library, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
+**Both on one library.** Give both hosts the same data folder: set the environment variable `NYXXWORKS_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time. Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept.
 
-Pictures, their index, the last settings, the recipes and the reference cards are kept in `data/` inside the extension folder.
+Pictures, their index, the last settings, the recipes and the reference cards are kept in `data/` inside the extension folder, or in the folder `NYXXWORKS_DATA` names.
 
 ## Building the page
 

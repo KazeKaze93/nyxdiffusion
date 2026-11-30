@@ -28,20 +28,42 @@ CHAIN = (
 )  # type: Tuple[Dict[str, Any], ...]
 MAX_PLACES = 6
 ENDINGS = (".pt", ".onnx")
+# What of a step can be set by hand, and within what.
+STEP_LIMITS = {"confidence": (0.05, 0.95), "strength": (0.05, 1.0)}
 
 _loaded = {}  # type: Dict[str, Any]  # the detector used last, by its path
 
 
-def plan(detectors):
-    # type: (List[str]) -> List[Dict[str, Any]]
-    """The steps of CHAIN this host has a detector for, each with the file it uses in "model"."""
+def clean_steps(given):
+    # type: (Any) -> Dict[str, Dict[str, Any]]
+    """What was set by hand for the steps, as {name: {"on", "confidence", "strength"}}: for
+    every step of CHAIN, its own values where nothing fitting was given."""
+    given = given if isinstance(given, dict) else {}
+    cleaned = {}
+    for step in CHAIN:
+        mine = given.get(step["name"]) if isinstance(given.get(step["name"]), dict) else {}
+        one = {"on": mine.get("on") is not False}
+        for key, (low, high) in STEP_LIMITS.items():
+            value = mine.get(key)
+            fits = not isinstance(value, bool) and isinstance(value, (int, float)) and value == value
+            one[key] = round(max(low, min(high, float(value))), 2) if fits else step[key]
+        cleaned[step["name"]] = one
+    return cleaned
+
+
+def plan(detectors, settings=None):
+    # type: (List[str], Any) -> List[Dict[str, Any]]
+    """The steps of CHAIN this host has a detector for, each with the file it uses in "model".
+    settings: what was set by hand (clean_steps); a step turned off there is left out."""
     files = sorted((path for path in detectors or [] if path.lower().endswith(ENDINGS)),
                    key=lambda path: os.path.basename(path).lower())
+    settings = clean_steps(settings)
     steps = []
     for step in CHAIN:
         model = next((path for path in files if any(word in os.path.basename(path).lower() for word in step["match"])), None)
-        if model is not None:
-            steps.append(dict(step, model=model))
+        mine = settings[step["name"]]
+        if model is not None and mine["on"]:
+            steps.append(dict(step, model=model, confidence=mine["confidence"], strength=mine["strength"]))
     return steps
 
 

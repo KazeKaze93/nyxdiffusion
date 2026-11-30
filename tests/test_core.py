@@ -20,6 +20,10 @@ from nyxxworks.host import FakeHost, Host  # noqa: E402
 from nyxxworks.jobs import Queue  # noqa: E402
 from nyxxworks.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
+from nyxxworks import detail as _detail
+
+# The steps of detailing as they are when nothing was set by hand.
+STEPS = _detail.clean_steps(None)
 
 
 def wait_for(condition, seconds=10.0):
@@ -293,7 +297,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["models"], ["fake-a", "fake-b"])
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
-        self.assertEqual(options["finish"], {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False})
+        self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS))
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):
         works = Works(FakeHost(), self.folder)
@@ -328,7 +332,7 @@ class SecondStepTest(Temp):
         imported = works.answer_import(buffer.getvalue(), "x.png")[1]["picture"]
         self.assertEqual(works.answer_sheet({"like": {"id": imported["id"]}})[0], 400)
         out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
-        self.assertEqual(out_of_range, {"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False})
+        self.assertEqual(out_of_range, dict({"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False}, steps=STEPS))
 
     def test_finishing_makes_a_final_that_stands_in_the_tray(self):
         works = Works(FakeHost(), self.folder)
@@ -346,7 +350,7 @@ class SecondStepTest(Temp):
         self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
         final = works.library.get(tray[0]["final"])
         self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
-        self.assertEqual(final["params"]["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False})
+        self.assertEqual(final["params"]["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS))
         self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
         self.assertEqual(works.settings()["prompt"], "a cat")            # remembering one keeps the other
         # A final is not finished again, and nothing picked is an error.
@@ -801,7 +805,7 @@ class RecipesTest(Temp):
         self.assertEqual((status, use["notes"]), (200, []))
         self.assertEqual((request["prompt"], request["cards"], request["steps"], request["cfg"], request["sampler"], request["model"]),
                          ("1girl", self.PICKS, 30, 6.5, "Euler", "fake-b"))
-        self.assertEqual(use["finish"], {"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False})
+        self.assertEqual(use["finish"], dict({"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False}, steps=STEPS))
         self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
         # Using a recipe makes nothing and remembers nothing.
         self.assertEqual(works.answer_library()[1]["sheets"], [])
@@ -864,7 +868,7 @@ class RecipesTest(Temp):
         self.assertEqual((recipe["name"], recipe["request"]["prompt"], recipe["request"]["seed"], recipe["request"]["steps"]),
                          ("Seed 41", "1girl", 41, 22))
         self.assertEqual([card["name"] for card in recipe["request"]["cards"]], ["SCENE_Park", "CLOTHES_Coat"])
-        self.assertEqual(recipe["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False})
+        self.assertEqual(recipe["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS))
         # A picture that does not have its words apart gives its whole prompt, and no cards twice.
         works.answer_sheet({"like": {"id": pictures[0]["id"], "strength": 0.3, "count": 1}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
@@ -977,6 +981,70 @@ class DetailTest(Temp):
         self.assertEqual([step["name"] for step in detail.plan(self.FILES[:1])], ["hands"])
         self.assertEqual(detail.plan([]), [])
         self.assertEqual(detail.plan([r"C:\m\face.txt"]), [])   # not a detector file
+
+    def test_a_detector_that_outlines_gives_the_outline_and_one_that_frames_gives_the_frame(self):
+        import sys
+        import types
+
+        import numpy as np
+
+        from nyxxworks import detail
+
+        class Numbers(object):
+            def __init__(self, values):
+                self.values = values
+
+            def tolist(self):
+                return self.values
+
+        class Result(object):
+            def __init__(self, outlines):
+                self.boxes = types.SimpleNamespace(conf=Numbers([0.4, 0.9]), xyxy=Numbers([[2, 2, 10, 10], [20, 30, 40, 60]]))
+                self.masks = types.SimpleNamespace(xy=outlines) if outlines is not None else None
+
+        asked = []
+
+        class YOLO(object):
+            def __init__(self, path):
+                self.path = path
+
+            def __call__(self, image, conf=0.25, verbose=True):
+                asked.append((self.path, conf, image.mode))
+                triangle = np.array([[20.0, 30.0], [40.0, 30.0], [30.0, 60.0]])
+                return [Result([np.zeros((0, 2)), triangle] if "segm" in self.path else None)]
+
+        saved = sys.modules.get("ultralytics")
+        sys.modules["ultralytics"] = types.SimpleNamespace(YOLO=YOLO)
+        detail._loaded.clear()
+        self.addCleanup(lambda: (sys.modules.pop("ultralytics") if saved is None else sys.modules.__setitem__("ultralytics", saved),
+                                 detail._loaded.clear()))
+        picture = Image.new("RGBA", (64, 64))
+        framed = detail.find(picture, "face_bbox.pt", 0.3)
+        self.assertEqual([(score, mask.getbbox()) for score, mask in framed], [(0.9, (20, 30, 41, 61)), (0.4, (2, 2, 11, 11))])   # the surest first
+        outlined = detail.find(picture, "parts_segm.pt", 0.8)
+        self.assertEqual(len(outlined), 1)                       # an outline with no points is no place
+        score, mask = outlined[0]
+        self.assertEqual((score, mask.size, mask.getpixel((30, 40)), mask.getpixel((22, 58))), (0.9, (64, 64), 255, 0))   # the triangle, not its frame
+        self.assertEqual(asked, [("face_bbox.pt", 0.3, "RGB"), ("parts_segm.pt", 0.8, "RGB")])
+
+    def test_a_step_can_be_turned_off_and_its_numbers_set_by_hand(self):
+        from nyxxworks import detail
+
+        self.assertEqual(detail.clean_steps(None)["hands"], {"on": True, "confidence": 0.5, "strength": 0.4})
+        set_by_hand = detail.clean_steps({"face": {"on": False}, "hands": {"confidence": 0.7, "strength": 9, "more": 1},
+                                          "parts": {"confidence": True, "strength": "x"}, "tail": {"on": True}})
+        self.assertEqual(set_by_hand, {"parts": {"on": True, "confidence": 0.8, "strength": 0.3},      # what is no number is not taken
+                                       "face": {"on": False, "confidence": 0.3, "strength": 0.3},
+                                       "hands": {"on": True, "confidence": 0.7, "strength": 1.0}})     # within its limits; no step of that name
+        steps = detail.plan(self.FILES, set_by_hand)
+        self.assertEqual([(step["name"], step["confidence"], step["strength"]) for step in steps],
+                         [("parts", 0.8, 0.3), ("hands", 0.7, 1.0)])
+        # With every step turned off there is nothing to do, and finishing says so.
+        works = self.detailing()
+        off = dict((name, {"on": False}) for name in ("parts", "face", "hands"))
+        self.assertFalse(works.clean_finish({"detail": True, "steps": off})["detail"])
+        self.assertTrue(works.clean_finish({"detail": True, "steps": {"face": {"on": False}}})["detail"])
+        self.assertEqual(works.answer_jobs()[1]["model"], "fake-a")   # the loaded checkpoint goes along with the jobs
 
     def test_each_place_found_is_repainted_with_the_words_of_the_picture(self):
         from nyxxworks import detail
