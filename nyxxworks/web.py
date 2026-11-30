@@ -458,6 +458,20 @@ class Works(object):
         if wanted and match is None and short(wanted) != short(self.host.model()):
             notes.append("The checkpoint %s is not here: the one that is loaded is used." % short(wanted))
         given["model"] = "" if match is None or match == self.host.model() else match
+        # A sampler or a schedule the other kind of host calls by another name is the same one
+        # here, under this host's name, when the table of names knows the pair (names()).
+        table = self.names()
+        for key, label, have in (("sampler", "sampler", self.host.samplers()), ("scheduler", "schedule", self.host.schedulers())):
+            wanted = given.get(key)
+            if not isinstance(wanted, str) or not wanted or wanted in have:
+                continue
+            pairs = table.get(key) or {}
+            # From ComfyUI's name to the A1111 family's, or the other way round.
+            mine = next((name for name in [pairs.get(wanted)] + [other for other, same in pairs.items() if same == wanted]
+                         if name and name in have), None)
+            if mine is not None:
+                notes.append("The %s %s is called %s here." % (label, wanted, mine))
+                given[key] = mine
         request = self.clean(given)
         for key, label in (("sampler", "sampler"), ("scheduler", "schedule")):
             if given.get(key) and request[key] != given[key]:

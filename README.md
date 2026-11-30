@@ -254,7 +254,7 @@ A recipe is a way of working kept as one file: your own words, the cards, the mo
 - **Save** the request the forms hold now, with a name and a note. Or open a picture large and press `Save as a recipe`: that keeps how that picture was made, its seed included.
 - **Use** fills the forms and goes to Pick. It makes nothing by itself.
 - **Download** gives the recipe as a `.nyxx.json` file to hand to someone else. **Open a recipe file**, or drop one on the page, takes one in.
-- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. The page says each time what was replaced.
+- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. A sampler or a schedule that the other kind of host only calls by another name is kept, under the name of this host (`Euler a` and `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
 - A recipe file is plain JSON and is read as a description only: anything in it that a recipe does not have is dropped when it is taken in.
 
 On the same host a recipe with a seed gives the same picture again. (The very first picture after the host starts can differ by a hair from all later ones of the same request; that is the host warming up, with or without a recipe.)

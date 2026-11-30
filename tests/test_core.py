@@ -1396,6 +1396,50 @@ class ComfyPartsTest(Temp):
                          [("Euler a", 2, 1), ("dpmpp_2m_sde", 1, 0), ("res_multistep", 1, 0)])
         self.assertEqual([(row["value"], row["made"]) for row in counted["scheduler"]], [("Karras", 2), ("beta", 1), ("simple", 1)])
 
+    def test_a_recipe_of_the_other_host_keeps_its_sampler_under_the_name_of_this_one(self):
+        class Comfy(FakeHost):
+            def samplers(self):
+                return ["euler", "euler_ancestral", "res_multistep"]
+
+            def schedulers(self):
+                return ["simple", "karras"]
+
+            def defaults(self):
+                return {"sampler": "euler", "scheduler": "simple"}
+
+        class Forge(FakeHost):
+            def names(self):
+                return {"sampler": {"euler_ancestral": "Euler a", "euler": "Euler"}, "scheduler": {"karras": "Karras"}}
+
+            def schedulers(self):
+                return ["Automatic", "Karras"]
+
+        def used(works, sampler, scheduler):
+            recipe = works.recipes.save({"kind": recipes_kind(), "name": "r", "note": "",
+                                         "request": {"prompt": "a", "cards": [], "sampler": sampler, "scheduler": scheduler}})
+            answer = works.answer_recipe_use({"id": recipe["id"]})[1]
+            return answer["request"]["sampler"], answer["request"]["scheduler"], answer["notes"]
+
+        def recipes_kind():
+            from nyxxworks import recipes
+            return recipes.MARK
+
+        # Without the table a name of the other host is only replaced, as before.
+        sampler, scheduler, notes = used(Works(Comfy(), self.folder), "Euler a", "Karras")
+        self.assertEqual((sampler, scheduler), ("euler", "simple"))
+        self.assertTrue(any("is not here" in note for note in notes))
+        Works(Forge(), self.folder).names()  # a host of the A1111 family leaves the table
+        # ComfyUI then takes the A1111 names as its own.
+        sampler, scheduler, notes = used(Works(Comfy(), self.folder), "Euler a", "Karras")
+        self.assertEqual((sampler, scheduler), ("euler_ancestral", "karras"))
+        self.assertEqual(notes, ["The sampler Euler a is called euler_ancestral here.", "The schedule Karras is called karras here."])
+        # And the A1111 family takes ComfyUI's. What the table does not know is replaced.
+        sampler, scheduler, notes = used(Works(Forge(), self.folder), "euler_ancestral", "karras")
+        self.assertEqual((sampler, scheduler), ("Euler a", "Karras"))
+        sampler, scheduler, notes = used(Works(Forge(), self.folder), "res_multistep", "Karras")
+        self.assertEqual(sampler, "Euler a")
+        self.assertEqual(notes, ["The sampler res_multistep is not here: Euler a is used."])
+
     def test_the_name_table_of_one_host_is_kept_for_the_other(self):
         class Named(FakeHost):
             def names(self):
