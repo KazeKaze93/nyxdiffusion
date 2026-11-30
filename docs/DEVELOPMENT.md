@@ -1,0 +1,59 @@
+# Development
+
+## Building the page
+
+```
+cd ui
+npm install
+npm run build
+```
+
+The build in `ui/dist` is committed, so the extension works without Node. Rebuild and commit it together with the sources. After a rebuild, hard-refresh the browser page (Ctrl+F5).
+
+`npm run dev` serves the page with hot reload and passes `/nyxxworks` on to a host at `http://127.0.0.1:7860` (see `ui/vite.config.ts`).
+
+## The page without a host
+
+```
+python -m nyxxworks [port] [data folder] [folder of card packs]
+```
+
+Starts a small server with the fake host, which draws pictures instead of generating them: for working on the page and for trying the queue and the library with no model loaded. The port is 8199 when none is given. It needs `fastapi` and `uvicorn`; the venv of any A1111-family host has them.
+
+## Tests
+
+```
+python -m unittest discover tests
+```
+
+Plain Python against the core, with no host and no model: the library, the queue, cards, axes, recipes, the routes' functions, detailing with a stub detector, the header reader.
+
+## Trying it on real hosts without touching your own library
+
+Set `NYXXWORKS_DATA` to an empty folder before starting the host: pictures, the index and the settings then go there instead of into `data/`.
+
+- A1111 family: the page is also served with `--nowebui`, so a second instance on another port (`--port 7861`) with copies of the settings files (`--ui-settings-file`, `--ui-config-file`) leaves the first one alone.
+- ComfyUI: `--base-directory <an empty folder>` with NyxxWorks copied into its `custom_nodes`, and `--extra-model-paths-config` pointing at the models, gives an instance with nothing but NyxxWorks in it.
+
+## Conventions
+
+- Python 3.9: `typing.Dict` / `List` / `Optional`, no `X | Y`, no `match`.
+- The core (`nyxxworks/`) imports no host module at import time. What a host can do is asked through `Host` (`nyxxworks/host.py`), never by importing the host from the core.
+- A route is a plain function that returns `(status, body)`, added to the table in `routes()`. It then exists on both hosts.
+- Host page scripts of the A1111 family (`javascript/`) are ES5-style: no arrow functions, no template literals.
+- Nothing is downloaded at run time. A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
+- Errors are sentences for the user, not codes.
+- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down.
+- A style is known by its pack and its name together, never by its name alone.
+
+## Copied code
+
+`nyxxworks/tools/` holds copies of other repositories that are not edited here. To carry a fix over, copy the files again from the commit you want and update `SOURCES.md` in the same commit. What had to differ is kept outside the copies: addresses and settings files are set in `nyxxworks/web.py`, and the editors' bridges are rewritten in `ui/src/stations/*/bridge.ts`.
+
+## Adding a model family in ComfyUI
+
+A family is one entry of `FAMILIES` in `nyxxworks/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
+
+## Screenshots
+
+The screenshots in `docs/images/` are of the working page at 1600 by 1000, dark theme, made with pictures that are fit to show anywhere and a small demonstration pack of cards. Keep to that when replacing one.

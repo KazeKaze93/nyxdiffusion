@@ -1,16 +1,150 @@
 # NyxxWorks
 
-An interface for image generation built around the path of a picture, not around a prompt form: make a sheet, pick the best, finish only those, then fix and letter them. The whole path can be saved as a recipe.
+**An interface for image generation built around the path of a picture, not around a prompt form.**
 
-For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
+Make a sheet of cheap drafts, pick the best, and spend the expensive passes only on those: enlarge them, go over faces and hands, fix what the model got wrong, letter them. The whole way of working can be kept as a recipe and handed to someone else.
 
-> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima, Z-Image and FLUX.2 klein 4B models. Reference pictures in ComfyUI: pose and character with SD and SDXL checkpoints and with Anima as it was published (not with models of another depth trained from it). Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The page has no design yet.
+One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** and a **page of its own inside ComfyUI**, with the same stations in both.
+
+![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
+
+> **Status: in development.** Every station works on both hosts and is described below as it is today. The page has no visual design yet: what the screenshots show is the working layout. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Compose: the request from cards](#compose-the-request-from-cards)
+- [Reference pictures](#reference-pictures)
+- [Pick: sheets and choosing](#pick-sheets-and-choosing)
+- [Finishing and details](#finishing-and-details)
+- [Fix: anatomy, text, any spot](#fix-anatomy-text-any-spot)
+- [Letter](#letter)
+- [Compare: sheets with axes](#compare-sheets-with-axes)
+- [Recipes](#recipes)
+- [Statistics](#statistics)
+- [ComfyUI](#comfyui)
+- [Both hosts on one library](#both-hosts-on-one-library)
+- [Where things are kept](#where-things-are-kept)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [For developers](#for-developers)
+- [License](#license)
+
+## What it does
+
+| | |
+|---|---|
+| **Sheets instead of single pictures** | A request makes a sheet of drafts. Click picks, `X` rejects, `M` makes more like one of them. |
+| **Finishing only what was picked** | The picked drafts are enlarged with an upscaler and gone over by the model; faces and hands are then found and repainted large. |
+| **The request from cards** | A card is one style of a styles CSV pack. Chosen cards and your own words are put together into the prompt by [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer)'s rules. |
+| **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
+| **Fixing** | Three tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), and repainting any spot. |
+| **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). |
+| **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
+| **Recipes** | Words, cards, settings and finishing as one `.nyxx.json` file that works for someone who does not have your packs. |
+| **Statistics** | Which cards and settings get picked, and which never do. |
+| **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
 
 ## Requirements
 
-`numpy`, `scipy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone; `ultralytics` for going over the details of a finished picture, which is simply not offered without it. AUTOMATIC1111, Forge and reForge have the first four; `ultralytics` comes with ADetailer there and with the Impact Pack in ComfyUI.
+| | |
+|---|---|
+| Host | AUTOMATIC1111, Forge or reForge; or ComfyUI |
+| Models | SD and SDXL checkpoints on both hosts. In ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, see [ComfyUI](#comfyui) |
+| Python packages | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 or newer. Both hosts already ship them |
+| Node.js | Not needed. The page is shipped built |
+| Optional | `ultralytics` and detector models, for going over details after finishing: it comes with ADetailer on the A1111 family and with the Impact Pack in ComfyUI. `onnxruntime` for the text tool's detector, which works without it by looks alone |
 
-## What works: the Pick station
+## Install
+
+**AUTOMATIC1111 / Forge / reForge.** Open `Extensions` → `Install from URL`, paste the address below and press `Install`. Then restart the web UI.
+
+```
+https://github.com/KazeKaze93/nyxxworks
+```
+
+Or from a terminal:
+
+```
+cd extensions
+git clone https://github.com/KazeKaze93/nyxxworks.git
+```
+
+**ComfyUI.**
+
+```
+cd ComfyUI/custom_nodes
+git clone https://github.com/KazeKaze93/nyxxworks.git
+```
+
+Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the graph.
+
+**Update** either one with `git pull` in the `nyxxworks` folder, then restart the host and refresh the browser page.
+
+## Quick start
+
+1. Open the page.
+   - A1111 family: press the `NyxxWorks` button on the host page, or open `/nyxxworks/ui` on the host's address. The page is also there when the host runs with `--nowebui`.
+   - ComfyUI: run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search), or open `/nyxxworks/ui` on its address.
+2. On **Pick**, write a prompt and press `Make a sheet` (`Ctrl+Enter`).
+3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
+4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
+5. Hover a picture in the tray and send it to `Fix` or `Letter`. `Keep` there puts the result back into the tray.
+
+The stations at the top are the usual order of work: **Compose → Pick → Fix → Letter**, with **Compare** beside them. `Recipes` and `Statistics` are in the top bar.
+
+## Compose: the request from cards
+
+![Compose: packs and categories on the left, cards in the middle, the request on the right](docs/images/compose.jpg)
+
+A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
+
+- On the left the packs and their categories, in the middle the cards with a search over names, descriptions and tags, on the right the request: the chosen cards, your own words, and the prompt as it will be.
+- A card is known by its pack and its name together, so the same name in two packs is two cards.
+- The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
+- `Make a sheet` makes the sheet and goes to Pick. The model, the size and the rest are on Pick, which says how many cards the request has.
+- A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
+
+Where packs are found:
+
+| Host | Packs |
+|---|---|
+| A1111 family | The host's styles files and every CSV beside them in the host's folder, where Style Grid finds them; then `styles/` of NyxxWorks |
+| ComfyUI | `style_grid` in ComfyUI's user folder, where the ComfyUI Style Grid keeps them; then `styles/` of NyxxWorks |
+
+Packs are only read. The pack in the screenshots is a small demonstration pack, not one that comes with NyxxWorks.
+
+## Reference pictures
+
+![A reference card put into the request: what of it is followed, and its weight](docs/images/references.jpg)
+
+A reference card is a picture the model is asked to follow. `Reference pictures` at the top of the list on Compose: add pictures from your disk, or open any picture of a sheet large and press `Use as a reference`. A request follows three at most, each with a weight.
+
+| Followed for | What comes over |
+|---|---|
+| Pose | The pose of the body. Who it is and where comes from the words and cards |
+| Character | Who is in the picture: the hair, the face, how they are drawn. The words set the scene |
+| Style | The palette and the light |
+
+What a host and a model can follow, and with what:
+
+| | Pose | Character | Style |
+|---|---|---|---|
+| Forge / reForge, SD and SDXL | The host's ControlNet with an `openpose` model | `reference_only`, needs no model | An IP-Adapter on the style layers; without one, `reference_only` at full fidelity |
+| ComfyUI, SD and SDXL | DWPose (`comfyui_controlnet_aux`) with an `openpose` ControlNet | The model's own attention, needs no model | Not offered |
+| ComfyUI, Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered |
+| ComfyUI, Z-Image and FLUX.2 | Not offered | Not offered | Not offered |
+
+What the host cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
+
+Reference pictures are not part of a recipe: a recipe holds no pictures.
+
+## Pick: sheets and choosing
+
+![Pick: the form on the left, sheets with picked and rejected drafts, the tray at the bottom](docs/images/pick.jpg)
 
 | | |
 |---|---|
@@ -18,18 +152,22 @@ For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 | **Picking** | Click or `Space` picks, `X` rejects, the arrows go from picture to picture. Picked pictures stay in the tray at the bottom, also after a restart. |
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
 | **Looking closely** | `V` or a double click opens a picture large. The wheel zooms, a drag moves. `C` keeps the picture on the left, and the arrows then bring the others beside it: both always show the same spot at the same size. |
-| **Finishing** | The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. |
-| **Details** | After that, with `Details` on, the places a model draws badly from afar are found and gone over large, one by one: see below. |
 | **Taking a picture in** | A PNG dropped on the page joins the library, and the settings it carries fill the form. |
 | **The queue** | One job at a time, with progress and cancel. A cancelled job ends after the picture being made. |
 
-Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them.
+![Two drafts side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
-Changing the checkpoint changes it for the host too, as picking it on the host page would.
+Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them. Changing the checkpoint changes it for the host too, as picking it on the host page would.
 
-### Details
+## Finishing and details
+
+The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. The tray says under each picture what was done to it last: `finished`, `fixed` or `lettered`.
+
+![A draft on the left and the same picture finished on the right](docs/images/finished-compare.jpg)
 
 A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on beside `Finish`, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
+
+![The steps of going over the details, opened from the tray](docs/images/details-steps.jpg)
 
 | Step | Detector file whose name has | How sure | Places at most | Strength |
 |---|---|---|---|---|
@@ -37,92 +175,40 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 | face | `face` | 0.3 | 6 | 0.3 |
 | hands | `hand` | 0.5 | 2 | 0.4 |
 
-- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on AUTOMATIC1111, Forge and reForge; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
+- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on the A1111 family; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
 - The `…` beside `Details` opens the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings the numbers of the table back. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
-## What works: the Compose station
+## Fix: anatomy, text, any spot
 
-The request put together from cards. A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
-
-- Packs are found where Style Grid finds them: the host's styles files and every CSV beside them in the host's folder. Packs put into `styles/` of NyxxWorks come first. Packs are only read.
-- On the left the packs and their categories, in the middle the cards with a search over names, descriptions and tags, on the right the request: the chosen cards, your own words, and the prompt as it will be.
-- A card is known by its pack and its name together, so the same name in two packs is two cards.
-- The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
-- `Make a sheet` makes the sheet and goes to Pick. The model, the size and the rest are on Pick, which says how many cards the request has.
-- A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
-
-Not here yet: previews on the cards, editing packs, Style Grid's `{sg:...}` wildcards, favorites.
-
-### Reference pictures
-
-A reference card is a picture the model is asked to follow. `Reference pictures` at the top of the list on Compose: add pictures from your disk, or open any picture of a sheet large and press `Use as a reference`. A request follows three at most, each with a weight.
-
-| Followed for | What comes over | How, on Forge and reForge |
-|---|---|---|
-| Pose | The pose of the body. Who it is and where comes from the words and cards | The host's ControlNet: `dw_openpose_full` with a ControlNet model that has `openpose` in its name. Needs such a model |
-| Character | Who is in the picture: the hair, the face, how they are drawn. The words set the scene | `reference_only`, style fidelity 0.5. Needs no model |
-| Style | The palette and the light. Its colors also reach the clothes | An IP-Adapter model through the host's ControlNet, on the style layers only (the host's `Style` block weights). Needs the adapter and its image encoder, see below. Without them: `reference_only`, style fidelity 1, which brings much of the picture along |
-
-What the host cannot do is not offered. Things to know, from trying it on reForge with an SDXL checkpoint:
-
-- Without an IP-Adapter, character and style are two strengths of the same thing, and style brings the one in the picture along.
-- With one, a style reference is read by an image encoder and reaches only the layers of the model that carry style. NyxxWorks picks the adapter from the host's ControlNet models (`models/ControlNet` and its subfolders) and uses it only when the encoder file of its preprocessor is on disk; it downloads nothing itself. The page says which adapter a style is followed with.
-
-  | Adapter | Encoder file in `models/ControlNetPreprocessor` | For |
-  |---|---|---|
-  | `NOOB-IPA-MARK1` (`noobIPAMARK1_mark1`) | `CLIP-ViT-bigG.safetensors` | Checkpoints of the NoobAI line. Taken first when it is there |
-  | `ip-adapter_sdxl` | `CLIP-ViT-bigG.safetensors` | Plain SDXL checkpoints |
-  | `ip-adapter_sdxl_vit-h`, `ip-adapter-plus_sdxl_vit-h` | `CLIP-ViT-H-14.safetensors` | Plain SDXL checkpoints |
-
-- The adapter has to fit the checkpoint. On a NoobAI-line checkpoint the standard adapters gave color casts and stripes instead of the style; on SDXL base they worked. NyxxWorks cannot tell the line of a checkpoint, so with a NoobAI adapter in the folder it is used for every SDXL checkpoint: take it out of the folder to use a standard one.
-- With `NOOB-IPA-MARK1` at weight 1 a neon night reference turned a daylight beach into dusk with pink light; at 0.6 the change was mild. The red of the reference's dress came over into the clothes both times. The linework did not visibly come over.
-- Tried and not used: `Style IPAdapter for NoobAI-XL`, an adapter made for styles alone. It is trained to read the reference at 448 pixels a side, which no preprocessor of the host does; NyxxWorks was given an encoder of its own for it, built from the host's classes. Read that way, on an ink drawing, a watercolor and a neon night scene, it brought the clothes and the things of the reference over (a kimono and a sword, a long dress, at a higher weight the old man himself), and neither its manner nor its palette. `NOOB-IPA-MARK1` on the style layers did better on all three, so it stays the way. The code is on the branch `feat/style-448`, not in the main line.
-- A pose and a style reference together worked: the pose of one picture, the palette of another.
-- A style and a character reference together: the style came over and the character did not (its hair and glasses were lost). Alone, the same character reference brought the hair over.
-- On a second checkpoint of the same line the style came over the same way.
-- A pose together with a character reference: in the one try made, the character came over and the pose did not.
-- The host's `reference_adain` is not used: there it changed nothing at all.
-- Reference pictures are not part of a recipe: a recipe holds no pictures.
-
-In ComfyUI:
-
-| Followed for | How | Needs |
-|---|---|---|
-| Pose | The skeleton of the reference, read by the DWPose node, handed to a ControlNet model with `openpose` in its name | The node pack `comfyui_controlnet_aux` and such a model. The node fetches its detector files the first time it is used, if it does not have them |
-| Pose, with an Anima model | The outlines of the reference, handed to Anima's control patch | `anima-lllite-any...` in `model_patches`. See the models in ComfyUI, below |
-| Character | The reference goes through the model beside the picture being made, and the picture may look at it in every self-attention layer: the "reference only" of the A1111 family | Nothing |
-| Character, with an Anima model | The reference is read by SigLIP2 and handed to Anima's IP-Adapter. One reference picture | `ip_adapter-Character_Reference...` in `ipadapter` and the folder `siglip2-base-patch16-512` (the files of `google/siglip2-base-patch16-512`) in `clip_vision`. Nothing is fetched: both have to be on disk |
-| Style | Not offered: it cannot be told apart from what is in the picture here | |
-
-Things to know, from trying it with an SDXL checkpoint and `OpenPoseXL2`:
-
-- A pose is followed when the words leave room for it. A full-body reference with words that draw a close view from behind lost to the words, also at a weight of 1.6; with `full body` added, the same reference was followed exactly.
-- The DWPose node finds the person before it reads the pose, and its finder was taught on photographs: it missed a plainly drawn figure standing whole in the picture. When it finds no one, the whole picture is taken for the figure, and the skeleton is used when enough of the body is read for sure. When that fails too, the job stops and says so, instead of making a picture that follows nothing.
-- The weight of a character reference is the share of the steps it is followed for: 0.5 is the first half, 1 and above all of them. At 0.5 the hair came over paler, the dress still did.
-- Pose and character together work: the pose of one picture, the one in another.
-- A character reference makes a picture take about twice as long, and each further one adds as much.
-
-## What works: the Fix station
-
-A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has three tools, switched at the right of the station bar:
+A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has three tools, switched at the right of the station bar.
 
 | Tool | What it does |
 |---|---|
 | **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. |
 | **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): it finds the gibberish text on clothes, signs and equipment, you click a line and type what it should say, and the model blends the new letters in. |
-| **Repaint** | NyxxWorks' own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. Describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs. |
+| **Repaint** | NyxxWorks' own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
+
+![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
+
+For Repaint, describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs.
+
+![The anatomy tool](docs/images/fix-anatomy.jpg)
+
+![The text tool](docs/images/fix-text.jpg)
 
 The repositories of the first two explain them in full.
 
-`Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. The tray says under each picture what was done to it last: `finished`, `fixed` or `lettered`. `Esc` goes back to Pick.
+`Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
 
 NyxxWorks carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
 
-## What works: the Letter station
+## Letter
+
+![Letter: a caption and a sound effect placed on a finished picture](docs/images/letter.jpg)
 
 A picked picture is sent to Letter from the tray (`Letter` on a picture there, or the `Letter` station at the top). The station is the editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering): speech bubbles, a caption, sound effects, marks, and areas drawn by hand, all drawn onto the picture with no model. Its repository explains it in full.
 
@@ -134,11 +220,13 @@ A picked picture is sent to Letter from the tray (`Letter` on a picture there, o
 
 Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
 
-## What works: the Compare station
+Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
-Sheets varied along axes: every picture has the same seed and the same settings, and differs from the others only by its place on one or two named axes. Not sixteen chance seeds, but three coats by three points of view.
+## Compare: sheets with axes
 
-An axis is one of:
+![A sheet with axes: three outfit cards across, three kinds of light down, one seed](docs/images/compare.jpg)
+
+Every picture of such a sheet has the same seed and the same settings, and differs from the others only by its place on one or two named axes.
 
 | Axis | Its values |
 |---|---|
@@ -148,9 +236,11 @@ An axis is one of:
 
 The request is the one of Compose and Pick. An axis has 12 values at most, a sheet 36 pictures. The sheet is shown as a table with the first axis across and the second down; pictures are picked, rejected and opened large from it as on Pick, and `C` in the large view keeps one beside the next, zoomed together. The same sheet is also on Pick, as a plain one.
 
-## What works: recipes
+## Recipes
 
-A recipe is a way of working kept as one file: your own words, the cards, the model and the settings, how the picked pictures are finished, and, if you want, the axes of Compare. `Recipes` at the top of the page.
+![Recipes: the request the forms hold now on the left, the kept recipes on the right](docs/images/recipes.jpg)
+
+A recipe is a way of working kept as one file: your own words, the cards, the model and the settings, how the picked pictures are finished, and, if you want, the axes of Compare.
 
 - **Save** the request the forms hold now, with a name and a note. Or open a picture large and press `Save as a recipe`: that keeps how that picture was made, its seed included.
 - **Use** fills the forms and goes to Pick. It makes nothing by itself.
@@ -160,34 +250,19 @@ A recipe is a way of working kept as one file: your own words, the cards, the mo
 
 On the same host a recipe with a seed gives the same picture again. (The very first picture after the host starts can differ by a hair from all later ones of the same request; that is the host warming up, with or without a recipe.)
 
-## What works: statistics
+## Statistics
 
-`Statistics` at the top of the page counts, over every picture on the sheets, how often each card and each value of a setting was used and how often the picture was then picked or rejected. Cards used four times or more and never picked are named at the top. Pictures taken in from outside are not counted, and finishing or fixing a picture is not a second choice.
+![Statistics: how often each card and each value of a setting was used and picked](docs/images/statistics.jpg)
 
-Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
+`Statistics` counts, over every picture on the sheets, how often each card and each value of a setting was used and how often the picture was then picked or rejected. Cards used four times or more and never picked are named at the top. Pictures taken in from outside are not counted, and finishing or fixing a picture is not a second choice.
 
-## What is here
+## ComfyUI
 
-| Path | What it is |
-|---|---|
-| `nyxxworks/` | The core: the library of pictures on disk, the job queue, the host interface, the routes, detailing |
-| `nyxxworks/tools/` | Tools copied whole from the author's other repositories and not edited here |
-| `scripts/` | Entry for AUTOMATIC1111 / Forge / reForge: the host adapter |
-| `javascript/` | The button on the host page that opens NyxxWorks |
-| `__init__.py`, `nyxxworks/comfy.py` | Entry for ComfyUI and its host adapter |
-| `comfy_web/` | `Open NyxxWorks` in ComfyUI's menu |
-| `pyproject.toml`, `.comfyignore` | What the ComfyUI registry reads, and what its archive leaves out |
-| `ui/` | The page: React, Vite, TypeScript, Zustand, Tailwind |
-| `tests/` | Tests of the core, plain Python |
-| `SOURCES.md` | What was copied from which repository and commit |
+NyxxWorks is a page beside the graph. A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows.
 
-## Running it
+What works there: sheets, sheets with axes, "more like this", finishing with details, the three tools of Fix, reference pictures, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
 
-**AUTOMATIC1111 / Forge / reForge.** Only checkpoints are offered there: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out. Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page. The page is also there when the host runs with `--nowebui`.
-
-**ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
-
-Models in ComfyUI:
+Models:
 
 - **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
 - **Models loaded in parts**, of the families NyxxWorks knows how to put together. Such a model is a file of the `diffusion_models` folders; its family is told by the header of the file, not by its name. Beside it NyxxWorks loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
@@ -198,45 +273,66 @@ Models in ComfyUI:
   | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
   | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
 
-  All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the scheduler of the form is not used with it.
-- When such a model is picked, the form takes these values; when a checkpoint is picked after it, the usual ones come back.
-- Tried with each family: a sheet, the same seed giving the same picture, finishing to 1536 by 1536, the details of a face and hands, repainting a spot. A sheet picture took about 3 seconds with FLUX.2 klein 4B, 6 with Z-Image Turbo and 12 to 17 with Anima; a LoRA of the Anima family by a `<lora:...>` tag worked.
-- A pose reference with an Anima model follows the outlines of the reference with Anima's control patch (`anima-lllite-any...` in `model_patches`), not a skeleton: given a skeleton, the patch draws the sticks. So the outline of the whole figure comes over, its hair and clothes too; a lower weight leaves the model more room. It held the figure on `anima-base-v1.0`.
-- A character reference with an Anima model goes through Anima's IP-Adapter (by LuciferTC; its nodes are part of NyxxWorks, see `SOURCES.md`). On `anima-base-v1.0` the one in the reference came over with hair, eyes and clothes at weights from 0.6 to 1.3, alone and together with a pose reference; a picture made without a reference afterwards was the same as before.
-- Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
-- With Z-Image and FLUX.2 there are no reference pictures; with any of the three the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
-- Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
+  All of them at 1024 by 1024.
 
-Tried in a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxxWorks and its copies of those tools worked beside the originals.
+Things that differ from ComfyUI's own nodes:
 
-What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, the three tools of Fix, reference pictures for pose and character, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
+- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags.
+- A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
+- The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
-- The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes. The anatomy tool's Guide and the text tool's guide by the letters' edges use the ControlNet models of ComfyUI's `controlnet` folders; the anatomy tool's soft edges use ComfyUI's Differential Diffusion.
-- Repaint uses the checkpoint the picture was made with. Anatomy and Text use the one NyxxWorks used last; after ComfyUI is restarted that is the first one in the list, until a sheet is made.
-- A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps. ComfyUI's own nodes would run all 25.
+What was tried with each family, the timings, and the rest of the details are in [docs/COMFYUI.md](docs/COMFYUI.md).
 
-A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows. `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags; the checkpoint "loaded now" is the one NyxxWorks used last. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed: from `style_grid` in ComfyUI's user folder, where it keeps them, and from `styles/` of NyxxWorks.
+## Both hosts on one library
 
-**Both on one library.** Give both hosts the same data folder: set the environment variable `NYXXWORKS_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time. Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept.
+Give both hosts the same data folder: set the environment variable `NYXXWORKS_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
 
-Pictures, their index, the last settings, the recipes and the reference cards are kept in `data/` inside the extension folder, or in the folder `NYXXWORKS_DATA` names.
+Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept. The screenshots here were made that way: Compose and the sheet with axes in ComfyUI, the rest on reForge, over one library.
 
-## Building the page
+## Where things are kept
 
-```
-cd ui
-npm install
-npm run build
-```
+| What | Where |
+|---|---|
+| Pictures, their index, the last settings, recipes, reference cards | `data/` inside the extension folder, or the folder `NYXXWORKS_DATA` names |
+| Your own packs of cards | `styles/` of NyxxWorks, beside the ones the host has |
+| Your own fonts | `fonts/` |
+| What was written on Letter for each picture | The browser, for the last 40 pictures |
 
-The build in `ui/dist` is committed, so the extension works without Node.
+## Limits
 
-## Tests
+- The page has no design yet.
+- Compose has no previews on the cards, no editing of packs, no Style Grid `{sg:...}` wildcards and no favorites.
+- AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out.
+- Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Not put together in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
+- With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
+- Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. Plain SD 1.5 checkpoints were not tried.
 
-```
-python -m unittest discover tests
-```
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| No `NyxxWorks` button on the host page | Restart the web UI after installing, then hard-refresh the page (Ctrl+F5). The page itself is at `/nyxxworks/ui` |
+| The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
+| `Fix` and `Letter` at the top are grey | They work on a picked picture: pick one on a sheet first |
+| No `Details` beside `Finish` | `ultralytics` is not installed, or the host's detector folder has no file with `face`, `hand` or `ntd11` in its name |
+| The model list is empty on the A1111 family | The host found no checkpoint in its checkpoints folder. Check the folder, or the links to it, and restart the host |
+| A reference kind is not offered | The host or the model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
+| ComfyUI: a job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [ComfyUI](#comfyui) |
+
+## For developers
+
+| Document | What is in it |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The layers, the repository layout, how a job travels from a click to a picture, the data folder |
+| [docs/API.md](docs/API.md) | The HTTP routes of the page |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page, the tests, conventions, running both hosts on scratch data |
+| [docs/REFERENCES.md](docs/REFERENCES.md) | Reference pictures in full: files, folders and what came of trying each way |
+| [docs/COMFYUI.md](docs/COMFYUI.md) | ComfyUI in full: model families, what was tried, how passes are run |
+| [SOURCES.md](SOURCES.md) | What was copied from which repository and commit |
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+The code is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+
+The bundled fonts keep their own licenses, in `fonts/bundled/licenses/`. Code taken from other projects keeps its license, as [SOURCES.md](SOURCES.md) says. Pictures you make with this tool are yours: the license covers the program, not its output.
