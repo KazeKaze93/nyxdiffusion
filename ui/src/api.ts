@@ -1,4 +1,6 @@
-import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest } from './types'
+import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke } from './types'
+
+type FixTool = 'anatomy' | 'text' | 'repaint'
 
 const BASE = '/nyxxworks'
 
@@ -40,7 +42,12 @@ export const api = {
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */
-  keep: (session: string, id: string, tool: 'anatomy' | 'text') =>
+  keep: (session: string, id: string, tool: FixTool) =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool }),
+  /** Variants of a picked picture with a painted spot repainted by a description. */
+  repaint: (body: { id: string; strokes: Stroke[]; prompt: string; strength: number; count: number }) =>
+    post<{ job: Job }>('/fix/repaint', body),
+  /** A variant chosen: it takes the place of the picked picture in the tray. */
+  promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
 }

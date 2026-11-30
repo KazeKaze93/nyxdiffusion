@@ -64,6 +64,14 @@ class Host(object):
         prompt and settings it was made with. Returns (image, infotext)."""
         raise NotImplementedError
 
+    def repaint(self, image, mask, params, how):
+        # type: (Image.Image, Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
+        """Repaint the white of `mask` in a picture so that it shows how["prompt"], as strongly
+        as how["strength"] says (0 to 1), with the seed how["seed"]. The rest of the picture
+        stays as it is; `params` is how the picture was made, for its negative prompt and its
+        settings. Returns (image of the same size, infotext)."""
+        raise NotImplementedError
+
     def progress(self):
         # type: () -> float
         """How far the picture being made has got, 0 to 1."""
@@ -140,6 +148,14 @@ class FakeHost(Host):
         out = image.resize(size, Image.NEAREST if how.get("upscaler") == "Nearest" else Image.LANCZOS)
         ImageDraw.Draw(out).text((12, 28), "finished x%.2f at %.2f" % (how["scale"], how["denoise"]), fill=(255, 255, 255))
         return out, ""
+
+    def repaint(self, image, mask, params, how):
+        """The masked spot in a flat color of the seed, the more solid the higher the strength."""
+        if self.delay:
+            time.sleep(self.delay)
+        flat = Image.new("RGB", image.size, _color(random.Random(int(how["seed"])), 0.7, 0.9))
+        mixed = Image.blend(image, flat, max(0.0, min(1.0, float(how["strength"]))))
+        return Image.composite(mixed, image, mask), ""
 
     def interrupt(self):
         self.interrupted = True

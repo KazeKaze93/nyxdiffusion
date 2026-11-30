@@ -8,7 +8,7 @@ import type { Picture } from '@/types'
 const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = [
   { id: 'compose', label: 'Compose', hint: 'What to make: style, character and scene cards', built: false },
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best', built: true },
-  { id: 'fix', label: 'Fix', hint: 'Anatomy and the text in the picture', built: true },
+  { id: 'fix', label: 'Fix', hint: 'Anatomy, the text in the picture, any spot', built: true },
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: false },
   { id: 'compare', label: 'Compare', hint: 'The same sheet with named axes', built: false },
 ]
@@ -36,9 +36,10 @@ export function StationRail() {
   const goTo = useStore((state) => state.goTo)
   const fixTool = useStore((state) => state.fixTool)
   const setFixTool = useStore((state) => state.setFixTool)
-  const tools: { id: 'anatomy' | 'text'; label: string; hint: string }[] = [
+  const tools: { id: 'anatomy' | 'text' | 'repaint'; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
     { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
+    { id: 'repaint', label: 'Repaint', hint: 'Any spot: paint over it and say what should be there' },
   ]
   return (
     <nav aria-label="Stations" className="flex shrink-0 items-center gap-1 border-b bg-card px-3 py-2">

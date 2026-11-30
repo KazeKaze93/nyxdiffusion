@@ -17,7 +17,7 @@ from PIL import Image, PngImagePlugin  # noqa: E402
 
 from nyxxworks.host import FakeHost, Host  # noqa: E402
 from nyxxworks.jobs import Queue  # noqa: E402
-from nyxxworks.library import Library, describe, read_parameters  # noqa: E402
+from nyxxworks.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
 
 
@@ -455,6 +455,82 @@ class FixTest(Temp):
         self.assertEqual(anatomy.answer_settings({})[0], 200)
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "anatomy-settings.json")))
 
+
+    STROKE = [{"points": [[40, 40], [120, 40]], "width": 30}]
+
+    def test_strokes_from_the_page_are_made_usable(self):
+        given = [{"points": [[1, 2], [3, "x"], [5, 6, 7], [float("nan"), 1], [9, 9]], "width": 10},
+                 {"points": [], "width": 10}, {"points": [[1, 1]], "width": True}, {"points": [[1, 1]]}, "nope",
+                 {"points": [[10, 10]], "width": 0.5}, {"points": [[99999, 5]], "width": 9}]
+        self.assertEqual(clean_strokes(given, 256, 320), [{"points": [[1.0, 2.0], [9.0, 9.0]], "width": 10.0},
+                                                         {"points": [[10.0, 10.0]], "width": 2.0}])
+        self.assertEqual(clean_strokes("nope", 256, 320), [])
+        mask = stroke_mask((256, 320), clean_strokes(self.STROKE, 256, 320))
+        self.assertEqual((mask.getpixel((80, 40)), mask.getpixel((80, 52)), mask.getpixel((80, 70)), mask.getpixel((30, 40))),
+                         (255, 255, 0, 255))   # along the line, inside its width, outside it, the round end
+
+    def test_repainting_gives_variants_and_one_is_chosen(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        status, body = works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "a red ball",
+                                             "strength": 1.0, "count": 3, "seed": 7})
+        self.assertEqual((status, body["job"]["kind"], body["job"]["total"]), (200, "repaint", 3))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], job["done"], len(job["pictures"])), ("done", 3, 3))
+        variants = [works.library.get(picture_id) for picture_id in job["pictures"]]
+        self.assertEqual(set(v["kind"] for v in variants), set(["variant"]))
+        self.assertEqual([v["params"]["repaint"]["seed"] for v in variants], [7, 8, 9])
+        self.assertEqual(variants[0]["params"]["repaint"]["prompt"], "a red ball")
+        # A variant is on no sheet and does not stand in the tray until it is chosen.
+        library = works.answer_library()[1]
+        self.assertEqual(len(library["sheets"][0]["pictures"]), 1)
+        self.assertEqual(library["tray"][0]["final"], "")
+        # Only the painted spot changed, and the three differ from each other.
+        base = works.library.open(picture["id"])
+        made = [works.library.open(v["id"]) for v in variants]
+        self.assertEqual(made[0].getpixel((200, 200)), base.getpixel((200, 200)))
+        self.assertNotEqual(made[0].getpixel((80, 40)), base.getpixel((80, 40)))
+        self.assertNotEqual(made[0].getpixel((80, 40)), made[1].getpixel((80, 40)))
+        files = [works.library.path(v["id"]) for v in variants]
+        status, chosen = works.answer_promote({"id": picture["id"], "variant": variants[1]["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual([(p["final"], p["station"]) for p in chosen["tray"]], [(variants[1]["id"], "letter")])
+        self.assertEqual(works.library.get(variants[1]["id"])["kind"], "final")
+        self.assertEqual([os.path.isfile(path) for path in files], [False, True, False])   # the others are thrown away
+        self.assertIsNone(works.library.get(variants[0]["id"]))
+        self.assertEqual(works.answer_promote({"id": picture["id"], "variant": variants[0]["id"]})[0], 404)
+        # The next repaint starts from the chosen one, and it survives a restart.
+        self.assertEqual(works.library.latest(picture["id"]), variants[1]["id"])
+        self.assertEqual(Works(FakeHost(), self.folder).answer_library()[1]["tray"][0]["final"], variants[1]["id"])
+
+    def test_a_new_try_throws_the_unchosen_variants_away(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "x", "count": 2})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        first = works.answer_jobs()[1]["jobs"][-1]["pictures"]
+        works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "y", "count": 1})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([works.library.get(picture_id) for picture_id in first], [None, None])
+        self.assertEqual(len(works.answer_jobs()[1]["jobs"][-1]["pictures"]), 1)
+
+    def test_repainting_is_refused_without_a_spot_or_a_description(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        self.assertEqual(works.answer_repaint({"id": "nope", "strokes": self.STROKE, "prompt": "x"})[0], 404)
+        self.assertEqual(works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "  "})[0], 400)
+        self.assertEqual(works.answer_repaint({"id": picture["id"], "strokes": [], "prompt": "x"})[0], 400)
+        status, body = works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "x", "count": 99,
+                                             "strength": 7})
+        self.assertEqual((status, body["job"]["total"]), (200, 8))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        variant = works.answer_jobs()[1]["jobs"][-1]["pictures"][0]
+        self.assertEqual(works.library.get(variant)["params"]["repaint"]["strength"], 1.0)
+        # A variant is not a picture to finish, to keep a tool's work for, or to repaint.
+        self.assertEqual(works.answer_finish({"ids": [variant]})[0], 400)
+        self.assertEqual(works.answer_repaint({"id": variant, "strokes": self.STROKE, "prompt": "x"})[0], 404)
+        self.assertEqual(works.answer_promote({"id": "other", "variant": variant})[0], 404)
 
     def test_the_text_tool_lives_under_the_name_of_nyxxworks(self):
         try:

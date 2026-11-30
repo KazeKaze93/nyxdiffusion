@@ -13,12 +13,15 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageDraw, PngImagePlugin
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
+KINDS = ("draft", "final", "variant")
+MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
+MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
 
 
@@ -64,8 +67,9 @@ class Library(object):
         own description of how it was made, written into the PNG when there is one.
 
         parent: the picture this one was made from, for a variation or a finished picture.
-        kind: "draft" for a picture of a sheet, "final" for a picture finished from its parent;
-        a final is not shown on the sheets, it stands in for its parent in the tray."""
+        kind: "draft" for a picture of a sheet; "final" for a picture finished from its parent,
+        which is not shown on the sheets and stands in for its parent in the tray; "variant" for
+        one of several a tool offers for its parent, shown nowhere until it is chosen (promote)."""
         picture_id = uuid.uuid4().hex
         image = image.convert("RGB")
         # A picture that says nothing of how it was made (taken in from outside, with no prompt)
@@ -81,7 +85,7 @@ class Library(object):
         thumb.save(self._file(picture_id, True), "JPEG", quality=88)
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
-                  "kind": "final" if kind == "final" else "draft", "parent": parent or ""}
+                  "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
         with self._lock:
             self._records[picture_id] = record
             self._save()
@@ -126,7 +130,7 @@ class Library(object):
         # type: (int) -> List[Dict[str, Any]]
         """The latest sheets, newest first, each with its pictures in the order they were made."""
         with self._lock:
-            records = [dict(record) for record in self._records.values() if record.get("kind") != "final"]
+            records = [dict(record) for record in self._records.values() if record.get("kind", "draft") == "draft"]
         grouped = OrderedDict()  # type: OrderedDict
         for record in records:
             grouped.setdefault(record["sheet"], []).append(record)
@@ -143,7 +147,57 @@ class Library(object):
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
             return [dict(record, final=finals.get(record["id"], "")) for record in self._records.values()
-                    if record["picked"] and record.get("kind") != "final"]
+                    if record["picked"] and record.get("kind", "draft") == "draft"]
+
+    def latest(self, picture_id):
+        # type: (str) -> Optional[str]
+        """The newest version of a picture of a sheet: what was finished or fixed from it last,
+        or the picture itself. None for an id that is not a picture of a sheet."""
+        with self._lock:
+            record = self._records.get(picture_id)
+            if record is None or record.get("kind", "draft") != "draft":
+                return None
+            newest = picture_id
+            for other in self._records.values():
+                if other.get("kind") == "final" and other.get("parent") == picture_id:
+                    newest = other["id"]
+            return newest
+
+    def promote(self, variant_id, parent):
+        # type: (str, str) -> Optional[Dict[str, Any]]
+        """A variant chosen: it becomes the newest final of its parent. The other variants of
+        that parent are thrown away. None when it is not a variant of that parent."""
+        with self._lock:
+            record = self._records.get(variant_id)
+            if record is None or record.get("kind") != "variant" or record.get("parent") != parent:
+                return None
+            record["kind"] = "final"
+            self._records.move_to_end(variant_id)  # the newest final is the last one in the index
+            self._drop([other["id"] for other in self._records.values()
+                        if other.get("kind") == "variant" and other.get("parent") == parent])
+            self._save()
+            return dict(record)
+
+    def drop_variants(self, parent):
+        # type: (str) -> int
+        """Throw away the variants of a picture that were not chosen; says how many."""
+        with self._lock:
+            ids = [record["id"] for record in self._records.values()
+                   if record.get("kind") == "variant" and record.get("parent") == parent]
+            self._drop(ids)
+            if ids:
+                self._save()
+            return len(ids)
+
+    def _drop(self, ids):
+        """Take records and their files out; the caller holds the lock and saves the index."""
+        for picture_id in ids:
+            self._records.pop(picture_id, None)
+            for thumb in (False, True):
+                try:
+                    os.remove(self._file(picture_id, thumb))
+                except OSError:
+                    pass
 
     def open(self, picture_id):
         # type: (str) -> Optional[Image.Image]
@@ -153,6 +207,43 @@ class Library(object):
             return None
         with Image.open(path) as image:
             return image.convert("RGB")
+
+
+def clean_strokes(given, width, height):
+    # type: (Any, int, int) -> List[Dict[str, Any]]
+    """Brush strokes from the page, usable: [{"points": [[x, y], ...], "width": w}] in the
+    pixels of a picture of that size. Anything malformed is left out."""
+    strokes = []
+    longest = float(max(width, height))
+    for stroke in given if isinstance(given, list) else []:
+        if not isinstance(stroke, dict) or not isinstance(stroke.get("points"), list):
+            continue
+        points = [[float(p[0]), float(p[1])] for p in stroke["points"][:MAX_POINTS]
+                  if isinstance(p, (list, tuple)) and len(p) == 2
+                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v for v in p)
+                  and -longest <= p[0] <= 2 * longest and -longest <= p[1] <= 2 * longest]
+        wide = stroke.get("width")
+        if not points or isinstance(wide, bool) or not isinstance(wide, (int, float)) or wide != wide:
+            continue
+        strokes.append({"points": points, "width": max(2.0, min(longest, float(wide)))})
+        if len(strokes) >= MAX_STROKES:
+            break
+    return strokes
+
+
+def stroke_mask(size, strokes):
+    # type: (Tuple[int, int], List[Dict[str, Any]]) -> Image.Image
+    """The mask the strokes paint, white where they went, with round ends and joints."""
+    mask = Image.new("L", size, 0)
+    pen = ImageDraw.Draw(mask)
+    for stroke in strokes:
+        points = [(x, y) for x, y in stroke["points"]]
+        wide = stroke["width"]
+        if len(points) > 1:
+            pen.line(points, fill=255, width=int(round(wide)))
+        for x, y in points:
+            pen.ellipse((x - wide / 2.0, y - wide / 2.0, x + wide / 2.0, y + wide / 2.0), fill=255)
+    return mask
 
 
 PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')

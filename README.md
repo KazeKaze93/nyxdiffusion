@@ -28,14 +28,15 @@ Changing the checkpoint changes it for the host too, as picking it on the host p
 
 ## What works: the Fix station
 
-A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has two tools, switched at the right of the station bar:
+A picked picture is sent to Fix from the tray (`Fix` on a picture there, or the `Fix` station at the top). The station has three tools, switched at the right of the station bar:
 
 | Tool | What it does |
 |---|---|
 | **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. |
 | **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): it finds the gibberish text on clothes, signs and equipment, you click a line and type what it should say, and the model blends the new letters in. |
+| **Repaint** | NyxxWorks' own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. Describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs. |
 
-Each repository explains its tool in full.
+The repositories of the first two explain them in full.
 
 `Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. `Esc` goes back to Pick.
 

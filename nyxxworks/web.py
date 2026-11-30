@@ -18,7 +18,7 @@ from PIL import Image
 
 from .host import Host
 from .jobs import Job, Queue
-from .library import Library, read_parameters
+from .library import Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
@@ -40,6 +40,9 @@ LIMITS = {
 # Finishing a picked picture: enlarge it, then go over it with the model.
 FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": ""}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+# Repainting a spot by a description: how strongly the model goes over it, and how many tries.
+REPAINT = {"strength": 0.75, "count": 4}
+REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
@@ -142,6 +145,8 @@ class Works(object):
         # type: (Job) -> None
         if job.kind == "finish":
             return self._run_finish(job)
+        if job.kind == "repaint":
+            return self._run_repaint(job)
         request = job.request
 
         def on_image(image, params, infotext):
@@ -180,7 +185,8 @@ class Works(object):
                      "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
-                     "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT}}
+                     "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
+                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()))}
 
     def answer_sheet(self, body):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
@@ -220,7 +226,7 @@ class Works(object):
         ids = []
         for picture_id in body.get("ids") if isinstance(body.get("ids"), list) else []:
             record = self.library.get(str(picture_id))
-            if record is not None and record.get("kind") != "final" and record["id"] not in ids:
+            if record is not None and record.get("kind", "draft") == "draft" and record["id"] not in ids:
                 ids.append(record["id"])
         if not ids:
             return 400, {"error": "Pick the pictures to finish first."}
@@ -279,7 +285,7 @@ class Works(object):
         finished one, and the picture goes on to the next station."""
         body = body or {}
         record = self.library.get(str(body.get("id") or ""))
-        if record is None or record.get("kind") == "final":
+        if record is None or record.get("kind", "draft") != "draft":
             return 404, {"error": "That picture is not in the library."}
         image = take(str(body.get("session") or ""))
         if image is None:
@@ -290,6 +296,71 @@ class Works(object):
         final = self.library.add(image, dict(record["params"], fixed=tool), record["sheet"], text,
                                  parent=record["id"], kind="final")
         self.library.mark(record["id"], {"station": "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
+    def answer_repaint(self, body):
+        """Repaint a spot of a picked picture by a description: body["id"] the picked picture,
+        body["strokes"] the brush strokes over the spot, in the pixels of its newest version,
+        body["prompt"] what should be there. Makes body["count"] variants; none of them
+        stands in the tray until one is chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        if not prompt.strip():
+            return 400, {"error": "Write what should be there."}
+        strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
+        if not strokes:
+            return 400, {"error": "Paint over the spot first."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        request = {"picture": picture_id, "source": source, "strokes": strokes, "prompt": prompt[:MAX_TEXT],
+                   "strength": number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        # The variants of an earlier try that were not chosen make way for the new ones.
+        self.library.drop_variants(picture_id)
+        count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("repaint", request, count)}
+
+    def _run_repaint(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        mask = stroke_mask(image.size, request["strokes"])
+        for index in range(job.total):
+            if job.stop:
+                return
+            how = {"prompt": request["prompt"], "strength": request["strength"], "seed": request["seed"] + index}
+            out, infotext = self.host.repaint(image, mask, record["params"], how)
+            if job.stop:
+                return  # given up half-way: not kept
+            variant = self.library.add(out, dict(record["params"], repaint=how), record["sheet"], infotext,
+                                       parent=request["picture"], kind="variant")
+            job.pictures.append(variant["id"])
+            job.done += 1
+
+    def answer_promote(self, body):
+        """A variant of a tool chosen: body["variant"] becomes the newest version of the
+        picked picture body["id"], and the picture goes on to the next station."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        final = self.library.promote(str(body.get("variant") or ""), picture_id)
+        if final is None:
+            return 404, {"error": "That variant is no longer there. Make the variants again."}
+        self.library.mark(picture_id, {"station": "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
     def image_file(self, picture_id, size):
@@ -368,7 +439,8 @@ def register(app, host):
         app.add_api_route(PREFIX + path, route, methods=["POST"])
 
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/mark", works.answer_mark), ("/finish", works.answer_finish)):
+                           ("/mark", works.answer_mark), ("/finish", works.answer_finish),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote)):
         add_post(path, function)
 
     @app.post(PREFIX + "/import")

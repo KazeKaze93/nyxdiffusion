@@ -174,6 +174,42 @@ try:
             infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
             return processed.images[0], infotext
 
+        def repaint(self, image, mask, params, how):
+            """A masked inpaint of the spot, "only masked": the spot with some of what is around
+            it is repainted large and put back, so a small spot gets the model's full attention.
+            It starts from what is there; at full strength nothing of it is left."""
+            p = processing.StableDiffusionProcessingImg2Img(
+                sd_model=shared.sd_model,
+                outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
+                prompt=how["prompt"],
+                negative_prompt=str(params.get("negative") or ""),
+                init_images=[image],
+                mask=mask,
+                mask_blur=8,
+                inpainting_fill=1,
+                inpaint_full_res=True,
+                inpaint_full_res_padding=64,
+                denoising_strength=float(how["strength"]),
+                seed=int(how["seed"]),
+                steps=int(params.get("steps") or 25),
+                cfg_scale=float(params.get("cfg") or 5.0),
+                sampler_name=str(params.get("sampler") or "Euler a"),
+                width=1024,
+                height=1024,
+                batch_size=1,
+                n_iter=1,
+                do_not_save_samples=True,
+                do_not_save_grid=True,
+            )
+            processed, _ = self._pass(p, {"scheduler": params.get("scheduler")}, "nyxxworks repaint")
+            if not processed.images:
+                raise RuntimeError("The model pass gave no image.")
+            out = processed.images[0].convert("RGB")
+            if out.size != image.size:
+                out = out.resize(image.size, Image.LANCZOS)
+            infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
+            return out, infotext
+
         def progress(self):
             state = shared.state
             steps = getattr(state, "sampling_steps", 0) or 0

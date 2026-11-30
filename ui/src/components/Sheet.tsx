@@ -215,7 +215,7 @@ export function RequestPanel() {
   )
 }
 
-const JOB_WORDS: Record<Job['kind'], string> = { sheet: 'Picture', like: 'Like this', finish: 'Finishing' }
+const JOB_WORDS: Record<Job['kind'], string> = { sheet: 'Picture', like: 'Like this', finish: 'Finishing', repaint: 'Repainting' }
 
 /** The jobs that are waiting or running, each with how far it got and a way to stop it. */
 export function QueueBar() {

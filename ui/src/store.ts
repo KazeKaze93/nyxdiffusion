@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Viewing } from './types'
+import type { FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -18,8 +18,12 @@ interface State {
   /** The picked picture the Fix station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
-  fixTool: 'anatomy' | 'text'
-  setFixTool: (tool: 'anatomy' | 'text') => void
+  fixTool: 'anatomy' | 'text' | 'repaint'
+  setFixTool: (tool: 'anatomy' | 'text' | 'repaint') => void
+  /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null. */
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number) => Promise<string | null>
+  /** Keep a variant of the picture in Fix. */
+  promote: (variant: string) => Promise<boolean>
   error: string
   notice: string
   /** Send a picked picture to the Fix station. */
@@ -95,6 +99,32 @@ export const useStore = create<State>((set, get) => {
     fixTool: 'anatomy',
 
     setFixTool: (fixTool) => set({ fixTool, error: '', notice: '' }),
+
+    repaint: async (strokes, prompt, strength, count) => {
+      const id = get().fixing
+      if (!id) return null
+      try {
+        const { job } = await api.repaint({ id, strokes, prompt, strength, count })
+        started(job)
+        return job.id
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
+    promote: async (variant) => {
+      const id = get().fixing
+      if (!id) return false
+      try {
+        const { tray } = await api.promote(id, variant)
+        set({ tray, error: '', notice: 'Kept: the repainted picture stands in the tray in place of the one it was made from.' })
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    },
     error: '',
     notice: '',
 

@@ -37,6 +37,8 @@ export interface Options {
   finish: FinishHow
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
+  /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
+  repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
 }
 
 export type Station = 'pick' | 'fix' | 'letter' | 'done'
@@ -51,7 +53,7 @@ export interface Picture {
   picked: boolean
   rejected: boolean
   station: Station
-  kind: 'draft' | 'final'
+  kind: 'draft' | 'final' | 'variant'
   /** The picture this one was made from, or ''. */
   parent: string
   /** In the tray: the picture finished from this one last, or ''. */
@@ -66,7 +68,7 @@ export interface Sheet {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint'
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number
@@ -83,4 +85,10 @@ export interface Viewing {
   index: number
   /** A picture kept on the left to compare with, or null. */
   beside: string | null
+}
+
+/** One stroke of the brush over a picture, in its pixels. */
+export interface Stroke {
+  points: [number, number][]
+  width: number
 }
