@@ -691,3 +691,57 @@ class CardsTest(Temp):
         self.assertEqual(works.answer_sheet({"request": {"prompt": "", "cards": [{"source": "one.csv", "name": "BASE_Anti"}]}})[0], 400)
         pictures = self.sheet(works, prompt="", cards=[{"source": "two.csv", "name": "SCENE_Park"}])
         self.assertEqual(pictures[0]["params"]["prompt"], "night park")
+
+
+class AxesTest(Temp):
+    packs = CardsTest.packs
+
+    def matrix(self, works, **body):
+        request = dict({"prompt": "1girl", "seed": 7, "width": 256, "height": 320, "count": 5}, **body.pop("request", {}))
+        status, answer = works.answer_matrix(dict(body, request=request))
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        sheet = works.answer_library()[1]["sheets"][0]
+        self.assertEqual(sheet["id"], answer["sheet"])
+        return sheet["pictures"]
+
+    def test_two_axes_give_every_pair_with_one_seed(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        pictures = self.matrix(works, x={"kind": "text", "values": "rain\n-\n\nRAIN\nsnow"}, y={"kind": "cfg", "values": ["4", 7.5, "x"]})
+        self.assertEqual(len(pictures), 6)  # three texts by two settings, whatever "count" says
+        first = pictures[0]["params"]["matrix"]
+        self.assertEqual((first["xname"], first["xs"], first["yname"], first["ys"]), ("Text", ["rain", "\u2014", "snow"], "CFG", ["4", "7.5"]))
+        seen = [(p["params"]["matrix"]["x"], p["params"]["matrix"]["y"], p["params"]["prompt"], p["params"]["cfg"], p["params"]["seed"])
+                for p in pictures]
+        self.assertEqual(seen, [(0, 0, "1girl, rain", 4.0, 7), (1, 0, "1girl", 4.0, 7), (2, 0, "1girl, snow", 4.0, 7),
+                                (0, 1, "1girl, rain", 7.5, 7), (1, 1, "1girl", 7.5, 7), (2, 1, "1girl, snow", 7.5, 7)])
+
+    def test_the_cards_of_a_category_take_turns(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"},
+                 {"source": "two.csv", "name": "SCENE_Park"}]
+        pictures = self.matrix(works, request={"cards": picks}, x={"kind": "cards", "category": "SCENE"})
+        self.assertEqual([p["params"]["matrix"]["xs"] for p in pictures][0], ["Park", "Park"])
+        # The coat is in both; each scene is in one.
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, park, trees, blue sky, red coat, (scarf:1.2)", "1girl, red coat, (scarf:1.2), night park"])
+        self.assertEqual([p["params"]["cards"] for p in pictures], [picks[:2], picks[1:]])
+        # The form keeps all the cards.
+        self.assertEqual(works.settings()["cards"], picks)
+
+    def test_axes_that_cannot_be_are_refused(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        ask = lambda **body: works.answer_matrix(dict(body, request={"prompt": "a cat"}))[0]  # noqa: E731
+        self.assertEqual(ask(), 400)
+        self.assertEqual(ask(x={"kind": "text", "values": "\n \n"}), 400)
+        self.assertEqual(ask(x={"kind": "sampler", "values": ["No such"]}), 400)
+        self.assertEqual(ask(x={"kind": "cards", "category": "SCENE"}), 400)  # no cards of it in the request
+        self.assertEqual(ask(x={"kind": "steps", "values": [10, 20]}, y={"kind": "steps", "values": [30]}), 400)
+        many = [str(n) for n in range(10, 22)]
+        self.assertEqual(ask(x={"kind": "steps", "values": many}, y={"kind": "cfg", "values": ["2", "3", "4", "5"]}), 400)
+        # One axis is enough, and it may be given as the second.
+        self.assertEqual(ask(y={"kind": "sampler", "values": ["Euler", "Euler a", "Euler"]}), 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        pictures = works.answer_library()[1]["sheets"][0]["pictures"]
+        self.assertEqual([p["params"]["sampler"] for p in pictures], ["Euler", "Euler a"])
+        self.assertEqual(pictures[0]["params"]["matrix"]["ys"], [])

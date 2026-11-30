@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { CardRef, FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -14,7 +14,13 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
+  /** The axes of the next sheet of the Compare station. */
+  axisX: AxisForm
+  axisY: AxisForm
+  setAxis: (which: 'axisX' | 'axisY', changes: Partial<AxisForm>) => void
+  /** Ask for a sheet varied along the axes. */
+  makeMatrix: () => Promise<void>
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
@@ -33,7 +39,7 @@ interface State {
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
-  goTo: (station: 'compose' | 'pick' | 'fix' | 'letter') => void
+  goTo: (station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare') => void
   /** Put a card into the request, or take it out. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
@@ -139,11 +145,33 @@ export const useStore = create<State>((set, get) => {
     closeFix: () => set({ station: 'pick' }),
 
     goTo: (station) => {
-      if (station === 'pick' || station === 'compose') return set({ station, error: '', notice: '' })
+      if (station !== 'fix' && station !== 'letter') return set({ station, error: '', notice: '' })
       // Fix and Letter need a picture: the one in work, or the first of the tray.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
       if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
+    },
+
+    axisX: { kind: 'text', values: '' },
+    axisY: { kind: 'none', values: '' },
+
+    setAxis: (which, changes) => set({ [which]: { ...get()[which], ...changes } } as Pick<State, 'axisX' | 'axisY'>),
+
+    makeMatrix: async () => {
+      const { request, axisX, axisY } = get()
+      if (!request) return
+      // What the form holds, as the server takes it.
+      const axis = (form: AxisForm) =>
+        form.kind === 'none'
+          ? null
+          : form.kind.startsWith('cards:')
+            ? { kind: 'cards', category: form.kind.slice('cards:'.length) }
+            : { kind: form.kind, values: form.values }
+      try {
+        started((await api.matrix(request, axis(axisX), axis(axisY))).job)
+      } catch (error) {
+        fail(error)
+      }
     },
 
     toggleCard: (card) => {

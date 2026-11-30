@@ -30,6 +30,8 @@ export const api = {
   library: () => get<{ sheets: Sheet[]; tray: Picture[] }>('/library'),
   jobs: () => get<{ jobs: Job[] }>('/jobs'),
   sheet: (request: SheetRequest) => post<{ job: Job; sheet: string }>('/sheet', { request }),
+  /** A sheet varied along one or two axes, every picture with the same seed. */
+  matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number) => post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count } }),
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),

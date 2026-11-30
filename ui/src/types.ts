@@ -71,9 +71,29 @@ export interface Options {
   variation: { min: number; max: number; default: number }
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
   repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
+  /** A sheet with axes: how many values an axis may have, and how many pictures the sheet. */
+  axes: { values: number; cells: number }
 }
 
-export type Station = 'pick' | 'fix' | 'letter' | 'done'
+/** Where a picture of a sheet with axes stands, and what the axes are called. */
+export interface Matrix {
+  x: number
+  y: number
+  xname: string
+  xs: string[]
+  /** '' and []: the sheet has one axis. */
+  yname: string
+  ys: string[]
+}
+
+/** An axis as the form holds it. kind: 'none', 'text', 'cfg', 'steps', 'sampler', or
+ * 'cards:CATEGORY' for the chosen cards of a category, one at a time. values: one on each line. */
+export interface AxisForm {
+  kind: string
+  values: string
+}
+
+export type Station ='pick' | 'fix' | 'letter' | 'done'
 
 export interface Picture {
   id: string
@@ -82,7 +102,7 @@ export interface Picture {
   width: number
   height: number
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
-  params: Partial<SheetRequest> & { subseed?: number; variation?: number; imported?: string }
+  params: Partial<SheetRequest> & { subseed?: number; variation?: number; imported?: string; matrix?: Matrix }
   picked: boolean
   rejected: boolean
   station: Station
@@ -103,7 +123,7 @@ export interface Sheet {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'matrix'
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number

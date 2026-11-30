@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
+from . import axes
 from .cards import Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -161,6 +162,13 @@ class Works(object):
             job.pictures.append(record["id"])
             job.done += 1
 
+        if job.kind == "matrix":
+            # A sheet with axes: one picture for each cell, each with a request of its own.
+            for cell in request["cells"]:
+                if job.stop:
+                    return
+                self.host.generate(cell, 1, on_image, lambda: job.stop)
+            return
         self.host.generate(request, job.total, on_image, lambda: job.stop)
 
     def _run_finish(self, job):
@@ -193,7 +201,8 @@ class Works(object):
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
-                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()))}
+                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items())),
+                     "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
     def answer_sheet(self, body):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
@@ -230,6 +239,39 @@ class Works(object):
         count = request.pop("count")
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
+                     "sheet": request["sheet"]}
+
+    def answer_matrix(self, body):
+        """Ask for a sheet varied along axes: body["request"] as for a plain sheet, body["x"]
+        and body["y"] the axes (see axes.clean_axis); "y" may be left out. Every picture has
+        the seed of the request; how many there are is what the axes give, not "count"."""
+        body = body or {}
+        request = self.clean(body.get("request"))
+        limits, samplers = LIMITS, self.host.samplers()
+
+        def card_of(pick):
+            return self.cards.get(pick["source"], pick["name"])
+
+        x = axes.clean_axis(body.get("x"), request, card_of, limits, samplers)
+        y = axes.clean_axis(body.get("y"), request, card_of, limits, samplers)
+        if x is None and y is not None:
+            x, y = y, None
+        if x is None:
+            return 400, {"error": "Give an axis at least one value."}
+        if y is not None and (x["kind"], x["name"]) == (y["kind"], y["name"]):
+            return 400, {"error": "The two axes are the same thing. Change one of them."}
+        total = len(x["values"]) * (len(y["values"]) if y is not None else 1)
+        if total > axes.MAX_CELLS:
+            return 400, {"error": "That is %d pictures; a sheet with axes has %d at most." % (total, axes.MAX_CELLS)}
+        self._remember(request=request)
+        if request["seed"] < 0:
+            request["seed"] = random.randrange(0, 2 ** 31)
+        request.pop("count")
+        request["sheet"] = uuid.uuid4().hex
+        cells = axes.cells(request, x, y, card_of, self.cards.compose)
+        if any(not cell["prompt"].strip() for cell in cells):
+            return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+        return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
                      "sheet": request["sheet"]}
 
     def answer_cards(self, _body=None):
@@ -487,7 +529,7 @@ def register(app, host):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote),
-                           ("/cards/compose", works.answer_compose)):
+                           ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix)):
         add_post(path, function)
 
     @app.post(PREFIX + "/import")

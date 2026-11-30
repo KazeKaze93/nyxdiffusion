@@ -10,7 +10,7 @@ const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = 
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best', built: true },
   { id: 'fix', label: 'Fix', hint: 'Anatomy, the text in the picture, any spot', built: true },
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects', built: true },
-  { id: 'compare', label: 'Compare', hint: 'The same sheet with named axes', built: false },
+  { id: 'compare', label: 'Compare', hint: 'A sheet with named axes: one seed, one thing changed at a time', built: true },
 ]
 
 export function TopBar() {
@@ -45,7 +45,7 @@ export function StationRail() {
     <nav aria-label="Stations" className="flex shrink-0 items-center gap-1 border-b bg-card px-3 py-2">
       {STATIONS.map((station) => {
         // Fix and Letter work on a picked picture: with none picked there is nothing to open.
-        const open = station.built && (station.id === 'pick' || station.id === 'compose' || picked > 0)
+        const open = station.built && ((station.id !== 'fix' && station.id !== 'letter') || picked > 0)
         const why = !station.built ? `${station.hint}. Not built yet.` : open ? station.hint : `${station.hint}. Pick a picture first.`
         return (
           <button
@@ -54,7 +54,7 @@ export function StationRail() {
             disabled={!open}
             aria-current={station.id === current ? 'page' : undefined}
             title={why}
-            onClick={() => goTo(station.id as 'compose' | 'pick' | 'fix' | 'letter')}
+            onClick={() => goTo(station.id as 'compose' | 'pick' | 'fix' | 'letter' | 'compare')}
             className={cn(
               'rounded-md px-3 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               station.id === current ? 'bg-primary/15 text-foreground ring-1 ring-primary/50' : 'text-muted-foreground',

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { QueueBar, RequestPanel, Sheets } from './components/Sheet'
 import { StationRail, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
+import { CompareStation } from './stations/compare/CompareStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
@@ -73,6 +74,8 @@ export default function App() {
             <LetterStation />
           ) : station === 'compose' ? (
             <ComposeStation />
+          ) : station === 'compare' ? (
+            <CompareStation />
           ) : (
             <>
               <RequestPanel />

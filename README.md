@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development, four stations of five.** Only the A1111 family is wired up, and the page has no design yet.
+> **Status: in development, all five stations work.** Only the A1111 family is wired up, and the page has no design yet.
 
 ## Requirements
 
@@ -66,6 +66,20 @@ A picked picture is sent to Letter from the tray (`Letter` on a picture there, o
 - `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
 
 Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
+
+## What works: the Compare station
+
+Sheets varied along axes: every picture has the same seed and the same settings, and differs from the others only by its place on one or two named axes. Not sixteen chance seeds, but three coats by three points of view.
+
+An axis is one of:
+
+| Axis | Its values |
+|---|---|
+| Text added to the prompt | One piece on each line. A line with only `-` adds nothing: the picture to compare the others with |
+| Chosen cards of a category | The cards of that category chosen on Compose, one at a time instead of all together. The cards of other categories are in every picture |
+| CFG, Steps, Sampler | One value on each line |
+
+The request is the one of Compose and Pick. An axis has 12 values at most, a sheet 36 pictures. The sheet is shown as a table with the first axis across and the second down; pictures are picked, rejected and opened large from it as on Pick, and `C` in the large view keeps one beside the next, zoomed together. The same sheet is also on Pick, as a plain one.
 
 Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 

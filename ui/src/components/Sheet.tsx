@@ -232,7 +232,13 @@ export function RequestPanel() {
   )
 }
 
-const JOB_WORDS: Record<Job['kind'], string> = { sheet: 'Picture', like: 'Like this', finish: 'Finishing', repaint: 'Repainting' }
+const JOB_WORDS: Record<Job['kind'], string> = {
+  sheet: 'Picture',
+  like: 'Like this',
+  finish: 'Finishing',
+  repaint: 'Repainting',
+  matrix: 'Cell',
+}
 
 /** The jobs that are waiting or running, each with how far it got and a way to stop it. */
 export function QueueBar() {
@@ -272,7 +278,7 @@ const CORNER = 'size-6 items-center justify-center rounded bg-background/90 text
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
  * more like it; the arrows go to the pictures beside it. */
-function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData }) {
+export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData }) {
   const { mark, moreLike, view } = useStore.getState()
   const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
   const open = () => view({ ids: sheet.pictures.map((entry) => entry.id), index: sheet.pictures.indexOf(picture), beside: null })
@@ -356,6 +362,8 @@ function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData }) {
 /** What a sheet is, in a few words: like another picture, taken in from outside, or its prompt. */
 function title(sheet: SheetData) {
   const first = sheet.pictures[0]
+  const matrix = first?.params.matrix
+  if (matrix) return `Axes: ${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''} · ${String(first.params.seed ?? '')}`
   if (first?.parent) return `Like seed ${String(first.params.seed ?? '')}`
   if (first?.params.imported !== undefined) return `Taken in: ${first.params.imported || 'a picture'}`
   return String(first?.params.prompt ?? '') || 'Sheet'
