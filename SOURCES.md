@@ -82,3 +82,9 @@ Rules for copies:
 
 - A Python core is copied as a whole folder and not edited inside, so an update is a replacement of the folder.
 - Everything copied lives under the name `nyxxworks`: package names, route prefixes, settings files and ComfyUI node names of the originals are not reused, so an installed original and NyxxWorks do not collide.
+
+## From other authors
+
+| Here | Taken from | License | What was changed |
+|---|---|---|---|
+| `nyxxworks/comfy.py`: `_like()` | [ComfyUI_experiments](https://github.com/comfyanonymous/ComfyUI_experiments) by comfyanonymous, `reference_only.py` (`ReferenceOnlySimple`) | GPL-3.0 | several references instead of one; each followed for the share of the steps its weight is; the picture is the last of the batch and keeps the noise of its own seed; the reference is encoded here, cut to the shape of the request |
