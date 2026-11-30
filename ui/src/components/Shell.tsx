@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, Redo2, Undo2, X } from 'lucide-react'
-import { AlertDialog } from 'radix-ui'
+import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -24,8 +24,10 @@ const BESIDE = { id: 'compare' as Station, label: 'Compare', hint: 'A sheet with
 /** The height of the tray with something in work, and with nothing. What is sized by the room
  * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
  * the moment, so that picking the first picture moves nothing. */
-export const TRAY_FULL = 76
+export const TRAY_FULL = 60
 export const TRAY_EMPTY = 28
+/** The tray under the tools of Fix and Letter, where the picture needs the height more. */
+const TRAY_TOOL = 44
 
 export const active = (jobs: Job[]) => jobs.filter((job) => job.state === 'waiting' || job.state === 'running')
 
@@ -480,72 +482,134 @@ function Finishing({ waiting }: { waiting: number }) {
   )
 }
 
-function TrayItem({ picture }: { picture: Picture }) {
+/** What was done to a picture in work last, in the order of the path. */
+const STATES = ['draft', 'finished', 'fixed', 'lettered'] as const
+type TrayState = (typeof STATES)[number]
+const stateOf = (picture: Picture): TrayState => (picture.final ? picture.last || 'finished' : 'draft')
+
+/** A picture in work: a small button that opens it large, as before. What else can be done
+ * with it stands in a small panel above it, which opens when the pointer rests on it or the
+ * keyboard reaches it, so the picture itself is never covered. */
+function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: boolean; open: boolean; setOpen: (id: string | null) => void }) {
   const { mark, view, openFix, openLetter } = useStore.getState()
   const inFix = useStore((state) => (state.station === 'fix' || state.station === 'letter') && state.fixing === picture.id)
+  const timer = useRef<number | null>(null)
   const shown = picture.final || picture.id
-  // What was done to the picture last: finished, fixed or lettered.
-  const done = picture.last || 'finished'
+  const state = stateOf(picture)
+  const seed = String(picture.params.seed ?? '')
+  /** Open or close a moment later: moving from the picture into the panel must not close it. */
+  const soon = (next: boolean) => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setOpen(next ? picture.id : null), 150)
+  }
+  const now = (next: boolean) => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    setOpen(next ? picture.id : null)
+  }
+  const act = (what: () => void) => () => {
+    now(false)
+    what()
+  }
   return (
-    <div className={cn('group relative shrink-0 rounded', inFix && 'ring-2 ring-primary ring-offset-2 ring-offset-card')}>
-      <button
-        type="button"
-        aria-label={`Seed ${String(picture.params.seed ?? '')}: fix`}
-        title="Send to Fix"
-        onClick={() => openFix(picture.id)}
-        className="absolute -left-1 -top-1 z-10 hidden h-4 items-center justify-center rounded-full bg-background px-1 text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
+    <Popover.Root open={open} onOpenChange={(next) => !next && now(false)}>
+      <Popover.Anchor asChild>
+        <button
+          type="button"
+          aria-label={`Seed ${seed}, ${state}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          // A finished picture opens beside the draft it came from.
+          onClick={() => view({ ids: [shown], index: 0, beside: picture.final ? picture.id : null })}
+          onPointerEnter={() => soon(true)}
+          onPointerLeave={() => soon(false)}
+          onFocus={(event) => event.currentTarget.matches(':focus-visible') && now(true)}
+          onBlur={(event) => {
+            // Tab into the panel keeps it open; anywhere else closes it.
+            if (!(event.relatedTarget as HTMLElement | null)?.closest('[data-tray-panel]')) now(false)
+          }}
+          className={cn(
+            'block shrink-0 overflow-hidden rounded outline-none focus-visible:ring-2 focus-visible:ring-foreground',
+            small ? 'h-9 w-7' : 'h-[46px] w-9',
+            // The picture the tool on the page is open for.
+            inFix && 'ring-2 ring-foreground',
+          )}
+        >
+          <img src={api.imageUrl(shown, 'thumb')} alt="" className="h-full w-full object-cover" />
+        </button>
+      </Popover.Anchor>
+      {/* Right after the picture in the page, so that Tab goes from the picture into it. */}
+      <Popover.Content
+        data-tray-panel
+        side="top"
+        sideOffset={8}
+        align="center"
+        collisionPadding={8}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        // The keyboard stands on the picture while the panel is open: that is not a reason to close it.
+        onFocusOutside={(event) => event.preventDefault()}
+        onPointerEnter={() => soon(true)}
+        onPointerLeave={() => soon(false)}
+        onBlur={(event) => {
+          const next = event.relatedTarget as HTMLElement | null
+          if (!next || (!event.currentTarget.contains(next) && !next.closest('[data-tray-panel]'))) now(false)
+        }}
+        className="z-40 flex flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-lg outline-none"
       >
-        Fix
-      </button>
-      <button
-        type="button"
-        aria-label={`Seed ${String(picture.params.seed ?? '')}: letter`}
-        title="Send to Letter"
-        onClick={() => openLetter(picture.id)}
-        className="absolute -left-1 top-4 z-10 hidden h-4 items-center justify-center rounded-full bg-background px-1 text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
-      >
-        Letter
-      </button>
-      <button
-        type="button"
-        aria-label={`Seed ${String(picture.params.seed ?? '')}: ${picture.final ? `${done}, compare with the draft` : 'view large'}`}
-        title={picture.final ? `${done[0].toUpperCase()}${done.slice(1)}. Open to compare with the draft.` : 'Picked. Nothing done to it yet.'}
-        // A finished picture opens beside the draft it came from.
-        onClick={() => view({ ids: [shown], index: 0, beside: picture.final ? picture.id : null })}
-        className="block rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      >
-        <img
-          src={api.imageUrl(shown, 'thumb')}
-          alt=""
-          className={cn('h-14 w-11 rounded border object-cover', picture.final ? 'border-primary' : 'border-chosen/70')}
-        />
-      </button>
-      {picture.final && (
-        <span className="pointer-events-none absolute bottom-0 left-0 right-0 rounded-b bg-primary/90 text-center text-[9px] leading-[12px] text-primary-foreground">
-          {done}
-        </span>
-      )}
-      <button
-        type="button"
-        aria-label="Take out of work"
-        title="Take out of work"
-        onClick={() => void mark(picture.id, { picked: false })}
-        className="absolute -right-1 -top-1 hidden size-4 items-center justify-center rounded-full bg-background text-[10px] leading-none text-foreground ring-1 ring-border group-focus-within:flex group-hover:flex"
-      >
-        ×
-      </button>
-    </div>
+        <p className="text-xs tabular-nums text-muted-foreground">
+          seed {seed} · {state}
+        </p>
+        <div className="flex gap-1.5">
+          <button type="button" onClick={act(() => openFix(picture.id))} title="Send to Fix" className={PANEL_BUTTON}>
+            Fix
+          </button>
+          <button type="button" onClick={act(() => openLetter(picture.id))} title="Send to Letter" className={PANEL_BUTTON}>
+            Letter
+          </button>
+          <button type="button" onClick={act(() => void mark(picture.id, { picked: false }))} className={PANEL_BUTTON}>
+            Take out of work
+          </button>
+        </div>
+      </Popover.Content>
+    </Popover.Root>
   )
 }
 
+const PANEL_BUTTON =
+  'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+
 /** The pictures taken into work: always in view, whatever the station. With nothing in work
- * it is one line. How pictures are finished is not shown inside the tools of Fix and Letter. */
+ * it is one line. They stand in groups by what was done to them last, in the order of the
+ * path. How pictures are finished is not shown inside the tools of Fix and Letter, and the
+ * tray is lower there. */
 export function Tray() {
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
+  const [open, setOpen] = useState<string | null>(null)
+  const [cut, setCut] = useState({ left: false, right: false })
+  const row = useRef<HTMLDivElement>(null)
   const waiting = tray.filter((picture) => !picture.final).length
+  // Where the groups are cut by the edge of their room, the edge fades: there is more that way.
+  const measure = () => {
+    const element = row.current
+    if (!element) return
+    const next = { left: element.scrollLeft > 1, right: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 }
+    setCut((was) => (was.left === next.left && was.right === next.right ? was : next))
+  }
+  useLayoutEffect(() => {
+    measure()
+    const element = row.current
+    if (!element) return
+    const watch = new ResizeObserver(measure)
+    watch.observe(element)
+    return () => watch.disconnect()
+  })
+  const groups = STATES.map((state) => ({ state, pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
   return (
-    <footer className="relative flex shrink-0 items-center gap-3 border-t bg-card px-4" style={{ height: tray.length ? TRAY_FULL : TRAY_EMPTY }}>
+    <footer
+      className="relative flex shrink-0 items-center gap-3 border-t bg-card px-4"
+      style={{ height: tray.length ? (inTool ? TRAY_TOOL : TRAY_FULL) : TRAY_EMPTY }}
+    >
       <span className="shrink-0 text-xs text-muted-foreground">
         In work
         <span className="ml-1 tabular-nums text-foreground">{tray.length}</span>
@@ -554,10 +618,34 @@ export function Tray() {
         <span className="truncate text-xs text-muted-foreground">Pick pictures on a sheet: they stay here, also after a restart.</span>
       ) : (
         <>
-          <div className="scroll-thin flex min-w-[120px] flex-1 gap-2 overflow-x-auto py-1">
-            {tray.map((picture) => (
-              <TrayItem key={picture.id} picture={picture} />
-            ))}
+          <div className="relative min-w-[120px] flex-1 self-stretch">
+            <div
+              ref={row}
+              onScroll={measure}
+              // The wheel moves the groups sideways: the tray has no room for a scrollbar. A
+              // panel that is open closes, since its picture moves away from under the pointer.
+              // (Not on every scroll: the keyboard reaching a picture scrolls it into view.)
+              onWheel={(event) => {
+                if (!row.current || !event.deltaY) return
+                row.current.scrollLeft += event.deltaY
+                setOpen(null)
+              }}
+              className={cn('flex h-full items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', inTool ? 'gap-2.5' : 'gap-3.5')}
+            >
+              {groups.map((group, index) => [
+                index > 0 && <span key={`${group.state}-line`} aria-hidden className={cn('w-px shrink-0 bg-border', inTool ? 'h-[22px]' : 'h-7')} />,
+                <div key={group.state} role="group" aria-label={group.state} className={cn('flex shrink-0 items-center', inTool ? 'gap-2.5' : 'gap-3.5')}>
+                  <span className="shrink-0 text-xs text-muted-foreground">{group.state}</span>
+                  <div className="flex shrink-0 gap-1.5">
+                    {group.pictures.map((picture) => (
+                      <TrayItem key={picture.id} picture={picture} small={inTool} open={open === picture.id} setOpen={setOpen} />
+                    ))}
+                  </div>
+                </div>,
+              ])}
+            </div>
+            {cut.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />}
+            {cut.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent" />}
           </div>
           {!inTool && <Finishing waiting={waiting} />}
         </>
