@@ -17,6 +17,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from . import detail
+from .cards import named as cards_named
 
 VERSION = 1
 MARK = "nyxxworks-recipe"
@@ -230,7 +231,12 @@ def statistics(records, title_of, names=None):
         for pick in params.get("cards") or []:
             if isinstance(pick, dict) and pick.get("name"):
                 key = (str(pick.get("source") or ""), str(pick["name"]))
-                known = title_of(key[0], key[1]) or {}
+                known = title_of(key[0], key[1])
+                if known is None:
+                    # No pack here has the card (it was chosen on the other host, or the pack is
+                    # gone): it is called by the rule the packs are read with, not by its raw name.
+                    category, title = cards_named(key[1]) if "_" in key[1] or "-" in key[1] else ("", key[1])
+                    known = {"title": title, "category": category}
                 count(cards, key, {"source": key[0], "name": key[1], "title": known.get("title") or key[1],
                                    "category": known.get("category") or ""}, record)
         for key in ("model", "sampler", "scheduler", "steps", "cfg"):

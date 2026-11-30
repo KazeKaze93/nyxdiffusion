@@ -1450,6 +1450,16 @@ class ComfyPartsTest(Temp):
         # A host that knows nothing of the kind reads what the other one left.
         self.assertEqual(Works(FakeHost(), self.folder).names(), {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}})
 
+    def test_a_card_no_pack_has_is_counted_under_a_readable_name(self):
+        from nyxxworks import recipes
+
+        records = [{"kind": "draft", "picked": False, "rejected": False, "width": 8, "height": 8,
+                    "params": {"cards": [{"source": "gone.csv", "name": "CAMERA_Full_Body"}, {"source": "gone.csv", "name": "plain"},
+                                         {"source": "here.csv", "name": "MOOD_Calm"}]}}]
+        known = {("here.csv", "MOOD_Calm"): {"title": "Calm", "category": "MOOD"}}
+        counted = recipes.statistics(records, lambda source, name: known.get((source, name)))["cards"]
+        self.assertEqual(sorted((row["title"], row["category"]) for row in counted), [("Calm", "MOOD"), ("Full Body", "CAMERA"), ("plain", "")])
+
     def test_a_model_loaded_in_parts_is_told_by_the_header_of_its_file(self):
         import json
         import struct

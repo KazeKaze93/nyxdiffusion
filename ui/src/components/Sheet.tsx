@@ -537,7 +537,7 @@ function SheetBlock({ sheet, waiting }: { sheet: SheetData; waiting?: { what: st
     >
       <header className="flex h-7 items-center gap-3" title={prompt || undefined}>
         <span className="shrink-0 text-[13px] font-semibold tabular-nums">{waiting && !first ? 'now' : time(sheet.created)}</span>
-        <h2 className="min-w-0 truncate text-[13px]">
+        <h2 className="min-w-0 max-w-[560px] truncate text-[13px]">
           {what}
           {more && <span className={cn('text-xs text-muted-foreground', what && 'ml-2')}>{more}</span>}
         </h2>

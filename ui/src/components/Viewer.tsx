@@ -76,16 +76,22 @@ const seedOf = (picture: Picture | undefined) => (picture ? String(picture.param
 /** How a picture was made, to read: its own words, its cards in their order, its settings, its
  * sheet. What the picture does not say of itself is left out. */
 function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet | undefined }) {
+  const names = useStore((state) => state.options?.names)
   if (!picture) return null
   const params = picture.params
+  /** A sampler or a schedule under the name the statistics count it by. */
+  const named = (key: 'sampler' | 'scheduler') => {
+    const value = params[key] ?? ''
+    return names?.[key]?.[value] ?? value
+  }
   const words = (params.own?.prompt ?? params.prompt ?? '').trim()
   const cards = params.cards ?? []
   const settings = [
     params.model ? modelName(params.model) : '',
     params.steps ? `${params.steps} steps` : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
-    params.sampler ?? '',
-    params.scheduler ?? '',
+    named('sampler'),
+    named('scheduler'),
   ]
     .filter(Boolean)
     .join(' · ')

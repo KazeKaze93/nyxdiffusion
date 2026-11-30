@@ -243,8 +243,10 @@ class Works(object):
 
     def answer_options(self):
         host = self.host
-        self.names()  # a host of the A1111 family leaves its name table for the other host
-        return 200, {"host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
+        # A host of the A1111 family leaves its name table for the other host; the page has it
+        # too, to show a sampler under the same name as the statistics do.
+        names = self.names()
+        return 200, {"names": names, "host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
                      "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
                      "modelDefaults": host.model_defaults(),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),

@@ -55,6 +55,13 @@ def read_pack(path):
     return cards
 
 
+def named(name, source=""):
+    # type: (str, str) -> Tuple[str, str]
+    """(category, title) of a card by its name alone, the way a pack without a category column
+    is read: for a card that is named on a picture and that no pack of this host has now."""
+    return _category(name, "", source)
+
+
 def _category(name, explicit, source):
     # type: (str, str, str) -> Tuple[str, str]
     """(category, title) of a card: the category the pack names, or the part of the name

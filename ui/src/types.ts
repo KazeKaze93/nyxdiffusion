@@ -93,6 +93,9 @@ export interface DetailStep {
 
 export interface Options {
   host: string
+  /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
+   * {ComfyUI's name: the A1111 name}. Empty until a host of the A1111 family has run on the data folder. */
+  names?: { sampler?: Record<string, string>; scheduler?: Record<string, string> }
   /** The checkpoint the host has loaded. */
   model: string
   models: string[]

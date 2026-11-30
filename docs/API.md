@@ -17,7 +17,7 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 | Route | What it gives |
 |---|---|
-| `GET /options` | `host`, `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults`, `defaults` and `settings` (the form as new and as it was last), `finish`, `limits`, `variation`, `detail`, `repaint`, `axes` |
+| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults`, `defaults` and `settings` (the form as new and as it was last), `finish`, `limits`, `variation`, `detail`, `repaint`, `axes` |
 
 ## Jobs
 
