@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development. For SD and SDXL checkpoints only.** All five stations work on AUTOMATIC1111 / Forge / reForge, and in ComfyUI with the same checkpoints; of the reference pictures there, pose and character. Models that ComfyUI loads in parts (Anima, Flux, Z-Image and the like) are not seen at all. Everything was tried with two SDXL checkpoints of the NoobAI line and nothing else. The page has no design yet.
+> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima models. Of the reference pictures in ComfyUI: pose and character, with SD and SDXL checkpoints only. Tried with two SDXL checkpoints of the NoobAI line and two Anima models; other kinds of models (Flux, Z-Image and the like) are not seen. The page has no design yet.
 
 ## Requirements
 
@@ -185,11 +185,16 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 **ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
 
-What is not there in ComfyUI, and what was not tried:
+Models in ComfyUI:
 
-- **Only checkpoints.** NyxxWorks lists the files of ComfyUI's `checkpoints` folders and loads a checkpoint whole. A model kept as a diffusion model with a text encoder and a VAE of its own (Anima, Flux, Z-Image) is not listed and cannot be used. The request it starts with (CFG 5, `euler_ancestral`, `karras`, a negative prompt, 896 by 1152) is also that of SDXL.
-- **Tried only beside an almost empty ComfyUI**: NyxxWorks, and for some checks `comfyui_controlnet_aux`. It was not run in a ComfyUI with many node packs installed.
-- The pose reference, the character reference and LoRA tags are for SD and SDXL models.
+- **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
+- **Models loaded in parts**, of the families NyxxWorks knows how to put together. Now one: **Anima**. Such a model is a file of the `diffusion_models` folders; it is told by the header of the file, not by its name. Beside it NyxxWorks loads the first text encoder with `qwen_3_06b` in its name and the first VAE with `qwen_image_vae` in its name, as ComfyUI's own workflow for Anima does. Without one of them the job says which is missing.
+- When such a model is picked, the form takes the values it is made for (Anima: 30 steps, CFG 4.5, `euler`, `simple`, 1024 by 1024); when a checkpoint is picked after it, the usual ones come back.
+- Tried with `anima-base-v1.0` and a checkpoint made from it: sheets, a LoRA of that family by a `<lora:...>` tag, finishing to 1536 by 1536, the details of a face and hands, repainting a spot. Finishing with details took 26 to 42 seconds there.
+- With an Anima model there are no reference pictures (the job says so), the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
+- Other kinds (Flux, Z-Image and the like) are not listed and cannot be used.
+
+Tried in a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxxWorks and its copies of those tools worked beside the originals.
 
 What works in ComfyUI so far: sheets, sheets with axes, "more like this", finishing, the three tools of Fix, reference pictures for pose and character, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
 
@@ -197,7 +202,7 @@ What works in ComfyUI so far: sheets, sheets with axes, "more like this", finish
 - Repaint uses the checkpoint the picture was made with. Anatomy and Text use the one NyxxWorks used last; after ComfyUI is restarted that is the first one in the list, until a sheet is made.
 - A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps. ComfyUI's own nodes would run all 25.
 
-A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows. `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags; the checkpoint "loaded now" is the one NyxxWorks used last. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed, and from `styles/` of NyxxWorks.
+A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows. `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags; the checkpoint "loaded now" is the one NyxxWorks used last. Packs of cards are taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed: from `style_grid` in ComfyUI's user folder, where it keeps them, and from `styles/` of NyxxWorks.
 
 **Both on one library.** Give both hosts the same data folder: set the environment variable `NYXXWORKS_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time. Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept.
 

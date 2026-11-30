@@ -1338,6 +1338,38 @@ class ComfyPartsTest(Temp):
         # What another host called its sampler is not known here: this host's own is used.
         self.assertEqual(Works(Named(), self.folder).clean({"sampler": "Euler a"})["sampler"], "euler_ancestral")
 
+    def test_a_model_loaded_in_parts_is_told_by_the_header_of_its_file(self):
+        import json
+        import struct
+
+        from nyxxworks import comfy
+
+        def model_file(name, tensors, tail=b"\0" * 64):
+            header = json.dumps(dict((tensor, {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}) for tensor in tensors)).encode("utf-8")
+            path = os.path.join(self.folder, name)
+            with open(path, "wb") as handle:
+                handle.write(struct.pack("<Q", len(header)) + header + tail)
+            return path
+
+        anima = model_file("a.safetensors", ["blocks.0.mlp.layer1.weight", "llm_adapter.blocks.0.cross_attn.q_proj.weight"])
+        prefixed = model_file("b.safetensors", ["model.diffusion_model.llm_adapter.blocks.0.cross_attn.q_proj.weight"])
+        other = model_file("c.safetensors", ["blocks.0.mlp.layer1.weight", "patch_embedding.weight"])
+        self.assertEqual((comfy.family_of(anima), comfy.family_of(prefixed), comfy.family_of(other)), ("anima", "anima", None))
+        # Not such a file, a broken one, one that is not there: no family, and no error.
+        broken = os.path.join(self.folder, "d.safetensors")
+        with open(broken, "wb") as handle:
+            handle.write(b"\xff" * 40)
+        with open(os.path.join(self.folder, "e.ckpt"), "wb") as handle:
+            handle.write(b"x")
+        self.assertEqual([comfy.family_of(path) for path in (broken, os.path.join(self.folder, "e.ckpt"), os.path.join(self.folder, "none.safetensors"))],
+                         [None, None, None])
+        # The values such a model is made for are those of ComfyUI's own workflow for it.
+        self.assertEqual(comfy.FAMILIES["anima"]["defaults"], {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024})
+        # Outside ComfyUI there are no such models, and a host that has none says so to the page.
+        host = comfy.ComfyHost()
+        self.assertEqual((host.model_defaults(), host.family("a.safetensors"), host.family(None)), ({}, None, None))
+        self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["modelDefaults"], {})
+
     def test_a_pass_over_a_picture_runs_the_share_of_steps_its_strength_is(self):
         from nyxxworks.comfy import steps_for
 

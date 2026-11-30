@@ -12,6 +12,9 @@ is made of the same calls ComfyUI's own nodes are made of.
 Built so far: sheets (with axes and "more like this"), finishing, the three tools of Fix,
 which share one masked pass (_masked), and two ways of following a reference picture: its
 pose (_posed) and the one in it (_like).
+
+Two kinds of models: a checkpoint, which holds the model, its text encoder and its VAE in one
+file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
 import json
 import os
@@ -30,7 +33,20 @@ UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/linea
 # the detector files it is set to when first put into a workflow.
 POSE_NODE = "DWPreprocessor"
 POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt"}
-PIXEL_UPSCALERS =["Lanczos", "Bicubic", "Nearest"]
+# The models ComfyUI loads in parts that NyxxWorks knows how to put together, by family.
+#   key        a tensor name only a diffusion model of this family has; it is how the file is
+#              told, from its header alone (ComfyUI's own model detection looks for the same)
+#   encoder, vae   a part of the name of the text encoder and of the VAE file to load beside it
+#   clip_type  what ComfyUI's CLIPLoader is told for that encoder
+#   defaults   the values of a request such a model is made for, in place of those of SDXL
+# The numbers of Anima are those of ComfyUI's own workflow for it.
+FAMILIES = {
+    "anima": {"key": "llm_adapter.blocks.0.cross_attn.q_proj.weight", "encoder": "qwen_3_06b", "clip_type": "stable_diffusion",
+              "vae": "qwen_image_vae",
+              "defaults": {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+}  # type: Dict[str, Dict[str, Any]]
+_told = {}  # type: Dict[Tuple[str, float, int], Optional[str]]  # the family of a file, by (path, changed, size)
+PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 NODE = "NyxxWorksRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
@@ -55,6 +71,33 @@ def _node_mappings():
         return nodes.NODE_CLASS_MAPPINGS
     except Exception:
         return None
+
+
+def family_of(path):
+    # type: (str) -> Optional[str]
+    """The family (a key of FAMILIES) of a diffusion model file, or None for a file NyxxWorks
+    cannot put together. Only the header of a .safetensors file is read: its list of tensor
+    names, a few hundred kilobytes at the start of a file of gigabytes."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    known = (path, stat.st_mtime, stat.st_size)
+    if known not in _told:
+        family = None
+        if path.lower().endswith((".safetensors", ".sft")):
+            try:
+                with open(path, "rb") as handle:
+                    length = int.from_bytes(handle.read(8), "little")
+                    names = json.loads(handle.read(length).decode("utf-8")).keys() if 0 < length < 200 * 1024 * 1024 else []
+                for name, parts in FAMILIES.items():
+                    if any(tensor.endswith(parts["key"]) for tensor in names):
+                        family = name
+                        break
+            except (OSError, ValueError, UnicodeDecodeError):
+                family = None
+        _told[known] = family
+    return _told[known]
 
 
 def lora_name(file_name):
@@ -152,7 +195,34 @@ class ComfyHost(Host):
         return names[0] if names else ""
 
     def models(self):
-        return sorted(_files("checkpoints"), key=str.lower)
+        """The checkpoints, then the models loaded in parts that NyxxWorks can put together."""
+        return sorted(_files("checkpoints"), key=str.lower) + sorted(self._in_parts(), key=str.lower)
+
+    def _in_parts(self):
+        # type: () -> Dict[str, str]
+        """The diffusion models of a known family, as {name: family}. A name a checkpoint also
+        has is the checkpoint's."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        whole = set(_files("checkpoints"))
+        found = {}
+        for name in _files("diffusion_models"):
+            if name in whole:
+                continue
+            family = family_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            if family:
+                found[name] = family
+        return found
+
+    def family(self, name):
+        # type: (Any) -> Optional[str]
+        """The family of a model that is loaded in parts; None for a checkpoint."""
+        return self._in_parts().get(name) if isinstance(name, str) else None
+
+    def model_defaults(self):
+        return dict((name, dict(FAMILIES[family]["defaults"], family=family)) for name, family in self._in_parts().items())
 
     def loras(self):
         return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
@@ -182,19 +252,33 @@ class ComfyHost(Host):
 
     def style_files(self):
         """The packs of the ComfyUI Style Grid, when it is installed beside NyxxWorks: its own
-        packs and the ones taken in, not its samples. ComfyUI itself has no styles file."""
+        packs and the ones taken in, not its samples. It keeps them in ComfyUI's user folder,
+        under style_grid; before that it kept them in its own folder, and packs left there are
+        taken too. ComfyUI itself has no styles file."""
         try:
             import folder_paths
             roots = folder_paths.get_folder_paths("custom_nodes")
         except Exception:
             return []
-        found = []
+        if not any(os.path.isdir(os.path.join(root, "sd-comfyui-style-organizer")) for root in roots):
+            return []
+        folders = []
+        try:
+            kept = os.path.join(folder_paths.get_user_directory(), "style_grid")
+            folders.extend([kept, os.path.join(kept, "imports")])
+        except Exception:
+            pass
         for root in roots:
-            for part in ("data", "imports"):
-                folder = os.path.join(root, "sd-comfyui-style-organizer", part)
-                if os.path.isdir(folder):
-                    found.extend(os.path.join(folder, name) for name in sorted(os.listdir(folder))
-                                 if name.lower().endswith(".csv"))
+            folders.extend(os.path.join(root, "sd-comfyui-style-organizer", part) for part in ("data", "imports"))
+        found, names = [], set()
+        for folder in folders:
+            if not os.path.isdir(folder):
+                continue
+            for name in sorted(os.listdir(folder)):
+                # A pack of the same name in an earlier folder is the one in use.
+                if name.lower().endswith(".csv") and name.lower() not in names:
+                    names.add(name.lower())
+                    found.append(os.path.join(folder, name))
         return found
 
     def _pose_model(self):
@@ -344,11 +428,34 @@ class ComfyHost(Host):
             loaded = self._loaded
         if loaded is None or loaded[0] != name:
             self._loaded = None  # let go of the other one before this one is loaded
-            model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            family = self.family(name)
+            if family:
+                model, clip, vae = self._assembled(name, FAMILIES[family])
+            else:
+                model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             loaded = (name, model, clip, vae)
             with self._lock:
                 self._loaded, self._checkpoint = loaded, name
         return loaded[1], loaded[2], loaded[3]
+
+    @staticmethod
+    def _assembled(name, parts):
+        """(model, text encoder, vae) of a model loaded in parts: what ComfyUI's own three
+        loader nodes give. The encoder and the VAE are the first files whose names have the
+        family's words; without one of them the model cannot be used, and that is said."""
+        import nodes
+
+        def beside(kind, word, what):
+            found = next((file for file in sorted(_files(kind), key=str.lower) if word in file.lower()), None)
+            if found is None:
+                raise RuntimeError("The model %s needs %s with %s in its name, in ComfyUI's %s folder." % (name, what, word, kind))
+            return found
+
+        encoder = beside("text_encoders", parts["encoder"], "a text encoder")
+        vae = beside("vae", parts["vae"], "a VAE")
+        model = nodes.UNETLoader().load_unet(name, "default")[0]
+        clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
+        return model, clip, nodes.VAELoader().load_vae(vae)[0]
 
     def _checkpoint_for(self, wanted):
         # type: (Any) -> str
@@ -636,6 +743,9 @@ class ComfyHost(Host):
         unknown = [one["kind"] for one in references if one["kind"] not in ("pose", "character")]
         if unknown:
             raise RuntimeError("ComfyUI cannot follow a reference for its %s: take it out of the request." % unknown[0])
+        if references and self.family(self._checkpoint_for(request.get("model"))):
+            raise RuntimeError("Reference pictures are followed with SD and SDXL checkpoints only: take them out of the request, "
+                               "or pick a checkpoint.")
         variation = request.get("variation")
         for index in range(count):
             if stopped():

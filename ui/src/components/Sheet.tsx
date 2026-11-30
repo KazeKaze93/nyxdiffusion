@@ -76,7 +76,26 @@ function ModelField() {
   return (
     <Labeled label="Model" hint="The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.">
       {(id) => (
-        <select id={id} className={FIELD} value={model} onChange={(event) => setRequest({ model: event.target.value })}>
+        <select
+          id={id}
+          className={FIELD}
+          value={model}
+          onChange={(event) => {
+            // A model of another kind than the one before it is not made for the same steps,
+            // CFG, sampler and size: the form takes the values it is made for, or goes back to
+            // the usual ones when a checkpoint follows such a model.
+            const next = event.target.value
+            const mine = options.modelDefaults?.[next]
+            const was = options.modelDefaults?.[model]
+            if (mine) {
+              const { family: _family, ...values } = mine
+              setRequest({ model: next, ...values })
+            } else if (was) {
+              const { steps, cfg, sampler, scheduler, width, height } = options.defaults
+              setRequest({ model: next, steps, cfg, sampler, scheduler, width, height })
+            } else setRequest({ model: next })
+          }}
+        >
           <option value="">Loaded now: {options.model || 'none'}</option>
           {options.models.map((name) => (
             <option key={name} value={name}>

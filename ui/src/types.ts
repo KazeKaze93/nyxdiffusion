@@ -96,6 +96,8 @@ export interface Options {
   /** The checkpoint the host has loaded. */
   model: string
   models: string[]
+  /** For the models not made for the usual values of a request: what each of them is made for. */
+  modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number }>
   loras: string[]
   samplers: string[]
   schedulers: string[]

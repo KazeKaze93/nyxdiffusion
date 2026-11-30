@@ -245,6 +245,7 @@ class Works(object):
         host = self.host
         return 200, {"host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
                      "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
+                     "modelDefaults": host.model_defaults(),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},

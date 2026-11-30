@@ -42,6 +42,13 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def model_defaults(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """For the models that are not made for the usual values of a request: the values each
+        of them is made for, as {model: {"steps", "cfg", "sampler", "scheduler", "width",
+        "height", "family"}}. The page puts them into the form when such a model is picked."""
+        return {}
+
     def detectors(self):
         # type: () -> List[str]
         """The files of the detectors this host has, for detailing a finished picture (see
