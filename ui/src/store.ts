@@ -42,10 +42,13 @@ interface State {
   axisY: AxisForm
   setAxis: (which: 'axisX' | 'axisY', changes: Partial<AxisForm>) => void
   /** Ask for a sheet varied along the axes: `across` by `down` pictures (`down` 0: one row). */
-  makeMatrix: (across: number, down: number) => Promise<void>
-  /** The sheets with axes that were asked for, by the sheet's id: how many cells each has across
-   * and down, so that the sheet can stand on the page before its first picture is there. */
-  matrixAsked: Record<string, { across: number; down: number }>
+  makeMatrix: (shape: MatrixAsked) => Promise<void>
+  /** The sheets with axes that were asked for from this page, by the sheet's id, so that a
+   * sheet can stand on the page with its headings before its first picture is there. */
+  matrixAsked: Record<string, MatrixAsked>
+  /** What the tool on the page has in the top bar, or null on a station with no tool. */
+  toolBar: ToolBar | null
+  setToolBar: (bar: ToolBar | null) => void
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
@@ -92,6 +95,32 @@ interface State {
 }
 
 export type TileSize = 'S' | 'M' | 'L'
+
+/** What a tool of Fix or Letter has in the one top bar. */
+export interface ToolBar {
+  /** The seed of the picture the tool is open for. */
+  seed: string
+  undo?: () => void
+  redo?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
+  undoHint?: string
+  redoHint?: string
+  keep: () => void
+  canKeep: boolean
+  keepHint?: string
+  close: () => void
+}
+
+/** A sheet with axes as the form that asked for it knows it: its cells and its headings. */
+export interface MatrixAsked {
+  across: number
+  down: number
+  xname: string
+  xs: string[]
+  yname: string
+  ys: string[]
+}
 const TILE_KEY = 'nyxxworks.tiles'
 const storedTiles = (): TileSize => {
   try {
@@ -358,8 +387,10 @@ export const useStore = create<State>((set, get) => {
     setAxis: (which, changes) => set({ [which]: { ...get()[which], ...changes } } as Pick<State, 'axisX' | 'axisY'>),
 
     matrixAsked: {},
+    toolBar: null,
+    setToolBar: (toolBar) => set({ toolBar }),
 
-    makeMatrix: async (across, down) => {
+    makeMatrix: async (shape) => {
       const { request, axisX, axisY } = get()
       if (!request) return
       // What the form holds, as the server takes it.
@@ -371,7 +402,7 @@ export const useStore = create<State>((set, get) => {
             : { kind: form.kind, values: form.values }
       try {
         const { job } = await api.matrix(request, axis(axisX), axis(axisY))
-        if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: { across, down } } })
+        if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: shape } })
         started(job)
       } catch (error) {
         fail(error)

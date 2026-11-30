@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
@@ -9,7 +10,7 @@ import { onEditorMessage } from './bridge'
 import { Canvas } from './components/Canvas'
 import { TOOLS, ToolRail, TopBar, VariantStrip } from './components/Bars'
 import { SidePanel } from './components/SidePanel'
-import { close, hostOpened, redoMarks, removeSelected, setTool, start, undoMarks, useStore } from './store'
+import { close, hostOpened, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -52,6 +53,22 @@ export function FixStation() {
   const marked = useStore((s) => s.past.length)
   const drawn = useStore((s) => s.resultVersion)
   useUnkept('Anatomy has marks you have not kept', marked || drawn ? `${marked}:${drawn}` : '')
+  // In the top bar of the page: what the tool's own row had before, and every tool has.
+  const undone = useStore((s) => s.future.length)
+  const opened = useStore((s) => !!s.session)
+  useToolBar({
+    seed: String(picture?.params.seed ?? ''),
+    undo: undoMarks,
+    redo: redoMarks,
+    canUndo: marked > 0,
+    canRedo: undone > 0,
+    undoHint: 'Undo (Ctrl+Z)',
+    redoHint: 'Redo (Ctrl+Y)',
+    keep: () => void toGallery(),
+    canKeep: opened,
+    keepHint: 'Keep the chosen variant (or the image): it takes the place of this picture in the tray',
+    close,
+  })
 
   useEffect(() => {
     void start(true)

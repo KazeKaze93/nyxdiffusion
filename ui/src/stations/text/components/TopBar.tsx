@@ -3,18 +3,13 @@ import {
   Eye,
   EyeOff,
   Grid3x3,
-  Images,
   MousePointerClick,
   PenTool,
   Plus,
   ScanSearch,
   Spline,
-  Undo2,
-  Wand2,
-  X,
 } from 'lucide-react'
 
-import { inFrame, tellHost } from '@/stations/text/bridge'
 import { useStore } from '@/stations/text/store'
 import { Button } from '@/components/ui/button'
 import { Slider, ToggleGroup, Tooltip } from '@/components/ui/controls'
@@ -38,19 +33,13 @@ export function TopBar() {
   const setBrush = useStore((state) => state.setBrush)
   const findAgain = useStore((state) => state.findAgain)
   const resultVersion = useStore((state) => state.resultVersion)
-  const undo = useStore((state) => state.undo)
   const apply = useStore((state) => state.apply)
-  const toGallery = useStore((state) => state.toGallery)
   const node = useStore((state) => state.node)
   const hasResult = resultVersion !== null
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3">
-      <div className="mr-1 flex items-center gap-2 font-semibold">
-        <Wand2 className="size-4 text-primary" />
-        Text
-      </div>
-
+    // In NyxxWorks the name, undo, Keep and Close are in the top bar of the page.
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-card px-3">
       <div className={cn('flex items-center gap-2', !session && 'pointer-events-none opacity-40')}>
         <ToggleGroup
           value={mode}
@@ -113,31 +102,9 @@ export function TopBar() {
             Kept in the node: run the workflow to apply it.
           </span>
         ) : (
-          <>
-            <Tooltip content="Go back to the image before the last “Use as the image”">
-              <Button variant="ghost" size="sm" disabled={!session?.history} onClick={() => void undo()}>
-                <Undo2 /> <Wide>Undo</Wide>
-              </Button>
-            </Tooltip>
-            <Tooltip content="The result becomes the image, to go on with the next text">
-              <Button variant="secondary" size="sm" disabled={!hasResult} onClick={() => void apply()}>
-                Use as the image
-              </Button>
-            </Tooltip>
-          </>
-        )}
-        {/* NyxxWorks has its tray on every host, so the result can be kept on every host. */}
-        {inFrame && !node && (
-          <Tooltip content="Keep the result in NyxxWorks: it takes the place of this picture in the tray">
-            <Button size="sm" disabled={!session} onClick={toGallery}>
-              <Images /> Keep
-            </Button>
-          </Tooltip>
-        )}
-        {inFrame && (
-          <Tooltip content="Back to Pick (Esc)">
-            <Button variant="ghost" size="icon-sm" onClick={() => tellHost({ type: 'TF_CLOSE' })} aria-label="Close">
-              <X />
+          <Tooltip content="The result becomes the image, to go on with the next text">
+            <Button variant="secondary" size="sm" disabled={!hasResult} onClick={() => void apply()}>
+              Use as the image
             </Button>
           </Tooltip>
         )}

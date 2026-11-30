@@ -3,10 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { FIELD, Labeled, Tile } from '@/components/Sheet'
-import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
+import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { useStore, type MatrixAsked } from '@/store'
 import type { AxisForm, Composed, Sheet } from '@/types'
 
 const AREA =
@@ -124,7 +124,7 @@ function MatrixBlock({
   tools,
 }: {
   sheet: Sheet
-  shape?: { across: number; down: number }
+  shape?: MatrixAsked
   room: { width: number; height: number }
   size: Size
   tools?: ReactNode
@@ -134,8 +134,18 @@ function MatrixBlock({
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
   if (!matrix && !shape) return null
-  const columns = matrix ? matrix.xs.map(named) : Array.from({ length: shape?.across ?? 1 }, () => '')
-  const rows = matrix ? (matrix.ys.length ? matrix.ys.map(named) : ['']) : Array.from({ length: Math.max(1, shape?.down ?? 0) }, () => '')
+  // Before the first picture the headings are the ones the form that asked for the sheet had.
+  const columns = matrix ? matrix.xs.map(named) : Array.from({ length: shape?.across ?? 1 }, (_, x) => named(shape?.xs[x] ?? ''))
+  const rows = matrix
+    ? matrix.ys.length
+      ? matrix.ys.map(named)
+      : ['']
+    : Array.from({ length: Math.max(1, shape?.down ?? 0) }, (_, y) => named(shape?.ys[y] ?? ''))
+  const axes = matrix
+    ? `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`
+    : shape?.xname
+      ? `${shape.xname}${shape.yname ? ` × ${shape.yname}` : ''}`
+      : 'A sheet with axes'
   // A sheet of one row has no headings of rows, so it spends no column on them.
   const headed = matrix ? !!matrix.yname : (shape?.down ?? 0) > 0
   const width = first?.width ?? request?.width ?? 1
@@ -161,7 +171,7 @@ function MatrixBlock({
         <span className="shrink-0 text-[13px] font-semibold tabular-nums">
           {first ? new Date(sheet.created * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'now'}
         </span>
-        <h2 className="shrink-0 text-[13px]">{matrix ? `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}` : 'A sheet with axes'}</h2>
+        <h2 className="shrink-0 text-[13px]">{axes}</h2>
         <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
           {[
             first ? `seed ${String(first.params.seed ?? '')}` : '',
@@ -255,7 +265,11 @@ export function CompareStation() {
   useLayoutEffect(() => {
     const element = area.current
     if (!element) return
-    const measure = () => setRoom({ width: element.clientWidth, height: element.clientHeight })
+    // The height is counted as if the tray were full: see TRAY_FULL.
+    const measure = () => {
+      const tray = document.querySelector('footer')?.getBoundingClientRect().height ?? TRAY_FULL
+      setRoom({ width: element.clientWidth, height: element.clientHeight - (tray < TRAY_FULL ? TRAY_FULL - TRAY_EMPTY : 0) })
+    }
     measure()
     const watch = new ResizeObserver(measure)
     watch.observe(element)
@@ -313,6 +327,25 @@ export function CompareStation() {
     .reverse()
   const job = active(jobs)[0]
   const waiting = active(jobs).length - 1
+  /** The sheet as the form holds it now: its cells and the headings they will have. */
+  const asking = (): MatrixAsked => {
+    const of = (form: AxisForm) => {
+      if (form.kind === 'none') return { name: '', values: [] as string[] }
+      if (form.kind.startsWith('cards:')) {
+        const category = form.kind.slice('cards:'.length)
+        return { name: category, values: cardTitles(category) }
+      }
+      const seen = new Set<string>()
+      const values = form.values
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line && !seen.has(line.toLowerCase()) && !!seen.add(line.toLowerCase()))
+      return { name: { text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '', values }
+    }
+    const x = of(axisX)
+    const y = of(axisY)
+    return { across, down: axisY.kind === 'none' ? 0 : down, xname: x.name, xs: x.values, yname: y.name, ys: y.values }
+  }
   const choose = (next: Size) => {
     try {
       window.localStorage.setItem(SIZE_KEY, next)
@@ -388,7 +421,7 @@ export function CompareStation() {
         <Button
           className={cn('shrink-0', DISABLED)}
           disabled={!!problem}
-          onClick={() => void makeMatrix(across, axisY.kind === 'none' ? 0 : down)}
+          onClick={() => void makeMatrix(asking())}
           title={problem || 'Every picture is made with the same seed'}
         >
           {problem ? 'Make the sheet' : `Make the sheet: ${across}${axisY.kind === 'none' ? '' : ` × ${down}`} = ${total} ${total === 1 ? 'picture' : 'pictures'}`}

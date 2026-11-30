@@ -21,7 +21,7 @@ From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a
 | `nyxxworks/comfy.py`: `_masked()`, `_control()`, `_differential()`, `UNION_TYPES` | `comfy_nodes.py`: `Pass`, `_union()`, `_differential()` | one pass for all three tools of Fix: it loads the checkpoint and the ControlNet itself instead of taking them from a workflow, tells a union ControlNet by the model instead of by a switch, takes the blur from the caller, can make the guide from the edges of the square (the text tool), and runs the share of the steps its strength is |
 | `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only: `@/store` became `@/stations/fix/store`, and so on |
 | `ui/src/stations/fix/api.ts` | `ui/src/api.ts` | the address: `/anatomy_fix` became `/nyxxworks/anatomy` |
-| `ui/src/stations/fix/components/Bars.tsx` | `ui/src/components/Bars.tsx` | the import paths; in the top bar the name, no `Save`, `To gallery` is `Keep` |
+| `ui/src/stations/fix/components/Bars.tsx` | `ui/src/components/Bars.tsx` | the import paths; the top row holds only the tool's own controls (the view switch, clearing the marks, undoing the image): its name, the seed, undo and redo, `Keep` and closing are in the top bar of NyxxWorks |
 | `ui/src/stations/fix/bridge.ts` | `ui/src/bridge.ts` | rewritten: the same messages, sent by a call inside the page instead of to a page around an iframe |
 | `ui/src/stations/fix/FixStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop of its own |
 | `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing |
@@ -39,7 +39,7 @@ From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`.
 | `scripts/nyxxworks_script.py`: `TextHost` | `scripts/text_fix_script.py`: `WebUIHost` | the imports; `save()`, the folder mode and the Gradio parts of the script are left out |
 | `ui/src/stations/text/store.ts`, `types.ts`, `fonts.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only |
 | `ui/src/stations/text/api.ts` | `ui/src/api.ts` | the address: `/text_fix` became `/nyxxworks/text` |
-| `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; the name; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; `To gallery` is `Keep`, and it is there on every host, ComfyUI too |
+| `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; the row holds only the tool's own controls: its name, the step back, `Keep` and closing are in the top bar of NyxxWorks, on every host |
 | `ui/src/stations/text/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the anatomy tool |
 | `ui/src/stations/text/TextStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop or paste of its own, always dark |
 | `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing. It replaces the copy from sd-anatomy-fix: the two differ only in that this one lets a `Select` have a placeholder |

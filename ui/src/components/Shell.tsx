@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog } from 'radix-ui'
 
 import { api } from '@/api'
@@ -20,6 +20,12 @@ const PATH: { id: Station; label: string; hint: string }[] = [
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects' },
 ]
 const BESIDE = { id: 'compare' as Station, label: 'Compare', hint: 'A sheet with named axes: one seed, one thing changed at a time' }
+
+/** The height of the tray with something in work, and with nothing. What is sized by the room
+ * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
+ * the moment, so that picking the first picture moves nothing. */
+export const TRAY_FULL = 76
+export const TRAY_EMPTY = 28
 
 export const active = (jobs: Job[]) => jobs.filter((job) => job.state === 'waiting' || job.state === 'running')
 
@@ -134,6 +140,8 @@ function LeaveButton() {
   )
 }
 
+const ICON =
+  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-40'
 const TAB = 'relative flex h-11 shrink-0 items-center px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60'
 /** The station on the page: its name in full weight, and a line under it. No accent color. */
 const HERE = "font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-foreground after:content-['']"
@@ -144,7 +152,9 @@ export function TopBar() {
   const station = useStore((state) => state.station)
   const picked = useStore((state) => state.tray.length)
   const fixTool = useStore((state) => state.fixTool)
+  const bar = useStore((state) => state.toolBar)
   const { goTo, setFixTool } = useStore.getState()
+  const inTool = station === 'fix' || station === 'letter'
   const tab = (entry: { id: Station; label: string; hint: string }) => {
     // Fix and Letter work on a picked picture: with none picked there is nothing to open.
     const open = (entry.id !== 'fix' && entry.id !== 'letter') || picked > 0
@@ -187,37 +197,68 @@ export function TopBar() {
           {PATH.map((entry, index) => [
             index > 0 && <ChevronRight key={`${entry.id}-then`} aria-hidden className="size-3.5 shrink-0 text-input" />,
             tab(entry),
+            // The tools of Fix stand right after it, as a part of it.
+            entry.id === 'fix' && station === 'fix' && (
+              <div
+                key="tools"
+                role="group"
+                aria-label="Tool of the Fix station"
+                className="mx-1 flex h-7 shrink-0 overflow-hidden rounded-[6px] border border-input text-xs"
+              >
+                {tools.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    aria-pressed={fixTool === tool.id}
+                    title={tool.hint}
+                    onClick={() => setFixTool(tool.id)}
+                    className={cn(
+                      'px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
+                      fixTool === tool.id ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {tool.label}
+                  </button>
+                ))}
+              </div>
+            ),
           ])}
           <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
           {tab(BESIDE)}
         </nav>
       )}
-      {options && station === 'fix' && (
-        <div role="group" aria-label="Tool of the Fix station" className="ml-4 flex shrink-0 gap-1 rounded-md bg-secondary p-0.5">
-          {tools.map((tool) => (
-            <button
-              key={tool.id}
-              type="button"
-              aria-pressed={fixTool === tool.id}
-              title={tool.hint}
-              onClick={() => setFixTool(tool.id)}
-              className={cn(
-                'rounded px-2.5 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                fixTool === tool.id ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tool.label}
-            </button>
-          ))}
-        </div>
-      )}
       {options && (
         <span className="ml-auto flex min-w-0 items-center pl-3">
           {side('recipes', 'Recipes', 'The way of working kept as files: use again, hand to others')}
           {side('stats', 'Statistics', 'Which cards and settings get picked, and which never do')}
-          <span className="ml-2 min-w-0 truncate text-xs text-muted-foreground" title="The checkpoint the host has loaded">
-            {options.model || 'no model loaded'}
-          </span>
+          {inTool ? (
+            bar && (
+              // What every tool has, in the same place: the seed, undo and redo, Keep, and Close last.
+              <span className="ml-2 flex min-w-0 items-center gap-1.5">
+                {bar.seed && <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">seed {bar.seed}</span>}
+                {bar.undo && (
+                  <button type="button" aria-label="Undo" title={bar.undoHint ?? 'Undo (Ctrl+Z)'} disabled={!bar.canUndo} onClick={bar.undo} className={ICON}>
+                    <Undo2 className="size-4" aria-hidden />
+                  </button>
+                )}
+                {bar.redo && (
+                  <button type="button" aria-label="Redo" title={bar.redoHint ?? 'Redo'} disabled={!bar.canRedo} onClick={bar.redo} className={ICON}>
+                    <Redo2 className="size-4" aria-hidden />
+                  </button>
+                )}
+                <Button className={cn('h-[30px] shrink-0', DISABLED)} disabled={!bar.canKeep} onClick={bar.keep} title={bar.keepHint ?? 'Keep the result: it takes the place of this picture in the tray'}>
+                  Keep
+                </Button>
+                <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title="Back to Pick (Esc)">
+                  Close
+                </Button>
+              </span>
+            )
+          ) : (
+            <span className="ml-2 min-w-0 truncate text-xs text-muted-foreground" title="The checkpoint the host has loaded">
+              {options.model || 'no model loaded'}
+            </span>
+          )}
         </span>
       )}
     </header>
@@ -504,7 +545,7 @@ export function Tray() {
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
   const waiting = tray.filter((picture) => !picture.final).length
   return (
-    <footer className={cn('relative flex shrink-0 items-center gap-3 border-t bg-card px-4', tray.length ? 'h-[76px]' : 'h-7')}>
+    <footer className="relative flex shrink-0 items-center gap-3 border-t bg-card px-4" style={{ height: tray.length ? TRAY_FULL : TRAY_EMPTY }}>
       <span className="shrink-0 text-xs text-muted-foreground">
         In work
         <span className="ml-1 tabular-nums text-foreground">{tray.length}</span>

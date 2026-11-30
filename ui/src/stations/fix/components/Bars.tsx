@@ -1,4 +1,4 @@
-import { Box, Brush, Copy, Eye, Hand, ImageDown, Layers, Move, Redo2, ScanEye, Scissors, Smile, Spline, Trash2, Undo2, Waypoints, X } from 'lucide-react'
+import { Box, Brush, Copy, Eye, Hand, Layers, Move, ScanEye, Scissors, Smile, Spline, Trash2, Waypoints } from 'lucide-react'
 
 import { api } from '@/stations/fix/api'
 import { Button } from '@/components/ui/button'
@@ -6,15 +6,11 @@ import { ToggleGroup, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import {
   clearMarks,
-  close,
   goOn,
-  redoMarks,
   setShowing,
   setTool,
   showVariant,
-  toGallery,
   undoImage,
-  undoMarks,
   useStore,
 } from '@/stations/fix/store'
 import type { Showing, ToolId } from '@/stations/fix/types'
@@ -58,10 +54,8 @@ export function TopBar() {
   const draft = useStore((s) => s.draft)
   const showing = useStore((s) => s.showing)
   const past = useStore((s) => s.past)
-  const future = useStore((s) => s.future)
   const embedded = useStore((s) => s.embedded)
   const seed = useStore((s) => s.seed)
-  const node = useStore((s) => s.node)
 
   const views: { value: Showing; label: React.ReactNode; hint: string }[] = [
     { value: 'image', label: <><Eye /> Image</>, hint: 'The picture as it is' },
@@ -72,10 +66,8 @@ export function TopBar() {
   if (seed !== null) views.push({ value: 'variant', label: `Variant ${seed}`, hint: 'The variant chosen below' })
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-3">
-      <span className="text-sm font-semibold">Anatomy</span>
-      {session && <span className="truncate text-xs text-muted-foreground">{session.name}</span>}
-      <div className="mx-2 h-5 w-px bg-border" />
+    // In NyxxWorks the name, the seed, undo and redo, Keep and Close are in the top bar of the page.
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-background px-3">
       {session && (
         <ToggleGroup<Showing>
           value={showing === 'draft' && !draft ? 'image' : showing}
@@ -84,28 +76,11 @@ export function TopBar() {
         />
       )}
       <div className="flex-1" />
-      <Tooltip content="Undo (Ctrl+Z)">
-        <Button size="icon-sm" variant="ghost" disabled={!past.length} onClick={undoMarks}><Undo2 /></Button>
-      </Tooltip>
-      <Tooltip content="Redo (Ctrl+Y)">
-        <Button size="icon-sm" variant="ghost" disabled={!future.length} onClick={redoMarks}><Redo2 /></Button>
-      </Tooltip>
       <Tooltip content="Clear all marks">
         <Button size="icon-sm" variant="ghost" disabled={!past.length && !session} onClick={clearMarks}><Trash2 /></Button>
       </Tooltip>
       {session && session.history > 0 && (
         <Button size="sm" variant="ghost" onClick={() => void undoImage()}>Undo image</Button>
-      )}
-      <div className="mx-1 h-5 w-px bg-border" />
-      {embedded && !node && (
-        <Tooltip content="Keep the chosen variant (or the image) in NyxxWorks: it takes the place of this picture in the tray">
-          <Button size="sm" disabled={!session} onClick={() => void toGallery()}><ImageDown /> Keep</Button>
-        </Tooltip>
-      )}
-      {embedded && (
-        <Tooltip content="Back to Pick (Esc)">
-          <Button size="icon-sm" variant="ghost" onClick={close}><X /></Button>
-        </Tooltip>
       )}
       {!embedded && seed !== null && (
         <Button size="sm" variant="secondary" onClick={() => void goOn()}>Go on from this</Button>

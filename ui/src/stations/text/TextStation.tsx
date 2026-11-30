@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore as useWorks } from '@/store'
@@ -92,6 +93,20 @@ export function TextStation() {
   const blendedVersion = useStore((state) => state.resultVersion)
   const written = items.some((item) => item.text.trim() || item.erase)
   useUnkept('Text has lines you have not kept', written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
+  // In the top bar of the page: what the tool's own row had before, and every tool has. The
+  // tool has one step back, to the image before the last "Use as the image", and no redo.
+  const opened = useStore((state) => !!state.session)
+  const steps = useStore((state) => state.session?.history ?? 0)
+  useToolBar({
+    seed: String(picture?.params.seed ?? ''),
+    undo: () => void useStore.getState().undo(),
+    canUndo: steps > 0,
+    undoHint: 'Go back to the image before the last “Use as the image”',
+    keep: () => useStore.getState().toGallery(),
+    canKeep: opened,
+    keepHint: 'Keep the result: it takes the place of this picture in the tray',
+    close: () => tellHost({ type: 'TF_CLOSE' }),
+  })
   useEffect(() => {
     const timer = window.setTimeout(() => void useStore.getState().preview(), 160)
     return () => window.clearTimeout(timer)

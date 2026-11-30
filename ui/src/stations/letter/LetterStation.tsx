@@ -1,6 +1,7 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
+import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
@@ -70,6 +71,8 @@ function writeKept(picture: string, kept: Kept) {
   }
 }
 
+/** What is Letter's own of its top row. The name, the seed, undo and redo, Keep and Close are
+ * in the top bar of the page. */
 function TopBar({ seed }: { seed: string }) {
   const slot = useStore((state) => state.slots[state.source])
   const busy = useStore((state) => state.busy)
@@ -80,20 +83,21 @@ function TopBar({ seed }: { seed: string }) {
   const { setShowOriginal, setShowFrames, undo, redo } = useStore.getState()
   // With nothing lettered the result is the picture as it came: there is nothing to keep.
   const lettered = !!slot && !slot.empty && slot.version > 0
+  useToolBar({
+    seed,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    undoHint: 'Undo (Ctrl+Z)',
+    redoHint: 'Redo (Ctrl+Shift+Z)',
+    keep: () => slot && tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session }),
+    canKeep: lettered && !busy,
+    keepHint: lettered ? 'Put the lettered picture into the tray in place of this one' : 'Write something first: there is nothing to keep yet',
+    close: () => tellHost({ type: 'SDCL_CLOSE' }),
+  })
   return (
-    <header className="flex shrink-0 items-center gap-2 border-b border-cl-border bg-cl-surface px-3 py-2">
-      <span className="text-sm font-medium">Letter</span>
-      {seed && <span className="text-xs text-cl-muted">seed {seed}</span>}
-      <IconButton label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}>
-        <Icon>
-          <path d="M5 3L2 6l3 3M2 6h7.5a3.5 3.5 0 010 7H7" />
-        </Icon>
-      </IconButton>
-      <IconButton label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo}>
-        <Icon>
-          <path d="M11 3l3 3-3 3M14 6H6.5a3.5 3.5 0 000 7H9" />
-        </Icon>
-      </IconButton>
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-cl-border bg-cl-surface px-3">
       <span className="flex-1" />
       <IconButton label="Frames and areas (F)" active={showFrames} onClick={() => setShowFrames(!showFrames)}>
         <Icon>
@@ -113,17 +117,6 @@ function TopBar({ seed }: { seed: string }) {
           <circle cx="8" cy="8" r="2" />
         </Icon>
         Hold to compare
-      </Button>
-      <Button
-        variant="primary"
-        disabled={!lettered || busy}
-        onClick={() => slot && tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })}
-        title={lettered ? 'Put the lettered picture into the tray in place of this one' : 'Write something first: there is nothing to keep yet'}
-      >
-        Keep
-      </Button>
-      <Button onClick={() => tellHost({ type: 'SDCL_CLOSE' })} title="Back to Pick (Esc)">
-        Close
       </Button>
     </header>
   )

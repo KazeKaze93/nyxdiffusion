@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
+import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -56,12 +58,19 @@ function Range({
   )
 }
 
-/** The Repaint tool of the Fix station: paint over a spot, say what should be there, and the
+const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
+const QUIET =
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60'
+
+/** The Repaint tool of the Fix station: paint over any spot, say what should be there, and the
  * model makes a few variants of the picture with only that spot repainted. The one kept
  * takes the place of the picture in the tray.
  *
  * The picture and the strokes are in one SVG whose units are the picture's pixels, so a
- * stroke is the same on any screen and the server draws the mask from the very same numbers. */
+ * stroke is the same on any screen and the server draws the mask from the very same numbers.
+ *
+ * Its name, the seed, Keep and Close are in the top bar of the page. */
 export function RepaintStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
@@ -77,6 +86,9 @@ export function RepaintStation() {
   const [strength, setStrength] = useState(limits?.strength ?? 0.75)
   const [count, setCount] = useState(limits?.count ?? 4)
   const [jobId, setJobId] = useState<string | null>(null)
+  // How many variants were asked for with the last press of Repaint; 0 before the first one.
+  // The strip of variants stands from that press on, so the picture is fitted anew only once.
+  const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
   const [original, setOriginal] = useState(false) // held: the picture instead of the variant
   const drawing = useRef(false)
@@ -93,6 +105,7 @@ export function RepaintStation() {
     setStrokes([])
     setShown(null)
     setJobId(null)
+    setAsked(0)
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -114,7 +127,10 @@ export function RepaintStation() {
   const run = async () => {
     if (!ready) return
     setShown(null)
-    setJobId(await useStore.getState().repaint(strokes, prompt, strength, count))
+    setAsked(count)
+    const started = await useStore.getState().repaint(strokes, prompt, strength, count)
+    setJobId(started)
+    if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
 
   const keep = async () => {
@@ -123,6 +139,16 @@ export function RepaintStation() {
       setStrokes([])
     }
   }
+
+  // Strokes painted or variants made, and none kept yet: leaving the page asks first.
+  useUnkept('Repaint has strokes you have not kept', strokes.length || shown ? `${strokes.length}:${shown ?? ''}` : '')
+  useToolBar({
+    seed: String(picture?.params.seed ?? ''),
+    keep: () => void keep(),
+    canKeep: !!shown && !running,
+    keepHint: 'Keep the variant on show: it takes the place of this picture in the tray',
+    close: () => useStore.getState().closeFix(),
+  })
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -176,30 +202,12 @@ export function RepaintStation() {
     return <p className="m-auto text-sm text-muted-foreground">Pick a picture and send it here from the tray.</p>
   }
   const onShow = shown && !original ? shown : source
-  // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept('Repaint has strokes you have not kept', strokes.length || shown ? `${strokes.length}:${shown ?? ''}` : '')
+  // The places of the variants still to come, while the job runs.
+  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3">
-          <span className="text-sm font-semibold">Repaint</span>
-          <span className="truncate text-xs text-muted-foreground">seed {String(picture?.params.seed ?? '')}</span>
-          <span className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" size="sm" disabled={!strokes.length || running} onClick={() => setStrokes((list) => list.slice(0, -1))} title="Ctrl+Z">
-              Undo stroke
-            </Button>
-            <Button variant="ghost" size="sm" disabled={!strokes.length || running} onClick={() => setStrokes([])}>
-              Clear
-            </Button>
-            <Button size="sm" disabled={!shown || running} onClick={() => void keep()} title="Keep the variant on show: it takes the place of this picture in the tray">
-              Keep
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => useStore.getState().closeFix()} title="Back to Pick (Esc)">
-              Close
-            </Button>
-          </span>
-        </header>
         <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
           {size ? (
             <svg
@@ -237,51 +245,43 @@ export function RepaintStation() {
             <p className="text-sm text-muted-foreground">Opening the picture…</p>
           )}
         </div>
-        {(variants.length > 0 || running) && (
-          <div className="flex h-32 shrink-0 items-stretch gap-2 overflow-x-auto border-t bg-card p-2">
+        {/* The strip stands from the press of Repaint on, with a dashed place for every variant
+            still to come: the picture above is fitted anew once, and stays when they arrive. */}
+        {asked > 0 && (
+          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
             <button
               type="button"
               onClick={() => setShown(null)}
-              className={cn('relative h-full shrink-0 overflow-hidden rounded-md border-2 border-transparent', shown === null && 'border-primary')}
+              className={cn(THUMB, shown === null && 'ring-2 ring-foreground')}
               title="The picture with the painted spot"
             >
-              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-auto" />
-              <span className="absolute left-1 top-1 rounded bg-background/85 px-1.5 text-[11px]">Picture</span>
+              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
+              <span className={LABEL}>Picture</span>
             </button>
             {variants.map((id, index) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setShown(id)}
-                className={cn('relative h-full shrink-0 overflow-hidden rounded-md border-2 border-transparent', shown === id && 'border-primary')}
-              >
-                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-auto" />
-                <span className="absolute left-1 top-1 rounded bg-background/85 px-1.5 text-[11px] tabular-nums">{index + 1}</span>
+              <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
+                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
+                <span className={LABEL}>{index + 1}</span>
               </button>
             ))}
-            {running && (
-              <div className="flex aspect-[3/4] h-full shrink-0 animate-pulse items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
-                {job ? `${Math.min(job.done + 1, job.total)} of ${job.total}` : 'working…'}
+            {Array.from({ length: coming }, (_, place) => (
+              <div
+                key={`coming-${place}`}
+                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
+              >
+                {variants.length + place + 1}
               </div>
-            )}
-            {shown && (
-              <div className="flex shrink-0 flex-col justify-center gap-2 pl-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onPointerDown={() => setOriginal(true)}
-                  onPointerUp={() => setOriginal(false)}
-                  onPointerLeave={() => setOriginal(false)}
-                >
-                  Hold to see the picture
-                </Button>
-                {running && job && (
-                  <Button variant="ghost" size="sm" onClick={() => void useStore.getState().cancel(job.id)}>
-                    Stop
-                  </Button>
-                )}
-              </div>
-            )}
+            ))}
+            <button
+              type="button"
+              disabled={!shown}
+              onPointerDown={() => setOriginal(true)}
+              onPointerUp={() => setOriginal(false)}
+              onPointerLeave={() => setOriginal(false)}
+              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
+            >
+              Hold to see the picture
+            </button>
           </div>
         )}
       </div>
@@ -329,10 +329,31 @@ export function RepaintStation() {
           show={String(count)}
           onChange={setCount}
         />
-        <Button onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-          {running ? 'Working…' : `Repaint, ${count} ${count === 1 ? 'variant' : 'variants'}`}
+        {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
+        <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+          Repaint, {count} {count === 1 ? 'variant' : 'variants'}
         </Button>
-        <p className="text-[11px] leading-snug text-muted-foreground">
+        <div className="flex shrink-0 gap-2">
+          <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes((list) => list.slice(0, -1))} title="Ctrl+Z" className={cn(QUIET, 'flex-1')}>
+            Undo stroke
+          </button>
+          <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes([])} className={cn(QUIET, 'flex-1')}>
+            Clear
+          </button>
+        </div>
+        {running && job && (
+          <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+            <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
+            <button
+              type="button"
+              onClick={() => void useStore.getState().cancel(job.id)}
+              className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        <p className="text-xs leading-snug text-muted-foreground">
           {strokes.length === 0
             ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
             : !prompt.trim()
