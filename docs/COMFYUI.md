@@ -4,7 +4,7 @@ The short version is in the [README](../README.md#comfyui). This page has the re
 
 ## What NyxxWorks is there
 
-A page of its own beside the graph, at `/nyxxworks/ui` on ComfyUI's address. It adds no nodes for workflows. `Open NyxxWorks` in the `Extensions` menu and in the command search opens it in a tab of its own.
+A page served at `/nyxxworks/ui` on ComfyUI's address. It adds no nodes for workflows. `Open NyxxWorks` in the `Extensions` menu and in the command search shows it over the graph in the same browser tab; `← comfyui` at its far left hides it, and the graph is as you left it. While NyxxWorks is shown it has the keys, so Delete or Ctrl+Z never reach the graph under it. The page also works opened on its own.
 
 A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`. So a NyxxWorks job and a workflow of yours never run at once, and ComfyUI's own stop button stops a NyxxWorks pass too.
 

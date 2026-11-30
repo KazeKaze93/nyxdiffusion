@@ -87,14 +87,14 @@ Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the gra
 ## Quick start
 
 1. Open the page.
-   - A1111 family: press the `NyxxWorks` button on the host page, or open `/nyxxworks/ui` on the host's address. The page is also there when the host runs with `--nowebui`.
-   - ComfyUI: run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search), or open `/nyxxworks/ui` on its address.
+   - A1111 family: press `NyxxWorks` at the end of the host's row of tabs. NyxxWorks covers the host page in the same browser tab; the button at its far left hides it again, and the host page under it is as you left it. Or open `/nyxxworks/ui` on the host's address as a page of its own; that is also there when the host runs with `--nowebui`.
+   - ComfyUI: run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search): NyxxWorks covers the graph the same way. Or open `/nyxxworks/ui` on its address.
 2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` or `Letter` from the small panel above it. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work: **Compose › Pick › Fix › Letter**, with **Compare** beside them and `Recipes` and `Statistics` at the right. The button at the far left leaves NyxxWorks; it asks first while a job runs or a tool holds work that was not kept.
+The stations in the top bar are the usual order of work: **Compose › Pick › Fix › Letter**, with **Compare** beside them and `Recipes` and `Statistics` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 ## Compose: the request from cards
 
