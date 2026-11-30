@@ -92,6 +92,23 @@ class Library(object):
             self._save()
         return dict(record)
 
+    def records(self):
+        # type: () -> List[Dict[str, Any]]
+        """Every record, in the order of making."""
+        with self._lock:
+            return [dict(record) for record in self._records.values()]
+
+    def final_of(self, picture_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        """The record of what was finished from a picture last by the model (enlarged and gone
+        over), or None: how it was finished is in its params["finish"]."""
+        with self._lock:
+            found = None
+            for record in self._records.values():
+                if record.get("kind") == "final" and record.get("parent") == picture_id and "finish" in record["params"]:
+                    found = record
+            return dict(found) if found else None
+
     def get(self, picture_id):
         # type: (str) -> Optional[Dict[str, Any]]
         with self._lock:

@@ -1,0 +1,206 @@
+"""Recipes: a way of working kept as one file that can be handed to someone else.
+
+A recipe holds what a sheet is asked with (the words, the cards, the settings), how the
+picked pictures are finished, and the axes of a sheet to compare, when there are any. It is a
+plain JSON file. The cards are written into it whole, not only by name, so it gives the same
+prompt for someone who does not have the packs.
+
+A recipe is a description, never something to run: opening one only fills the forms.
+"""
+import io
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+VERSION = 1
+MARK = "nyxxworks-recipe"
+MAX_FILE = 512 * 1024
+MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
+MAX_CARDS = 40
+NUMBERS = ("width", "height", "steps", "cfg", "seed", "count")
+NAMES = ("sampler", "scheduler", "model")
+CARD_TEXT = ("source", "name", "title", "category", "prompt", "negative")
+
+
+def _text(value, limit):
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+
+
+def clean(given):
+    # type: (Any) -> Optional[Dict[str, Any]]
+    """A recipe as it came from a file or from the page, with nothing in it but what a recipe
+    has, each thing of its kind and no longer than it may be. None for what is no recipe.
+
+    What the values mean to this host (is there such a sampler, such a model) is not judged
+    here: that is done when the recipe is used."""
+    if not isinstance(given, dict) or given.get("kind") != MARK:
+        return None
+    request = given.get("request") if isinstance(given.get("request"), dict) else {}
+    recipe = {"kind": MARK, "version": VERSION, "name": _text(given.get("name"), MAX_NAME).strip() or "Recipe",
+              "note": _text(given.get("note"), MAX_NOTE), "created": _number(given.get("created")) or time.time()}
+    kept = {"prompt": _text(request.get("prompt"), MAX_TEXT), "negative": _text(request.get("negative"), MAX_TEXT)}
+    for key in NUMBERS:
+        number = _number(request.get(key))
+        if number is not None:
+            kept[key] = number
+    for key in NAMES:
+        if isinstance(request.get(key), str):
+            kept[key] = request[key][:MAX_FIELD]
+    cards = []
+    for card in request.get("cards") if isinstance(request.get("cards"), list) else []:
+        if isinstance(card, dict) and isinstance(card.get("name"), str) and card["name"]:
+            cards.append(dict((key, _text(card.get(key), MAX_TEXT if key in ("prompt", "negative") else MAX_FIELD))
+                              for key in CARD_TEXT))
+        if len(cards) >= MAX_CARDS:
+            break
+    kept["cards"] = cards
+    recipe["request"] = kept
+    finish = given.get("finish")
+    if isinstance(finish, dict):
+        how = {}
+        for key in ("scale", "denoise"):
+            number = _number(finish.get(key))
+            if number is not None:
+                how[key] = number
+        if isinstance(finish.get("upscaler"), str):
+            how["upscaler"] = finish["upscaler"][:MAX_FIELD]
+        recipe["finish"] = how
+    axes = given.get("axes")
+    if isinstance(axes, dict):
+        forms = {}
+        for key in ("x", "y"):
+            form = axes.get(key)
+            if isinstance(form, dict) and isinstance(form.get("kind"), str):
+                forms[key] = {"kind": form["kind"][:MAX_FIELD], "values": _text(form.get("values"), 8000)}
+        if forms:
+            recipe["axes"] = forms
+    return recipe
+
+
+class Recipes(object):
+    """The recipes kept in a folder, one file each."""
+
+    def __init__(self, folder):
+        # type: (str) -> None
+        self.folder = folder
+        self._lock = threading.Lock()
+
+    def _path(self, recipe_id):
+        # type: (str) -> Optional[str]
+        """The file of a recipe; None for an id that is not one of ours. An id is never joined
+        into a path as it came."""
+        if not re.match(r"^[0-9a-f]{32}$", recipe_id or ""):
+            return None
+        return os.path.join(self.folder, recipe_id + ".json")
+
+    def _read(self, path):
+        try:
+            if os.path.getsize(path) > MAX_FILE:
+                return None
+            with io.open(path, encoding="utf-8") as handle:
+                return clean(json.load(handle))
+        except (IOError, OSError, ValueError):
+            return None
+
+    def list(self):
+        # type: () -> List[Dict[str, Any]]
+        """Every recipe, newest first, each with its id."""
+        found = []
+        if os.path.isdir(self.folder):
+            for name in os.listdir(self.folder):
+                path = self._path(name[:-5]) if name.endswith(".json") else None
+                recipe = self._read(path) if path else None
+                if recipe is not None:
+                    found.append(dict(recipe, id=name[:-5]))
+        return sorted(found, key=lambda recipe: -recipe["created"])
+
+    def get(self, recipe_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        path = self._path(recipe_id)
+        recipe = self._read(path) if path and os.path.isfile(path) else None
+        return dict(recipe, id=recipe_id) if recipe is not None else None
+
+    def save(self, recipe, recipe_id=None):
+        # type: (Dict[str, Any], Optional[str]) -> Optional[Dict[str, Any]]
+        """Keep a recipe; with an id, in place of the one of that id. Returns it with its id,
+        or None for what is no recipe."""
+        recipe = clean(recipe)
+        recipe_id = recipe_id or uuid.uuid4().hex
+        path = self._path(recipe_id)
+        if recipe is None or path is None:
+            return None
+        with self._lock:
+            os.makedirs(self.folder, exist_ok=True)
+            temp = path + ".tmp"
+            with io.open(temp, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(recipe, ensure_ascii=False, indent=2))
+            os.replace(temp, path)
+        return dict(recipe, id=recipe_id)
+
+    def delete(self, recipe_id):
+        # type: (str) -> bool
+        path = self._path(recipe_id)
+        if not path or not os.path.isfile(path):
+            return False
+        with self._lock:
+            os.remove(path)
+        return True
+
+
+def file_name(recipe):
+    # type: (Dict[str, Any]) -> str
+    """What a recipe's file is called when it is handed out."""
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", recipe.get("name") or "").strip("-")[:60] or "recipe"
+    return stem + ".nyxx.json"
+
+
+def statistics(records, title_of):
+    # type: (List[Dict[str, Any]], Any) -> Dict[str, Any]
+    """What was picked and what never is, counted over the pictures of the sheets.
+
+    For every card and every value of a setting: how many pictures were made with it, how many
+    of those were picked and how many rejected. Only pictures of sheets count: what was
+    finished or fixed from a picture is the same choice, not another one. title_of(source,
+    name) gives what a card is called and its category, or None for one no pack has now."""
+    drafts = [record for record in records if record.get("kind", "draft") == "draft"
+              and "imported" not in record.get("params", {})]
+    cards = {}  # type: Dict[Any, Dict[str, Any]]
+    settings = dict((key, {}) for key in ("model", "sampler", "scheduler", "steps", "cfg", "size"))  # type: Dict[str, Dict[Any, Dict[str, Any]]]
+
+    def count(into, key, value, record):
+        row = into.get(key)
+        if row is None:
+            row = into[key] = dict(value, made=0, picked=0, rejected=0)
+        row["made"] += 1
+        row["picked"] += 1 if record.get("picked") else 0
+        row["rejected"] += 1 if record.get("rejected") else 0
+
+    for record in drafts:
+        params = record.get("params") or {}
+        for pick in params.get("cards") or []:
+            if isinstance(pick, dict) and pick.get("name"):
+                key = (str(pick.get("source") or ""), str(pick["name"]))
+                known = title_of(key[0], key[1]) or {}
+                count(cards, key, {"source": key[0], "name": key[1], "title": known.get("title") or key[1],
+                                   "category": known.get("category") or ""}, record)
+        for key in ("model", "sampler", "scheduler", "steps", "cfg"):
+            value = params.get(key)
+            if value not in (None, ""):
+                count(settings[key], value, {"value": value}, record)
+        size = "%sx%s" % (record.get("width"), record.get("height"))
+        count(settings["size"], size, {"value": size}, record)
+
+    def ranked(rows):
+        return sorted(rows.values(), key=lambda row: (-row["picked"], -row["made"], str(row.get("title") or row.get("value")).lower()))
+
+    return {"pictures": len(drafts), "picked": sum(1 for record in drafts if record.get("picked")),
+            "rejected": sum(1 for record in drafts if record.get("rejected")),
+            "cards": ranked(cards), "settings": dict((key, ranked(rows)) for key, rows in settings.items())}

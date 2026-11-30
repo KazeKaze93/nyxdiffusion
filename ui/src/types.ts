@@ -93,7 +93,34 @@ export interface AxisForm {
   values: string
 }
 
-export type Station ='pick' | 'fix' | 'letter' | 'done'
+/** A way of working kept as one file: the request with its cards whole, how pictures are
+ * finished, and the axes of a sheet to compare. */
+export interface Recipe {
+  id: string
+  name: string
+  note: string
+  created: number
+  request: Partial<Omit<SheetRequest, 'cards'>> & { cards: Card[] }
+  finish?: Partial<FinishHow>
+  axes?: { x?: AxisForm; y?: AxisForm }
+}
+
+/** How often something was made and how often it was then picked or rejected. */
+export interface Tally {
+  made: number
+  picked: number
+  rejected: number
+}
+
+export interface Stats {
+  pictures: number
+  picked: number
+  rejected: number
+  cards: (Tally & { source: string; name: string; title: string; category: string })[]
+  settings: Record<string, (Tally & { value: string | number })[]>
+}
+
+export type Station = 'pick' | 'fix' | 'letter' | 'done'
 
 export interface Picture {
   id: string

@@ -1,4 +1,19 @@
-import type { Card, CardRef, Composed, FinishHow, Job, Options, Pack, Picture, Sheet, SheetRequest, Stroke } from './types'
+import type {
+  AxisForm,
+  Card,
+  CardRef,
+  Composed,
+  FinishHow,
+  Job,
+  Options,
+  Pack,
+  Picture,
+  Recipe,
+  Sheet,
+  SheetRequest,
+  Stats,
+  Stroke,
+} from './types'
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'letter'
 
@@ -51,6 +66,21 @@ export const api = {
     post<{ job: Job }>('/fix/repaint', body),
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
+  recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
+  /** Keep the way of working the page has now as a recipe. */
+  saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm } | null }) =>
+    post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
+  /** A recipe of how a picture was made. */
+  recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),
+  /** A recipe made ready for this host; `notes` say what of it this host does not have. */
+  useRecipe: (id: string) =>
+    post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id }),
+  renameRecipe: (id: string, name: string, note: string) => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note }),
+  deleteRecipe: (id: string) => post<{ recipes: Recipe[] }>('/recipes/delete', { id }),
+  importRecipe: (file: Blob) =>
+    fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
+  recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
+  stats: () => get<Stats>('/stats'),
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
   findCards: (source: string, category: string, query: string, offset: number) =>

@@ -7,6 +7,8 @@ import { CompareStation } from './stations/compare/CompareStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
+import { RecipesView } from './stations/recipes/RecipesView'
+import { StatsView } from './stations/recipes/StatsView'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { useStore } from './store'
@@ -38,8 +40,12 @@ export default function App() {
       if (!files(event)) return
       event.preventDefault()
       setOver(false)
-      const file = Array.from(event.dataTransfer?.files ?? []).find((entry) => entry.type.startsWith('image/'))
-      if (file) void useStore.getState().takeIn(file)
+      const dropped = Array.from(event.dataTransfer?.files ?? [])
+      // A recipe file is taken in as a recipe; a picture as a picture.
+      const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
+      const file = dropped.find((entry) => entry.type.startsWith('image/'))
+      if (recipe) void useStore.getState().importRecipe(recipe)
+      else if (file) void useStore.getState().takeIn(file)
     }
     window.addEventListener('dragover', onOver)
     window.addEventListener('dragleave', onLeave)
@@ -76,6 +82,10 @@ export default function App() {
             <ComposeStation />
           ) : station === 'compare' ? (
             <CompareStation />
+          ) : station === 'recipes' ? (
+            <RecipesView />
+          ) : station === 'stats' ? (
+            <StatsView />
           ) : (
             <>
               <RequestPanel />
@@ -93,7 +103,7 @@ export default function App() {
       <Viewer />
       {over && (
         <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-sm">
-          Drop the picture to take it in
+          Drop a picture or a recipe file to take it in
         </div>
       )}
     </div>

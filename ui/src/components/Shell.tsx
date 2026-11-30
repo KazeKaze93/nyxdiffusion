@@ -15,9 +15,32 @@ const STATIONS: { id: string; label: string; hint: string; built: boolean }[] = 
 
 export function TopBar() {
   const options = useStore((state) => state.options)
+  const station = useStore((state) => state.station)
+  const goTo = useStore((state) => state.goTo)
+  // Beside the stations a picture goes through: what is kept of the way of working.
+  const side = (id: 'recipes' | 'stats', label: string, hint: string) => (
+    <button
+      type="button"
+      aria-current={station === id ? 'page' : undefined}
+      title={hint}
+      onClick={() => goTo(station === id ? 'pick' : id)}
+      className={cn(
+        'rounded-md px-2.5 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        station === id ? 'bg-primary/15 text-foreground ring-1 ring-primary/50' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+      )}
+    >
+      {label}
+    </button>
+  )
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b bg-card px-4">
       <span className="text-sm font-semibold tracking-tight">NyxxWorks</span>
+      {options && (
+        <span className="ml-4 flex items-center gap-1">
+          {side('recipes', 'Recipes', 'The way of working kept as files: use again, hand to others')}
+          {side('stats', 'Statistics', 'Which cards and settings get picked, and which never do')}
+        </span>
+      )}
       {options && (
         <span className="ml-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <span className="truncate" title="The checkpoint the host has loaded">

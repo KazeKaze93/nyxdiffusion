@@ -1,0 +1,219 @@
+import { useEffect, useRef, useState } from 'react'
+
+import { api } from '@/api'
+import { Button } from '@/components/ui/button'
+import { FIELD, Labeled } from '@/components/Sheet'
+import { useStore } from '@/store'
+import type { AxisForm, Recipe } from '@/types'
+
+const AREA =
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+
+const shortModel = (name: string) =>
+  name
+    .replace(/\s*\[[0-9a-f]+\]$/, '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .pop()
+    ?.replace(/\.(safetensors|ckpt)$/, '') ?? ''
+
+const axisWords = (form?: AxisForm) =>
+  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? `cards of ${form.kind.slice(6)}` : form.kind
+
+/** What a recipe holds, in a few lines. */
+function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>) {
+  const request = recipe.request
+  const found = []
+  if (request.prompt) found.push(['Words', request.prompt])
+  if (request.cards.length) found.push([`Cards (${request.cards.length})`, request.cards.map((card) => card.title || card.name).join(' · ')])
+  if (request.negative) found.push(['Negative', request.negative])
+  const settings = [
+    request.model && shortModel(request.model),
+    request.width && request.height && `${request.width}×${request.height}`,
+    request.steps && `${request.steps} steps`,
+    request.cfg && `CFG ${request.cfg}`,
+    request.sampler,
+    request.scheduler,
+    request.seed !== undefined && request.seed >= 0 && `seed ${request.seed}`,
+  ].filter(Boolean)
+  if (settings.length) found.push(['Settings', settings.join(' · ')])
+  if (recipe.finish?.scale)
+    found.push(['Finishing', `×${recipe.finish.scale} with ${recipe.finish.upscaler || 'the host’s upscaler'}, strength ${recipe.finish.denoise ?? ''}`])
+  const across = axisWords(recipe.axes?.x)
+  if (across) found.push(['Axes', [across, axisWords(recipe.axes?.y)].filter(Boolean).join(' × ')])
+  return found
+}
+
+function RecipeCard({ recipe }: { recipe: Recipe }) {
+  const { useRecipe, renameRecipe, deleteRecipe } = useStore.getState()
+  const [name, setName] = useState(recipe.name)
+  const [sure, setSure] = useState(false)
+  const rename = () => {
+    const next = name.trim()
+    if (next && next !== recipe.name) void renameRecipe(recipe.id, next, recipe.note)
+    else setName(recipe.name)
+  }
+  return (
+    <article className="flex flex-col gap-2 rounded-md border bg-card p-3">
+      <div className="flex items-center gap-2">
+        <input
+          aria-label="Name of the recipe"
+          className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-medium outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/60"
+          value={name}
+          maxLength={80}
+          onChange={(event) => setName(event.target.value)}
+          onBlur={rename}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+          }}
+        />
+        <span className="shrink-0 text-[11px] text-muted-foreground">{new Date(recipe.created * 1000).toLocaleDateString()}</span>
+      </div>
+      {recipe.note && <p className="px-1 text-xs text-muted-foreground">{recipe.note}</p>}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 px-1 text-xs">
+        {lines(recipe).map(([label, text]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="line-clamp-2 min-w-0 break-words" title={text}>
+              {text}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex items-center gap-2">
+        <Button size="sm" onClick={() => void useRecipe(recipe.id)} title="Fills the forms and goes to Pick. Nothing is made until you ask.">
+          Use
+        </Button>
+        <a
+          href={api.recipeFileUrl(recipe.id)}
+          download
+          className="inline-flex h-8 items-center rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          title="The recipe as a file to hand to someone else"
+        >
+          Download
+        </a>
+        <span className="flex-1" />
+        {sure ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
+              Keep
+            </Button>
+            <Button variant="destructive" size="sm" onClick={() => void deleteRecipe(recipe.id)}>
+              Delete for good
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setSure(true)}>
+            Delete
+          </Button>
+        )}
+      </div>
+    </article>
+  )
+}
+
+/** Recipes: the way of working kept as files, to use again and to hand to others. */
+export function RecipesView() {
+  const recipes = useStore((state) => state.recipes)
+  const request = useStore((state) => state.request)
+  const finish = useStore((state) => state.finish)
+  const axisX = useStore((state) => state.axisX)
+  const axisY = useStore((state) => state.axisY)
+  const { saveRecipe, importRecipe } = useStore.getState()
+  const [name, setName] = useState('')
+  const [note, setNote] = useState('')
+  const [withAxes, setWithAxes] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    void useStore.getState().loadRecipes()
+  }, [])
+
+  if (!request) return null
+  const hasAxes = axisX.kind.startsWith('cards:') || axisX.values.trim() !== ''
+  // The form's request names its cards only; the recipe will hold them whole.
+  const now = lines({
+    request: { ...request, cards: request.cards.map((card) => ({ ...card, title: '', category: '', description: '', prompt: '', negative: '' })) },
+    finish: finish ?? undefined,
+    axes: withAxes && hasAxes ? { x: axisX, y: axisY } : undefined,
+  })
+  const save = async () => {
+    if (await saveRecipe(name.trim() || 'Recipe', note, withAxes && hasAxes)) {
+      setName('')
+      setNote('')
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
+        <h2 className="text-sm font-medium">Save the way you work now</h2>
+        <Labeled label="Name">
+          {(id) => (
+            <input id={id} className={FIELD} value={name} maxLength={80} placeholder="Park in a coat" onChange={(event) => setName(event.target.value)} />
+          )}
+        </Labeled>
+        <Labeled label="Note" hint="For whoever opens the recipe: what it is for, what to change">
+          {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}
+        </Labeled>
+        {hasAxes && (
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={withAxes} onChange={(event) => setWithAxes(event.target.checked)} />
+            With the axes of Compare
+          </label>
+        )}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md bg-secondary p-2 text-xs">
+          {now.length === 0 && <dd className="col-span-2 text-muted-foreground">Nothing to save yet: the request is empty.</dd>}
+          {now.map(([label, text]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="line-clamp-3 min-w-0 break-words" title={text}>
+                {text}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <Button disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
+          Save as a recipe
+        </Button>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is
+          saved as it is on Pick; -1 means a new one each time.
+        </p>
+        <hr />
+        <input
+          ref={file}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(event) => {
+            const picked = event.target.files?.[0]
+            if (picked) void importRecipe(picked)
+            event.target.value = ''
+          }}
+        />
+        <Button variant="outline" onClick={() => file.current?.click()}>
+          Open a recipe file
+        </Button>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Or drop a <code>.nyxx.json</code> file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by
+          itself.
+        </p>
+      </aside>
+      <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+        {recipes.length === 0 ? (
+          <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
+            No recipes yet. Set up a request you like, save it on the left, and it is here to use again or to hand to someone else. A picture
+            opened large can also be saved as a recipe of how it was made.
+          </p>
+        ) : (
+          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+            {recipes.map((recipe) => (
+              <RecipeCard key={`${recipe.id}:${recipe.name}`} recipe={recipe} />
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}

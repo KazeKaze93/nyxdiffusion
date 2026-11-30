@@ -16,8 +16,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes
-from .cards import Cards, csv_files
+from . import axes, recipes
+from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
 from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
@@ -64,7 +64,8 @@ class Works(object):
         # The packs of NyxxWorks' own folder come before the host's.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
         self.library = Library(self.folder)
-        self.queue = Queue(self._run, host.progress, host.interrupt)
+        self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
+        self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
 
@@ -233,6 +234,7 @@ class Works(object):
             # what the pictures are made with, and what they say of themselves, is the two put
             # together. The cards stay named on each picture.
             self._remember(request=request)
+            request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
@@ -273,6 +275,146 @@ class Works(object):
             return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
                      "sheet": request["sheet"]}
+
+    # ------------------------------------------------------------ recipes and statistics
+
+    def _recipe_request(self, request):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """A cleaned request as a recipe holds it: the cards whole, and the checkpoint by its
+        name also when it is simply the one that is loaded."""
+        kept = dict((key, request[key]) for key in ("prompt", "negative") + recipes.NUMBERS + recipes.NAMES if key in request)
+        kept["model"] = request.get("model") or self.host.model()
+        kept["cards"] = [card for card in (self.cards.get(pick["source"], pick["name"]) for pick in request.get("cards") or [])
+                         if card]
+        return kept
+
+    def answer_recipes(self, _body=None):
+        return 200, {"recipes": self.recipes.list()}
+
+    def answer_recipe_save(self, body):
+        """Keep the way of working the page has now as a recipe: body["name"], body["note"],
+        body["request"], body["finish"], and body["axes"] as the Compare station's form holds
+        them ({"x": {"kind", "values"}, "y": ...}) or nothing."""
+        body = body or {}
+        recipe = {"kind": recipes.MARK, "name": body.get("name"), "note": body.get("note"),
+                  "request": self._recipe_request(self.clean(body.get("request"))),
+                  "finish": self.clean_finish(body.get("finish")), "axes": body.get("axes")}
+        saved = self.recipes.save(recipe)
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def answer_recipe_from(self, body):
+        """A recipe of how a picture of a sheet was made: body["id"], body["name"]. Its own
+        words and its cards when the picture has them apart, else its whole prompt; its
+        settings and its seed; and how it was finished, when it was."""
+        body = body or {}
+        record = self.library.get(str(body.get("id") or ""))
+        if record is not None and record.get("kind", "draft") != "draft":
+            record = self.library.get(record.get("parent") or "")
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        params = record["params"]
+        own = params.get("own") if isinstance(params.get("own"), dict) else None
+        given = dict(params, width=record["width"], height=record["height"], count=self.settings()["count"])
+        if own is not None:
+            given.update(prompt=own.get("prompt"), negative=own.get("negative"))
+        else:
+            given["cards"] = []  # the prompt of the picture has the cards' words in it already
+        recipe = {"kind": recipes.MARK, "name": body.get("name") or "Seed %s" % params.get("seed", ""),
+                  "note": body.get("note"), "request": self._recipe_request(self.clean(given))}
+        final = self.library.final_of(record["id"])
+        if final is not None:
+            recipe["finish"] = self.clean_finish(final["params"].get("finish"))
+        saved = self.recipes.save(recipe)
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def answer_recipe_use(self, body):
+        """A recipe made ready for this host: body["id"]. Answers with the request and the way
+        of finishing for the forms, the axes as they were kept, and in "notes" what of the
+        recipe this host does not have and what was done about it. Nothing is changed or made."""
+        recipe = self.recipes.get(str((body or {}).get("id") or ""))
+        if recipe is None:
+            return 404, {"error": "There is no such recipe."}
+        notes = []
+        given = dict(recipe["request"])
+        prompt, negative, picks, loose = given.get("prompt", ""), given.get("negative", ""), [], []
+        for card in given.get("cards") or []:
+            mine = self.cards.get(card["source"], card["name"])
+            if mine is not None and (mine["prompt"], mine["negative"]) == (card["prompt"], card["negative"]):
+                picks.append({"source": card["source"], "name": card["name"]})
+                continue
+            # A card this host does not have, or has with other words: its words go into the
+            # texts, so the prompt is the one the recipe was written for.
+            loose.append(card.get("title") or card["name"])
+            for field in ("prompt", "negative"):
+                piece, current = card[field], (prompt if field == "prompt" else negative)
+                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else \
+                    ", ".join(part for part in (current.strip().strip(",").strip(), piece.strip()) if part)
+                if field == "prompt":
+                    prompt = merged
+                else:
+                    negative = merged
+        if loose:
+            notes.append("Cards that are not in your packs, written into the texts instead: %s." % ", ".join(loose))
+        given.update(prompt=prompt, negative=negative, cards=picks)
+        wanted = given.get("model") or ""
+        short = lambda name: os.path.basename(re.sub(r"\s*\[[0-9a-f]+\]$", "", name).replace("\\", "/"))  # noqa: E731
+        match = next((name for name in self.host.models() if name == wanted), None) or \
+            next((name for name in self.host.models() if wanted and short(name) == short(wanted)), None)
+        if wanted and match is None and short(wanted) != short(self.host.model()):
+            notes.append("The checkpoint %s is not here: the one that is loaded is used." % short(wanted))
+        given["model"] = "" if match is None or match == self.host.model() else match
+        request = self.clean(given)
+        for key, label in (("sampler", "sampler"), ("scheduler", "schedule")):
+            if given.get(key) and request[key] != given[key]:
+                notes.append("The %s %s is not here: %s is used." % (label, given[key], request[key] or "the host's own"))
+        finish = None
+        if "finish" in recipe:
+            finish = self.clean_finish(recipe["finish"])
+            if recipe["finish"].get("upscaler") and finish["upscaler"] != recipe["finish"]["upscaler"]:
+                notes.append("The upscaler %s is not here: %s is used." % (recipe["finish"]["upscaler"], finish["upscaler"] or "none"))
+        return 200, {"recipe": recipe, "request": request, "finish": finish, "axes": recipe.get("axes"), "notes": notes}
+
+    def answer_recipe_import(self, data):
+        """Take a recipe file in: the bytes of the file."""
+        if not data or len(data) > recipes.MAX_FILE:
+            return 400, {"error": "That file is not a recipe." if not data else "That file is too large for a recipe."}
+        try:
+            given = json.loads(data.decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError):
+            return 400, {"error": "That file is not a recipe."}
+        saved = self.recipes.save(given) if isinstance(given, dict) else None
+        if saved is None:
+            return 400, {"error": "That file is not a recipe."}
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def answer_recipe_rename(self, body):
+        body = body or {}
+        recipe = self.recipes.get(str(body.get("id") or ""))
+        if recipe is None:
+            return 404, {"error": "There is no such recipe."}
+        for key in ("name", "note"):
+            if isinstance(body.get(key), str):
+                recipe[key] = body[key]
+        self.recipes.save(recipe, recipe["id"])
+        return 200, {"recipes": self.recipes.list()}
+
+    def answer_recipe_delete(self, body):
+        if not self.recipes.delete(str((body or {}).get("id") or "")):
+            return 404, {"error": "There is no such recipe."}
+        return 200, {"recipes": self.recipes.list()}
+
+    def recipe_file(self, recipe_id):
+        # type: (str) -> Optional[Tuple[str, bytes]]
+        """(file name, bytes) of a recipe to hand out, or None."""
+        recipe = self.recipes.get(recipe_id)
+        if recipe is None:
+            return None
+        recipe.pop("id", None)
+        return recipes.file_name(recipe), json.dumps(recipe, ensure_ascii=False, indent=2).encode("utf-8")
+
+    def answer_stats(self, _body=None):
+        """What is picked and what never is: see recipes.statistics()."""
+        return 200, recipes.statistics(self.library.records(), self.cards.get)
 
     def answer_cards(self, _body=None):
         """The packs of cards with their categories."""
@@ -469,7 +611,7 @@ def ui_html(base=None):
 def register(app, host):
     """Add the routes to the FastAPI app of an A1111-family host. Returns the Works."""
     from fastapi import Request
-    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
     from starlette.concurrency import run_in_threadpool
 
     works = Works(host)
@@ -529,8 +671,33 @@ def register(app, host):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote),
-                           ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix)):
+                           ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
+                           ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
+                           ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
+                           ("/recipes/delete", works.answer_recipe_delete)):
         add_post(path, function)
+
+    @app.get(PREFIX + "/recipes")
+    async def recipe_list():
+        return reply(await run_in_threadpool(works.answer_recipes))
+
+    @app.get(PREFIX + "/stats")
+    async def stats():
+        return reply(await run_in_threadpool(works.answer_stats))
+
+    @app.post(PREFIX + "/recipes/import")
+    async def recipe_import(request: Request):
+        data = await request.body()
+        return reply(await run_in_threadpool(works.answer_recipe_import, data))
+
+    @app.get(PREFIX + "/recipes/{recipe_id}/file")
+    async def recipe_file(recipe_id: str):
+        found = await run_in_threadpool(works.recipe_file, recipe_id)
+        if found is None:
+            return reply((404, {"error": "There is no such recipe."}))
+        # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
+        return Response(found[1], media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="%s"' % found[0], "Cache-Control": "no-store"})
 
     @app.post(PREFIX + "/import")
     async def take_in(request: Request, name: str = ""):

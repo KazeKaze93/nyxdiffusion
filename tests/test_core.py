@@ -3,6 +3,7 @@
     python -m unittest discover tests
 """
 import io
+import json
 import os
 import shutil
 import sys
@@ -745,3 +746,121 @@ class AxesTest(Temp):
         pictures = works.answer_library()[1]["sheets"][0]["pictures"]
         self.assertEqual([p["params"]["sampler"] for p in pictures], ["Euler", "Euler a"])
         self.assertEqual(pictures[0]["params"]["matrix"]["ys"], [])
+
+
+class RecipesTest(Temp):
+    packs = CardsTest.packs
+    sheet = SecondStepTest.sheet
+    PICKS = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"}]
+
+    def saved(self, works, **more):
+        request = {"prompt": "1girl", "negative": "text", "cards": self.PICKS, "steps": 30, "cfg": 6.5, "sampler": "Euler",
+                   "model": "fake-b", "width": 640, "height": 832, "count": 4}
+        body = dict({"name": "  Park in a coat ", "note": "for autumn", "request": request,
+                     "finish": {"scale": 2, "denoise": 0.3, "upscaler": "Nearest"}}, **more)
+        status, answer = works.answer_recipe_save(body)
+        self.assertEqual(status, 200)
+        return answer["recipe"]
+
+    def test_a_recipe_holds_the_way_and_gives_it_back(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        recipe = self.saved(works, axes={"x": {"kind": "cfg", "values": "3\n7"}, "y": {"kind": "none", "values": ""}})
+        self.assertEqual((recipe["name"], recipe["note"]), ("Park in a coat", "for autumn"))
+        # The cards are in it whole, so it does not need the packs.
+        self.assertEqual(recipe["request"]["cards"][0]["prompt"], "park, trees, blue sky")
+        self.assertEqual([entry["id"] for entry in works.answer_recipes()[1]["recipes"]], [recipe["id"]])
+        status, use = works.answer_recipe_use({"id": recipe["id"]})
+        request = use["request"]
+        self.assertEqual((status, use["notes"]), (200, []))
+        self.assertEqual((request["prompt"], request["cards"], request["steps"], request["cfg"], request["sampler"], request["model"]),
+                         ("1girl", self.PICKS, 30, 6.5, "Euler", "fake-b"))
+        self.assertEqual(use["finish"], {"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest"})
+        self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
+        # Using a recipe makes nothing and remembers nothing.
+        self.assertEqual(works.answer_library()[1]["sheets"], [])
+        self.assertEqual(works.settings()["prompt"], "")
+
+    def test_a_recipe_works_where_its_packs_and_names_are_not(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        name, data = works.recipe_file(self.saved(works)["id"])
+        self.assertEqual(name, "Park-in-a-coat.nyxx.json")
+        given = json.loads(data.decode("utf-8"))
+        self.assertNotIn("id", given)
+        given["request"].update(model="elsewhere.safetensors [abc123]", sampler="DPM none")
+        given["finish"]["upscaler"] = "R-ESRGAN 4x+"
+        given["request"]["cards"][1]["prompt"] = "green coat"  # the same name, other words
+        # Another install: one pack with a card of the same name and other content, none of the rest.
+        other = os.path.join(self.folder, "other")
+        os.makedirs(os.path.join(other, "styles"))
+        with io.open(os.path.join(other, "styles", "one.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write("name,prompt,negative_prompt\nSCENE_Park,\"park, trees, blue sky\",\"indoors\"\nCLOTHES_Coat,red coat,\n")
+        there = Works(FakeHost(), other, os.path.join(other, "styles"))
+        status, answer = there.answer_recipe_import(json.dumps(given).encode("utf-8"))
+        self.assertEqual(status, 200)
+        use = there.answer_recipe_use({"id": answer["recipe"]["id"]})[1]
+        request = use["request"]
+        # The card that is the same stays a card; the other one is written into the prompt.
+        self.assertEqual(request["cards"], [{"source": "one.csv", "name": "SCENE_Park"}])
+        self.assertEqual((request["prompt"], request["negative"]), ("1girl, green coat", "text, trees"))
+        self.assertEqual((request["model"], request["sampler"], use["finish"]["upscaler"]), ("", "Euler a", "Lanczos"))
+        self.assertEqual(len(use["notes"]), 4)
+        self.assertIn("Coat", use["notes"][0])
+
+    def test_what_is_no_recipe_is_refused(self):
+        works = Works(FakeHost(), self.folder)
+        for data in (b"", b"not json", b"[1, 2]", b'{"kind": "something else"}', b"x" * (600 * 1024)):
+            self.assertEqual(works.answer_recipe_import(data)[0], 400)
+        self.assertEqual(works.answer_recipe_use({"id": "../../settings"})[0], 404)
+        self.assertIsNone(works.recipe_file("0" * 32))
+        self.assertEqual(works.answer_recipe_delete({"id": "nope"})[0], 404)
+        # A file with more in it than a recipe has keeps only what a recipe has.
+        status, answer = works.answer_recipe_import(json.dumps({"kind": "nyxxworks-recipe", "name": 5, "run": "rm -rf",
+                                                                "request": {"steps": "many", "cards": "none", "evil": 1}}).encode("utf-8"))
+        self.assertEqual((status, answer["recipe"]["name"]), (200, "Recipe"))
+        self.assertEqual(sorted(answer["recipe"]["request"]), ["cards", "negative", "prompt"])
+        self.assertNotIn("run", answer["recipe"])
+
+    def test_a_recipe_is_renamed_and_deleted(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        recipe = self.saved(works)
+        listed = works.answer_recipe_rename({"id": recipe["id"], "name": "Autumn", "note": ""})[1]["recipes"]
+        self.assertEqual([(entry["id"], entry["name"], entry["note"]) for entry in listed], [(recipe["id"], "Autumn", "")])
+        self.assertEqual(works.answer_recipe_delete({"id": recipe["id"]})[1]["recipes"], [])
+
+    def test_a_recipe_of_a_picture_has_its_words_its_cards_and_its_seed(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        pictures = self.sheet(works, prompt="1girl", cards=self.PICKS, steps=22)
+        works.answer_mark({"id": pictures[1]["id"], "picked": True})
+        works.answer_finish({"ids": [pictures[1]["id"]], "how": {"scale": 2, "denoise": 0.5, "upscaler": "Nearest"}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        recipe = works.answer_recipe_from({"id": pictures[1]["id"]})[1]["recipe"]
+        self.assertEqual((recipe["name"], recipe["request"]["prompt"], recipe["request"]["seed"], recipe["request"]["steps"]),
+                         ("Seed 41", "1girl", 41, 22))
+        self.assertEqual([card["name"] for card in recipe["request"]["cards"]], ["SCENE_Park", "CLOTHES_Coat"])
+        self.assertEqual(recipe["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest"})
+        # A picture that does not have its words apart gives its whole prompt, and no cards twice.
+        works.answer_sheet({"like": {"id": pictures[0]["id"], "strength": 0.3, "count": 1}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        like = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        plain = works.answer_recipe_from({"id": like["id"], "name": "Like"})[1]["recipe"]
+        self.assertEqual((plain["request"]["prompt"], plain["request"]["cards"]), (pictures[0]["params"]["prompt"], []))
+        self.assertNotIn("finish", plain)
+        self.assertEqual(works.answer_recipe_from({"id": "nope"})[0], 404)
+
+    def test_statistics_count_what_was_made_and_what_was_picked(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        first = self.sheet(works, count=3, prompt="1girl", cards=self.PICKS, sampler="Euler")
+        second = self.sheet(works, count=2, prompt="1girl", cards=self.PICKS[:1], sampler="Euler a")
+        works.answer_mark({"id": first[0]["id"], "picked": True})
+        works.answer_mark({"id": second[0]["id"], "picked": True})
+        works.answer_mark({"id": second[1]["id"], "rejected": True})
+        works.answer_finish({"ids": [first[0]["id"]], "how": {}})  # a finished picture is not a second choice
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        stats = works.answer_stats()[1]
+        self.assertEqual((stats["pictures"], stats["picked"], stats["rejected"]), (5, 2, 1))
+        cards = dict((card["name"], (card["title"], card["category"], card["made"], card["picked"], card["rejected"])) for card in stats["cards"])
+        self.assertEqual(cards, {"SCENE_Park": ("Park", "SCENE", 5, 2, 1), "CLOTHES_Coat": ("Coat", "CLOTHES", 3, 1, 0)})
+        self.assertEqual(stats["cards"][0]["name"], "SCENE_Park")  # the most picked first
+        samplers = dict((row["value"], (row["made"], row["picked"])) for row in stats["settings"]["sampler"])
+        self.assertEqual(samplers, {"Euler": (3, 1), "Euler a": (2, 1)})
+        self.assertEqual(stats["settings"]["size"][0]["value"], "256x320")

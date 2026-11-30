@@ -118,6 +118,14 @@ export function Viewer() {
               <Button variant="outline" size="sm" onClick={() => void moreLike(id)}>
                 More like this
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void useStore.getState().recipeFrom(id)}
+                title="Keep how this picture was made as a recipe: its words, cards, settings and seed"
+              >
+                Save as a recipe
+              </Button>
             </>
           )}
           <Button variant="outline" size="sm" onClick={() => view({ ...viewing, beside: viewing.beside === null ? id : null })}>

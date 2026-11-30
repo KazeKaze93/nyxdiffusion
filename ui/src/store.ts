@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Recipe, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -14,7 +14,18 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats'
+  recipes: Recipe[]
+  loadRecipes: () => Promise<void>
+  /** Keep the way of working the page has now as a recipe. */
+  saveRecipe: (name: string, note: string, withAxes: boolean) => Promise<boolean>
+  /** Keep how a picture was made as a recipe. */
+  recipeFrom: (id: string) => Promise<void>
+  /** Fill the forms from a recipe and go to Pick. */
+  useRecipe: (id: string) => Promise<void>
+  renameRecipe: (id: string, name: string, note: string) => Promise<void>
+  deleteRecipe: (id: string) => Promise<void>
+  importRecipe: (file: File) => Promise<void>
   /** The axes of the next sheet of the Compare station. */
   axisX: AxisForm
   axisY: AxisForm
@@ -39,7 +50,7 @@ interface State {
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
-  goTo: (station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare') => void
+  goTo: (station: State['station']) => void
   /** Put a card into the request, or take it out. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
@@ -150,6 +161,81 @@ export const useStore = create<State>((set, get) => {
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
       if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
+    },
+
+    recipes: [],
+
+    loadRecipes: async () => {
+      try {
+        set({ recipes: (await api.recipes()).recipes })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    saveRecipe: async (name, note, withAxes) => {
+      const { request, finish, axisX, axisY } = get()
+      if (!request) return false
+      try {
+        const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: withAxes ? { x: axisX, y: axisY } : null })
+        set({ recipes, error: '', notice: `Saved the recipe “${recipe.name}”.` })
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    },
+
+    recipeFrom: async (id) => {
+      try {
+        const { recipe, recipes } = await api.recipeFrom(id)
+        set({ recipes, viewing: null, station: 'recipes', error: '', notice: `Saved how that picture was made as the recipe “${recipe.name}”.` })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    useRecipe: async (id) => {
+      try {
+        const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
+        const now = get()
+        set({
+          request,
+          finish: finish ?? now.finish,
+          axisX: axes?.x ?? now.axisX,
+          axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
+          station: 'pick',
+          error: '',
+          notice: [`The forms are filled from the recipe “${recipe.name}”. Nothing is made until you ask.`, ...notes].join(' '),
+        })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    renameRecipe: async (id, name, note) => {
+      try {
+        set({ recipes: (await api.renameRecipe(id, name, note)).recipes })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    deleteRecipe: async (id) => {
+      try {
+        set({ recipes: (await api.deleteRecipe(id)).recipes, error: '', notice: '' })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    importRecipe: async (file) => {
+      try {
+        const { recipe, recipes } = await api.importRecipe(file)
+        set({ recipes, station: 'recipes', error: '', notice: `Took in the recipe “${recipe.name}”.` })
+      } catch (error) {
+        fail(error)
+      }
     },
 
     axisX: { kind: 'text', values: '' },

@@ -120,6 +120,7 @@ def cells(request, x, y, card_of, compose):
                 for key in ("cfg", "steps", "sampler"):
                     if key in value:
                         cell[key] = value[key]
+            cell["own"] = {"prompt": text, "negative": request["negative"]}  # the words before the cards
             composed = compose(text, request["negative"], picks)
             cell["prompt"], cell["negative"], cell["cards"] = composed["prompt"], composed["negative"], picks
             cell["matrix"] = {"x": column, "y": row, "xname": x["name"], "xs": [value["label"] for value in x["values"]],
