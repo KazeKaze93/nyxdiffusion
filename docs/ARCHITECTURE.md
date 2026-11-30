@@ -74,6 +74,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 | `index.json` | The library: sheets, pictures, marks, the tray |
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |
+| `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family, written by a host of that family from its own lists (`recipes.same_names`). The statistics count such a value under one name on both hosts |
 | `recipes/` | One JSON file for each recipe; `Download` gives it as `.nyxx.json` |
 | `references/` | The reference cards |
 | `letter-settings.json`, `text-settings.json`, `anatomy-settings.json` | The settings of the Letter station, the text tool and the anatomy tool |

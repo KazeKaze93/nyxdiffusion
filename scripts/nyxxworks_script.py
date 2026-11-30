@@ -53,6 +53,17 @@ try:
             except Exception:
                 return []  # an A1111 older than 1.9 has no schedule types
 
+        def names(self):
+            # The host's own lists say what its samplers and schedules are underneath: a
+            # sampler's k-diffusion function, a schedule's short name. ComfyUI calls them by those.
+            try:
+                from modules import sd_samplers_kdiffusion, sd_schedulers
+                from nyxxworks import recipes
+                return recipes.same_names([(entry[0], entry[1]) for entry in sd_samplers_kdiffusion.samplers_k_diffusion],
+                                          [(entry.label, entry.name) for entry in sd_schedulers.schedulers])
+            except Exception:
+                return {}
+
         def models(self):
             # The host lists every model file under its checkpoints folder, also the ones it
             # cannot load: the diffusion models other programs keep there (models loaded in

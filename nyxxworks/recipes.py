@@ -177,8 +177,29 @@ def model_file(name):
     return os.path.basename(re.sub(r"\s*\[[0-9a-f]+\]$", "", str(name)).replace("\\", "/"))
 
 
-def statistics(records, title_of):
-    # type: (List[Dict[str, Any]], Any) -> Dict[str, Any]
+def same_names(samplers, schedulers):
+    # type: (List[Any], List[Any]) -> Dict[str, Dict[str, str]]
+    """Which names ComfyUI has for what a host of the A1111 family calls otherwise, worked out
+    from that host's own lists and from nothing else: {"sampler": {ComfyUI's name: the A1111
+    name}, "scheduler": {...}}.
+
+    samplers: (label, function) of the host's k-diffusion samplers, as its list has them:
+    ("Euler a", "sample_euler_ancestral"). ComfyUI calls a sampler by that function without
+    "sample_". A function that two labels share (they differ by an option, which the name of
+    the function does not tell) is left out: it is not known which of them ComfyUI's is.
+    schedulers: (label, name) of the host's schedules: ("Karras", "karras")."""
+    by_function = {}  # type: Dict[str, List[str]]
+    for pair in samplers:
+        label, function = pair[0], pair[1]
+        if isinstance(label, str) and isinstance(function, str) and function.startswith("sample_"):
+            by_function.setdefault(function[len("sample_"):], []).append(label)
+    return {"sampler": dict((name, labels[0]) for name, labels in by_function.items() if len(labels) == 1 and name != labels[0]),
+            "scheduler": dict((name, label) for label, name in ((pair[0], pair[1]) for pair in schedulers)
+                              if isinstance(label, str) and isinstance(name, str) and name and name != label)}
+
+
+def statistics(records, title_of, names=None):
+    # type: (List[Dict[str, Any]], Any, Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]
     """What was picked and what never is, counted over the pictures of the sheets.
 
     For every card and every value of a setting: how many pictures were made with it, how many
@@ -187,8 +208,10 @@ def statistics(records, title_of):
     name) gives what a card is called and its category, or None for one no pack has now.
 
     A checkpoint is counted by its file (model_file), so the same file is one value whichever
-    host made the picture. Samplers and schedules are counted by the name the picture has:
-    NyxxWorks has no table of which names of the two hosts are the same thing."""
+    host made the picture. names (see same_names) says which names of ComfyUI are a sampler
+    or a schedule the A1111 family calls otherwise; such a value is counted under the A1111
+    name. A name the table does not have is counted as the picture has it."""
+    names = names or {}
     drafts = [record for record in records if record.get("kind", "draft") == "draft"
               and "imported" not in record.get("params", {})]
     cards = {}  # type: Dict[Any, Dict[str, Any]]
@@ -215,6 +238,8 @@ def statistics(records, title_of):
             if value not in (None, ""):
                 if key == "model":
                     value = model_file(value)
+                elif isinstance(value, str):
+                    value = (names.get(key) or {}).get(value, value)
                 count(settings[key], value, {"value": value}, record)
         size = "%sx%s" % (record.get("width"), record.get("height"))
         count(settings["size"], size, {"value": size}, record)

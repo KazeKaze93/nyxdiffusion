@@ -243,6 +243,7 @@ class Works(object):
 
     def answer_options(self):
         host = self.host
+        self.names()  # a host of the A1111 family leaves its name table for the other host
         return 200, {"host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
                      "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
                      "modelDefaults": host.model_defaults(),
@@ -506,9 +507,42 @@ class Works(object):
         recipe.pop("id", None)
         return recipes.file_name(recipe), json.dumps(recipe, ensure_ascii=False, indent=2).encode("utf-8")
 
+    def names(self):
+        # type: () -> Dict[str, Dict[str, str]]
+        """Which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise
+        (recipes.same_names). A host of the A1111 family knows it from its own lists, and it is
+        written into names.json of the data folder each time it differs from what is there.
+        ComfyUI knows nothing of the kind: there the table is read from that file, which is
+        there once a host of the A1111 family has run on the same data folder. With no file,
+        nothing is known to be the same and every name is counted as it is."""
+        path = os.path.join(self.folder, "names.json")
+        kept = {}  # type: Dict[str, Dict[str, str]]
+        try:
+            with io.open(path, encoding="utf-8") as handle:
+                read = json.load(handle)
+            if isinstance(read, dict):
+                kept = dict((key, dict((str(name), str(label)) for name, label in read[key].items()))
+                            for key in ("sampler", "scheduler") if isinstance(read.get(key), dict))
+        except (OSError, ValueError):
+            kept = {}
+        try:
+            own = self.host.names()
+        except Exception:
+            own = {}
+        if own and own != kept:
+            try:
+                temp = path + ".tmp"
+                with io.open(temp, "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps(own, ensure_ascii=False, indent=1, sort_keys=True))
+                os.replace(temp, path)
+            except OSError:
+                pass  # the table is still used here; the other host just does not get it
+            return own
+        return own or kept
+
     def answer_stats(self, _body=None):
         """What is picked and what never is: see recipes.statistics()."""
-        return 200, recipes.statistics(self.library.records(), self.cards.get)
+        return 200, recipes.statistics(self.library.records(), self.cards.get, self.names())
 
     def answer_cards(self, _body=None):
         """The packs of cards with their categories."""

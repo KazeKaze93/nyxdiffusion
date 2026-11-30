@@ -1370,9 +1370,41 @@ class ComfyPartsTest(Temp):
         counted = recipes.statistics(records, lambda source, name: None)["settings"]
         self.assertEqual([(row["value"], row["made"], row["picked"]) for row in counted["model"]],
                          [("nyx.safetensors", 3, 1), ("other.safetensors", 1, 0)])
-        # The names of samplers are counted as the pictures have them: there is no table of
-        # which names of the two hosts are one sampler.
+        # With no table of names, a sampler is counted as the picture has it.
         self.assertEqual(sorted((row["value"], row["made"]) for row in counted["sampler"]), [("Euler a", 3), ("euler_ancestral", 1)])
+
+    def test_names_of_the_two_hosts_are_one_value_by_the_a1111_hosts_own_lists(self):
+        from nyxxworks import recipes
+
+        names = recipes.same_names(
+            [("Euler a", "sample_euler_ancestral"), ("Euler", "sample_euler"), ("DPM++ 2M SDE", "sample_dpmpp_2m_sde"),
+             ("DPM++ 2M SDE Heun", "sample_dpmpp_2m_sde"), ("Restart", object()), ("euler_cfg_pp", "sample_euler_cfg_pp")],
+            [("Automatic", "automatic"), ("Karras", "karras"), ("SGM Uniform", "sgm_uniform")])
+        # A function two labels share is left out; so is what is not a k-diffusion function,
+        # and a name that is the same on both hosts needs no entry.
+        self.assertEqual(names["sampler"], {"euler_ancestral": "Euler a", "euler": "Euler"})
+        self.assertEqual(names["scheduler"], {"automatic": "Automatic", "karras": "Karras", "sgm_uniform": "SGM Uniform"})
+
+        def made(sampler, scheduler, picked=False):
+            return {"kind": "draft", "picked": picked, "rejected": False, "width": 8, "height": 8,
+                    "params": {"sampler": sampler, "scheduler": scheduler}}
+
+        records = [made("Euler a", "Karras", picked=True), made("euler_ancestral", "karras"), made("dpmpp_2m_sde", "beta"),
+                   made("res_multistep", "simple")]
+        counted = recipes.statistics(records, lambda source, name: None, names)["settings"]
+        self.assertEqual([(row["value"], row["made"], row["picked"]) for row in counted["sampler"]],
+                         [("Euler a", 2, 1), ("dpmpp_2m_sde", 1, 0), ("res_multistep", 1, 0)])
+        self.assertEqual([(row["value"], row["made"]) for row in counted["scheduler"]], [("Karras", 2), ("beta", 1), ("simple", 1)])
+
+    def test_the_name_table_of_one_host_is_kept_for_the_other(self):
+        class Named(FakeHost):
+            def names(self):
+                return {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}}
+
+        self.assertEqual(Works(FakeHost(), self.folder).names(), {})  # nobody has said anything yet
+        self.assertEqual(Works(Named(), self.folder).names()["sampler"], {"euler_ancestral": "Euler a"})
+        # A host that knows nothing of the kind reads what the other one left.
+        self.assertEqual(Works(FakeHost(), self.folder).names(), {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}})
 
     def test_a_model_loaded_in_parts_is_told_by_the_header_of_its_file(self):
         import json

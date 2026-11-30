@@ -61,6 +61,12 @@ class Host(object):
         calls its samplers by other names says here which of them to begin with."""
         return {}
 
+    def names(self):
+        # type: () -> Dict[str, Dict[str, str]]
+        """For a host of the A1111 family: which names ComfyUI has for its samplers and its
+        schedules, from the host's own lists (recipes.same_names). Empty on any other host."""
+        return {}
+
     def style_files(self):
         # type: () -> List[str]
         """The styles CSV files the host knows of: packs of cards, beside those in NyxxWorks'
