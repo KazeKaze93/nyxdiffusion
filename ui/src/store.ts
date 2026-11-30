@@ -181,8 +181,15 @@ export const useStore = create<State>((set, get) => {
 
     loadReferences: async () => {
       try {
-        const { cards, ways } = await api.references()
+        // What can be followed depends on the model the pictures will be made with.
+        const { cards, ways } = await api.references(get().request?.model ?? '')
         set({ refCards: cards, refWays: ways })
+        // A reference that this model cannot follow in the way it was put in goes out of the request.
+        const request = get().request
+        const kinds = ways.map((way) => way.kind)
+        if (request?.refs?.some((ref) => !kinds.includes(ref.kind))) {
+          set({ request: { ...request, refs: request.refs.filter((ref) => kinds.includes(ref.kind)) } })
+        }
       } catch (error) {
         fail(error)
       }
@@ -367,7 +374,10 @@ export const useStore = create<State>((set, get) => {
 
     setRequest: (changes) => {
       const request = get().request
-      if (request) set({ request: { ...request, ...changes } })
+      if (!request) return
+      set({ request: { ...request, ...changes } })
+      // Another model may follow other kinds of references.
+      if ('model' in changes && changes.model !== request.model) void get().loadReferences()
     },
 
     setFinish: (changes) => {

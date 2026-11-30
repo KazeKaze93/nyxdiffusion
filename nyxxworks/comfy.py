@@ -25,6 +25,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .host import Host
+from .shared import tensors_of
 
 STOPPED = "ComfyUI was told to stop while the pass was running."
 # What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
@@ -34,18 +35,35 @@ UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/linea
 POSE_NODE = "DWPreprocessor"
 POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt"}
 # The models ComfyUI loads in parts that NyxxWorks knows how to put together, by family.
-#   key        a tensor name only a diffusion model of this family has; it is how the file is
-#              told, from its header alone (ComfyUI's own model detection looks for the same)
-#   encoder, vae   a part of the name of the text encoder and of the VAE file to load beside it
+#   tell       how a file of the family is told from its header alone: tensors it must have,
+#              each as (end of the name, None) or (end of the name, (which side, how long)).
+#              ComfyUI's own model detection looks at the same tensors.
+#   encoder, vae   parts of the name of the text encoder and of the VAE file to load beside
+#              it, the likeliest first; a word of three letters or fewer is the whole name
 #   clip_type  what ComfyUI's CLIPLoader is told for that encoder
 #   defaults   the values of a request such a model is made for, in place of those of SDXL
-# The numbers of Anima are those of ComfyUI's own workflow for it.
+#   named      values that differ for the files with a word in their name (a distilled model,
+#              a base one): the two cannot be told apart by what is in the file
+#   sigmas     a schedule of the family's own in place of the request's scheduler (_sample)
+# All the numbers are those of ComfyUI's own workflows for these models.
 FAMILIES = {
-    "anima": {"key": "llm_adapter.blocks.0.cross_attn.q_proj.weight", "encoder": "qwen_3_06b", "clip_type": "stable_diffusion",
-              "vae": "qwen_image_vae",
+    "anima": {"tell": [("llm_adapter.blocks.0.cross_attn.q_proj.weight", None)],
+              "encoder": ("qwen_3_06b",), "clip_type": "stable_diffusion", "vae": ("qwen_image_vae",),
               "defaults": {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+    # Z-Image is a Lumina 2 model 3840 wide; Lumina Image 2.0 itself (2304) has another text encoder.
+    "zimage": {"tell": [("cap_embedder.1.weight", (0, 3840)), ("noise_refiner.0.attention.k_norm.weight", None)],
+               "encoder": ("qwen_3_4b",), "clip_type": "lumina2", "vae": ("ae", "flux_vae", "flux-vae"),
+               "defaults": {"steps": 25, "cfg": 4.0, "sampler": "res_multistep", "scheduler": "simple", "width": 1024, "height": 1024},
+               "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # FLUX.2 klein 4B: a FLUX.2 model that reads the Qwen3 4B encoder (3 layers of 2560). The
+    # 9B one and FLUX.2 dev read other encoders and are not put together here.
+    "flux2klein": {"tell": [("double_stream_modulation_img.lin.weight", None), ("txt_in.weight", (1, 7680))],
+                   "encoder": ("qwen_3_4b",), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
+                   "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+                   "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2"},
 }  # type: Dict[str, Dict[str, Any]]
-_told = {}  # type: Dict[Tuple[str, float, int], Optional[str]]  # the family of a file, by (path, changed, size)
+# What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
+ANIMA_CONTROL = ("lllite", "any")
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 NODE = "NyxxWorksRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
@@ -79,25 +97,65 @@ def family_of(path):
     cannot put together. Only the header of a .safetensors file is read: its list of tensor
     names, a few hundred kilobytes at the start of a file of gigabytes."""
     try:
-        stat = os.stat(path)
-    except OSError:
+        return told_by(tensors_of(path))
+    except AttributeError:  # a header that is not what a header should be
         return None
-    known = (path, stat.st_mtime, stat.st_size)
-    if known not in _told:
-        family = None
-        if path.lower().endswith((".safetensors", ".sft")):
-            try:
-                with open(path, "rb") as handle:
-                    length = int.from_bytes(handle.read(8), "little")
-                    names = json.loads(handle.read(length).decode("utf-8")).keys() if 0 < length < 200 * 1024 * 1024 else []
-                for name, parts in FAMILIES.items():
-                    if any(tensor.endswith(parts["key"]) for tensor in names):
-                        family = name
-                        break
-            except (OSError, ValueError, UnicodeDecodeError):
-                family = None
-        _told[known] = family
-    return _told[known]
+
+
+def told_by(tensors):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """The family whose tensors a header has, all of them and of the sizes asked for. `tensors`
+    is the header of a .safetensors file: {name: {"shape": [...], ...}}."""
+    def has(end, side):
+        for name, about in tensors.items():
+            if name.endswith(end) and isinstance(about, dict):
+                shape = about.get("shape") or []
+                if side is None or (len(shape) > side[0] and shape[side[0]] == side[1]):
+                    return True
+        return False
+
+    for name, parts in FAMILIES.items():
+        if all(has(end, side) for end, side in parts["tell"]):
+            return name
+    return None
+
+
+def made_for(name, family):
+    # type: (str, str) -> Dict[str, Any]
+    """The values of a request a model of a family is made for, with what its name says of it."""
+    values = dict(FAMILIES[family]["defaults"])
+    for word, other in FAMILIES[family].get("named", []):
+        if word in os.path.basename(name).lower():
+            values.update(other)
+    return values
+
+
+def part_named(files, words):
+    # type: (List[str], Tuple[str, ...]) -> Optional[str]
+    """The file to load beside a model: the first whose name has one of the words, the words
+    tried in their order. A word of three letters or fewer has to be the whole name."""
+    ordered = sorted(files, key=str.lower)
+    for word in words:
+        for file in ordered:
+            stem = os.path.splitext(os.path.basename(file.replace("\\", "/")))[0].lower()
+            if stem == word or (len(word) > 3 and word in stem):
+                return file
+    return None
+
+
+def seen_clearly(frames, points=6, sure=0.3):
+    # type: (Any, int, float) -> bool
+    """Is there a figure in what a pose estimator found? `frames` is what the DWPose node
+    gives beside its picture: [{"people": [{"pose_keypoints_2d": [x, y, how sure, ...]}]}].
+    A figure counts when enough of the points of its body are sure enough: with the whole
+    picture taken for the figure, a picture of no one still gives a person, with points the
+    estimator does not believe in."""
+    for frame in frames or []:
+        for person in (frame.get("people") if isinstance(frame, dict) else None) or []:
+            body = person.get("pose_keypoints_2d") or []
+            if sum(1 for value in body[2::3] if isinstance(value, (int, float)) and value > sure) >= points:
+                return True
+    return False
 
 
 def lora_name(file_name):
@@ -181,6 +239,7 @@ class ComfyHost(Host):
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
+        self._patch = None          # type: Any  # (name, control patch) of the one used last
         self._part = 0.0            # how far the picture being made has got
         self._lock = threading.Lock()
 
@@ -222,7 +281,7 @@ class ComfyHost(Host):
         return self._in_parts().get(name) if isinstance(name, str) else None
 
     def model_defaults(self):
-        return dict((name, dict(FAMILIES[family]["defaults"], family=family)) for name, family in self._in_parts().items())
+        return dict((name, dict(made_for(name, family), family=family)) for name, family in self._in_parts().items())
 
     def loras(self):
         return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
@@ -286,13 +345,31 @@ class ComfyHost(Host):
         """The ControlNet file to follow a pose with: the first with "openpose" in its name."""
         return next((name for name in sorted(_files("controlnet"), key=str.lower) if "openpose" in name.lower()), None)
 
-    def references(self):
-        """A pose needs the DWPose node of comfyui_controlnet_aux and a ControlNet for poses.
-        The one in the picture needs nothing: the model reads the reference itself (_like).
-        A style apart from what is in the picture cannot be followed here, so it is not offered."""
+    def _anima_control(self):
+        # type: () -> Optional[str]
+        """The control patch to follow a pose with on an Anima model, or None."""
+        return next((name for name in sorted(_files("model_patches"), key=str.lower)
+                     if all(word in name.lower() for word in ANIMA_CONTROL)), None)
+
+    def references(self, model=None):
+        """What can be followed depends on the model the pictures are made with.
+
+        An SD or SDXL checkpoint: a pose needs the DWPose node of comfyui_controlnet_aux and a
+        ControlNet for poses; the one in the picture needs nothing, the model reads the
+        reference itself (_like). A style apart from what is in the picture cannot be followed
+        here, so it is not offered.
+        An Anima model: a pose, by the outlines of the picture with Anima's own control patch
+        (_posed_anima). Nothing else.
+        Any other model loaded in parts: nothing."""
         mappings = _node_mappings()
         if mappings is None:
             return []  # outside ComfyUI
+        family = self.family(model if model else self.model())
+        if family == "anima":
+            patch = self._anima_control()
+            return [{"kind": "pose", "with": "the outlines of the picture, with %s" % patch}] if patch else []
+        if family:
+            return []
         ways = []
         pose = self._pose_model()
         if POSE_NODE in mappings and pose is not None:
@@ -445,10 +522,10 @@ class ComfyHost(Host):
         family's words; without one of them the model cannot be used, and that is said."""
         import nodes
 
-        def beside(kind, word, what):
-            found = next((file for file in sorted(_files(kind), key=str.lower) if word in file.lower()), None)
+        def beside(kind, words, what):
+            found = part_named(_files(kind), words)
             if found is None:
-                raise RuntimeError("The model %s needs %s with %s in its name, in ComfyUI's %s folder." % (name, what, word, kind))
+                raise RuntimeError("The model %s needs %s named %s, in ComfyUI's %s folder." % (name, what, " or ".join(words), kind))
             return found
 
         encoder = beside("text_encoders", parts["encoder"], "a text encoder")
@@ -506,7 +583,12 @@ class ComfyHost(Host):
 
         import torch
 
-        latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        # An empty latent is made as SD has it (4 channels, an eighth of the picture); ComfyUI
+        # turns it into what the model has, as it does for its own empty-latent nodes.
+        try:
+            latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"], 8)
+        except TypeError:  # an older ComfyUI, with no size to tell
+            latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
         # The picture is the last of the batch; reference pictures, when there are any, stand
         # before it (_like). Its noise is the noise of its seed alone, with or without them.
         own = latent_image[-1:]
@@ -523,9 +605,25 @@ class ComfyHost(Host):
             shown(step, x0, x, total_steps)
 
         self._part = 0.0
+        quiet = not comfy.utils.PROGRESS_BAR_ENABLED
+        family = self.family(self._checkpoint)
+        if family and FAMILIES[family].get("sigmas") == "flux2":
+            # FLUX.2 has a schedule of its own, set by the size of the picture: what the
+            # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
+            import comfy.samplers
+            from comfy_extras.nodes_flux import Flux2Scheduler
+
+            ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
+            made = Flux2Scheduler.execute(max(1, int(request["steps"])), latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
+            sigmas = getattr(made, "result", made)[0]
+            if steps < len(sigmas) - 1:
+                sigmas = sigmas[-(steps + 1):]
+            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
+                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed))
         return comfy.sample.sample(model, noise, steps, float(request["cfg"]), request["sampler"], request["scheduler"],
                                    positive, negative, latent_image, denoise=float(denoise), noise_mask=latent.get("noise_mask"),
-                                   callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=int(seed))
+                                   callback=callback, disable_pbar=quiet, seed=int(seed))
 
     @staticmethod
     def _picture(vae, samples):
@@ -669,6 +767,23 @@ class ComfyHost(Host):
         fitted = ImageOps.fit(image.convert("RGB"), (int(width), int(height)), Image.LANCZOS)
         return torch.from_numpy(np.asarray(fitted).astype(np.float32) / 255.0)[None]
 
+    def _skeleton(self, node, reference, width, height):
+        """The skeleton of the figure in a reference picture, as a picture, read by the DWPose
+        node. Its own finder of people was taught on photographs and can miss a drawn figure
+        that is plain to see; then the whole picture is taken for the figure, which is what a
+        pose reference is. A picture meant to follow a pose must not pass for one that did:
+        with nobody found the skeleton is a black picture, so that is an error."""
+        pixels = self._fitted(reference["image"], width, height)
+        for finder in (POSE_FILES["bbox_detector"], "None"):
+            made = node().estimate_pose(pixels, detect_hand="enable", detect_body="enable", detect_face="enable",
+                                        resolution=max(64, min(int(width), int(height)) // 64 * 64),
+                                        bbox_detector=finder, pose_estimator=POSE_FILES["pose_estimator"])
+            skeleton, found = made["result"][:2] if isinstance(made, dict) else made[:2]
+            if seen_clearly(found):
+                return skeleton
+        raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
+                           "Use a picture where the figure is large and whole, or take the pose reference out.")
+
     def _posed(self, positive, negative, vae, reference, width, height):
         """The conditioning made to follow the pose of a reference picture: its skeleton, read
         by the DWPose node, handed to a ControlNet for poses."""
@@ -679,17 +794,36 @@ class ComfyHost(Host):
         if node is None or name is None:
             raise RuntimeError("ComfyUI can follow no pose any more: it needs the DWPose node of comfyui_controlnet_aux "
                                "and a ControlNet model with openpose in its name.")
-        made = node().estimate_pose(self._fitted(reference["image"], width, height), detect_hand="enable",
-                                    detect_body="enable", detect_face="enable",
-                                    resolution=max(64, min(int(width), int(height)) // 64 * 64), **POSE_FILES)
-        skeleton, found = made["result"][:2] if isinstance(made, dict) else made[:2]
-        # A picture meant to follow a pose must not pass for one that did: with nobody found
-        # the skeleton is a black picture, and the pass would follow nothing.
-        if not any(frame.get("people") for frame in found or [] if isinstance(frame, dict)):
-            raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
-                               "Use a picture where the figure is large and whole, or take the pose reference out.")
+        skeleton = self._skeleton(node, reference, width, height)
         return nodes.ControlNetApplyAdvanced().apply_controlnet(
             positive, negative, self._control(name, "skeleton"), skeleton, float(reference["weight"]), 0.0, 1.0, vae=vae)[:2]
+
+    def _posed_anima(self, model, reference, width, height):
+        """An Anima model made to follow the figure of a reference picture: the edges of the
+        picture, handed to Anima's control patch. What ComfyUI's own workflow for that patch
+        does (its Canny node at 0.17 and 0.45).
+
+        Not a skeleton: the patch was taught on outlines, and given the sticks of a skeleton it
+        draws the sticks. So with an Anima model a pose comes over with the outline of the
+        whole figure, its hair and clothes too; a lower weight leaves the model more room.
+        Tried on anima-base-v1.0, where it holds the figure; on a model made from Anima by
+        further training it did next to nothing."""
+        import cv2
+        import numpy as np
+        import torch
+        from comfy_extras.nodes_model_patch import AnimaLLLiteApply, ModelPatchLoader
+
+        name = self._anima_control()
+        if name is None:
+            raise RuntimeError("An Anima model can follow no pose any more: it needs Anima's control patch "
+                               "(anima-lllite-any...) in ComfyUI's model_patches folder.")
+        picture = (self._fitted(reference["image"], width, height)[0].numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        edges = cv2.Canny(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), 43, 115)
+        guide = torch.from_numpy(np.stack([edges] * 3, axis=-1).astype(np.float32) / 255.0)[None]
+        if self._patch is None or self._patch[0] != name:
+            self._patch = None
+            self._patch = (name, ModelPatchLoader().load_model_patch(name)[0])
+        return AnimaLLLiteApply().apply_patch(model, self._patch[1], guide, float(reference["weight"]), 0.0, 1.0)[0]
 
     def _like(self, model, vae, looks, latent, width, height):
         """(model, latent) made to follow the ones in the reference pictures `looks`.
@@ -740,12 +874,12 @@ class ComfyHost(Host):
 
     def generate(self, request, count, on_image, stopped):
         references = request.get("_references") or []
-        unknown = [one["kind"] for one in references if one["kind"] not in ("pose", "character")]
-        if unknown:
-            raise RuntimeError("ComfyUI cannot follow a reference for its %s: take it out of the request." % unknown[0])
-        if references and self.family(self._checkpoint_for(request.get("model"))):
-            raise RuntimeError("Reference pictures are followed with SD and SDXL checkpoints only: take them out of the request, "
-                               "or pick a checkpoint.")
+        name = self._checkpoint_for(request.get("model")) if references else ""
+        family = self.family(name) if references else None
+        can = [way["kind"] for way in self.references(name)] if references else []
+        cannot = [one["kind"] for one in references if one["kind"] not in can]
+        if cannot:
+            raise RuntimeError("With the model %s a reference cannot be followed for its %s: take it out of the request." % (name, cannot[0]))
         variation = request.get("variation")
         for index in range(count):
             if stopped():
@@ -763,7 +897,9 @@ class ComfyHost(Host):
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
-                    if one["kind"] == "pose":
+                    if one["kind"] == "pose" and family == "anima":
+                        model = self._posed_anima(model, one, width, height)
+                    elif one["kind"] == "pose":
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
                 looks = [one for one in references if one["kind"] == "character"]
                 if looks:

@@ -8,6 +8,7 @@ A Guard is used as `with guard:` around every reading and every change of such a
 lets one thread of one program in at a time, and before that it has the index read again when
 the file has changed since this program last read or wrote it.
 """
+import json
 import os
 import threading
 import time
@@ -78,3 +79,43 @@ class Guard(object):
     def saved(self):
         """The index was just written by this program: what is in memory is what is on disk."""
         self._stamp = self._now()
+
+
+# ---------------------------------------------------------------- model files
+
+_headers = {}  # type: Dict[Any, Dict[str, Any]]  # the header of a file, by (path, changed, size)
+
+
+def tensors_of(path):
+    # type: (str) -> Dict[str, Any]
+    """What a .safetensors file says it holds, {tensor name: {"shape": [...], ...}}, read from
+    its header alone: a few hundred kilobytes at the start of a file of gigabytes. Empty for
+    a file of another kind, a broken one, or one that is not there."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return {}
+    known = (path, stat.st_mtime, stat.st_size)
+    if known not in _headers:
+        found = {}
+        if path.lower().endswith((".safetensors", ".sft")):
+            try:
+                with open(path, "rb") as handle:
+                    length = int.from_bytes(handle.read(8), "little")
+                    read = json.loads(handle.read(length).decode("utf-8")) if 0 < length < 200 * 1024 * 1024 else {}
+                found = read if isinstance(read, dict) else {}
+            except (OSError, ValueError, UnicodeDecodeError):
+                found = {}
+        _headers[known] = found
+    return _headers[known]
+
+
+def is_checkpoint(path):
+    # type: (str) -> bool
+    """Can this file be a checkpoint of the SD family: a model with its text encoder and VAE in
+    one file? A .safetensors file is one when it has the first layer of an SD UNet. A file
+    whose header cannot be read (a .ckpt) is given the benefit of the doubt."""
+    tensors = tensors_of(path)
+    if not tensors:
+        return not path.lower().endswith((".safetensors", ".sft"))
+    return any(name.endswith("input_blocks.0.0.weight") for name in tensors)

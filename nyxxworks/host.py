@@ -67,11 +67,13 @@ class Host(object):
         own styles folder."""
         return []
 
-    def references(self):
-        # type: () -> List[Dict[str, str]]
+    def references(self, model=None):
+        # type: (Any) -> List[Dict[str, str]]
         """The ways this host can follow a reference picture, as [{"kind", "with"}]: kind is
         "pose", "character" or "style" (references.KINDS), "with" says in a few words what does
-        it here. A kind that is not listed cannot be asked for."""
+        it here. A kind that is not listed cannot be asked for.
+        model: the model the pictures will be made with, where the ways depend on it; None or
+        "" is the loaded one."""
         return []
 
     def generate(self, request, count, on_image, stopped):
@@ -160,7 +162,7 @@ class FakeHost(Host):
     def upscalers(self):
         return ["Lanczos", "Nearest"]
 
-    def references(self):
+    def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
 
     def generate(self, request, count, on_image, stopped):

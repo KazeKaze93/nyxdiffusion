@@ -69,7 +69,7 @@ export const api = {
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   /** The reference cards, and the ways this host can follow one. */
-  references: () => get<{ cards: ReferenceCard[]; ways: RefWay[] }>('/references'),
+  references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
   addReference: (file: Blob, name: string) =>
     fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ card: ReferenceCard; cards: ReferenceCard[] }>(response),

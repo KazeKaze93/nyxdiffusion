@@ -105,7 +105,7 @@ class Works(object):
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
-        request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references()])
+        request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references(request.get("model"))])
         return request
 
     def clean_finish(self, given):
@@ -328,9 +328,11 @@ class Works(object):
 
     # ------------------------------------------------------------ reference cards
 
-    def answer_references(self, _body=None):
-        """The reference cards, and the ways this host can follow one."""
-        return 200, {"cards": self.references.list(), "ways": self.host.references()}
+    def answer_references(self, query=None):
+        """The reference cards, and the ways this host can follow one with the model
+        query["model"] (the loaded one when none is named)."""
+        model = (query or {}).get("model") if isinstance(query, dict) else None
+        return 200, {"cards": self.references.list(), "ways": self.host.references(model if isinstance(model, str) else None)}
 
     def answer_reference_add(self, data, name=""):
         """Keep a picture from outside as a reference card: the bytes of the file."""

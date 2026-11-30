@@ -4,7 +4,7 @@ An interface for image generation built around the path of a picture, not around
 
 For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
-> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima models. Of the reference pictures in ComfyUI: pose and character, with SD and SDXL checkpoints only. Tried with two SDXL checkpoints of the NoobAI line and two Anima models; other kinds of models (Flux, Z-Image and the like) are not seen. The page has no design yet.
+> **Status: in development.** All five stations work on AUTOMATIC1111 / Forge / reForge with SD and SDXL checkpoints, and in ComfyUI with the same checkpoints and with Anima, Z-Image and FLUX.2 klein 4B models. Reference pictures in ComfyUI: pose and character with SD and SDXL checkpoints, pose with Anima. Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The page has no design yet.
 
 ## Requirements
 
@@ -93,13 +93,14 @@ In ComfyUI:
 | Followed for | How | Needs |
 |---|---|---|
 | Pose | The skeleton of the reference, read by the DWPose node, handed to a ControlNet model with `openpose` in its name | The node pack `comfyui_controlnet_aux` and such a model. The node fetches its detector files the first time it is used, if it does not have them |
+| Pose, with an Anima model | The outlines of the reference, handed to Anima's control patch | `anima-lllite-any...` in `model_patches`. See the models in ComfyUI, below |
 | Character | The reference goes through the model beside the picture being made, and the picture may look at it in every self-attention layer: the "reference only" of the A1111 family | Nothing |
 | Style | Not offered: it cannot be told apart from what is in the picture here | |
 
 Things to know, from trying it with an SDXL checkpoint and `OpenPoseXL2`:
 
 - A pose is followed when the words leave room for it. A full-body reference with words that draw a close view from behind lost to the words, also at a weight of 1.6; with `full body` added, the same reference was followed exactly.
-- When no person is found in a pose reference (a small figure, an unusual drawing), the job stops and says so, instead of making a picture that follows nothing.
+- The DWPose node finds the person before it reads the pose, and its finder was taught on photographs: it missed a plainly drawn figure standing whole in the picture. When it finds no one, the whole picture is taken for the figure, and the skeleton is used when enough of the body is read for sure. When that fails too, the job stops and says so, instead of making a picture that follows nothing.
 - The weight of a character reference is the share of the steps it is followed for: 0.5 is the first half, 1 and above all of them. At 0.5 the hair came over paler, the dress still did.
 - Pose and character together work: the pose of one picture, the one in another.
 - A character reference makes a picture take about twice as long, and each further one adds as much.
@@ -181,18 +182,27 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 ## Running it
 
-**AUTOMATIC1111 / Forge / reForge.** Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page. The page is also there when the host runs with `--nowebui`.
+**AUTOMATIC1111 / Forge / reForge.** Only checkpoints are offered there: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out. Put the folder into the host's `extensions/`, restart the host and open `/nyxxworks/ui` on the host's address, or press the `NyxxWorks` button on the host page. The page is also there when the host runs with `--nowebui`.
 
 **ComfyUI.** Put the folder into `custom_nodes/`, restart ComfyUI and open `/nyxxworks/ui` on its address, or run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search). NyxxWorks adds no nodes: it is a page of its own beside the graph.
 
 Models in ComfyUI:
 
 - **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
-- **Models loaded in parts**, of the families NyxxWorks knows how to put together. Now one: **Anima**. Such a model is a file of the `diffusion_models` folders; it is told by the header of the file, not by its name. Beside it NyxxWorks loads the first text encoder with `qwen_3_06b` in its name and the first VAE with `qwen_image_vae` in its name, as ComfyUI's own workflow for Anima does. Without one of them the job says which is missing.
-- When such a model is picked, the form takes the values it is made for (Anima: 30 steps, CFG 4.5, `euler`, `simple`, 1024 by 1024); when a checkpoint is picked after it, the usual ones come back.
-- Tried with `anima-base-v1.0` and a checkpoint made from it: sheets, a LoRA of that family by a `<lora:...>` tag, finishing to 1536 by 1536, the details of a face and hands, repainting a spot. Finishing with details took 26 to 42 seconds there.
-- With an Anima model there are no reference pictures (the job says so), the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
-- Other kinds (Flux, Z-Image and the like) are not listed and cannot be used.
+- **Models loaded in parts**, of the families NyxxWorks knows how to put together. Such a model is a file of the `diffusion_models` folders; its family is told by the header of the file, not by its name. Beside it NyxxWorks loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
+
+  | Family | Text encoder (`text_encoders`) | VAE (`vae`) | The form starts with |
+  |---|---|---|---|
+  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 steps, CFG 4.5, `euler`, `simple` |
+  | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
+  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+
+  All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the scheduler of the form is not used with it.
+- When such a model is picked, the form takes these values; when a checkpoint is picked after it, the usual ones come back.
+- Tried with each family: a sheet, the same seed giving the same picture, finishing to 1536 by 1536, the details of a face and hands, repainting a spot. A sheet picture took about 3 seconds with FLUX.2 klein 4B, 6 with Z-Image Turbo and 12 to 17 with Anima; a LoRA of the Anima family by a `<lora:...>` tag worked.
+- A pose reference with an Anima model follows the outlines of the reference with Anima's control patch (`anima-lllite-any...` in `model_patches`), not a skeleton: given a skeleton, the patch draws the sticks. So the outline of the whole figure comes over, its hair and clothes too; a lower weight leaves the model more room. It held the figure on `anima-base-v1.0` and did next to nothing on a model made from Anima by further training.
+- With Z-Image and FLUX.2 there are no reference pictures; with any of the three the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
+- Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 
 Tried in a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxxWorks and its copies of those tools worked beside the originals.
 

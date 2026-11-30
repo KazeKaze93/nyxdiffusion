@@ -951,7 +951,7 @@ class ReferencesTest(Temp):
 
     def test_a_host_that_cannot_follow_a_kind_is_not_asked_to(self):
         class PoseOnly(FakeHost):
-            def references(self):
+            def references(self, model=None):
                 return [{"kind": "pose", "with": "x"}]
 
         works = Works(PoseOnly(), self.folder)
@@ -1355,6 +1355,14 @@ class ComfyPartsTest(Temp):
         prefixed = model_file("b.safetensors", ["model.diffusion_model.llm_adapter.blocks.0.cross_attn.q_proj.weight"])
         other = model_file("c.safetensors", ["blocks.0.mlp.layer1.weight", "patch_embedding.weight"])
         self.assertEqual((comfy.family_of(anima), comfy.family_of(prefixed), comfy.family_of(other)), ("anima", "anima", None))
+        # What can be a checkpoint of the SD family: a file with the first layer of an SD UNet.
+        from nyxxworks import shared
+
+        whole = model_file("sd.safetensors", ["model.diffusion_model.input_blocks.0.0.weight", "first_stage_model.decoder.conv_in.weight"])
+        old_kind = os.path.join(self.folder, "old.ckpt")
+        with open(old_kind, "wb") as handle:
+            handle.write(b"x")
+        self.assertEqual([shared.is_checkpoint(path) for path in (whole, anima, other, old_kind)], [True, False, False, True])
         # Not such a file, a broken one, one that is not there: no family, and no error.
         broken = os.path.join(self.folder, "d.safetensors")
         with open(broken, "wb") as handle:
@@ -1365,10 +1373,44 @@ class ComfyPartsTest(Temp):
                          [None, None, None])
         # The values such a model is made for are those of ComfyUI's own workflow for it.
         self.assertEqual(comfy.FAMILIES["anima"]["defaults"], {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024})
+        # A family may be told by the size of a tensor too: the same tensors, another model.
+        def header(**shapes):
+            return dict((name.replace("__", "."), {"shape": shape}) for name, shape in shapes.items())
+
+        zimage = {"cap_embedder.1.weight": {"shape": [3840, 2560]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [128]}}
+        lumina = {"cap_embedder.1.weight": {"shape": [2304, 2304]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [96]}}
+        klein4 = {"double_stream_modulation_img.lin.weight": {"shape": [18432, 3072]}, "txt_in.weight": {"shape": [3072, 7680]}}
+        klein9 = {"double_stream_modulation_img.lin.weight": {"shape": [24576, 4096]}, "txt_in.weight": {"shape": [4096, 12288]}}
+        self.assertEqual([comfy.told_by(one) for one in (zimage, lumina, klein4, klein9, {})], ["zimage", None, "flux2klein", None, None])
+        # What a name says of a model: a distilled one and a base one are made for other values.
+        self.assertEqual((comfy.made_for("z_image_turbo_bf16.safetensors", "zimage")["steps"], comfy.made_for("z_image_bf16.safetensors", "zimage")["steps"]), (8, 25))
+        self.assertEqual((comfy.made_for("flux-2-klein-4b.safetensors", "flux2klein")["cfg"], comfy.made_for("sub\flux-2-klein-base-4b.safetensors", "flux2klein")["cfg"]), (1.0, 5.0))
+        # The parts beside a model: a short word is the whole name, a longer one a part of it.
+        vaes = ["qwen_image_vae.safetensors", "sdxl_vae.safetensors", "ae.safetensors", "flux2-vae.safetensors", "wan\video_vae.safetensors"]
+        self.assertEqual([comfy.part_named(vaes, words) for words in (("ae", "flux_vae"), ("flux2-vae",), ("qwen_image_vae",), ("nothing",))],
+                         ["ae.safetensors", "flux2-vae.safetensors", "qwen_image_vae.safetensors", None])
+        self.assertIsNone(comfy.part_named(["sdxl_vae.safetensors"], ("ae",)))   # "ae" is no part of "vae"
+        del header
         # Outside ComfyUI there are no such models, and a host that has none says so to the page.
         host = comfy.ComfyHost()
         self.assertEqual((host.model_defaults(), host.family("a.safetensors"), host.family(None)), ({}, None, None))
         self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["modelDefaults"], {})
+
+    def test_a_figure_counts_when_enough_of_its_body_is_found_for_sure(self):
+        from nyxxworks.comfy import seen_clearly
+
+        def person(*sure):
+            points = []
+            for value in sure:
+                points.extend([10.0, 20.0, value])
+            return {"pose_keypoints_2d": points}
+
+        clear = person(0.9, 0.8, 0.9, 0.7, 0.9, 0.6, 0.2, 0.1)
+        guessed = person(0.9, 0.2, 0.1, 0.05, 0.0, 0.1, 0.2, 0.1)   # the whole picture taken for a figure, with no one in it
+        self.assertTrue(seen_clearly([{"people": [clear]}]))
+        self.assertTrue(seen_clearly([{"people": [guessed, clear]}]))
+        self.assertFalse(seen_clearly([{"people": [guessed]}]))
+        self.assertEqual([seen_clearly(nothing) for nothing in ([], None, [{"people": []}], [{}], ["x"], [{"people": [{}]}])], [False] * 6)
 
     def test_a_pass_over_a_picture_runs_the_share_of_steps_its_strength_is(self):
         from nyxxworks.comfy import steps_for

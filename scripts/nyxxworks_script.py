@@ -26,6 +26,7 @@ try:
     from PIL import Image  # noqa: E402
 
     from nyxxworks import references as references_core  # noqa: E402
+    from nyxxworks import shared as shared_files  # noqa: E402
     from nyxxworks import web  # noqa: E402
     from nyxxworks.host import Host  # noqa: E402
     from nyxxworks.tools.anatomy import passes as anatomy_passes  # noqa: E402
@@ -53,9 +54,13 @@ try:
                 return []  # an A1111 older than 1.9 has no schedule types
 
         def models(self):
+            # The host lists every model file under its checkpoints folder, also the ones it
+            # cannot load: the diffusion models other programs keep there (models loaded in
+            # parts, video models). Only what can be a checkpoint is offered.
             try:
                 from modules import sd_models
-                return sorted((info.title for info in sd_models.checkpoints_list.values()), key=str.lower)
+                return sorted((info.title for info in sd_models.checkpoints_list.values()
+                               if shared_files.is_checkpoint(getattr(info, "filename", "") or "")), key=str.lower)
             except Exception:
                 return []
 
@@ -164,7 +169,7 @@ try:
             found = references_core.style_adapter(models, usable)
             return (references_core.ENCODERS[found["encoder"]][0], found["model"]) if found else None
 
-        def references(self):
+        def references(self, model=None):
             if self._controlnet_script() is None:
                 return []
             ways = []
