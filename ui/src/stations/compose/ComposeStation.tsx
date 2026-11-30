@@ -43,8 +43,11 @@ const usePointed = () =>
     () => pointed,
   )
 
-/** Which packs and categories there are. A pack unfolds into its categories when chosen; a
- * click on the chosen pack folds them or unfolds them again, and changes nothing else. */
+/** Which packs and categories there are. A pack row has two targets, each with one job:
+ * - its chevron folds or unfolds the pack's categories, and changes nothing else;
+ * - its name chooses the pack: a pack not chosen is chosen and unfolded; the chosen pack with
+ *   one of its categories as the filter goes back to the whole pack; the chosen pack with no
+ *   category folds or unfolds. */
 function PackList({
   packs,
   total,
@@ -60,19 +63,23 @@ function PackList({
   category: string
   choose: (source: string, category: string) => void
 }) {
-  const [folded, setFolded] = useState(false)
-  const row = (label: string, count: number, on: boolean, onClick: () => void, inner = false, open?: boolean) => (
+  /** The packs whose categories are shown. */
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES ? [source] : []))
+  const fold = (pack: string, open: boolean) =>
+    setUnfolded((now) => {
+      const next = new Set(now)
+      if (open) next.add(pack)
+      else next.delete(pack)
+      return next
+    })
+  const row = (label: string, count: number, on: boolean, onClick: () => void, inner = false) => (
     <button
       key={`${inner ? 'c' : 'p'}:${label}`}
       type="button"
       aria-pressed={on}
-      aria-expanded={open}
       onClick={onClick}
-      className={cn(ROW, inner && 'pl-5', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      className={cn(ROW, inner && 'pl-8', on ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
     >
-      {open !== undefined && (
-        <ChevronRight aria-hidden className={cn('size-3 shrink-0 self-center text-muted-foreground transition-transform', open && 'rotate-90')} />
-      )}
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
       </span>
@@ -85,26 +92,46 @@ function PackList({
       <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
       {packs.map((pack) => {
+        const name = packName(pack.source)
         const chosen = source === pack.source
-        const open = chosen && !folded
+        const open = unfolded.has(pack.source)
+        // A folded pack with one of its categories as the filter still shows it is on.
+        const on = chosen && (category === '' || !open)
         return (
           <div key={pack.source} className="flex flex-col gap-0.5">
-            {row(
-              packName(pack.source),
-              pack.count,
-              // A folded pack with one of its categories as the filter still shows it is on.
-              chosen && (category === '' || folded),
-              () => {
-                if (chosen) return setFolded(!folded)
-                setFolded(false)
-                choose(pack.source, '')
-              },
-              false,
-              open,
-            )}
+            <div className={cn('flex items-stretch rounded', on ? 'bg-secondary text-foreground' : 'text-muted-foreground')}>
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={`${open ? 'Hide' : 'Show'} the categories of ${name}`}
+                onClick={() => fold(pack.source, !open)}
+                className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
+                <ChevronRight aria-hidden className={cn('size-3 transition-transform', open && 'rotate-90')} />
+              </button>
+              <button
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  if (!chosen) {
+                    choose(pack.source, '')
+                    fold(pack.source, true)
+                  } else if (category !== '') {
+                    choose(pack.source, '')
+                    fold(pack.source, true)
+                  } else fold(pack.source, !open)
+                }}
+                className={cn(ROW, 'min-w-0 flex-1 pl-1', !on && 'hover:bg-accent hover:text-foreground')}
+              >
+                <span className="min-w-0 flex-1 truncate" title={name}>
+                  {name}
+                </span>
+                <span className="shrink-0 tabular-nums opacity-70">{pack.count}</span>
+              </button>
+            </div>
             {open &&
               pack.categories.map((entry) =>
-                row(entry.name, entry.count, category === entry.name, () => choose(pack.source, entry.name), true),
+                row(entry.name, entry.count, chosen && category === entry.name, () => choose(pack.source, entry.name), true),
               )}
           </div>
         )
