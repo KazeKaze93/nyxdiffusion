@@ -216,6 +216,32 @@ class ComfyHost(Host):
         ways.append({"kind": "character", "with": "the model's own attention, no extra model"})
         return ways
 
+    def detectors(self):
+        """The detector files of ComfyUI: where the Impact Pack keeps them (the ultralytics
+        folders, also those an extra_model_paths.yaml names), bbox and segm alike."""
+        try:
+            import folder_paths
+        except Exception:
+            return []
+        found = []
+        for kind in ("ultralytics_bbox", "ultralytics_segm", "ultralytics"):
+            try:
+                found.extend(path for path in (folder_paths.get_full_path(kind, name) for name in folder_paths.get_filename_list(kind)) if path)
+            except Exception:
+                continue  # that kind of folder is not known to this ComfyUI
+        base = os.path.join(getattr(folder_paths, "models_dir", ""), "ultralytics")
+        for part in ("", "bbox", "segm"):
+            folder = os.path.join(base, part)
+            if os.path.isdir(folder):
+                found.extend(os.path.join(folder, name) for name in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, name)))
+        seen, kept = set(), []
+        for path in found:
+            key = os.path.normcase(os.path.abspath(path))
+            if key not in seen:
+                seen.add(key)
+                kept.append(path)
+        return kept
+
     def progress(self):
         return self._part
 

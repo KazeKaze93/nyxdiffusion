@@ -78,6 +78,8 @@ export interface FinishHow {
   scale: number
   denoise: number
   upscaler: string
+  /** After that, go over the faces, the hands and the like, where the host has detectors. */
+  detail: boolean
 }
 
 export interface Options {
@@ -93,6 +95,8 @@ export interface Options {
   /** The request of the last sheet. */
   settings: SheetRequest
   finish: FinishHow
+  /** What is gone over after finishing, in this order, and the detector file of each. Empty: this host has none. */
+  detail: { name: string; model: string }[]
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */

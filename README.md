@@ -8,7 +8,7 @@ For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 
 ## Requirements
 
-`numpy`, `scipy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone. AUTOMATIC1111, Forge and reForge have all of them.
+`numpy`, `scipy`, `opencv-python` and `Pillow` 9.2 or newer; `onnxruntime` for the text tool's detector, which works without it by looks alone; `ultralytics` for going over the details of a finished picture, which is simply not offered without it. AUTOMATIC1111, Forge and reForge have the first four; `ultralytics` comes with ADetailer there and with the Impact Pack in ComfyUI.
 
 ## What works: the Pick station
 
@@ -19,12 +19,29 @@ For AUTOMATIC1111 / Forge / reForge and ComfyUI, from one repository.
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
 | **Looking closely** | `V` or a double click opens a picture large. The wheel zooms, a drag moves. `C` keeps the picture on the left, and the arrows then bring the others beside it: both always show the same spot at the same size. |
 | **Finishing** | The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. |
+| **Details** | After that, with `Details` on, the places a model draws badly from afar are found and gone over large, one by one: see below. |
 | **Taking a picture in** | A PNG dropped on the page joins the library, and the settings it carries fill the form. |
 | **The queue** | One job at a time, with progress and cancel. A cancelled job ends after the picture being made. |
 
 Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them.
 
 Changing the checkpoint changes it for the host too, as picking it on the host page would.
+
+### Details
+
+A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on beside `Finish`, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
+
+| Step | Detector file whose name has | How sure | Places at most | Strength |
+|---|---|---|---|---|
+| parts | `ntd11` | 0.8 | 6 | 0.3 |
+| face | `face` | 0.3 | 6 | 0.3 |
+| hands | `hand` | 0.5 | 2 | 0.4 |
+
+- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on AUTOMATIC1111, Forge and reForge; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
+- A detector file runs code when it is loaded. Put only files you trust into those folders.
+- Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
+- If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
+- Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
 ## What works: the Compose station
 
@@ -147,7 +164,7 @@ Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` com
 
 | Path | What it is |
 |---|---|
-| `nyxxworks/` | The core: the library of pictures on disk, the job queue, the host interface, the routes |
+| `nyxxworks/` | The core: the library of pictures on disk, the job queue, the host interface, the routes, detailing |
 | `nyxxworks/tools/` | Tools copied whole from the author's other repositories and not edited here |
 | `scripts/` | Entry for AUTOMATIC1111 / Forge / reForge: the host adapter |
 | `javascript/` | The button on the host page that opens NyxxWorks |

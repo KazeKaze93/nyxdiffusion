@@ -21,6 +21,7 @@ from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
 from .references import MAX_BYTES as MAX_REFERENCE, References
+from . import detail
 from .library import LETTERED, Library, clean_strokes, read_parameters, stroke_mask
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +42,8 @@ LIMITS = {
     "count": (1, 64),
 }
 # Finishing a picked picture: enlarge it, then go over it with the model.
-FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": ""}
+# "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
+FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
@@ -114,7 +116,17 @@ class Works(object):
         names = self.host.upscalers()
         how["upscaler"] = given["upscaler"] if isinstance(given.get("upscaler"), str) and given["upscaler"] in names \
             else (names[0] if names else "")
+        # Detailing is on unless it was turned off, and off where there is nothing to do it with.
+        how["detail"] = given.get("detail") is not False and bool(self.detail_plan())
         return how
+
+    def detail_plan(self):
+        # type: () -> List[Dict[str, Any]]
+        """The steps of detailing this host can do now: none without detectors or ultralytics."""
+        try:
+            return detail.plan(self.host.detectors()) if detail.available() else []
+        except Exception:
+            return []
 
     def _saved(self):
         try:
@@ -202,8 +214,21 @@ class Works(object):
             out, infotext = self.host.finish(image, record["params"], how)
             if job.stop:
                 return  # given up half-way: not kept
-            final = self.library.add(out, dict(record["params"], finish=how), record["sheet"], infotext,
+            params = dict(record["params"], finish=how)
+            if how.get("detail"):
+                try:
+                    out, params["detailed"] = detail.run(out, record["params"], self.host.repaint, self.detail_plan(),
+                                                         stopped=lambda: job.stop)
+                except Exception as error:
+                    # The finished picture is not lost to a detector that failed: it is kept
+                    # as it is, and the job says what went wrong.
+                    self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
                                      parent=picture_id, kind="final")
+                    self.library.mark(picture_id, {"station": "fix"})
+                    raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
+                if job.stop:
+                    return
+            final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final")
             # A finished picture goes on to the next station.
             self.library.mark(picture_id, {"station": "fix"})
             job.pictures.append(final["id"])
@@ -218,6 +243,7 @@ class Works(object):
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
+                     "detail": [{"name": step["name"], "model": os.path.basename(step["model"])} for step in self.detail_plan()],
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items())),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 

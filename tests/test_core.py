@@ -293,7 +293,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["models"], ["fake-a", "fake-b"])
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
-        self.assertEqual(options["finish"], {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"})
+        self.assertEqual(options["finish"], {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False})
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):
         works = Works(FakeHost(), self.folder)
@@ -328,7 +328,7 @@ class SecondStepTest(Temp):
         imported = works.answer_import(buffer.getvalue(), "x.png")[1]["picture"]
         self.assertEqual(works.answer_sheet({"like": {"id": imported["id"]}})[0], 400)
         out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
-        self.assertEqual(out_of_range, {"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos"})
+        self.assertEqual(out_of_range, {"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False})
 
     def test_finishing_makes_a_final_that_stands_in_the_tray(self):
         works = Works(FakeHost(), self.folder)
@@ -346,7 +346,7 @@ class SecondStepTest(Temp):
         self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
         final = works.library.get(tray[0]["final"])
         self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
-        self.assertEqual(final["params"]["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest"})
+        self.assertEqual(final["params"]["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False})
         self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
         self.assertEqual(works.settings()["prompt"], "a cat")            # remembering one keeps the other
         # A final is not finished again, and nothing picked is an error.
@@ -801,7 +801,7 @@ class RecipesTest(Temp):
         self.assertEqual((status, use["notes"]), (200, []))
         self.assertEqual((request["prompt"], request["cards"], request["steps"], request["cfg"], request["sampler"], request["model"]),
                          ("1girl", self.PICKS, 30, 6.5, "Euler", "fake-b"))
-        self.assertEqual(use["finish"], {"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest"})
+        self.assertEqual(use["finish"], {"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False})
         self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
         # Using a recipe makes nothing and remembers nothing.
         self.assertEqual(works.answer_library()[1]["sheets"], [])
@@ -864,7 +864,7 @@ class RecipesTest(Temp):
         self.assertEqual((recipe["name"], recipe["request"]["prompt"], recipe["request"]["seed"], recipe["request"]["steps"]),
                          ("Seed 41", "1girl", 41, 22))
         self.assertEqual([card["name"] for card in recipe["request"]["cards"]], ["SCENE_Park", "CLOTHES_Coat"])
-        self.assertEqual(recipe["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest"})
+        self.assertEqual(recipe["finish"], {"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False})
         # A picture that does not have its words apart gives its whole prompt, and no cards twice.
         works.answer_sheet({"like": {"id": pictures[0]["id"], "strength": 0.3, "count": 1}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
@@ -962,6 +962,131 @@ class ReferencesTest(Temp):
         status, answer = works.answer_reference_from({"id": picture["id"]})
         self.assertEqual((status, answer["card"]["name"], answer["card"]["width"]), (200, "Seed 40", 256))
         self.assertEqual(works.answer_reference_from({"id": "nope"})[0], 404)
+
+
+class DetailTest(Temp):
+    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8m.pt", r"C:\m\ntd11_anime_nsfw_segm_v5-variant1.pt",
+             r"C:\m\person_yolov8n-seg.pt", r"C:\m\notes.txt"]
+
+    def test_the_chain_takes_the_detectors_there_are_in_its_own_order(self):
+        from nyxxworks import detail
+
+        steps = detail.plan(self.FILES)
+        self.assertEqual([(step["name"], os.path.basename(step["model"])) for step in steps],
+                         [("parts", "ntd11_anime_nsfw_segm_v5-variant1.pt"), ("face", "face_yolov8m.pt"), ("hands", "hand_yolov8s.pt")])
+        self.assertEqual([step["name"] for step in detail.plan(self.FILES[:1])], ["hands"])
+        self.assertEqual(detail.plan([]), [])
+        self.assertEqual(detail.plan([r"C:\m\face.txt"]), [])   # not a detector file
+
+    def test_each_place_found_is_repainted_with_the_words_of_the_picture(self):
+        from nyxxworks import detail
+
+        picture = Image.new("RGB", (64, 64), (0, 0, 0))
+        looked, painted = [], []
+
+        def finder(image, model, confidence):
+            looked.append((os.path.basename(model), confidence, image.getpixel((0, 0))))
+            places = []
+            for n in range(4):   # four places, the surest first
+                mask = Image.new("L", image.size, 0)
+                mask.paste(255, (10 * n, 10, 10 * n + 4, 14))
+                places.append((0.9 - 0.1 * n, mask))
+            return places
+
+        def repaint(image, mask, params, how):
+            painted.append((how["prompt"], how["strength"], how["seed"], mask.getbbox()))
+            out = image.copy()
+            out.paste((len(painted), 0, 0), (0, 0, 2, 2))
+            return out, ""
+
+        out, report = detail.run(picture, {"prompt": "a cat", "seed": 100}, repaint, detail.plan(self.FILES), finder=finder)
+        self.assertEqual(report, [{"name": "parts", "model": "ntd11_anime_nsfw_segm_v5-variant1.pt", "found": 4, "done": 4},
+                                  {"name": "face", "model": "face_yolov8m.pt", "found": 4, "done": 4},
+                                  {"name": "hands", "model": "hand_yolov8s.pt", "found": 2, "done": 2}])   # hands: two at most
+        # Every step looks at the picture as the steps before it left it.
+        self.assertEqual([one[2][0] for one in looked], [0, 4, 8])
+        self.assertEqual([one[1] for one in looked], [0.8, 0.3, 0.5])
+        self.assertEqual(len(painted), 10)
+        self.assertEqual({one[0] for one in painted}, {"a cat"})
+        self.assertEqual([one[1] for one in painted], [0.3] * 8 + [0.4] * 2)
+        self.assertEqual([one[2] for one in painted], list(range(101, 111)))   # a seed of its own for each place
+        # The place is grown before it is repainted: by 4 pixels for a face, by 8 for a hand.
+        self.assertEqual((painted[0][3], painted[8][3]), ((0, 6, 8, 18), (0, 2, 12, 22)))
+        self.assertEqual(out.getpixel((0, 0)), (10, 0, 0))
+        # Told to stop, it ends after the place being done.
+        painted[:] = []
+        stop = detail.run(picture, {"prompt": "a cat"}, repaint, detail.plan(self.FILES), finder=finder, stopped=lambda: len(painted) >= 3)[1]
+        self.assertEqual([entry["done"] for entry in stop], [3])
+
+    def detailing(self, finder=None, files=None):
+        """Works on a host that has detectors, with a finder in place of the real one."""
+        from nyxxworks import detail
+
+        class Detailed(FakeHost):
+            def detectors(inner):
+                return self.FILES if files is None else files
+
+        def box(image, model, confidence):
+            mask = Image.new("L", image.size, 0)
+            mask.paste(255, (20, 20, 60, 60))
+            return [(0.9, mask)]
+
+        saved = (detail.find, detail.available)
+        detail.find, detail.available = finder or box, lambda: True
+        # detail.run takes its finder as a default argument: hand the stand-in over the same way.
+        run = detail.run
+        detail.run = lambda *given, **named: run(*given, **dict(named, finder=detail.find))
+        self.addCleanup(lambda: (setattr(detail, "find", saved[0]), setattr(detail, "available", saved[1]), setattr(detail, "run", run)))
+        return Works(Detailed(), self.folder)
+
+    def picked(self, works):
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        return picture
+
+    def test_finishing_goes_over_the_details_where_the_host_has_detectors(self):
+        works = self.detailing()
+        options = works.answer_options()[1]
+        self.assertEqual([step["name"] for step in options["detail"]], ["parts", "face", "hands"])
+        self.assertTrue(options["finish"]["detail"])
+        picture = self.picked(works)
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        final = works.library.get(job["pictures"][0])
+        self.assertEqual([(entry["name"], entry["found"], entry["done"]) for entry in final["params"]["detailed"]],
+                         [("parts", 1, 1), ("face", 1, 1), ("hands", 1, 1)])
+        self.assertTrue(final["params"]["finish"]["detail"])
+        # Turned off, the picture is finished and nothing more.
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "detail": False}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        plain = works.library.get(works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+        self.assertNotIn("detailed", plain["params"])
+        self.assertFalse(works.finish_settings()["detail"])   # and that is remembered
+
+    def test_a_host_with_no_detectors_only_finishes(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.answer_options()[1]["detail"], [])
+        self.assertFalse(works.clean_finish({"detail": True})["detail"])
+
+    def test_a_detector_that_fails_does_not_cost_the_finished_picture(self):
+        def broken(image, model, confidence):
+            raise RuntimeError("the detector file is damaged")
+
+        works = self.detailing(finder=broken)
+        picture = self.picked(works)
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertIn("the detector file is damaged", job["error"])
+        entry = works.answer_library()[1]["tray"][0]
+        self.assertTrue(entry["final"])
+        kept = works.library.get(entry["final"])
+        self.assertEqual((kept["width"], kept["params"]["finish"]["detail"]), (384, False))
+        self.assertNotIn("detailed", kept["params"])
 
 
 class StyleAdapterTest(unittest.TestCase):

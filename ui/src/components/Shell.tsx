@@ -117,6 +117,7 @@ const SMALL = 'h-7 rounded-md border border-input bg-background px-1.5 text-xs o
 /** How the picked pictures are finished, and the button that does it. */
 function FinishControls({ waiting }: { waiting: number }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
+  const detail = useStore((state) => state.options?.detail ?? [])
   const finish = useStore((state) => state.finish)
   const { setFinish, finishPicked } = useStore.getState()
   if (!finish) return null
@@ -157,6 +158,15 @@ function FinishControls({ waiting }: { waiting: number }) {
       )}
       {number('scale', 'How many times larger', 1, 4, 0.25)}
       {number('denoise', 'How strongly the model goes over the enlarged picture', 0.05, 1, 0.05)}
+      {detail.length > 0 && (
+        <label
+          className="flex items-center gap-1 text-xs text-muted-foreground"
+          title={`After finishing, each of these is found and gone over large: ${detail.map((step) => `${step.name} (${step.model})`).join(', ')}`}
+        >
+          <input type="checkbox" checked={finish.detail} onChange={(event) => setFinish({ detail: event.target.checked })} />
+          Details
+        </label>
+      )}
       <Button size="sm" disabled={!waiting} onClick={() => void finishPicked()} title="Enlarge the picked pictures and go over them with the model">
         Finish {waiting || ''}
       </Button>

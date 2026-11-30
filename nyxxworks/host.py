@@ -42,6 +42,12 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def detectors(self):
+        # type: () -> List[str]
+        """The files of the detectors this host has, for detailing a finished picture (see
+        detail.py): full paths. None: finishing ends with the model's pass over the picture."""
+        return []
+
     def defaults(self):
         # type: () -> Dict[str, Any]
         """Values of a request this host starts with in place of the usual ones: a host that

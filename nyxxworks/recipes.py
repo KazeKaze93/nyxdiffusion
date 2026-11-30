@@ -72,6 +72,8 @@ def clean(given):
                 how[key] = number
         if isinstance(finish.get("upscaler"), str):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
+        if isinstance(finish.get("detail"), bool):
+            how["detail"] = finish["detail"]
         recipe["finish"] = how
     axes = given.get("axes")
     if isinstance(axes, dict):

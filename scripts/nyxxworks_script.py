@@ -74,6 +74,15 @@ try:
             except Exception:
                 return []
 
+        def detectors(self):
+            # Where the ADetailer extension keeps its models: models/adetailer.
+            try:
+                from modules import paths
+                folder = os.path.join(paths.models_path, "adetailer")
+                return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, name))]
+            except Exception:
+                return []
+
         def style_files(self):
             # Where Style Grid looks, apart from its own folders: the host's styles files,
             # then every CSV beside them in the host's folder, where downloaded packs are put.
