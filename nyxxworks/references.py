@@ -26,6 +26,36 @@ WEIGHT = (0.1, 2.0)
 MAX_BYTES = 64 * 1024 * 1024
 MAX_NAME = 80
 
+# The image encoders an IP-Adapter model reads a picture through, as Forge and reForge name
+# their preprocessors and the files those read (and fetch, when they are missing).
+ENCODERS = {"G": ("CLIP-ViT-bigG (IPAdapter)", "CLIP-ViT-bigG.safetensors"),
+            "H": ("CLIP-ViT-H (IPAdapter)", "CLIP-ViT-H-14.safetensors")}
+
+
+def style_adapter(models, usable):
+    # type: (List[str], Any) -> Optional[Dict[str, str]]
+    """The IP-Adapter model to follow a style with on an SDXL checkpoint, of the model names
+    a host has, as {"model", "encoder"}; None when none of them will do.
+
+    usable: the keys of ENCODERS whose preprocessor and encoder file the host has.
+
+    An adapter trained for the NoobAI line comes first: the checkpoints NyxxWorks is used with
+    are of that line, and on them the standard adapters give color casts and stripes instead
+    of the style (tried on reForge). The standard ones follow, for a plain SDXL checkpoint.
+    Not taken: adapters for faces, and adapters that need a preprocessor of their own."""
+    found = []
+    for name in models:
+        low = name.lower()
+        if "noob" in low and "ipa" in low.replace("-", "").replace("_", ""):
+            found.append((0, name, "G"))                      # NOOB-IPA-MARK1: trained with CLIP-ViT-bigG
+        elif "ip-adapter" in low and "sdxl" in low and "face" not in low:
+            encoder = "H" if "vit-h" in low else "G"
+            found.append((2 if "plus" in low else 1, name, encoder))
+    for _, name, encoder in sorted(found, key=lambda one: (one[0], one[1].lower())):
+        if encoder in usable:
+            return {"model": name, "encoder": encoder}
+    return None
+
 
 class References(object):
     def __init__(self, folder):

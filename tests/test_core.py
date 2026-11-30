@@ -940,6 +940,26 @@ class ReferencesTest(Temp):
         self.assertEqual(works.answer_reference_from({"id": "nope"})[0], 404)
 
 
+class StyleAdapterTest(unittest.TestCase):
+    def test_the_adapter_for_the_noobai_line_comes_before_the_standard_ones(self):
+        from nyxxworks.references import style_adapter
+
+        models = ["OpenPoseXL2 [f4251cb4]", "ip-adapter-plus_sdxl_vit-h [bc449f62]", "ip-adapter_sdxl [af81326a]",
+                  "ip-adapter_sdxl_vit-h [68f9f08d]", "noobIPAMARK1_mark1 [13579d81]", "styleIpadapterFor_v10 [ffe4ce87]",
+                  "ip-adapter-plus-face_sdxl_vit-h [0]", "ip-adapter_sd15 [1]"]
+        self.assertEqual(style_adapter(models, ["G", "H"]), {"model": "noobIPAMARK1_mark1 [13579d81]", "encoder": "G"})
+        self.assertEqual(style_adapter(["NOOB-IPA-MARK1 [x]"], ["G"]), {"model": "NOOB-IPA-MARK1 [x]", "encoder": "G"})
+        # Without the encoder it reads, an adapter is passed over for one that can be used.
+        self.assertEqual(style_adapter(models, ["H"]), {"model": "ip-adapter_sdxl_vit-h [68f9f08d]", "encoder": "H"})
+        # The plain standard adapter before the "plus" one, which brings more of the picture along.
+        self.assertEqual(style_adapter(models[:4], ["G", "H"]), {"model": "ip-adapter_sdxl [af81326a]", "encoder": "G"})
+        self.assertEqual(style_adapter(models[:2], ["H"]), {"model": "ip-adapter-plus_sdxl_vit-h [bc449f62]", "encoder": "H"})
+        # Not for a style: adapters for faces, for SD 1.5, and one that needs a preprocessor of its own.
+        self.assertIsNone(style_adapter(["ip-adapter-plus-face_sdxl_vit-h [0]", "ip-adapter_sd15 [1]", "styleIpadapterFor_v10 [2]"], ["G", "H"]))
+        self.assertIsNone(style_adapter(models, []))
+        self.assertIsNone(style_adapter([], ["G", "H"]))
+
+
 class TwoHostsTest(Temp):
     """reForge and ComfyUI can load NyxxWorks from one folder and keep one library."""
 

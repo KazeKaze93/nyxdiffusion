@@ -25,6 +25,7 @@ try:
     import numpy as np  # noqa: E402
     from PIL import Image  # noqa: E402
 
+    from nyxxworks import references as references_core  # noqa: E402
     from nyxxworks import web  # noqa: E402
     from nyxxworks.host import Host  # noqa: E402
     from nyxxworks.tools.anatomy import passes as anatomy_passes  # noqa: E402
@@ -95,9 +96,20 @@ try:
         # checkpoint: at 0.5 the one in the picture comes over and the prompt keeps the scene;
         # at 1.0 the palette and the linework come over too, and more of the picture with them.
         # "reference_adain" is not used: there it changed nothing at all.
+        #
+        # A style apart from what is in the picture needs an IP-Adapter: the picture is read by
+        # an image encoder and handed to the model's cross-attention, and of the 11 groups of
+        # attention layers of an SDXL model only those that carry the style get it (the host's
+        # own "Style" preset of block weights). That is used when the host has an adapter
+        # model, its preprocessor and the encoder file that preprocessor reads; nothing is
+        # downloaded here. Without them a style is followed with reference_only, as before.
+        # Which adapter: references.style_adapter(). Tried on reForge with a NoobAI-line
+        # checkpoint and NOOB-IPA-MARK1: the palette and the light of the reference come over
+        # more than with reference_only, and its colors still reach the clothes.
         POSE_MODULES = ("dw_openpose_full", "openpose_full", "openpose")
         LOOK_MODULE = "reference_only"
         LOOK_FIDELITY = {"character": 0.5, "style": 1.0}
+        STYLE_BLOCKS = "0, 0, 1, 0, 0.0, 0, 1, 0, 0, 0, 0"   # the host's own "Style" preset of the unit's block weights
 
         @staticmethod
         def _controlnet_script():
@@ -125,6 +137,24 @@ try:
             model = next((name for name in models if "openpose" in name.lower()), None)
             return (module, model) if module and model else None
 
+        def _style_model(self):
+            """(preprocessor, model) of the IP-Adapter to follow a style with, or None: with an
+            SDXL checkpoint loaded, an adapter whose preprocessor and encoder file are there."""
+            try:
+                from lib_controlnet import global_state
+                from modules_forge.shared import preprocessor_dir
+                global_state.update_controlnet_filenames()
+                modules = global_state.get_all_preprocessor_names()
+                models = [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
+            except Exception:
+                return None
+            if not getattr(shared.sd_model, "is_sdxl", False):
+                return None
+            usable = [key for key, (module, encoder) in references_core.ENCODERS.items()
+                      if module in modules and os.path.isfile(os.path.join(preprocessor_dir, encoder))]
+            found = references_core.style_adapter(models, usable)
+            return (references_core.ENCODERS[found["encoder"]][0], found["model"]) if found else None
+
         def references(self):
             if self._controlnet_script() is None:
                 return []
@@ -137,9 +167,12 @@ try:
                 modules = global_state.get_all_preprocessor_names()
             except Exception:
                 modules = []
+            adapter = self._style_model()
             if self.LOOK_MODULE in modules:
-                for kind in ("character", "style"):
+                for kind in ("character",) if adapter else ("character", "style"):
                     ways.append({"kind": kind, "with": "%s, style fidelity %g" % (self.LOOK_MODULE, self.LOOK_FIDELITY[kind])})
+            if adapter:
+                ways.append({"kind": "style", "with": "IP-Adapter %s, the style layers only" % adapter[1]})
             return ways
 
         def _reference_runner(self, references):
@@ -154,8 +187,15 @@ try:
             if found is None:
                 raise RuntimeError("The host's ControlNet is not loaded: take the reference cards out of the request.")
             units = []
+            adapter = self._style_model()
             for reference in references:
                 picture = np.ascontiguousarray(np.asarray(reference["image"].convert("RGB")))
+                if reference["kind"] == "style" and adapter:
+                    units.append(ControlNetUnit(enabled=True, module=adapter[0], model=adapter[1],
+                                                weight=float(reference["weight"]),
+                                                image={"image": picture, "mask": np.zeros_like(picture)},
+                                                guidance_start=0.0, guidance_end=1.0, ipa_block_weight=self.STYLE_BLOCKS))
+                    continue
                 if reference["kind"] == "pose":
                     pose = self._pose_model()
                     if pose is None:

@@ -47,11 +47,22 @@ A reference card is a picture the model is asked to follow. `Reference pictures`
 |---|---|---|
 | Pose | The pose of the body. Who it is and where comes from the words and cards | The host's ControlNet: `dw_openpose_full` with a ControlNet model that has `openpose` in its name. Needs such a model |
 | Character | Who is in the picture: the hair, the face, how they are drawn. The words set the scene | `reference_only`, style fidelity 0.5. Needs no model |
-| Style | The palette and the linework, and much of the picture with them | `reference_only`, style fidelity 1. Needs no model |
+| Style | The palette and the light. Its colors also reach the clothes | An IP-Adapter model through the host's ControlNet, on the style layers only (the host's `Style` block weights). Needs the adapter and its image encoder, see below. Without them: `reference_only`, style fidelity 1, which brings much of the picture along |
 
 What the host cannot do is not offered. Things to know, from trying it on reForge with an SDXL checkpoint:
 
-- Character and style are two strengths of the same thing. Style is not separate from content: it brings the one in the picture along. Telling the two apart needs an IP-Adapter model, which is not wired up.
+- Without an IP-Adapter, character and style are two strengths of the same thing, and style brings the one in the picture along.
+- With one, a style reference is read by an image encoder and reaches only the layers of the model that carry style. NyxxWorks picks the adapter from the host's ControlNet models (`models/ControlNet` and its subfolders) and uses it only when the encoder file of its preprocessor is on disk; it downloads nothing itself. The page says which adapter a style is followed with.
+
+  | Adapter | Encoder file in `models/ControlNetPreprocessor` | For |
+  |---|---|---|
+  | `NOOB-IPA-MARK1` (`noobIPAMARK1_mark1`) | `CLIP-ViT-bigG.safetensors` | Checkpoints of the NoobAI line. Taken first when it is there |
+  | `ip-adapter_sdxl` | `CLIP-ViT-bigG.safetensors` | Plain SDXL checkpoints |
+  | `ip-adapter_sdxl_vit-h`, `ip-adapter-plus_sdxl_vit-h` | `CLIP-ViT-H-14.safetensors` | Plain SDXL checkpoints |
+
+- The adapter has to fit the checkpoint. On a NoobAI-line checkpoint the standard adapters gave color casts and stripes instead of the style; on SDXL base they worked. NyxxWorks cannot tell the line of a checkpoint, so with a NoobAI adapter in the folder it is used for every SDXL checkpoint: take it out of the folder to use a standard one.
+- With `NOOB-IPA-MARK1` at weight 1 a neon night reference turned a daylight beach into dusk with pink light; at 0.6 the change was mild. The red of the reference's dress came over into the clothes both times. The linework did not visibly come over.
+- A pose and a style reference together worked: the pose of one picture, the palette of another.
 - A pose together with a character reference: in the one try made, the character came over and the pose did not.
 - The host's `reference_adain` is not used: there it changed nothing at all.
 - Reference pictures are not part of a recipe: a recipe holds no pictures.
