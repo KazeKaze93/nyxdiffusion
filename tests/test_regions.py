@@ -154,6 +154,40 @@ class RegionsTest(unittest.TestCase):
                                  "strength": 2.0, "bound": 0.0, "until": 0.4})
         self.assertEqual(len(regions.clean({"prompts": ["x"] * 9})["prompts"]), regions.MOST_REGIONS)
 
+    def test_details_get_the_words_of_the_region_they_are_in(self):
+        from PIL import Image, ImageDraw
+
+        from nyxxworks import detail
+
+        given = regions.clean({"prompts": ["red hair, blue dress", "blonde hair, black suit"], "negatives": ["", "dress"]})
+        self.assertEqual(regions.spans([1, 3]), [(0.0, 0.25), (0.25, 1.0)])
+
+        def place(left):
+            mask = Image.new("L", (100, 60), 0)
+            ImageDraw.Draw(mask).rectangle([left, 10, left + 20, 30], fill=255)
+            return mask
+
+        self.assertEqual(regions.owner_of(place(5), given), 0)
+        self.assertEqual(regions.owner_of(place(70), given), 1)
+        self.assertEqual(regions.owner_of(Image.new("L", (100, 60), 0), given), -1)
+        self.assertEqual(regions.words_for(given, 1, "2girls, white background", "lowres"),
+                         ("2girls, white background, blonde hair, black suit", "lowres, dress"))
+        self.assertEqual(regions.words_for(given, -1, "base", "neg"), ("base", "neg"))
+
+        asked = []
+
+        def repaint(image, mask, params, how):
+            asked.append((params["prompt"], params["negative"], how["prompt"]))
+            return image, ""
+
+        steps = [{"name": "face", "model": "face.pt", "confidence": 0.3, "top": 0, "grow": 0, "strength": 0.3}]
+        params = {"prompt": "2girls", "negative": "lowres", "seed": 5, "regions": given}
+        image = Image.new("RGB", (100, 60))
+        _, report = detail.run(image, params, repaint, steps, finder=lambda *_: [(0.9, place(70)), (0.8, place(5))])
+        self.assertEqual(asked, [("2girls, blonde hair, black suit", "lowres, dress", "2girls, blonde hair, black suit"),
+                                 ("2girls, red hair, blue dress", "lowres", "2girls, red hair, blue dress")])
+        self.assertEqual(report[0]["regions"], [1, 0])
+
     def test_a_region_without_words_is_refused(self):
         with self.assertRaises(ValueError):
             regions.Regions(regions.split(8, 4, [1, 1]), [torch.zeros((1, 3, 6))])

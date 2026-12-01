@@ -59,6 +59,46 @@ def clean(given):
             "until": number("until", 0.0, 1.0, 0.4)}
 
 
+def spans(ratios):
+    # type: (Sequence[float]) -> List[Tuple[float, float]]
+    """Where each region of a split lies, as (start, end) shares of the frame along the split."""
+    ratios = [max(0.0, float(value)) for value in ratios] or [1.0]
+    total = sum(ratios) or 1.0
+    found, start = [], 0.0
+    for value in ratios:
+        end = start + value / total
+        found.append((start, end))
+        start = end
+    return found
+
+
+def owner_of(mask, given):
+    # type: (Any, Dict[str, Any]) -> int
+    """The region a place of a picture belongs to: the one its mask (a PIL image, white where
+    the place is) overlaps most. -1 when it overlaps none."""
+    width, height = mask.size
+    best, owner = 0, -1
+    for number, (start, end) in enumerate(spans(given.get("ratios") or [])):
+        if given.get("across", True):
+            box = (int(start * width), 0, max(int(start * width) + 1, int(end * width)), height)
+        else:
+            box = (0, int(start * height), width, max(int(start * height) + 1, int(end * height)))
+        inside = sum(mask.convert("L").crop(box).point(lambda value: 1 if value > 127 else 0).histogram()[1:])
+        if inside > best:
+            best, owner = inside, number
+    return owner
+
+
+def words_for(given, number, prompt, negative):
+    # type: (Dict[str, Any], int, str, str) -> Tuple[str, str]
+    """The words for a part of a picture of region `number`: the base's and the region's."""
+    if number < 0 or number >= len(given.get("prompts") or []):
+        return prompt, negative
+    joined = ", ".join(text for text in (prompt, given["prompts"][number]) if str(text).strip())
+    against = ", ".join(text for text in (negative, (given.get("negatives") or [""] * (number + 1))[number]) if str(text).strip())
+    return joined, against
+
+
 def split(width, height, ratios, across=True, feather=0.06):
     # type: (int, int, Sequence[float], bool, float) -> Any
     """Masks for regions side by side (across) or one over the other, of the given ratios, as
