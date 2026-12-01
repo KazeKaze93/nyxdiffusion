@@ -1323,6 +1323,16 @@ class ComfyHost(Host):
             # The sampling options it was made with go on in finishing too.
             model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
                                    helpers=self._sampling_helpers())
+            # A pose reference kept in finishing (how["pose"]: the core opens it into
+            # "_references"), at the finished picture's size.
+            poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
+            if poses:
+                family = self.family(self._checkpoint_for(params.get("model")))
+                for one in poses:
+                    if family == "anima":
+                        model = self._posed_anima(model, one, width, height)
+                    else:
+                        positive, negative = self._posed(positive, negative, vae, one, width, height)
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}
