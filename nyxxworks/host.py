@@ -29,6 +29,12 @@ class Host(object):
         """The names a LoRA is called by in a prompt: <lora:NAME:1>."""
         return []
 
+    def model_folders(self):
+        # type: () -> Dict[str, List[str]]
+        """Where the host keeps its models, for the index of them (model_index.py):
+        {"checkpoints": [folder, ...], "loras": [...], "embeddings": [...]}."""
+        return {}
+
     def samplers(self):
         # type: () -> List[str]
         return []

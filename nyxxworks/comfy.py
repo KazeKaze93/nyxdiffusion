@@ -337,6 +337,20 @@ class ComfyHost(Host):
     def loras(self):
         return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
 
+    def model_folders(self):
+        """ComfyUI's own folders for each kind, extra_model_paths.yaml's included."""
+        try:
+            import folder_paths
+        except ImportError:
+            return {}
+        found = {}
+        for kind in ("checkpoints", "loras", "embeddings"):
+            try:
+                found[kind] = list(folder_paths.get_folder_paths(kind))
+            except Exception:
+                found[kind] = []
+        return found
+
     def samplers(self):
         try:
             import comfy.samplers
