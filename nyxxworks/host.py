@@ -156,6 +156,19 @@ class Host(object):
         settings. Returns (image of the same size, infotext)."""
         raise NotImplementedError
 
+    def control_types(self):
+        # type: () -> Dict[str, Dict[str, List[str]]]
+        """What each type of ControlNet unit (controls.TYPES) has here: {type: {"preprocessors":
+        names, "models": names, "modes": controls.MODES it can do}}. A type left out cannot be
+        asked for."""
+        return {}
+
+    def preprocess(self, image, kind, preprocessor, resolution):
+        # type: (Image.Image, str, str, int) -> Image.Image
+        """What a preprocessor of a type makes of a picture, as the model would be shown it;
+        resolution 0: the picture's own size."""
+        raise NotImplementedError
+
     def inpaint_model(self):
         # type: () -> str
         """The ControlNet model Repaint can follow to fit a spot into what is around it
@@ -216,6 +229,14 @@ class FakeHost(Host):
     def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
 
+    def control_types(self):
+        return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"]},
+                "pose": {"preprocessors": ["fake_pose"], "models": ["fake-union"], "modes": ["balanced"]}}
+
+    def preprocess(self, image, kind, preprocessor, resolution):
+        """The picture in gray: what a preprocessor makes is a picture of its own."""
+        return image.convert("L").convert("RGB")
+
     def generate(self, request, count, on_image, stopped):
         self.interrupted = False
         strength = request.get("variation")
@@ -240,6 +261,10 @@ class FakeHost(Host):
                 image.paste(small, (left, image.height - small.height - 8))
                 ImageDraw.Draw(image).text((left + 4, image.height - small.height - 4),
                                            "%s %.2f" % (reference["kind"], reference["weight"]), fill=(255, 255, 255))
+            # Each ControlNet unit is named along the top, with its card's size.
+            for place, unit in enumerate(request.get("_controls") or []):
+                ImageDraw.Draw(image).text((8, 8 + 14 * place), "%s %s %dx%d" % (unit["type"], unit["model"], unit["image"].width,
+                                                                                 unit["image"].height), fill=(255, 255, 255))
             on_image(image, params, "")
 
     def finish(self, image, params, how):
