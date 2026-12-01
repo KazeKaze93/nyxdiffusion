@@ -76,6 +76,8 @@ REFERENCES = {
 }
 
 SAMPLING = {
+    "deepshrink": ("Draws the layout smaller in the early steps, then at full size: a picture above the model's size gets one body, not two.",
+                   "Sheets above about one megapixel on SDXL. UNet models only."),
     "hypertile": ("Self-attention over tiles of the picture: faster at large sizes.",
                   "Softer, with less detail at the sheet stage: meant for finishing. UNet models only."),
     "freeu": ("Weighs the model's inner layers anew: stronger colour and contrast, bolder shapes.", "Can oversaturate. UNet models only."),

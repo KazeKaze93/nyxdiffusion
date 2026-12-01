@@ -28,6 +28,17 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(made["apg"], {"eta": 1.0, "norm_threshold": 5.0, "momentum": 0.0})
         self.assertEqual(made["tcfg"], {})
         self.assertEqual(made["perpneg"], {"neg_scale": 1.0})
+        self.assertEqual(made["deepshrink"], {"block_number": 3, "downscale_factor": 2.0, "start_percent": 0.0, "end_percent": 0.35,
+                                              "downscale_after_skip": True, "downscale_method": "bicubic", "upscale_method": "bicubic"})
+
+    def test_a_setting_with_a_list_takes_only_its_values(self):
+        made = sampling.clean({"deepshrink": {"downscale_method": "area", "upscale_method": "sideways",
+                                              "downscale_after_skip": False, "block_number": 99}})["deepshrink"]
+        self.assertEqual((made["downscale_method"], made["upscale_method"]), ("area", "bicubic"))
+        self.assertIs(made["downscale_after_skip"], False)   # a switch that is on by default can be turned off
+        self.assertEqual(made["block_number"], 32)
+        self.assertIs(sampling.clean({"deepshrink": {"downscale_after_skip": "no"}})["deepshrink"]["downscale_after_skip"], True)
+        self.assertEqual(sampling.unet_only(sampling.clean({"deepshrink": True})), ["deepshrink"])
 
     def test_settings_are_kept_in_their_limits(self):
         made = sampling.clean({"hypertile": {"tile_size": 99999, "swap_size": 0, "max_depth": 3.6, "scale_depth": True},
