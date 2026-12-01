@@ -17,10 +17,34 @@ export function hideLayer() {
   post({ type: 'NYXX_HIDE' })
 }
 
+/** In a tab of its own, the browser asks before the page is left or reloaded while a tool holds
+ * work that was not kept, as the host page does for the layer. */
+function askBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = '' // what older browsers need to ask
+}
+let guarding = false
+function guardTab() {
+  if (inLayer || guarding) return
+  guarding = true
+  let on = false
+  const follow = () => {
+    const unkept = useStore.getState().unkept !== ''
+    if (unkept === on) return
+    on = unkept
+    if (on) window.addEventListener('beforeunload', askBeforeLeaving)
+    else window.removeEventListener('beforeunload', askBeforeLeaving)
+  }
+  follow()
+  useStore.subscribe(follow)
+}
+
 /** In the layer, tell the host whether a tool holds work that was not kept, and whether a job
- * is running: once now, then each time either of them changes. */
+ * is running: once now, then each time either of them changes. In a tab of its own, ask before
+ * leaving instead. */
 let reporting = false
 export function reportToHost() {
+  guardTab()
   if (!inLayer || reporting) return
   reporting = true
   let last = ''

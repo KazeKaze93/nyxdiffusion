@@ -180,3 +180,26 @@ test('a Pose reference says it is the quick way where the host has pose guides',
   await pick.selectOption('pose')
   await expect(panel(page)).toContainText('The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.')
 })
+
+test('in a tab of its own the page asks before it is left while Repaint holds strokes', async ({ page }) => {
+  // Whether leaving (F5, a closed tab) is held for a question: the page's beforeunload is cancelled.
+  const held = () =>
+    page.evaluate(
+      `(() => { const leaving = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(leaving); return leaving.defaultPrevented })()`,
+    )
+  await open(page)
+  await goTo(page, 'Fix')
+  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Undo stroke' })).toBeDisabled()
+  expect(await held()).toBe(false)
+  await page.getByRole('radio', { name: 'Mark the spot' }).click()
+  const box = (await page.locator('svg[preserveAspectRatio="xMidYMid meet"]').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6)
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: 'Undo stroke' })).toBeEnabled()
+  expect(await held()).toBe(true)
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect.poll(held).toBe(false)
+})
