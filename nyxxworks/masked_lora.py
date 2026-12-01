@@ -256,10 +256,17 @@ class MaskedLoras(object):
         return hook
 
     def register(self, root, latent, kinds):
-        """Forward hooks on every layer a region's LoRA touches; returns their handles."""
+        """Forward hooks on every layer a region's LoRA touches; returns their handles. The
+        layers are the host's own, shared with every other pass: when one cannot be hooked,
+        the hooks already on are taken off before the error goes on."""
         handles = []
-        for path in self.by_path:
-            handles.append(module_at(root, path).register_forward_hook(self._hook(path, tuple(latent), list(kinds))))
+        try:
+            for path in self.by_path:
+                handles.append(module_at(root, path).register_forward_hook(self._hook(path, tuple(latent), list(kinds))))
+        except Exception:
+            for handle in handles:
+                handle.remove()
+            raise
         return handles
 
     def wrapper(self, root, previous=None):
@@ -290,8 +297,13 @@ class Unmasked(object):
         self.layers = 0
 
     def __enter__(self):
-        for path, delta in self.found.items():
-            self.handles.append(module_at(self.root, path).register_forward_hook(self._hook(delta)))
+        # __exit__ does not run when __enter__ fails: take off what is on before the error goes on.
+        try:
+            for path, delta in self.found.items():
+                self.handles.append(module_at(self.root, path).register_forward_hook(self._hook(delta)))
+        except Exception:
+            self.__exit__()
+            raise
         return self
 
     def _hook(self, delta):
