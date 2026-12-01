@@ -342,6 +342,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 | [docs/API.md](docs/API.md) | The HTTP routes of the page |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page, the tests, conventions, running both hosts on scratch data |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Reference pictures in full: files, folders and what came of trying each way |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What comes next: regions, model cards, Civitai, control, sampling options, picture tools |
 | [docs/COMFYUI.md](docs/COMFYUI.md) | ComfyUI in full: model families, what was tried, how passes are run |
 | [SOURCES.md](SOURCES.md) | What was copied from which repository and commit |
 
