@@ -30,7 +30,8 @@ from .shared import tensors_of
 
 STOPPED = "ComfyUI was told to stop while the pass was running."
 # What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
-UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd"}
+UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd",
+               "repaint": "repaint"}  # the last: Repaint's inpainting model (host.inpaint_controlnet())
 # What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
 # the detector files it is set to when first put into a workflow.
 POSE_NODE = "DWPreprocessor"
@@ -1029,6 +1030,7 @@ class ComfyHost(Host):
         piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
         x0, y0, size = box
         side = int(resolution)
+        spot = mask > 127  # the spot itself, before a strength map takes the mask's place
         if levels is not None:
             wrapped = _differential(model)
             if wrapped is not None:
@@ -1039,13 +1041,21 @@ class ComfyHost(Host):
         noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
         latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
         if guide is not None:
-            if guide.get("image") is None:
-                edges = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_RGB2GRAY), 100, 200)
-                hint = np.stack([edges] * 3, axis=-1)
+            if guide.get("kind") == "repaint":
+                # Union ProMax's repaint: the square with the spot blacked out, as xinsir's own
+                # example gives it. The -1 of the older inpaint ControlNet (the A1111 family's
+                # inpaint_only) turned the spot black: tried on both hosts.
+                hint = piece.astype(np.float32) / 255.0
+                hint[spot] = 0.0
+                hint = torch.from_numpy(hint)[None]
             else:
-                hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + size, x0:x0 + size], (side, side),
-                                  interpolation=cv2.INTER_LINEAR)
-            hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
+                if guide.get("image") is None:
+                    edges = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_RGB2GRAY), 100, 200)
+                    hint = np.stack([edges] * 3, axis=-1)
+                else:
+                    hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + size, x0:x0 + size], (side, side),
+                                      interpolation=cv2.INTER_LINEAR)
+                hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
             positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
                 float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
@@ -1367,13 +1377,20 @@ class ComfyHost(Host):
         if soft and not _differential(None, probe=True):
             raise RuntimeError("This ComfyUI has no Differential Diffusion: turn Soft edges off.")
         levels = np.full(area.shape, float(how["strength"]), np.float32) if soft else None
+        # An inpainting ControlNet (how["inpaint"], its file): a union model told "repaint".
+        guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
 
         def work():
             return self._masked(rgb, area, how["prompt"], str(params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
-                                levels=levels, checkpoint=params.get("model"))
+                                levels=levels, guide=guide, checkpoint=params.get("model"))
 
         return Image.fromarray(self._run(work)), ""
+
+    def inpaint_model(self):
+        from .host import inpaint_controlnet
+
+        return inpaint_controlnet(_files("controlnet"))
 
     def anatomy(self):
         """The anatomy tool's masked pass, with a ControlNet for its guide and Differential

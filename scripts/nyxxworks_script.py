@@ -28,7 +28,7 @@ try:
     from nyxxworks import references as references_core  # noqa: E402
     from nyxxworks import shared as shared_files  # noqa: E402
     from nyxxworks import web  # noqa: E402
-    from nyxxworks.host import Host  # noqa: E402
+    from nyxxworks.host import Host, inpaint_controlnet  # noqa: E402
     from nyxxworks.tools.anatomy import passes as anatomy_passes  # noqa: E402
     from nyxxworks.tools.anatomy import web as anatomy_web  # noqa: E402
     from nyxxworks.tools.textfix import blend_mask as textfix_mask  # noqa: E402
@@ -674,13 +674,21 @@ try:
             # A step of detailing may bring settings of its own (ADetailer's tab: detail.repaint_how);
             # the Fix station's repaint brings none and gets the numbers below.
             size = how.get("size") or [1024, 1024]
-            runner, args = None, None
+            runner, args, done = None, None, []
+            # An inpainting ControlNet (how["inpaint"], its file): it is shown the picture with
+            # the spot blacked out (InpaintGuide), so what is drawn there fits what is around it.
+            # It is given the hard spot; the soft edge is the pass's own.
+            guide = None
+            if how.get("inpaint"):
+                spot = np.asarray(mask.convert("L").resize(image.size)) > 127
+                guide = InpaintGuide(np.asarray(image.convert("RGB")), spot, str(how["inpaint"]))
             if how.get("soft"):
                 # Soft edges: the mask fades over how["blur"] pixels and the host's soft
                 # inpainting repaints each pixel as strongly as the mask says.
                 area = np.asarray(mask.convert("L").resize(image.size)) > 127
                 mask = Image.fromarray((anatomy_passes.soft_edge(area, float(how.get("blur", 24))) * 255).round().astype(np.uint8), "L")
-                runner, args, _ = AnatomyHost()._runner(None, True)
+            if guide is not None or how.get("soft"):
+                runner, args, done = AnatomyHost()._runner(guide, bool(how.get("soft")))
             p = processing.StableDiffusionProcessingImg2Img(
                 sd_model=shared.sd_model,
                 outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
@@ -705,6 +713,9 @@ try:
                 do_not_save_grid=True,
             )
             processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler")}, "nyxxworks repaint", runner, args)
+            # A repaint meant to follow the inpainting model must not pass for one that did.
+            if guide is not None and not done:
+                raise RuntimeError("ControlNet did not take part in the repaint; see the host's console.")
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
             out = processed.images[0].convert("RGB")
@@ -712,6 +723,9 @@ try:
                 out = out.resize(image.size, Image.LANCZOS)
             infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
             return out, infotext
+
+        def inpaint_model(self):
+            return inpaint_controlnet(AnatomyHost().controlnets())
 
         def progress(self):
             state = shared.state
@@ -726,6 +740,22 @@ try:
 
         def text(self):
             return TextHost()
+
+    class InpaintGuide(object):
+        """Repaint's inpainting ControlNet (union ProMax) as AnatomyHost._runner() takes a
+        guide: the picture with the spot blacked out, as xinsir's own example gives it, through
+        the "None" preprocessor. The host's inpaint_only marks the spot -1 instead, the older
+        inpaint ControlNet's way, and ProMax turned it black."""
+
+        module = "None"
+        weight = 1.0
+        end = 1.0
+        union_type = "repaint"   # told to the model by AnatomyHost._tell_union()
+
+        def __init__(self, image, spot, model):
+            self.image = np.array(image, copy=True)
+            self.image[spot] = 0
+            self.model = model
 
     class TextHost(textfix_web.Host):
         """What the text tool needs of the A1111 family: its blending pass over the new
@@ -919,6 +949,12 @@ try:
                 # got done.
                 def before_sampling(p, *given, **kwargs):
                     type(found).process_before_every_sampling(net, p, *given, **kwargs)
+                    # The host's ControlNet never tells a union model its kind of guide (its
+                    # "Union Control Type" field reaches nothing); a guide that needs one
+                    # (InpaintGuide: repaint) gets it here, on the ControlNet of this pass.
+                    wanted = getattr(guide, "union_type", None)
+                    if wanted is not None and not self._tell_union(p, wanted):
+                        raise RuntimeError("The ControlNet model is not a union model that knows %s." % wanted)
                     done.append(True)
 
                 net.process_before_every_sampling = before_sampling
@@ -938,14 +974,31 @@ try:
             return runner, args, done
 
         @staticmethod
+        def _tell_union(p, kind):
+            """Tell the union ControlNets of this pass their kind of guide (ldm_patched's
+            control_types). False when there is none that knows it."""
+            from ldm_patched.controlnet.control_types import UNION_CONTROLNET_TYPES
+
+            number = UNION_CONTROLNET_TYPES.get(kind)
+            told = False
+            for net in p.sd_model.forge_objects.unet.list_controlnets():
+                count = getattr(getattr(net, "control_model", None), "num_control_type", None)
+                if number is not None and count is not None and number < count:
+                    net.set_extra_arg("control_type", [number])
+                    told = True
+            return told
+
+        @staticmethod
         def _controlnet_unit(guide):
             from lib_controlnet.external_code import ControlNetUnit
 
-            # The guide is the size of the picture; the "None" preprocessor crops it with the
-            # inpainting mask, as the picture is cropped for "only masked".
+            # The guide is the size of the picture; the preprocessor crops it with the
+            # inpainting mask, as the picture is cropped for "only masked". An InpaintGuide
+            # brings its own preprocessor and the spot as the unit's mask.
             picture = np.ascontiguousarray(guide.image)
-            return ControlNetUnit(enabled=True, module="None", model=guide.model, weight=float(guide.weight),
-                                  image={"image": picture, "mask": np.zeros_like(picture)},
+            spot = getattr(guide, "mask", None)
+            return ControlNetUnit(enabled=True, module=getattr(guide, "module", "None"), model=guide.model, weight=float(guide.weight),
+                                  image={"image": picture, "mask": np.zeros_like(picture) if spot is None else spot},
                                   guidance_start=0.0, guidance_end=float(guide.end), pixel_perfect=False)
 
         def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):

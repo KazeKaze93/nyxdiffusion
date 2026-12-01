@@ -205,6 +205,14 @@ class Works(object):
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
 
+    def _inpaint_model(self):
+        # type: () -> str
+        """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
+        try:
+            return str(self.host.inpaint_model() or "")
+        except Exception:
+            return ""
+
     def detail_plan(self, settings=None):
         # type: (Any) -> List[Dict[str, Any]]
         """The steps of detailing this host can do now: none without detectors or ultralytics.
@@ -357,7 +365,8 @@ class Works(object):
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
                                  "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
                                 for step in plan],
-                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items())),
+                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
+                                     inpaintModel=self._inpaint_model()),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
     def answer_sheet(self, body):
@@ -951,7 +960,13 @@ class Works(object):
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    # Soft edges: the repaint fades into the picture over a wide edge (the host's
                    # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
-                   "soft": body.get("soft") is True}
+                   "soft": body.get("soft") is True,
+                   # An inpainting ControlNet followed too (host.inpaint_controlnet()): the spot
+                   # is drawn to fit what is around it. Off unless asked for.
+                   "inpaint": body.get("inpaint") is True}
+        if request["inpaint"] and not self._inpaint_model():
+            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
+                                  "turn Inpaint model off."}
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
@@ -971,6 +986,10 @@ class Works(object):
             how = {"prompt": request["prompt"], "strength": request["strength"], "seed": request["seed"] + index}
             if request.get("soft"):
                 how.update(soft=True, blur=SOFT_EDGE)
+            if request.get("inpaint"):
+                how["inpaint"] = self._inpaint_model()
+                if not how["inpaint"]:
+                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
             out, infotext = self.host.repaint(image, mask, record["params"], how)
             if job.stop:
                 return  # given up half-way: not kept

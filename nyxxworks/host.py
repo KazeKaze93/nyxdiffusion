@@ -11,6 +11,16 @@ from typing import Any, Callable, Dict, List, Tuple
 from PIL import Image, ImageDraw
 
 
+def inpaint_controlnet(names):
+    # type: (List[str]) -> str
+    """Of a host's ControlNet files, the one to repaint a spot with: xinsir's union ProMax
+    ("promax" in its name), whose repaint type does it; a union model without ProMax has
+    none. Other inpainting ControlNets want the spot given in other ways and are not taken.
+    "" when there is none."""
+    found = sorted((name for name in names if name and "promax" in name.lower()), key=str.lower)
+    return found[0] if found else ""
+
+
 class Host(object):
     name = "none"
 
@@ -145,6 +155,12 @@ class Host(object):
         stays as it is; `params` is how the picture was made, for its negative prompt and its
         settings. Returns (image of the same size, infotext)."""
         raise NotImplementedError
+
+    def inpaint_model(self):
+        # type: () -> str
+        """The ControlNet model Repaint can follow to fit a spot into what is around it
+        (inpaint_controlnet() of the host's ControlNet files), or "" where there is none."""
+        return ""
 
     def progress(self):
         # type: () -> float
