@@ -10,15 +10,15 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 
 | Item | Status | Layers |
 |---|---|---|
-| Core: each region encoded on its own; one masked cross-attention per layer with a soft border; per-region negatives (`nyxxworks/regions.py`) | built | core |
-| A sheet's pass with regions on the A1111 family, through a script of NyxxWorks' own | built | host glue |
-| The same on ComfyUI | built | host glue |
-| Finishing (the hires pass) keeps the regions | built | host glue |
-| Details: each face or hand found gets the words of the region it is in | built | core |
-| Regions together with a pose reference (not with a character or style reference, which use the same attention) | built, not tried live | host glue |
+| Core: each region encoded on its own; one masked cross-attention per layer with a soft border; per-region negatives (`nyxxworks/regions.py`) | done | core |
+| A sheet's pass with regions on the A1111 family, through a script of NyxxWorks' own | done | host glue |
+| The same on ComfyUI | done | host glue |
+| Finishing (the hires pass) keeps the regions | done | host glue |
+| Details: each face or hand found gets the words of the region it is in | done | core |
+| Regions together with a pose reference (not with a character or style reference, which use the same attention) | done, not tried live | host glue |
 | Measured: two characters side by side and hugging, 8 of 8 frames right, against 3–6 of 8 with one prompt | done | — |
 | Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
-| Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | built | core, host glue |
+| Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | done | core, host glue |
 | Measured on every model: SDXL, both Anima models, FLUX.2 Klein, Z-Image put each character where its region is, also with the regions swapped against the order of the words | done | — |
 | A LoRA for one region only, through the conditioning hooks both hosts have (`create_hook_lora`, `set_hooks_for_conditioning`) | planned | core, host glue |
 | A check after a sheet that every region has its character, marked on the tile | planned | core, page |
