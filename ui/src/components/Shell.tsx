@@ -498,7 +498,7 @@ function Finishing({ waiting }: { waiting: number }) {
                 <label htmlFor="finish-pose" className="min-w-0 text-[13px]">
                   <span className="font-medium">Keep the pose</span>
                   <span className="block text-xs leading-snug text-muted-foreground">
-                    A picture made with a Pose reference is gone over with that pose followed again. Slower.
+                    A picture made with a Pose reference or a pose guide is gone over with that pose followed again. Slower.
                   </span>
                 </label>
                 <Switch id="finish-pose" className="mt-0.5" checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
