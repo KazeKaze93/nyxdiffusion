@@ -564,6 +564,15 @@ try:
 
             global_state.update_controlnet_filenames()
             names = [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
+            # The other two modes only where the host applies them: reForge's ldm_patched reads the
+            # weights its ControlNet sets for them only with compute_controlnet_weighting (Panchovix/
+            # stable-diffusion-webui-reForge#500); without it they would do nothing.
+            try:
+                from ldm_patched.modules import controlnet as host_controlnet
+                weighted = hasattr(host_controlnet, "compute_controlnet_weighting")
+            except Exception:
+                weighted = False
+            modes = list(controls.MODES) if weighted else ["balanced"]
             made = {}
             for kind, tag in self.CONTROL_TAGS.items():
                 try:
@@ -573,9 +582,7 @@ try:
                     preprocessors, tagged = [], []
                 models = list(dict.fromkeys(tagged + controls.models_for(kind, names)))
                 if models:
-                    # Balanced alone: reForge's ldm_patched never reads the weights its ControlNet sets for
-                    # the other two modes (positive/negative_advanced_weighting), so they would do nothing.
-                    made[kind] = {"preprocessors": preprocessors, "models": models, "modes": ["balanced"],
+                    made[kind] = {"preprocessors": preprocessors, "models": models, "modes": modes,
                                   "settings": dict((name, self._slider_specs(name)) for name in preprocessors)}
             return made
 
