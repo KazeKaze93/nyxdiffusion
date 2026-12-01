@@ -99,6 +99,17 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 |---|---|---|
 | Style Grid's `{sg:…}` tokens and favourite cards | planned | core, page |
 
+## 7a. What every setting means
+
+Each choice on the page with a short plain-language line: what it does, when to use it, how its values differ.
+
+| Item | Status | Layers |
+|---|---|---|
+| A catalog in the core (`nyxxworks/describe.py`), served with the options as `descriptions`: every setting of the page, the reference kinds, the sampling options, the Compare axes, and each value of the host's own lists (samplers, schedules, upscalers, detectors) under the host's own spelling. A sampler it does not name is described from the parts of its name (`a`, `SDE`, `CFG++`, `Turbo`, `RF`, `Comfy`, `Dy`); the rest say plainly that they are not described. On this install: reForge 58 of 79 samplers, 15 of 25 schedules, every upscaler and detector; ComfyUI 33 of 45 samplers and all the rest | built | core |
+| Showing them on the page: a line under a field, a hint per value of a list, the Letter station's controls | next | page |
+| Measured lines in place of "not measured here": Compare sheets on one seed for the schedules, the upscalers and the common samplers | planned | — |
+| Lines for the Fix and Letter tools' own choices (guide kinds, 3D poses, search modes, materials, moods, fills, area kinds) | planned | core |
+
 ## 8. What ComfyUI has that the A1111 family gets too
 
 reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and that copy carries most of ComfyUI's sampling nodes (`ldm_patched/contrib`, the counterpart of `comfy_extras`). So what NyxxWorks builds on those parts is written once and works on both hosts; only the module it is read from differs.

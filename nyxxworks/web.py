@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, recipes, regions, sampling
+from . import axes, describe, recipes, regions, sampling
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -315,16 +315,21 @@ class Works(object):
         # A host of the A1111 family leaves its name table for the other host; the page has it
         # too, to show a sampler under the same name as the statistics do.
         names = self.names()
+        samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
+        plan = self.detail_plan()
         return 200, {"names": names, "host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
-                     "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
+                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
                      "modelDefaults": host.model_defaults(),
+                     # What each setting and each value of these lists means, in plain words.
+                     "descriptions": describe.catalog(samplers, schedulers, upscalers,
+                                                      [os.path.basename(step["model"]) for step in plan]),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "finishBase": self.clean_finish({}),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
                                  "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
-                                for step in self.detail_plan()],
+                                for step in plan],
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items())),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
