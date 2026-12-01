@@ -71,9 +71,12 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 
 | Item | Status | Layers |
 |---|---|---|
-| HyperTile in a request (`"sampling": {"hypertile": …}`, `nyxxworks/sampling.py`), through each host's own HyperTile node, in a sheet's pass and in finishing, on both hosts; depth 1 by default, as at the host's depth 0 it does nothing on SDXL. Refused, with a reason, on diffusion transformers and together with a region's LoRA or bounded regions. Measured on SDXL at 1344 × 1728: it changes the picture (softer, less detail at the sheet stage) and is faster on reForge, about the same on ComfyUI | built | core, host glue |
+| HyperTile in a request (`"sampling": {"hypertile": …}`, `nyxxworks/sampling.py`), through each host's own HyperTile node, in a sheet's pass and in finishing, on both hosts; depth 1 by default, as at the host's depth 0 it does nothing on SDXL. Refused, with a reason, on diffusion transformers and together with a region's LoRA or bounded regions. Measured on SDXL at 1344 × 1728: it changes the picture (softer, less detail at the sheet stage) and is faster on reForge, about the same on ComfyUI | done | core, host glue |
 | A HyperTile switch on the page, with its settings | next | page |
-| FreeU, FreSca, SAG, PAG, APG, TCFG, skip-layer guidance, Perp-Neg (also as axes of Compare) | planned | host glue, page |
+| FreeU (v2), FreSca, SAG, PAG, APG, TCFG in a request, the same way as HyperTile (`"sampling": {"freeu": …, "pag": …}`), each through the host's own node, in a fixed order, on both hosts. FreeU, SAG and PAG work on UNet models only and are refused on diffusion transformers; FreSca, APG and TCFG work on any. SAG and PAG are refused with bounded regions. Tried live on both hosts, each alone on the same seed and PAG with regions | built | core, host glue |
+| Their switches and settings on the page, and as axes of Compare | next | page, core |
+| Perp-Neg (needs an empty conditioning of each host's own kind) | next | host glue |
+| Skip-layer guidance: the hosts' node is for diffusion transformers (SD3, FLUX); whether and how it fits Anima, FLUX.2 Klein and Z-Image is to be found out first | later | host glue |
 | Deep shrink (drawing above the model's size without doubled bodies) | planned | host glue, page |
 | Schedules of their own: Align Your Steps, GITS, optimal steps | planned | host glue, page |
 | A tiled finish for large sizes, and a tiled VAE above a size | planned | host glue |

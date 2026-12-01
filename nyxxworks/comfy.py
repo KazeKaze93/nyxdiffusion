@@ -1144,24 +1144,26 @@ class ComfyHost(Host):
     # ------------------------------------------------------------ what the core asks for
 
     def _check_sampling(self, request):
-        """Refuse sampling options this request cannot have: HyperTile works on the UNet's
-        attention blocks, which a diffusion transformer has not, and not with what places
-        masks on the whole frame (nyxxworks.sampling.conflict)."""
+        """Refuse sampling options this request cannot have: some work on the UNet's blocks,
+        which a diffusion transformer has not, and some not with what replaces self-attention
+        or places masks on the whole frame (nyxxworks.sampling.conflict)."""
         if not request.get("sampling"):
             return
         why = sampling.conflict(request)
         if why:
             raise RuntimeError(why)
         name = self._checkpoint_for(request.get("model"))
-        if request["sampling"].get("hypertile") and self.family(name):
-            raise RuntimeError("HyperTile works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn HyperTile off." % name)
+        unet = sampling.unet_only(request["sampling"])
+        if unet and self.family(name):
+            raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
+                               % (sampling.LABELS[unet[0]], name))
 
     @staticmethod
-    def _hypertile(model, tile_size, swap_size, max_depth, scale_depth):
-        """ComfyUI's own HyperTile node on a clone of the model."""
-        from comfy_extras.nodes_hypertile import HyperTile
+    def _node(module, kind, model, settings):
+        """One of ComfyUI's own nodes (comfy_extras), run on the model."""
+        import importlib
 
-        made = HyperTile.execute(model, tile_size, swap_size, max_depth, scale_depth)
+        made = getattr(importlib.import_module("comfy_extras." + module), kind).execute(model, **settings)
         result = getattr(made, "result", made)
         return result[0]
 
@@ -1193,7 +1195,7 @@ class ComfyHost(Host):
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 model, positive, negative = self._regional(model, positive, negative, request, width, height)
-                model = sampling.apply(model, request.get("sampling"), hypertile=self._hypertile)
+                model = sampling.apply(model, request.get("sampling"), node=self._node)
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
                     if one["kind"] == "pose" and family == "anima":
@@ -1235,8 +1237,8 @@ class ComfyHost(Host):
                                                                 str(params.get("negative") or ""))
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
-            # The sampling options it was made with (HyperTile) go on in finishing too.
-            model = sampling.apply(model, params.get("sampling"), hypertile=self._hypertile)
+            # The sampling options it was made with go on in finishing too.
+            model = sampling.apply(model, params.get("sampling"), node=self._node)
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}

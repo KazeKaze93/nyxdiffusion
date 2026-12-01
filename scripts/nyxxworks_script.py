@@ -398,10 +398,12 @@ try:
 
             applied = []
 
-            def hypertile(model, tile_size, swap_size, max_depth, scale_depth):
-                from ldm_patched.contrib.nodes_hypertile import HyperTile
+            def node(module, kind, model, settings):
+                """One of reForge's copies of ComfyUI's nodes (ldm_patched.contrib), run on the model."""
+                import importlib
 
-                return HyperTile().patch(model, tile_size, swap_size, max_depth, scale_depth)[0]
+                made = getattr(importlib.import_module("ldm_patched.contrib." + module), kind)
+                return getattr(made(), getattr(made, "FUNCTION", "patch"))(model, **settings)[0]
 
             class Options(scripts.Script):
                 filename = "nyxxworks-sampling"
@@ -413,7 +415,7 @@ try:
                     return scripts.AlwaysVisible
 
                 def process_before_every_sampling(self, p, *args, **kwargs):
-                    p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, hypertile=hypertile)
+                    p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, node=node)
                     applied.append(sorted(options))
 
             script = Options()
@@ -586,7 +588,7 @@ try:
                 p.override_settings_restore_afterwards = True
             # A picture made with regions is finished with them: the base prompt alone would
             # tell the model nothing of who stands where. (References are not used again here.)
-            # The sampling options it was made with (HyperTile) go on in finishing too.
+            # The sampling options it was made with go on in finishing too.
             again = dict((key, params[key]) for key in ("regions", "sampling") if params.get(key))
             runner, units, checks = self._runner_for(again) if again else (None, None, [])
             # The checkpoint stays the one that is loaded: the name a picture carries is the
