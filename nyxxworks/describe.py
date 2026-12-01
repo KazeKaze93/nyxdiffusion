@@ -8,7 +8,9 @@ normalised name; a sampler the catalog does not name is described from the parts
 where its words came from: "named", "parts" or "unknown".
 
 What is "not measured here" is a property of the method or of what a model was trained for,
-not something compared on this install. Plain Python, nothing of a host.
+not something compared on this install. What was measured is in MEASURED: one line for a value
+by its exact name, under "measured", taken from sheets on one seed (MEASURED_ON says how).
+Plain Python, nothing of a host.
 """
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -210,6 +212,152 @@ DETECTORS = [
 DETECTOR_UNKNOWN = "A detector model: it finds what it was trained on, which its name usually says."
 
 
+# ------------------------------------------------------------ measured
+
+MEASURED_ON = ("Measured on reForge with an SDXL anime model (eps prediction), 896 x 1152, one seed, CFG 5 "
+               "(CFG++ samplers at 1.5). Samplers: Karras, 20 and 30 steps; the cost is the time of one step "
+               "against Euler's; the change is how much the picture still moved from 20 to 30 steps. "
+               "Schedules: DPM++ 2M at 10 and 40 steps. Upscalers: a finish at 1.5x, strength 0.4.")
+
+
+def _cost(times, change, more=""):
+    # type: (float, float, str) -> str
+    if change < 5:
+        moves = "settled"
+    elif change < 10:
+        moves = "still moving a little"
+    else:
+        moves = "still changing a lot"
+    text = "%.1fx Euler's time per step; from 20 to 30 steps the picture changed %d%%: %s." % (times, round(change), moves)
+    return text + (" " + more if more else "")
+
+
+BURNED = "At CFG 1.5 it still burned the colours to orange and red: on this model it wants CFG near 1."
+NO_STEPS = "Ignores the step count: took %d s where Euler takes about 6 s for 30 steps; the picture was fine."
+FLOW_ONLY = "On an eps model it gave a black picture: for flow models only."
+
+# (the name as a host spells it, what was measured)
+_MEASURED = {
+    "samplers": [
+        ("DPM++ 2M", _cost(0.9, 3.1)),
+        ("DPM++ SDE", _cost(1.8, 6.5)),
+        ("DPM++ 2M SDE", _cost(1.2, 9.6)),
+        ("DPM++ 2M SDE Heun", _cost(1.0, 9.6, "The same picture as DPM++ 2M SDE.")),
+        ("DPM++ 2S a", _cost(2.0, 7.0)),
+        ("DPM++ 3M SDE", _cost(1.1, 13.0, "At 20 to 30 steps it has not settled: give it more.")),
+        ("Euler a", _cost(1.0, 7.9)),
+        ("Euler A2", "Gave coloured noise, not a picture, at 20 and 30 steps."),
+        ("Euler", _cost(1.0, 4.4)),
+        ("LMS", _cost(1.0, 4.0)),
+        ("Heun", _cost(2.0, 1.9)),
+        ("DPM2", "On reForge with its Comfy sampling backend it stops with an error: a fault of the host, not of the method."),
+        ("DPM2 a", _cost(2.1, 10.5, "A different picture from the rest on the same seed.")),
+        ("DPM fast", _cost(1.0, 17.9, "A different and rougher picture.")),
+        ("DPM adaptive", NO_STEPS % 18),
+        ("Restart", _cost(2.0, 5.4)),
+        ("Euler Dy", _cost(1.2, 10.7)),
+        ("Euler SMEA Dy", _cost(1.1, 7.8)),
+        ("Euler Negative", _cost(1.0, 11.7)),
+        ("Euler Negative Dy", _cost(1.0, 10.3, "Changed the hair colour against the words.")),
+        ("DDIM", _cost(1.0, 2.4)),
+        ("PLMS", _cost(1.0, 4.7)),
+        ("UniPC", _cost(1.0, 4.1)),
+        ("LCM", _cost(1.0, 15.9, "On a model that is not LCM: a soft, flat picture.")),
+        ("DPM++ SDE Classic", _cost(2.6, 5.2)),
+        ("ER SDE", _cost(1.0, 5.1)),
+        ("Kohaku_LoNyu_Yog", _cost(2.4, 10.2)),
+        ("Euler CFG++", _cost(1.1, 9.6, BURNED)),
+        ("Euler Ancestral CFG++", _cost(1.1, 7.7, "At CFG 1.5: darker, but whole.")),
+        ("DPM++ 2S Ancestral CFG++", _cost(2.2, 10.4, "At CFG 1.5: pale and washed out.")),
+        ("DPM++ 2M CFG++", _cost(1.1, 11.1, BURNED)),
+        ("DPM++ SDE CFG++", _cost(2.4, 11.9, "At CFG 1.5: a whole picture.")),
+        ("DPM++ 3M SDE CFG++", _cost(1.2, 9.3, BURNED)),
+        ("Euler DY CFG++", _cost(1.1, 6.6, "At CFG 1.5: a whole picture.")),
+        ("Euler SMEA DY CFG++", _cost(1.2, 6.5, "At CFG 1.5: a whole picture.")),
+        ("Euler A DY CFG++", _cost(1.1, 7.3, "At CFG 1.5: pale.")),
+        ("DPM++ 2M DY CFG++", _cost(1.0, 12.2, BURNED)),
+        ("RES Multistep", _cost(1.2, 3.8)),
+        ("RES Multistep CFG++", _cost(1.0, 8.6, BURNED)),
+        ("RES Multistep Ancestral", _cost(1.0, 10.0)),
+        ("RES Multistep Ancestral CFG++", _cost(1.2, 9.1, "At CFG 1.5: warm, but whole.")),
+        ("Gradient Estimation", _cost(1.1, 5.1)),
+        ("Gradient Estimation CFG++", _cost(1.0, 8.5, BURNED)),
+        ("SEEDS 2 DP", _cost(2.2, 8.1)),
+        ("SEEDS 3 DP", _cost(3.4, 12.4)),
+        ("SA-Solver", _cost(0.9, 14.2)),
+        ("SA-Solver-Pece", _cost(2.2, 6.9)),
+        ("EXP Heun 2 x0", _cost(2.3, 3.0)),
+        ("EXP Heun 2 x0 SDE", _cost(2.2, 8.7)),
+        ("DPM++ 2M DY", _cost(1.0, 11.5, "Changed the hair colour against the words.")),
+        ("DPM++ 3M DY", _cost(1.0, 16.0, "Changed the hair colour against the words.")),
+        ("DPM++ 3M SDE DY", _cost(1.3, 33.4, "A different picture at each step count.")),
+        ("DDPM", _cost(1.2, 7.1)),
+        ("HeunPP2", _cost(3.3, 1.8)),
+        ("IPNDM", _cost(1.0, 5.6)),
+        ("IPNDM_V", _cost(1.1, 5.3)),
+        ("DEIS", _cost(1.0, 5.4)),
+        ("RES Solver", _cost(2.3, 2.0)),
+        ("ODE (Bosh3)", NO_STEPS % 25),
+        ("ODE (Fehlberg2)", NO_STEPS % 25),
+        ("ODE (Adaptive Heun)", NO_STEPS % 24),
+        ("ODE (Dopri5)", NO_STEPS % 17),
+        ("ODE Custom", NO_STEPS % 35),
+        ("Euler A Turbo", _cost(1.2, 6.5, "On an ordinary model at 30 steps: a whole picture.")),
+        ("DPM++ 2M Turbo", _cost(1.2, 3.0, "On an ordinary model at 30 steps: a whole picture.")),
+        ("DPM++ 2M SDE Turbo", _cost(1.2, 6.7, "On an ordinary model at 30 steps: a whole picture.")),
+        ("Euler Comfy", _cost(1.2, 5.1)),
+        ("Euler A Comfy", _cost(1.1, 7.2)),
+        ("Euler A Comfy RF", FLOW_ONLY),
+        ("Heun Comfy", _cost(2.3, 1.6)),
+        ("DPM++ 2S Ancestral Comfy", _cost(1.9, 13.0)),
+        ("DPM++ 2S Ancestral Comfy RF", FLOW_ONLY),
+        ("DPM++ SDE Comfy", _cost(2.4, 5.2)),
+        ("DPM++ 2M Comfy", _cost(1.1, 3.8)),
+        ("DPM++ 2M SDE Comfy", _cost(1.1, 7.0)),
+        ("DPM++ 3M SDE Comfy", _cost(1.1, 8.9)),
+        ("DPM++ 2S Ancestral CFG++ Dyn", _cost(2.2, 10.2, "At CFG 1.5: pale.")),
+        ("DPM++ 2S Ancestral CFG++ Intern", _cost(1.3, 16.4, "At CFG 1.5: another, painterly look.")),
+    ],
+    "schedulers": [
+        ("Automatic", "As Karras with DPM++ 2M."),
+        ("Karras", "At 10 steps a whole picture, but lighter and less finished than at 40."),
+        ("Exponential", "At 10 steps a whole picture, a little smudged; at 40 close to Karras."),
+        ("Polyexponential", "At 10 steps a whole picture, a little smudged; at 40 close to Karras."),
+        ("Sinusoidal SF", "At 10 steps a little grainy; at 40 close to Karras."),
+        ("Invcosinusoidal SF", "At 10 steps noisy and broken; at 40 a whole picture."),
+        ("React Cosinusoidal DynSF", "At 10 steps wild colours, no usable picture; at 40 still grainy."),
+        ("Uniform", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("SGM Uniform", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("KL Optimal", "At 10 steps grainy; at 40 clean, with a lighter look than Karras."),
+        ("Simple", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("Normal", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("DDIM", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("Align Your Steps", "At 10 steps already the same picture as at 40, with a lighter look than Karras."),
+        ("Align Your Steps Custom", "At 10 steps already the same picture as at 40."),
+        ("Align Your Steps 11", "At 10 steps already the same picture as at 40."),
+        ("Align Your Steps 32", "At 10 steps already the same picture as at 40."),
+        ("Align Your Steps GITS", "At 10 steps already the same picture as at 40."),
+        ("Beta", "At 10 steps a whole picture, darker; at 40 close to Karras."),
+        ("Turbo", "At 10 steps a whole picture; at 40 close to Karras."),
+        ("Cosine", "At 10 steps a whole picture, darker; at 40 close to Karras."),
+        ("Cosine-exponential Blend", "A blurred shape, no picture, at both 10 and 40 steps."),
+        ("Phi", "At 10 steps a whole picture, darker; at 40 close to Karras."),
+        ("Laplace", "Pale and washed out at both 10 and 40 steps."),
+        ("Karras Dynamic", "At 10 and 40 steps a whole picture, darker and warmer than Karras."),
+    ],
+    "upscalers": [
+        ("Lanczos", "After the model's pass at 0.4: softer lines than with an upscaler model."),
+        ("Nearest", "After the model's pass at 0.4 the lines still show steps: not for finishing."),
+        ("4x_NMKD-YandereNeoXL_200k", "About 1.5 s more than Lanczos; clean lines after the pass."),
+        ("R-ESRGAN 4x+", "About 13 s more than Lanczos, with no difference to see after the pass at 0.4."),
+        ("R-ESRGAN 4x+ Anime6B", "As fast as Lanczos; crisp lines after the pass."),
+        ("4x-UltraSharpV2", "On reForge it stops with an error (a bf16 model given float pictures): a fault of the host."),
+        ("4x_IllustrationJaNai_V3detail_DAT2_28k_bf16",
+         "On reForge it stops with an error (a bf16 model given float pictures): a fault of the host."),
+    ],
+}
+
+
 # ------------------------------------------------------------ lookup
 
 def _key(name):
@@ -235,7 +383,7 @@ def _without(key, words):
     return re.sub(r"\s+", " ", re.sub(r"\b(%s)\b" % "|".join(word for word in words if "+" not in word), "", key)).strip()
 
 
-def sampler(name):
+def _sampler(name):
     # type: (Any) -> Entry
     key = _key(name)
     if key in SAMPLERS:
@@ -258,7 +406,7 @@ def sampler(name):
     return _entry(" ".join(text for text in [lead] + said if text), source="parts")
 
 
-def scheduler(name):
+def _scheduler(name):
     # type: (Any) -> Entry
     key = _key(name)
     if key in SCHEDULERS:
@@ -268,13 +416,40 @@ def scheduler(name):
     return _entry(*SCHEDULE_EXPERIMENTAL, source="unknown")
 
 
-def upscaler(name):
+def _upscaler(name):
     # type: (Any) -> Entry
     key = _key(name)
     for pattern, summary, use in UPSCALERS:
         if re.search(pattern, key):
             return _entry(summary, use, source="named")
     return _entry(*UPSCALER_UNKNOWN, source="unknown")
+
+
+MEASURED = dict((group, dict((_key(name), text) for name, text in rows)) for group, rows in _MEASURED.items())
+
+
+def _measure(group, name, entry):
+    # type: (str, Any, Entry) -> Entry
+    """The entry with what was measured of this very value, if anything was."""
+    found = MEASURED.get(group, {}).get(_key(name))
+    if found:
+        entry = dict(entry, measured=found)
+    return entry
+
+
+def sampler(name):
+    # type: (Any) -> Entry
+    return _measure("samplers", name, _sampler(name))
+
+
+def scheduler(name):
+    # type: (Any) -> Entry
+    return _measure("schedulers", name, _scheduler(name))
+
+
+def upscaler(name):
+    # type: (Any) -> Entry
+    return _measure("upscalers", name, _upscaler(name))
 
 
 def detector(name):
@@ -304,6 +479,7 @@ def catalog(samplers=(), schedulers=(), upscalers=(), detectors=()):
         "schedulers": dict((name, scheduler(name)) for name in schedulers),
         "upscalers": dict((name, upscaler(name)) for name in upscalers),
         "detectors": dict((name, detector(name)) for name in detectors),
+        "measuredOn": MEASURED_ON,
     }
 
 

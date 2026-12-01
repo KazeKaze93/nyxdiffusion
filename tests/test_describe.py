@@ -108,6 +108,26 @@ class DescribeTest(unittest.TestCase):
                 self.assertEqual(found[name]["source"], "named", name)
         self.assertIn("CFG about 1 to 2", found["euler_cfg_pp"]["summary"])
 
+    def test_what_was_measured_goes_with_its_value(self):
+        found = describe.catalog(REFORGE_SAMPLERS, REFORGE_SCHEDULERS, REFORGE_UPSCALERS)
+        self.assertIn("896 x 1152", found["measuredOn"])
+        # Every measured name is one of the host's own: none is a spelling that matches nothing.
+        for group, listed in (("samplers", REFORGE_SAMPLERS), ("schedulers", REFORGE_SCHEDULERS), ("upscalers", REFORGE_UPSCALERS)):
+            keys = set(describe._key(name) for name in listed)
+            for name, text in describe._MEASURED[group]:
+                self.assertIn(describe._key(name), keys, (group, name))
+                self.assertTrue(text.endswith("."), (group, name))
+        self.assertEqual([name for name in REFORGE_SAMPLERS if "measured" not in found["samplers"][name]], ["Custom Sampler"])
+        self.assertEqual([name for name in REFORGE_SCHEDULERS if "measured" not in found["schedulers"][name]], [])
+        self.assertIn("2.0x Euler's time per step", found["samplers"]["Heun"]["measured"])
+        self.assertIn("settled", found["samplers"]["Heun"]["measured"])
+        self.assertIn("black picture", found["samplers"]["Euler A Comfy RF"]["measured"])
+        self.assertIn("same picture as at 40", found["schedulers"]["Align Your Steps"]["measured"])
+        # ComfyUI's spelling of a measured method gets the same line.
+        self.assertEqual(describe.sampler("dpmpp_2m")["measured"], found["samplers"]["DPM++ 2M"]["measured"])
+        self.assertNotIn("measured", describe.sampler("an unheard-of solver"))
+        self.assertNotIn("measured", describe.upscaler("4x-SomethingElse"))
+
     def test_lookup_by_list(self):
         self.assertEqual(describe.lookup("samplers", "Euler a"), describe.sampler("Euler a"))
         self.assertIsNone(describe.lookup("nothing", "x"))
