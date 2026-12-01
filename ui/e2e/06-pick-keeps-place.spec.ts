@@ -30,4 +30,12 @@ test('More like this keeps the tile under the pointer where it was', async ({ pa
   const y = box.y + box.height / 2
   const under = (await page.evaluate(`document.elementFromPoint(${x}, ${y})?.closest('[aria-label]')?.getAttribute('aria-label') ?? ''`)) as string
   expect(under.startsWith(seed)).toBe(true)
+
+  // The new sheet is ready and above the window: a note says so, and takes the list there.
+  const note = page.getByRole('button', { name: 'New sheet above ↑' })
+  await expect(note).toBeVisible()
+  await note.click()
+  await expect(note).toBeHidden()
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeLessThan(10)
 })
+

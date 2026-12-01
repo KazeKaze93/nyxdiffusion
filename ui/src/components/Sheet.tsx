@@ -635,6 +635,26 @@ export function Sheets() {
   const endOf = (box: HTMLElement) =>
     spacer.current ? spacer.current.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : box.scrollHeight
   const order = [...asked.map((job) => job.sheet), ...sheets.map((sheet) => sheet.id)]
+
+  // The sheets put above the window that way, not seen yet: once one is ready (its job is over)
+  // and still above, a quiet "New sheet above ↑" says where it went. A sheet counts as seen as
+  // soon as its top is in the window.
+  const unseen = useRef<string[]>([])
+  const [above, setAbove] = useState<string[]>([])
+  const running = new Set(active(jobs).map((job) => job.sheet))
+  const topOf = (box: HTMLElement, key: string) => {
+    const block = box.children[order.indexOf(key)] as HTMLElement | undefined
+    return block ? block.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : null
+  }
+  const look = (box: HTMLElement) => {
+    unseen.current = unseen.current.filter((key) => {
+      const top = topOf(box, key)
+      return top !== null && top < box.scrollTop // gone, or its top is in the window: seen
+    })
+    const now = unseen.current.filter((key) => known.has(key) && !running.has(key))
+    setAbove((was) => (was.join() === now.join() ? was : now))
+  }
+
   useLayoutEffect(() => {
     const box = list.current
     if (!box) {
@@ -655,10 +675,20 @@ export function Sheets() {
         // The spacer reaches as far as the window must, once scrolled.
         setExtra(Math.max(extra.current, wanted + box.clientHeight - endOf(box)))
         box.scrollTop = wanted
+        const put = order.slice(0, order.indexOf(stayed)).filter((key) => !before.has(key))
+        unseen.current = [...put, ...unseen.current.filter((key) => !put.includes(key))]
       }
     }
     placed.current = now
+    look(box)
   })
+
+  /** To the newest of the sheets above, smoothly; the note goes once its top is in the window. */
+  const toNewest = () => {
+    const box = list.current
+    const top = box && above.length ? topOf(box, above[0]) : null
+    if (box && top !== null) box.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' })
+  }
 
   if (!sheets.length && !asked.length) {
     return (
@@ -670,6 +700,16 @@ export function Sheets() {
     )
   }
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {above.length > 0 && (
+        <button
+          type="button"
+          onClick={toNewest}
+          className="absolute left-1/2 top-2 z-10 h-7 -translate-x-1/2 rounded-md border border-input bg-card px-3 text-xs text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {above.length === 1 ? 'New sheet above ↑' : `${above.length} new sheets above ↑`}
+        </button>
+      )}
     <div
       ref={list}
       className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-2 [overflow-anchor:none]"
@@ -679,6 +719,7 @@ export function Sheets() {
         const box = event.currentTarget
         // Once the window no longer reaches past the sheets, the spacer can go without moving them.
         if (extra.current > 0 && box.scrollTop + box.clientHeight <= endOf(box)) setExtra(0)
+        look(box)
       }}
     >
       {asked.map((job) => (
@@ -698,6 +739,7 @@ export function Sheets() {
         </p>
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
+    </div>
     </div>
   )
 }
