@@ -4,6 +4,8 @@ in its passes, on both hosts. Every option is off unless the request turns it on
 Each option is one of ComfyUI's nodes, which both hosts have (reForge carries them in
 ldm_patched.contrib, ComfyUI in comfy_extras), put on a clone of the model for one pass:
 
+- deepshrink: Kohya's deep shrink, the UNet's insides drawn smaller in the early steps, so a
+  picture above the model's size gets one body, not two;
 - hypertile: self-attention in the larger layers runs over tiles of the picture, faster at
   large sizes (finishing);
 - freeu: FreeU v2, the UNet's backbone and skip features weighted anew;
@@ -21,6 +23,9 @@ its nodes.
 """
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+# The ways the downscale node resizes, as both hosts' node lists them.
+RESIZE = ["bicubic", "nearest-exact", "bilinear", "area", "bislerp"]
+
 # name: (module of the node, its class, {setting: (default, lowest, highest)}, UNet only).
 # Limits and defaults are the nodes' own, except HyperTile's depth (see below). Numbers that
 # are whole in the node are ints here; scale_depth is the one switch.
@@ -37,6 +42,12 @@ OPTIONS = {
     "pag": ("nodes_pag", "PerturbedAttentionGuidance", {"scale": (3.0, 0.0, 100.0)}, True),
     "apg": ("nodes_apg", "APG", {"eta": (1.0, -10.0, 10.0), "norm_threshold": (5.0, 0.0, 50.0), "momentum": (0.0, -5.0, 1.0)}, False),
     "tcfg": ("nodes_tcfg", "TCFG", {}, False),
+    # Kohya's deep shrink: the UNet's insides drawn smaller in the early steps, so a picture
+    # above the model's size gets one body, not two. A setting with a list is one of its values.
+    "deepshrink": ("nodes_model_downscale", "PatchModelAddDownscale",
+                   {"block_number": (3, 1, 32), "downscale_factor": (2.0, 0.1, 9.0), "start_percent": (0.0, 0.0, 1.0),
+                    "end_percent": (0.35, 0.0, 1.0), "downscale_after_skip": (True, None, None),
+                    "downscale_method": ("bicubic", RESIZE, None), "upscale_method": ("bicubic", RESIZE, None)}, True),
     # NyxxWorks' own (perp_neg_patch below): reForge's copy of the node calls a function its
     # sample module does not have, and ComfyUI's is deprecated.
     "perpneg": (None, "PerpNeg", {"neg_scale": (1.0, 0.0, 100.0)}, False),
@@ -44,7 +55,7 @@ OPTIONS = {
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
 # Perp-Neg last, as it replaces how the guidance is put together.
-ORDER = ["hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "perpneg"]
+ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "perpneg"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -52,7 +63,9 @@ SELF_ATTENTION = ("hypertile", "sag", "pag")
 
 def _setting(value, default, low, high):
     if isinstance(default, bool):
-        return value is True
+        return value if isinstance(value, bool) else default
+    if isinstance(default, str):
+        return value if value in (low or []) else default
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         return default
     value = max(low, min(high, value))
@@ -107,7 +120,7 @@ def conflict(request):
 
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
-          "perpneg": "Perp-Neg"}
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink"}
 
 
 def _label(name):
