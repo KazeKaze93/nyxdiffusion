@@ -121,6 +121,22 @@ try:
             except Exception:
                 return []
 
+        def refresh_models(self):
+            # What the host's own refresh buttons do: its checkpoints and its LoRAs listed anew.
+            # Its embeddings are read again before each pass by the host itself.
+            try:
+                from modules import sd_models
+
+                sd_models.list_models()
+            except Exception:
+                pass
+            networks = sys.modules.get("networks")
+            try:
+                if networks:
+                    networks.list_available_networks()
+            except Exception:
+                pass
+
         def upscalers(self):
             try:
                 return [upscaler.name for upscaler in shared.sd_upscalers if upscaler.name != "None"]

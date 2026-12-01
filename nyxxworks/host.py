@@ -39,6 +39,11 @@ class Host(object):
         """The names a LoRA is called by in a prompt: <lora:NAME:1>."""
         return []
 
+    def refresh_models(self):
+        # type: () -> None
+        """List the model files on disk again, so that one just added (a download) is offered.
+        Nothing to do where the host reads its folders anew each time (ComfyUI)."""
+
     def model_folders(self):
         # type: () -> Dict[str, List[str]]
         """Where the host keeps its models, for the index of them (model_index.py):
