@@ -18,7 +18,8 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | Regions together with a pose reference (not with a character or style reference, which use the same attention) | built, not tried live | host glue |
 | Measured: two characters side by side and hugging, 8 of 8 frames right, against 3–6 of 8 with one prompt | done | — |
 | Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
-| Diffusion transformers (Anima, FLUX.2 Klein, Z-Image): their attention is shared by text and picture, so each family needs its own mask; today they say plainly that regions do not work on them | next | core, host glue |
+| Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | built | core, host glue |
+| Measured on every model: SDXL, both Anima models, FLUX.2 Klein, Z-Image put each character where its region is, also with the regions swapped against the order of the words | done | — |
 | A LoRA for one region only, through the conditioning hooks both hosts have (`create_hook_lora`, `set_hooks_for_conditioning`) | planned | core, host glue |
 | A check after a sheet that every region has its character, marked on the tile | planned | core, page |
 | Regions in the Fix station's repaint (a spot inside a region starts from its words) | planned | core, page |
@@ -39,7 +40,7 @@ The host shows models as tabs of cards under the prompt; NyxxWorks today has a c
 
 ## 3. Civitai
 
-The Civitai Browser+ extension is archived; NyxxWorks gets the same and more, on both hosts.
+NyxxWorks' own implementation, on both hosts. The Civitai Browser+ extension is archived; everything it does is covered, its faults left out.
 
 | Item | Status | Layers |
 |---|---|---|
@@ -53,23 +54,28 @@ The Civitai Browser+ extension is archived; NyxxWorks gets the same and more, on
 
 ## 4. Control and references
 
+Everything the host's ControlNet offers, through NyxxWorks' own page.
+
 | Item | Status | Layers |
 |---|---|---|
-| More reference kinds: lines, depth, edges, tile (one union ControlNet model when it is on disk) | planned | core, host glue, page |
-| A preview of what the model sees from a reference | planned | core, page |
-| How long a reference holds (until a share of the steps) and how much it leads (prompt, balanced, picture) | planned | host glue, page |
-| References kept in finishing, as an option | planned | host glue |
+| Every preprocessor and model the host has, several at once: lines, depth, edges, normal, segmentation, scribble, tile, recolor, inpaint and the rest; the union model with its control types | planned | core, host glue, page |
+| Each one's settings: weight, start and end (a share of the steps), control mode (prompt, balanced, picture), resize mode, pixel perfect or the processor's resolution, its thresholds, a mask | planned | host glue, page |
+| A preview of what the model sees from a reference, before a sheet | planned | core, page |
+| References kept in finishing, as an option (the host's hires option) | planned | host glue |
+| The same on ComfyUI, with its ControlNet nodes | planned | host glue |
 
 ## 5. Sampling options
 
-Options of the host's own extensions, applied by NyxxWorks itself as model patches, so they work in its passes and on both hosts.
+Options of the host's own extensions, applied by NyxxWorks itself as model patches, so they work in its passes and on both hosts. **All of them are off by default**; each one is turned on by hand.
 
 | Item | Status | Layers |
 |---|---|---|
 | HyperTile | next | host glue, page |
-| FreeU, APG, SAG (also as axes of Compare) | planned | host glue, page |
+| FreeU, FreSca, SAG, PAG, APG, TCFG, skip-layer guidance, Perp-Neg (also as axes of Compare) | planned | host glue, page |
+| Deep shrink (drawing above the model's size without doubled bodies) | planned | host glue, page |
+| Schedules of their own: Align Your Steps, GITS, optimal steps | planned | host glue, page |
 | A tiled finish for large sizes, and a tiled VAE above a size | planned | host glue |
-| Soft inpainting and an inpainting model in Repaint | planned | host glue |
+| Soft inpainting (differential diffusion) and an inpainting model in Repaint | planned | host glue |
 
 ## 6. Picture tools
 
@@ -87,3 +93,17 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 | Item | Status | Layers |
 |---|---|---|
 | Style Grid's `{sg:…}` tokens and favourite cards | planned | core, page |
+
+## 8. What ComfyUI has that the A1111 family gets too
+
+reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and that copy carries most of ComfyUI's sampling nodes (`ldm_patched/contrib`, the counterpart of `comfy_extras`). So what NyxxWorks builds on those parts is written once and works on both hosts; only the module it is read from differs.
+
+| What | Status | Layers |
+|---|---|---|
+| Conditioning hooks: a LoRA for one region only; a LoRA's strength changing over the steps | planned | core, host glue |
+| Masks and areas on conditionings, and latent compositing | planned | core, host glue |
+| Custom sampling: the schedules above, two-stage sampling on split schedules, guiders of their own | planned | host glue, page |
+| Mixing two checkpoints, or LoRAs into a checkpoint, for one pass only, without saving a file | planned | host glue, page |
+| Soft-edged inpainting (differential diffusion) | planned | host glue |
+
+Not carried over: the diffusion-transformer families (Anima, FLUX.2, Z-Image) and the video models. The A1111 family cannot load them; in NyxxWorks they work on ComfyUI.
