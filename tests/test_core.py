@@ -773,6 +773,44 @@ class FixTest(Temp):
             self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([(how.get("soft"), how.get("blur")) for how in asked], [(None, None), (True, 24), (None, None)])
 
+    def test_an_inpainting_model_is_followed_only_when_wanted_and_there(self):
+        from nyxxworks.host import inpaint_controlnet
+
+        self.assertEqual(inpaint_controlnet(["OpenPoseXL2.safetensors", "diffusion_pytorch_model_promax.safetensors"]),
+                         "diffusion_pytorch_model_promax.safetensors")
+        self.assertEqual(inpaint_controlnet(["union_promax.safetensors", "sdxl_inpaint_cn.safetensors"]), "union_promax.safetensors")
+        self.assertEqual(inpaint_controlnet(["sdxl_inpaint_cn.safetensors"]), "")   # wants the spot given otherwise
+        self.assertEqual(inpaint_controlnet(["OpenPoseXL2.safetensors", "None", "controlnet-union-sdxl.safetensors"]), "")
+        asked = []
+
+        class Host(FakeHost):
+            model_file = "diffusion_pytorch_model_promax.safetensors"
+
+            def inpaint_model(self):
+                return self.model_file
+
+            def repaint(self, image, mask, params, how):
+                asked.append(dict(how))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        host = Host()
+        works = Works(host, self.folder)
+        picture = self.picked(works)
+        self.assertEqual(works.answer_options()[1]["repaint"]["inpaintModel"], "diffusion_pytorch_model_promax.safetensors")
+        for inpaint in (None, True, "yes"):
+            body = {"id": picture["id"], "strokes": self.STROKE, "prompt": "a red ball", "count": 1, "seed": 3}
+            if inpaint is not None:
+                body["inpaint"] = inpaint
+            self.assertEqual(works.answer_repaint(body)[0], 200)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([how.get("inpaint") for how in asked], [None, "diffusion_pytorch_model_promax.safetensors", None])
+        # Asked for where the host has none: refused before anything is queued.
+        host.model_file = ""
+        status, body = works.answer_repaint({"id": picture["id"], "strokes": self.STROKE, "prompt": "x", "inpaint": True})
+        self.assertEqual(status, 400)
+        self.assertIn("inpainting ControlNet", body["error"])
+        self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["repaint"]["inpaintModel"], "")
+
     def test_a_new_try_throws_the_unchosen_variants_away(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)
