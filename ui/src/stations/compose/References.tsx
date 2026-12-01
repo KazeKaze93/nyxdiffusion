@@ -137,6 +137,12 @@ export function ChosenReferences() {
   const chosen = useStore((state) => state.request?.refs ?? [])
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
+  // Where the host has pose guides, a Pose reference is the quick way and a guide the full one.
+  // Not with a model of a family of its own (Anima and the other DiT models): those have no guides.
+  const poseGuides = useStore((state) => {
+    const model = state.request?.model || state.options?.model || ''
+    return !!state.options?.controls?.types.pose && !state.options?.modelDefaults?.[model]?.family
+  })
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
   return (
@@ -188,7 +194,9 @@ export function ChosenReferences() {
                 <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
               </label>
               <p className="text-[11px] leading-snug text-muted-foreground" title={way ? `Here: ${way.with}` : undefined}>
-                {WORDS[pick.kind].hint}
+                {pick.kind === 'pose' && poseGuides
+                  ? 'The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.'
+                  : WORDS[pick.kind].hint}
               </p>
             </div>
           </div>
