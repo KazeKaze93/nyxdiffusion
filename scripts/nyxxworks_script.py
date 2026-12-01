@@ -395,8 +395,8 @@ try:
             if why:
                 raise RuntimeError(why)
             runner, units, checks = None, None, []
-            if references:
-                runner, units, followed = self._reference_runner(references)
+            if references or request.get("_controls"):
+                runner, units, followed = self._reference_runner(references, request.get("_controls"))
                 checks.append((followed, "ControlNet did not take part in the pass; see the host's console."))
             if request.get("mix"):
                 runner, mixed = self._mix_runner(request["mix"], runner)
@@ -548,13 +548,80 @@ try:
                 if not done:
                     raise RuntimeError(what)
 
-        def _reference_runner(self, references):
-            """A script runner with the host's ControlNet alone, one unit for each reference.
-            Returns (runner, script_args, done): `done` gets an entry when ControlNet has handed
-            the references to the sampler."""
+        # The tags of the host's ControlNet for each type of unit (nyxxworks.controls.TYPES).
+        CONTROL_TAGS = {"pose": "OpenPose", "lines": "Lineart", "edges": "Canny", "softedge": "SoftEdge", "scribble": "Scribble",
+                        "depth": "Depth", "normal": "NormalMap", "segmentation": "Segmentation", "tile": "Tile",
+                        "recolor": "Recolor", "inpaint": "Inpaint"}
+
+        def control_types(self):
+            """What each type of unit has here: the preprocessors the host's ControlNet tags with
+            it, and its models for it (by the host's own filter and by name, union models too)."""
+            if self._controlnet_script() is None:
+                return {}
+            from lib_controlnet import global_state
+
+            from nyxxworks import controls
+
+            global_state.update_controlnet_filenames()
+            names = [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
+            made = {}
+            for kind, tag in self.CONTROL_TAGS.items():
+                try:
+                    preprocessors = [name for name in global_state.get_filtered_preprocessor_names(tag) if name != "None"]
+                    tagged = [name for name in global_state.get_filtered_controlnet_names(tag) if name and name != "None"]
+                except Exception:
+                    preprocessors, tagged = [], []
+                models = list(dict.fromkeys(tagged + controls.models_for(kind, names)))
+                if models:
+                    made[kind] = {"preprocessors": preprocessors, "models": models, "modes": list(controls.MODES)}
+            return made
+
+        def preprocess(self, image, kind, preprocessor, resolution):
+            """What a preprocessor of the host's ControlNet makes of a picture, with its own
+            default settings; resolution 0: the picture's shorter side. None where it makes no
+            picture (an adapter's embeddings)."""
+            from lib_controlnet import global_state
+            from modules.call_queue import queue_lock
+
+            found = global_state.get_preprocessor(preprocessor)
+            if found is None:
+                return None
+            picture = np.ascontiguousarray(np.asarray(image.convert("RGB")))
+            value = lambda slider: slider.gradio_update_kwargs.get("value")
+            with queue_lock:
+                made = found(input_image=picture, resolution=int(resolution or min(picture.shape[:2])),
+                             slider_1=value(found.slider_1), slider_2=value(found.slider_2), slider_3=value(found.slider_3))
+            if not isinstance(made, np.ndarray) or made.ndim not in (2, 3):
+                return None
+            if made.dtype != np.uint8:
+                made = np.clip(made * (255.0 if float(made.max()) <= 1.0 else 1.0), 0, 255).astype(np.uint8)
+            return Image.fromarray(made if made.ndim == 2 or made.shape[2] != 1 else made[:, :, 0])
+
+        @staticmethod
+        def _control_unit(unit):
+            """A ControlNet unit of the host's for one of the request's (nyxxworks.controls)."""
+            from lib_controlnet.external_code import ControlMode, ControlNetUnit
+
+            picture = np.ascontiguousarray(np.asarray(unit["image"].convert("RGB")))
+            modes = {"balanced": ControlMode.BALANCED, "prompt": ControlMode.PROMPT, "picture": ControlMode.CONTROL}
+            module = "None" if unit["preprocessor"] == "none" else unit["preprocessor"]
+            return ControlNetUnit(enabled=True, module=module, model=unit["model"], weight=float(unit["weight"]),
+                                  image={"image": picture, "mask": np.zeros_like(picture)},
+                                  guidance_start=float(unit["start"]), guidance_end=float(unit["end"]),
+                                  control_mode=modes[unit["mode"]], pixel_perfect=not unit["resolution"],
+                                  processor_res=int(unit["resolution"]) if unit["resolution"] else -1)
+
+        def _reference_runner(self, references, units_given=None):
+            """A script runner with the host's ControlNet alone, one unit for each reference and
+            for each of the request's ControlNet units (nyxxworks.controls). Returns (runner,
+            script_args, done): `done` gets an entry when ControlNet has handed them to the
+            sampler. The union models of the pass are told their kind of hint where the units
+            share one (the host tells them none)."""
             import copy
 
             from lib_controlnet.external_code import ControlNetUnit
+
+            from nyxxworks import controls
 
             found = self._controlnet_script()
             if found is None:
@@ -581,12 +648,17 @@ try:
                 units.append(ControlNetUnit(enabled=True, module=module, model=model, weight=float(reference["weight"]),
                                             image={"image": picture, "mask": np.zeros_like(picture)}, threshold_a=fidelity,
                                             guidance_start=0.0, guidance_end=1.0, pixel_perfect=True))
+            given_units = list(units_given or [])
+            units.extend(self._control_unit(unit) for unit in given_units)
+            union = controls.union_kind(given_units)
             net = copy.copy(found)  # its args_from and args_to belong to the page
             net.args_from, net.args_to = 0, len(units)
             done = []
 
             def before_sampling(p, *given, **kwargs):
                 type(found).process_before_every_sampling(net, p, *given, **kwargs)
+                if union is not None and not AnatomyHost._tell_union(p, union):
+                    raise RuntimeError("The union ControlNet could not be told its kind of hint.")
                 done.append(True)
 
             net.process_before_every_sampling = before_sampling

@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, describe, model_index, model_notes, recipes, regions, sampling, tiled
+from . import axes, civitai, controls, describe, model_index, model_notes, recipes, regions, sampling, tiled
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -66,7 +66,8 @@ def switch_conflict(request):
         return None
     from . import lora_steps
 
-    named = [("regions", "regions"), ("sampling", "sampling options"), ("mix", "a checkpoint mix"), ("refs", "reference pictures")]
+    named = [("regions", "regions"), ("sampling", "sampling options"), ("mix", "a checkpoint mix"), ("refs", "reference pictures"),
+             ("controls", "ControlNet units")]
     for key, what in named:
         if request.get(key):
             return "Going on with a second checkpoint does not go with %s: they are on the first one only." % what
@@ -182,6 +183,10 @@ class Works(object):
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
         request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references(request.get("model"))])
+        # ControlNet units (nyxxworks.controls): in any way the host's ControlNet can.
+        found = controls.clean(given.get("controls"), self._control_types(), lambda card: self.references.path(card) is not None)
+        if found:
+            request["controls"] = found
         # Regions of the frame with words of their own (experimental: no page for it yet).
         found = regions.clean(given.get("regions"))
         if found is not None:
@@ -343,7 +348,47 @@ class Works(object):
             image = self.references.open(pick["id"])
             if image is not None:
                 opened.append({"kind": pick["kind"], "weight": pick["weight"], "image": image})
+        # The ControlNet units' cards too, in "_controls": a unit whose card is gone is not followed.
+        units = []
+        for unit in request.get("controls") or []:
+            image = self.references.open(unit["ref"])
+            if image is not None:
+                units.append(dict(unit, image=image))
+        if units:
+            request = dict(request, _controls=units)
         return dict(request, _references=opened) if opened else request
+
+    def _control_types(self):
+        # type: () -> Dict[str, Any]
+        """What each type of ControlNet unit has on the host (Host.control_types()), {} where
+        it has none."""
+        try:
+            found = self.host.control_types() or {}
+        except Exception:
+            found = {}
+        return dict((kind, found[kind]) for kind in controls.TYPES if kind in found)
+
+    def answer_control_preview(self, parts):
+        """What the model is shown of a card by a type's preprocessor, before a sheet: the
+        query's "ref", "type", "preprocessor" and "resolution". None when any is not one the
+        host has, or the host cannot make it."""
+        kind, preprocessor = str(parts.get("type") or ""), str(parts.get("preprocessor") or "")
+        offered = self._control_types().get(kind) or {}
+        if preprocessor not in (offered.get("preprocessors") or []):
+            return None
+        image = self.references.open(str(parts.get("ref") or ""))
+        if image is None:
+            return None
+        try:
+            resolution = int(parts.get("resolution") or 0)
+        except (TypeError, ValueError):
+            resolution = 0
+        made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)))
+        if made is None:
+            return None
+        buffer = io.BytesIO()
+        made.convert("RGB").save(buffer, "PNG")
+        return "preview.png", buffer.getvalue()
 
     def _run_finish(self, job):
         # type: (Job) -> None
@@ -409,6 +454,9 @@ class Works(object):
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
                                  "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
                                 for step in plan],
+                     # ControlNet units: what each type has on this host, and the limits of a unit.
+                     "controls": {"types": self._control_types(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
+                                  "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model()),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
@@ -1110,6 +1158,7 @@ def routes(works, tools):
         ("GET", "/cards/find", "json", works.answer_cards_find),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/models", "json", works.answer_models),
+        ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/civitai/key", "json", works.answer_civitai_key),
         ("GET", "/civitai/search", "json", works.answer_civitai_search),
         ("GET", "/civitai/model", "json", works.answer_civitai_model),

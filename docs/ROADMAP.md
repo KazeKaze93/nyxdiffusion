@@ -61,12 +61,13 @@ Everything the host's ControlNet offers, through NyxxWorks' own page.
 
 | Item | Status | Layers |
 |---|---|---|
-| Every preprocessor and model the host has, several at once: lines, depth, edges, normal, segmentation, scribble, tile, recolor, inpaint and the rest; the union model with its control types | planned | core, host glue, page |
-| Each one's settings: weight, start and end (a share of the steps), control mode (prompt, balanced, picture), resize mode, pixel perfect or the processor's resolution, its thresholds, a mask | planned | host glue, page |
-| A preview of what the model sees from a reference, before a sheet | planned | core, page |
+| ControlNet units in a request, up to four, `"controls"` (`nyxxworks/controls.py`): a reference card followed by any type (pose, lines, edges, soft edges, scribble, depth, normal, segmentation, tile, recolor, inpaint) with a preprocessor and a model the host offers for it (`options.controls.types`, from `Host.control_types()`: the host ControlNet's tags on the A1111 family, comfyui_controlnet_aux nodes on ComfyUI; models by the host's filter and by name, union models for every type they know), weight, start and end, control mode, the preprocessor's resolution or pixel perfect. A union model is told its type's kind of hint (on reForge only where the pass's union units share one, and only with the union loading fixed, Panchovix/stable-diffusion-webui-reForge#499). Tried live on both hosts with ProMax on one seed, a café card followed into a library: lines, edges, soft edges, scribble and depth keep the card's figure and pose, tile copies it, the pose (DWPose found half a skeleton on a drawn figure) holds little. Normal on reForge fails in the host's own preprocessor (normalbae: `ModelPatcher(current_device=…)`); the check of the pass says so | done | core, host glue |
+| The units on the page: their types, preprocessors, models and settings | next | page |
+| A preview of what the model sees from a card, before a sheet: `/controls/preview?ref&type&preprocessor&resolution`, the host's preprocessor with its own default thresholds | done | core, host glue |
+| Thresholds of a preprocessor other than its defaults; a mask on a unit | planned | host glue, page |
 | A picture's pose reference kept in finishing, as an option (`"pose": true` in how a picture is finished; off by default), on both hosts. A character or style reference is in the picture already and is not used again. Tried live at strength 0.6 on both hosts: it takes part (the pass is slower), the picture changes a little; at that strength the pose held without it too | done | core, host glue |
 | Its switch on the page, beside the finishing settings | next | page |
-| The same on ComfyUI, with its ControlNet nodes | planned | host glue |
+| The same on ComfyUI, with its ControlNet nodes: the units through comfyui_controlnet_aux's preprocessor nodes (their own defaults, run by their declared inputs) and ControlNetApplyAdvanced; ComfyUI has no control mode, so a unit there is balanced. Its preprocessors fetch their models on first use, as the A1111 family's do | done | host glue |
 
 ## 5. Sampling options
 

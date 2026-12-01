@@ -32,6 +32,21 @@ STOPPED = "ComfyUI was told to stop while the pass was running."
 # What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
 UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd",
                "repaint": "repaint"}  # the last: Repaint's inpainting model (host.inpaint_controlnet())
+# The preprocessors of each type of ControlNet unit (nyxxworks.controls): nodes of
+# comfyui_controlnet_aux, and ComfyUI's own Canny; only those this ComfyUI has are offered.
+CONTROL_NODES = {
+    "pose": ["DWPreprocessor", "OpenposePreprocessor"],
+    "lines": ["LineartStandardPreprocessor", "AnimeLineArtPreprocessor", "LineArtPreprocessor", "Manga2Anime_LineArt_Preprocessor"],
+    "edges": ["CannyEdgePreprocessor", "Canny", "M-LSDPreprocessor"],
+    "softedge": ["TEEDPreprocessor", "HEDPreprocessor", "PiDiNetPreprocessor"],
+    "scribble": ["Scribble_XDoG_Preprocessor", "ScribblePreprocessor", "Scribble_PiDiNet_Preprocessor"],
+    "depth": ["DepthAnythingV2Preprocessor", "DepthAnythingPreprocessor", "MiDaS-DepthMapPreprocessor", "Zoe-DepthMapPreprocessor"],
+    "normal": ["BAE-NormalMapPreprocessor", "DSINE-NormalMapPreprocessor", "MiDaS-NormalMapPreprocessor"],
+    "segmentation": ["OneFormer-COCO-SemSegPreprocessor", "OneFormer-ADE20K-SemSegPreprocessor", "UniFormer-SemSegPreprocessor"],
+    "tile": ["TilePreprocessor", "TTPlanet_TileSimple_Preprocessor", "TTPlanet_TileGF_Preprocessor"],
+    "recolor": ["ImageLuminanceDetector", "ImageIntensityDetector"],
+    "inpaint": [],
+}
 # What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
 # the detector files it is set to when first put into a workflow.
 POSE_NODE = "DWPreprocessor"
@@ -1061,7 +1076,8 @@ class ComfyHost(Host):
             from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
         except ImportError:
             return net
-        number = UNION_CONTROLNET_TYPES.get(UNION_TYPES.get(kind, ""), -1)
+        # A kind of the anatomy tool's guide, or already a union model's own kind of hint.
+        number = UNION_CONTROLNET_TYPES.get(UNION_TYPES.get(kind, kind), -1)
         told = net.copy()
         told.set_extra_arg("control_type", [number] if number >= 0 else [])
         return told
@@ -1312,6 +1328,82 @@ class ComfyHost(Host):
         return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
                 "calc_cond_batch": comfy.samplers.calc_cond_batch}
 
+    def control_types(self):
+        """What each type of unit has here: the preprocessor nodes this ComfyUI has for it, and
+        its ControlNet files for it (by name, union models too). ComfyUI's ControlNet has no
+        control mode, so "balanced" alone."""
+        from . import controls
+
+        mappings = _node_mappings() or {}
+        names = _files("controlnet")
+        made = {}
+        for kind in controls.TYPES:
+            models = controls.models_for(kind, names)
+            if models:
+                made[kind] = {"preprocessors": [name for name in CONTROL_NODES.get(kind, []) if name in mappings],
+                              "models": models, "modes": ["balanced"]}
+        return made
+
+    @staticmethod
+    def _preprocessed(name, image, resolution):
+        """What a preprocessor node makes of a picture (PIL), with its own defaults: the
+        picture is its "image", resolution 0 the picture's shorter side. A picture, PIL."""
+        import numpy as np
+        import torch
+        from PIL import Image
+
+        found = (_node_mappings() or {}).get(name)
+        if found is None:
+            raise RuntimeError("This ComfyUI has no %s node any more." % name)
+        picture = image.convert("RGB")
+        tensor = torch.from_numpy(np.asarray(picture).astype(np.float32) / 255.0)[None]
+        given = {}
+        for group in ("required", "optional"):
+            for key, spec in (found.INPUT_TYPES().get(group) or {}).items():
+                if key == "image":
+                    given[key] = tensor
+                elif key == "resolution":
+                    given[key] = int(resolution or min(picture.size))
+                elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
+                    given[key] = spec[1]["default"]
+                elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
+                    given[key] = spec[0][0]
+        run = getattr(found(), found.FUNCTION) if getattr(found, "FUNCTION", None) else found.execute
+        made = run(**given)
+        result = made.get("result") if isinstance(made, dict) else getattr(made, "result", made)
+        pixels = (result[0][0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        return Image.fromarray(pixels)
+
+    def preprocess(self, image, kind, preprocessor, resolution):
+        return self._run(lambda: self._preprocessed(preprocessor, image, resolution))
+
+    def _controlled(self, positive, negative, vae, units, width, height):
+        """The conditioning made to follow the request's ControlNet units (nyxxworks.controls):
+        each card cut to the picture's shape, through its preprocessor (or as it is), applied
+        with ControlNetApplyAdvanced at its weight between its start and end. A union model is
+        told its type's kind of hint."""
+        import nodes
+        import numpy as np
+        import torch
+        from PIL import Image, ImageOps
+
+        from . import controls
+
+        if units and self.family(self._checkpoint):
+            raise RuntimeError("ControlNet units work with checkpoints of the A1111 family's kind (SDXL and the like), not with %s."
+                               % self._checkpoint)
+        for unit in units or []:
+            if unit["mode"] != "balanced":
+                raise RuntimeError("ComfyUI's ControlNet has no control mode: set the unit to balanced.")
+            card = ImageOps.fit(unit["image"].convert("RGB"), (int(width), int(height)), Image.LANCZOS)
+            if unit["preprocessor"] != controls.NO_PREPROCESSOR:
+                card = self._preprocessed(unit["preprocessor"], card, unit["resolution"]).resize((int(width), int(height)), Image.LANCZOS)
+            hint = torch.from_numpy(np.asarray(card).astype(np.float32) / 255.0)[None]
+            net = self._control(unit["model"], controls.UNION_OF.get(unit["type"]) or "")
+            positive, negative = nodes.ControlNetApplyAdvanced().apply_controlnet(
+                positive, negative, net, hint, float(unit["weight"]), float(unit["start"]), float(unit["end"]), vae=vae)[:2]
+        return positive, negative
+
     def _switched(self, switch, prompt, negative):
         """What the second stage of a pass needs (request["switch"]): the second checkpoint's
         model, and the words encoded by its own text encoder with the prompt's LoRAs on both,
@@ -1411,6 +1503,8 @@ class ComfyHost(Host):
                         model = self._posed_anima(model, one, width, height)
                     elif one["kind"] == "pose":
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
+                if request.get("_controls"):
+                    positive, negative = self._controlled(positive, negative, vae, request["_controls"], width, height)
                 looks = [one for one in references if one["kind"] == "character"]
                 if looks and family == "anima":
                     model = self._like_anima(model, looks)

@@ -1,0 +1,112 @@
+"""ControlNet units in a request (nyxxworks/controls.py and the core's routes for them)."""
+import io
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from PIL import Image  # noqa: E402
+
+from nyxxworks import controls  # noqa: E402
+from nyxxworks.host import FakeHost  # noqa: E402
+from nyxxworks.web import Works, switch_conflict  # noqa: E402
+
+OFFERED = {"depth": {"preprocessors": ["depth_anything"], "models": ["depth-xl", "union-promax"], "modes": ["balanced", "prompt"]},
+           "inpaint": {"preprocessors": [], "models": ["union-promax"], "modes": ["balanced"]}}
+
+
+def wait_for(done, seconds=10.0):
+    import time
+    end = time.time() + seconds
+    while time.time() < end:
+        if done():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class CleanTest(unittest.TestCase):
+    def test_only_what_the_host_has_is_kept_and_numbers_stay_in_their_limits(self):
+        exists = lambda card: card == "card1"
+        given = [{"ref": "card1", "type": "depth", "preprocessor": "depth_anything", "model": "depth-xl", "weight": 3,
+                  "start": 0.5, "end": 0.2, "mode": "picture", "resolution": 99999},
+                 {"ref": "card1", "type": "depth", "preprocessor": "none", "model": "union-promax", "mode": "prompt"},
+                 {"ref": "card1", "type": "depth", "preprocessor": "midas", "model": "depth-xl"},      # not the host's
+                 {"ref": "card1", "type": "depth", "model": "canny-xl"},                                # no such model
+                 {"ref": "gone", "type": "depth", "model": "depth-xl"},                                 # no such card
+                 {"ref": "card1", "type": "normal", "model": "depth-xl"},                               # type not offered
+                 {"ref": "card1", "type": "teleport", "model": "depth-xl"}, "junk"]
+        made = controls.clean(given, OFFERED, exists)
+        self.assertEqual(len(made), 2)
+        self.assertEqual(made[0], {"ref": "card1", "type": "depth", "preprocessor": "depth_anything", "model": "depth-xl",
+                                   "weight": 2.0, "start": 0.0, "end": 1.0, "mode": "balanced", "resolution": 2048})
+        self.assertEqual((made[1]["preprocessor"], made[1]["mode"], made[1]["weight"]), ("none", "prompt", 1.0))
+        many = [{"ref": "card1", "type": "depth", "model": "depth-xl"}] * 9
+        self.assertEqual(len(controls.clean(many, OFFERED, exists)), controls.MAX_IN_REQUEST)
+        self.assertEqual(controls.clean("nope", OFFERED, exists), [])
+
+    def test_models_of_a_type_by_their_names_and_union_models_for_all(self):
+        names = ["None", "OpenPoseXL2.safetensors", "control-lora-canny-rank256.safetensors",
+                 "diffusion_pytorch_model_promax.safetensors", "controlnet-union-sdxl.safetensors", "depth_xl.safetensors"]
+        self.assertEqual(controls.models_for("pose", names), ["OpenPoseXL2.safetensors", "diffusion_pytorch_model_promax.safetensors",
+                                                              "controlnet-union-sdxl.safetensors"])
+        self.assertEqual(controls.models_for("inpaint", names), ["diffusion_pytorch_model_promax.safetensors"])   # repaint is ProMax's
+        self.assertEqual(controls.models_for("recolor", names), [])                                                # no union kind
+        self.assertIn("depth_xl.safetensors", controls.models_for("depth", names))
+
+    def test_one_kind_for_the_union_models_of_a_pass_where_only_one_can_be_told(self):
+        unit = lambda kind, model: {"type": kind, "model": model}
+        self.assertEqual(controls.union_kind([unit("depth", "union-promax"), unit("pose", "OpenPoseXL2")]), "depth")
+        self.assertIsNone(controls.union_kind([unit("depth", "union-promax"), unit("pose", "union-promax")]))
+        self.assertIsNone(controls.union_kind([unit("pose", "OpenPoseXL2")]))
+        self.assertEqual(set(controls.UNION_OF), set(controls.TYPES))
+        self.assertEqual(set(controls.MODEL_WORDS), set(controls.TYPES))
+
+
+class RoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.works = Works(FakeHost(), self.folder)
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 48), (200, 40, 40)).save(buffer, "PNG")
+        self.card = self.works.answer_reference_add(buffer.getvalue(), "red.png")[1]["card"]["id"]
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_the_options_say_what_each_type_has_and_a_sheet_brings_the_cards_to_the_host(self):
+        options = self.works.answer_options()[1]["controls"]
+        self.assertEqual(sorted(options["types"]), ["depth", "pose"])
+        self.assertEqual(options["max"], controls.MAX_IN_REQUEST)
+        unit = {"ref": self.card, "type": "depth", "preprocessor": "fake_depth", "model": "fake-depth", "weight": 0.7}
+        status, body = self.works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 3, "width": 256, "height": 320,
+                                                            "controls": [unit]}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        job = self.works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual(job["state"], "done", job["error"])
+        record = self.works.library.get(job["pictures"][0])
+        self.assertEqual(record["params"]["controls"][0]["weight"], 0.7)
+        self.assertNotIn("_controls", record["params"])
+        # The host was given the card's picture: the fake host writes its size on the sheet.
+        self.assertNotEqual(self.works.library.open(job["pictures"][0]).getpixel((9, 10)), (0, 0, 0))
+
+    def test_a_preview_of_what_the_model_is_shown(self):
+        made = self.works.answer_control_preview({"ref": self.card, "type": "depth", "preprocessor": "fake_depth", "resolution": "512"})
+        self.assertEqual(made[0], "preview.png")
+        picture = Image.open(io.BytesIO(made[1]))
+        self.assertEqual(picture.size, (64, 48))
+        red, green, blue = picture.getpixel((5, 5))
+        self.assertTrue(red == green == blue)                                   # the fake one's gray
+        self.assertIsNone(self.works.answer_control_preview({"ref": self.card, "type": "depth", "preprocessor": "midas"}))
+        self.assertIsNone(self.works.answer_control_preview({"ref": "gone", "type": "depth", "preprocessor": "fake_depth"}))
+
+    def test_units_do_not_go_with_a_second_checkpoint(self):
+        self.assertIn("ControlNet", switch_conflict({"switch": {"model": "fake-b", "at": 0.5}, "controls": [{"type": "depth"}]}))
+
+
+if __name__ == "__main__":
+    unittest.main()
