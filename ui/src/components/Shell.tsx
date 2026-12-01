@@ -37,6 +37,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   like: 'Picture',
   finish: 'Finishing',
   repaint: 'Repainting',
+  extend: 'Extending',
   matrix: 'Picture',
 }
 
@@ -96,7 +97,7 @@ function LeaveButton() {
       const doing =
         job.state === 'waiting'
           ? 'A job is waiting its turn.'
-          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : 'made'}.`.replace(
+          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : 'made'}.`.replace(
               /^(Finishing|Repainting)/,
               'Picture',
             )
@@ -191,10 +192,11 @@ export function TopBar() {
       {label}
     </button>
   )
-  const tools: { id: 'anatomy' | 'text' | 'repaint'; label: string; hint: string }[] = [
+  const tools: { id: 'anatomy' | 'text' | 'repaint' | 'extend'; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
     { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
     { id: 'repaint', label: 'Repaint', hint: 'Any spot: paint over it and say what should be there' },
+    { id: 'extend', label: 'Extend', hint: 'Grow the picture on any side: the model draws the new margins' },
   ]
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">

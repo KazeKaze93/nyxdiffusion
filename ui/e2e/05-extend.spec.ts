@@ -1,0 +1,109 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { current, open, settled, sheets } from './helpers'
+
+// Handoff 14: Extend in Fix. A 896 x 1152 picture: each side up to 448 in one go.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.locator('aside')
+const field = (page: Page, name: string) => panel(page).getByRole('spinbutton', { name, exact: true })
+
+async function openExtend(page: Page) {
+  await open(page)
+  await expect(current(page)).toHaveText('Fix')
+  await page.getByRole('button', { name: 'Extend', exact: true }).first().click()
+  await expect(panel(page).getByText('What the whole frame should show')).toBeVisible()
+}
+
+test('Extend: sides by shape, by typing and by dragging, and what is sent', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxxworks/options')).json()
+  const answer = await request.post('/nyxxworks/sheet', {
+    data: { request: { ...settings, prompt: 'a meadow with a lone tree', count: 1, width: 896, height: 1152, cards: [], refs: [] } },
+  })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const picture = (await sheets(request))[0].pictures[0]
+  expect((await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  // Fix opens on this picture (the tray holds the pictures of the files before this one too).
+  await page.addInitScript(
+    `window.localStorage.removeItem('nyxxworks.extend'); window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`,
+  )
+  await openExtend(page)
+
+  // 1. All sides at 0, the size under the frame, the button disabled.
+  await expect(page.getByText('896 × 1152', { exact: true })).toBeVisible()
+  const main = panel(page).getByRole('button', { name: /^Extend/ })
+  await expect(main).toBeDisabled()
+  await expect(panel(page)).toContainText('Grow a side first: drag an edge or pick a shape.')
+
+  // 5. 3:2 sets 416 left and right; 7. 16:9 and 21:9 are blocked, the line names 16:9 and 576.
+  await panel(page).getByRole('button', { name: '3:2', exact: true }).click()
+  await expect(field(page, 'Left')).toHaveValue('416')
+  await expect(field(page, 'Right')).toHaveValue('416')
+  await expect(field(page, 'Top')).toHaveValue('0')
+  await expect(panel(page).getByRole('button', { name: '3:2', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(main).toHaveText('Extend to 1728 × 1152, 4 variants')
+  await expect(panel(page).getByRole('button', { name: '16:9', exact: true })).toBeDisabled()
+  await expect(panel(page).getByRole('button', { name: '21:9', exact: true })).toBeDisabled()
+  await expect(panel(page)).toContainText('16:9 needs 576 px on each side; one pass takes 448 at most.')
+  // 10. Two sides: the note.
+  await expect(panel(page)).toContainText('two sides take about twice as long as one')
+
+  // 6. A typed value drops the mark; 4. typing rounds to 8, 3. and clamps to 448.
+  await field(page, 'Left').fill('13')
+  await field(page, 'Left').press('Enter')
+  await expect(field(page, 'Left')).toHaveValue('16')
+  await expect(panel(page).getByRole('button', { name: '3:2', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await field(page, 'Right').fill('500')
+  await field(page, 'Right').press('Enter')
+  await expect(field(page, 'Right')).toHaveValue('448')
+
+  // 8. 9:16 sets top and bottom 224.
+  await panel(page).getByRole('button', { name: '9:16', exact: true }).click()
+  await expect(field(page, 'Top')).toHaveValue('224')
+  await expect(field(page, 'Bottom')).toHaveValue('224')
+  await expect(field(page, 'Left')).toHaveValue('0')
+  await expect(panel(page)).toContainText('two sides take about')
+
+  // 15. Reset the sides.
+  await panel(page).getByRole('button', { name: 'Reset the sides' }).click()
+  await expect(field(page, 'Top')).toHaveValue('0')
+  await expect(panel(page).getByRole('button', { name: 'Reset the sides' })).toBeDisabled()
+
+  // 2, 3. Drag the right edge out: Right follows, stops at 448 with "most".
+  const handle = page.getByRole('slider', { name: 'The right side' })
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2)
+  const partway = Number(await field(page, 'Right').inputValue())
+  expect(partway).toBeGreaterThan(0)
+  expect(partway % 8).toBe(0)
+  await page.mouse.move(box.x + box.width / 2 + 900, box.y + box.height / 2)
+  await page.mouse.up()
+  await expect(field(page, 'Right')).toHaveValue('448')
+  await expect(page.getByText('+448 px · most')).toBeVisible()
+  await expect(panel(page)).not.toContainText('sides take about') // one side: no note
+
+  // 11. Words go as typed; 14. the strip at the press, the variants larger.
+  await panel(page).getByLabel('What the whole frame should show').fill('a wide meadow, hills on the right')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/fix/extend'))
+  await panel(page).getByRole('button', { name: /^Extend to 1344 × 1152/ }).click()
+  const body = (await sent).postDataJSON() as { sides: Record<string, number>; prompt: string; strength: number; count: number; inpaint?: boolean }
+  expect(body.sides).toEqual({ left: 0, right: 448, top: 0, bottom: 0 })
+  expect(body.prompt).toBe('a wide meadow, hills on the right')
+  expect(body.strength).toBe(1)
+  expect(body.inpaint).toBeUndefined()
+  await expect(page.getByRole('button', { name: 'Hold to see the picture' })).toBeVisible()
+  await settled(request)
+  await page.getByRole('button', { name: 'Keep', exact: true }).click()
+  // Kept: the picture is the larger one, the sides are back to 0 with new limits (1152 / 2 = 576 > 448: 576).
+  await expect(page.getByText('1344 × 1152', { exact: true })).toBeVisible()
+  await expect(field(page, 'Right')).toHaveValue('0')
+  await expect(panel(page)).toContainText('Each side up to 576 px here')
+
+  // 12, 17. Strength and Variants are kept across a reload; the sides are not.
+  await page.reload()
+  await page.getByRole('button', { name: 'Extend', exact: true }).first().click()
+  await expect(field(page, 'Left')).toHaveValue('0')
+})
