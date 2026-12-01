@@ -245,6 +245,52 @@ try:
                 ways.append({"kind": "style", "with": "IP-Adapter %s, the style layers only" % adapter[1]})
             return ways
 
+        def _regions_runner(self, given):
+            """A runner with one script of NyxxWorks' own: before sampling it puts the regions'
+            attention patches on a clone of the UNet (nyxxworks.regions). Says (runner, args,
+            done): done is filled when the patches were put on, as the host swallows a
+            script's errors."""
+            from nyxxworks import regions
+
+            done = []
+
+            def encode(p, text):
+                if not text.strip():
+                    return None
+                made = p.sd_model.get_learned_conditioning([text])
+                return made["crossattn"] if isinstance(made, dict) else made
+
+            class Regional(scripts.Script):
+                filename = "nyxxworks-regions"
+
+                def title(self):
+                    return "NyxxWorks regions"
+
+                def show(self, is_img2img):
+                    return scripts.AlwaysVisible
+
+                def process_before_every_sampling(self, p, *args, **kwargs):
+                    unet = p.sd_model.forge_objects.unet.clone()
+                    masks = regions.split(max(1, p.width // 8), max(1, p.height // 8), given["ratios"], given["across"])
+                    positive = [encode(p, text) for text in given["prompts"]]
+                    if any(one is None for one in positive):
+                        raise RuntimeError("A region has no words.")
+                    negative = [encode(p, text) for text in given["negatives"]]
+                    until = None
+                    if given["bound"] > 0 and given["until"] < 1.0:
+                        until = float(unet.model.model_sampling.percent_to_sigma(given["until"]))
+                    made = regions.Regions(masks, positive, negative, strength=given["strength"], bound=given["bound"], bound_until=until)
+                    made.apply(unet, unet.model.diffusion_model)
+                    p.sd_model.forge_objects.unet = unet
+                    done.append(made)
+
+            script = Regional()
+            script.args_from, script.args_to = 0, 0
+            runner = scripts.ScriptRunner()
+            runner.alwayson_scripts = [script]
+            runner.scripts = [script]
+            return runner, [], done
+
         def _reference_runner(self, references):
             """A script runner with the host's ControlNet alone, one unit for each reference.
             Returns (runner, script_args, done): `done` gets an entry when ControlNet has handed
@@ -351,8 +397,15 @@ try:
                     do_not_save_grid=True,
                 )
                 references = request.get("_references") or []
-                runner, units, followed = self._reference_runner(references) if references else (None, None, None)
+                if references and request.get("regions"):
+                    raise RuntimeError("Regions and reference pictures cannot be used together yet.")
+                if request.get("regions"):
+                    runner, units, followed = self._regions_runner(request["regions"])
+                else:
+                    runner, units, followed = self._reference_runner(references) if references else (None, None, None)
                 processed, interrupted = self._pass(p, request, "nyxxworks", runner, units)
+                if request.get("regions") and not followed:
+                    raise RuntimeError("The regions did not take part in the pass; see the host's console.")
                 if interrupted or stopped():
                     return  # a picture given up half-way is not a picture
                 # A picture meant to follow a reference must not pass for one that did.
