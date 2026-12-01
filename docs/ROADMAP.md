@@ -83,7 +83,7 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 | Deep shrink ("sampling": {"deepshrink": ...}), Kohya's downscale node of each host, the node's own defaults (block 3, factor 2, the first 35% of the steps); UNet models only. Tried live at 1536 × 1920 on four seeds on both hosts: faster (reForge 84 s against 105 s, ComfyUI 54 s against 109 s for four), the figure full and centred as at the model's own size, the pictures more alike one another; plain pictures had no doubled bodies on that test either, so that part is not shown | done | core, host glue |
 | Schedules of their own: Align Your Steps and GITS on ComfyUI too (lign_your_steps, gits in its schedule list, the sigmas from its own nodes; reForge lists both already), the strength's share of the steps in finishing as elsewhere; Align Your Steps refused on diffusion transformers, which it has no table for. Tried live: sheets at 15 steps and a finish. Optimal steps left out: its tables are for FLUX.1, Wan and Chroma, none of the models here | done | host glue |
 | A tiled finish for large sizes, and a tiled VAE above a size | planned | host glue |
-| Soft edges in Repaint (`"soft": true`, off by default): the spot fades into the picture over a 24-pixel edge, through the host's soft inpainting on the A1111 family and Differential Diffusion on ComfyUI. Tried live on both hosts on one spot and seed: on reForge the hard repaint left a visible straight seam and the soft one none (its infotext says soft inpainting took part); on ComfyUI, whose repaint already pasted through an 8-pixel edge, the change rises more gradually | built | core, host glue |
+| Soft edges in Repaint (`"soft": true`, off by default): the spot fades into the picture over a 24-pixel edge, through the host's soft inpainting on the A1111 family and Differential Diffusion on ComfyUI. Tried live on both hosts on one spot and seed: on reForge the hard repaint left a visible straight seam and the soft one none (its infotext says soft inpainting took part); on ComfyUI, whose repaint already pasted through an 8-pixel edge, the change rises more gradually | done | core, host glue |
 | An inpainting model in Repaint | planned | host glue |
 | The Soft edges switch in Repaint on the page | next | page |
 
@@ -125,6 +125,6 @@ reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and tha
 | Masks and areas on conditionings, and latent compositing | planned | core, host glue |
 | Custom sampling: the schedules above, two-stage sampling on split schedules, guiders of their own | planned | host glue, page |
 | Mixing two checkpoints, or LoRAs into a checkpoint, for one pass only, without saving a file | planned | host glue, page |
-| Soft-edged inpainting (differential diffusion): in Repaint, see section 5 | built | host glue |
+| Soft-edged inpainting (differential diffusion): in Repaint, see section 5 | done | host glue |
 
 Not carried over: the diffusion-transformer families (Anima, FLUX.2, Z-Image) and the video models. The A1111 family cannot load them; in NyxxWorks they work on ComfyUI.
