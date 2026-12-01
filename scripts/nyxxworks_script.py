@@ -915,10 +915,14 @@ try:
             # tell the model nothing of who stands where. (References are not used again here.)
             # The sampling options it was made with go on in finishing too.
             again = dict((key, params[key]) for key in ("regions", "sampling", "mix") if params.get(key))
-            # A pose reference kept in finishing (how["pose"]: the core opens it into "_references").
+            # A pose reference kept in finishing (how["pose"]: the core opens it into "_references"),
+            # and the pose guides of the request with all their own settings (into "_controls").
             poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
             if poses:
                 again["_references"] = poses
+            guides = [unit for unit in params.get("_controls") or [] if unit.get("type") == "pose"]
+            if guides:
+                again["_controls"] = guides
             runner, units, checks = self._runner_for(again) if again else (None, None, [])
             if how.get("tiles"):
                 runner, tiles = self._tiles_runner(runner)

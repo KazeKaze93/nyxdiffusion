@@ -1589,6 +1589,11 @@ class ComfyHost(Host):
                         model = self._posed_anima(model, one, width, height)
                     else:
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
+            # The pose guides of the request, with all their own settings ("_controls" opened by
+            # the core). Models with no guides (Anima and the other DiT models) have none here.
+            guides = [unit for unit in params.get("_controls") or [] if unit.get("type") == "pose"]
+            if guides:
+                positive, negative = self._controlled(positive, negative, vae, guides, width, height)
             # A tiled finish (how["tiles"]): the model goes over the picture in tiles of its own size.
             tiles = tiled.Tiles() if how.get("tiles") else None
             if tiles is not None:
