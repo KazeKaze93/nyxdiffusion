@@ -20,7 +20,7 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
 | Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | done | core, host glue |
 | Measured on every model: SDXL, both Anima models, FLUX.2 Klein, Z-Image put each character where its region is, also with the regions swapped against the order of the words | done | — |
-| A LoRA for one region only: a `<lora:NAME:WEIGHT>` tag in a region's words acts inside that region and on that region's words, in the same pass (`nyxxworks/masked_lora.py`), on both hosts; UNet models only for now | built | core, host glue |
+| A LoRA for one region only: a `<lora:NAME:WEIGHT>` tag in a region's words acts inside that region and on that region's words, in the same pass (`nyxxworks/masked_lora.py`), on both hosts; UNet models only for now | done | core, host glue |
 | A check after a sheet that every region has its character, marked on the tile | planned | core, page |
 | Regions in the Fix station's repaint (a spot inside a region starts from its words) | planned | core, page |
 | Measured against Regional Prompter at its working settings (Attention, two columns, base prompt at 0.5) on the same seeds: side by side, hugging, a woman and a man, from behind, with a pose reference. NyxxWorks 40 of 40 right, Regional Prompter 29 of 40: as right only with a pose reference, otherwise it loses the framing the words ask for (close-ups instead of full body, heads cut off) | done | — |
