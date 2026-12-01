@@ -128,6 +128,25 @@ class DescribeTest(unittest.TestCase):
         self.assertNotIn("measured", describe.sampler("an unheard-of solver"))
         self.assertNotIn("measured", describe.upscaler("4x-SomethingElse"))
 
+    def test_the_tools_choices_are_all_described_and_no_more(self):
+        try:
+            from nyxxworks.tools.anatomy import guide, model3d
+            from nyxxworks.tools.lettering import core as lettering, render
+            from nyxxworks.tools.textfix import core as textfix, web as textfix_web
+        except ImportError as error:
+            self.skipTest("the tools need %s" % error)
+        expected = {
+            ("anatomy", "guide"): guide.KINDS, ("anatomy", "hand"): model3d.POSES["hand"], ("anatomy", "foot"): model3d.POSES["foot"],
+            ("textfix", "search"): textfix_web.SEARCHES, ("textfix", "material"): textfix.EFFECTS,
+            ("lettering", "mood"): render.MOODS, ("lettering", "fill"): lettering.BUBBLE_FILLS, ("lettering", "area"): lettering.REGION_KINDS,
+        }
+        found = describe.catalog()["tools"]
+        self.assertEqual(sorted((tool, group) for tool in found for group in found[tool]), sorted(expected))
+        for (tool, group), values in expected.items():
+            self.assertEqual(sorted(found[tool][group]), sorted(values), (tool, group))
+            for value, entry in found[tool][group].items():
+                self.assertTrue(entry["summary"].endswith("."), (tool, group, value))
+
     def test_lookup_by_list(self):
         self.assertEqual(describe.lookup("samplers", "Euler a"), describe.sampler("Euler a"))
         self.assertIsNone(describe.lookup("nothing", "x"))
