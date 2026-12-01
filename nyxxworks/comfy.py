@@ -1356,9 +1356,16 @@ class ComfyHost(Host):
         if not area.any():
             raise RuntimeError("Nothing is painted over: there is no spot to repaint.")
 
+        # Soft edges: the repaint fades in over how["blur"] pixels, through Differential Diffusion.
+        soft = bool(how.get("soft"))
+        if soft and not _differential(None, probe=True):
+            raise RuntimeError("This ComfyUI has no Differential Diffusion: turn Soft edges off.")
+        levels = np.full(area.shape, float(how["strength"]), np.float32) if soft else None
+
         def work():
             return self._masked(rgb, area, how["prompt"], str(params.get("negative") or ""), float(how["strength"]),
-                                int(how["seed"]), settings, 1024, 64, 8.0, checkpoint=params.get("model"))
+                                int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
+                                levels=levels, checkpoint=params.get("model"))
 
         return Image.fromarray(self._run(work)), ""
 

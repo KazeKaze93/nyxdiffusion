@@ -755,6 +755,24 @@ class FixTest(Temp):
         self.assertEqual(works.library.latest(picture["id"]), variants[1]["id"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_library()[1]["tray"][0]["final"], variants[1]["id"])
 
+    def test_soft_edges_are_asked_of_the_host_only_when_wanted(self):
+        asked = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                asked.append(dict(how))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        works = Works(Host(), self.folder)
+        picture = self.picked(works)
+        for soft in (None, True, "yes"):
+            body = {"id": picture["id"], "strokes": self.STROKE, "prompt": "a red ball", "count": 1, "seed": 3}
+            if soft is not None:
+                body["soft"] = soft
+            works.answer_repaint(body)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(how.get("soft"), how.get("blur")) for how in asked], [(None, None), (True, 24), (None, None)])
+
     def test_a_new_try_throws_the_unchosen_variants_away(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)

@@ -642,6 +642,13 @@ try:
             # A step of detailing may bring settings of its own (ADetailer's tab: detail.repaint_how);
             # the Fix station's repaint brings none and gets the numbers below.
             size = how.get("size") or [1024, 1024]
+            runner, args = None, None
+            if how.get("soft"):
+                # Soft edges: the mask fades over how["blur"] pixels and the host's soft
+                # inpainting repaints each pixel as strongly as the mask says.
+                area = np.asarray(mask.convert("L").resize(image.size)) > 127
+                mask = Image.fromarray((anatomy_passes.soft_edge(area, float(how.get("blur", 24))) * 255).round().astype(np.uint8), "L")
+                runner, args, _ = AnatomyHost()._runner(None, True)
             p = processing.StableDiffusionProcessingImg2Img(
                 sd_model=shared.sd_model,
                 outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
@@ -665,7 +672,7 @@ try:
                 do_not_save_samples=True,
                 do_not_save_grid=True,
             )
-            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler")}, "nyxxworks repaint")
+            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler")}, "nyxxworks repaint", runner, args)
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
             out = processed.images[0].convert("RGB")

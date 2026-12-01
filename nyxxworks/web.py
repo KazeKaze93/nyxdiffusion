@@ -53,6 +53,9 @@ FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
+# Soft edges in Repaint: how wide the edge over which the repaint fades into the picture is,
+# in pixels; without soft edges it is the host's usual 8.
+SOFT_EDGE = 24
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
@@ -938,7 +941,10 @@ class Works(object):
         seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
         request = {"picture": picture_id, "source": source, "strokes": strokes, "prompt": prompt[:MAX_TEXT],
                    "strength": number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"]),
-                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
+                   # Soft edges: the repaint fades into the picture over a wide edge (the host's
+                   # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
+                   "soft": body.get("soft") is True}
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
@@ -956,6 +962,8 @@ class Works(object):
             if job.stop:
                 return
             how = {"prompt": request["prompt"], "strength": request["strength"], "seed": request["seed"] + index}
+            if request.get("soft"):
+                how.update(soft=True, blur=SOFT_EDGE)
             out, infotext = self.host.repaint(image, mask, record["params"], how)
             if job.stop:
                 return  # given up half-way: not kept
