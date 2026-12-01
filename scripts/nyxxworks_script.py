@@ -546,6 +546,17 @@ try:
             runner, args: the host scripts that take part and what they are given; none by default."""
             from modules.call_queue import queue_lock
 
+            from nyxxworks import lora_steps
+
+            # A LoRA whose weight changes over the steps: the host's own LoRA handling gets it on
+            # the text encoder alone, NyxxWorks' script adds the model's part at each step.
+            steps = int(getattr(p, "steps", 0) or 25)
+            p.prompt, over = lora_steps.split(p.prompt, steps)
+            p.negative_prompt = lora_steps.flat(p.negative_prompt, steps)
+            checks = []
+            if over:
+                runner, used = self._steps_runner(over, runner)
+                checks.append((used, "The LoRA over the steps did not take part in the pass; see the host's console."))
             with queue_lock:
                 if request.get("scheduler"):
                     p.scheduler = request["scheduler"]
@@ -567,7 +578,71 @@ try:
                 finally:
                     shared.state.end()
                     p.close()
+            if not interrupted:
+                self._checked(checks)
             return processed, interrupted
+
+        def _steps_runner(self, over, runner=None):
+            """A runner with a script of NyxxWorks' own that puts the LoRAs over the steps
+            (nyxxworks.lora_steps) on a clone of the UNet before sampling, after any other script
+            of the runner, loaded with the host's own LoRA loader. Says (runner, used): used is
+            filled when the model was called with them."""
+            from ldm_patched.modules import lora as host_lora
+            from ldm_patched.modules import utils as host_utils
+
+            from nyxxworks import lora_steps, masked_lora
+
+            used = []
+            host = self
+
+            def counted_share():
+                # The host's own count of the steps, where the sampler gives no list of levels.
+                state = shared.state
+                total = int(getattr(state, "sampling_steps", 0) or 0)
+                return min(1.0, float(getattr(state, "sampling_step", 0)) / max(1, total - 1)) if total else None
+
+            class OverSteps(scripts.Script):
+                filename = "nyxxworks-lora-steps"
+
+                def title(self):
+                    return "NyxxWorks LoRA over the steps"
+
+                def show(self, is_img2img):
+                    return scripts.AlwaysVisible
+
+                def process_before_every_sampling(self, p, *args, **kwargs):
+                    unet = p.sd_model.forge_objects.unet.clone()
+                    keys = host_lora.model_lora_keys_unet(unet.model, {})
+                    loras = []
+                    for name, schedule in over:
+                        path = host._lora_file(name)
+                        if path is None:
+                            raise RuntimeError("The LoRA %s is not in the host's LoRA folders." % name)
+                        state = host_utils.load_torch_file(path, safe_load=True)
+                        found, _ = masked_lora.deltas(host_lora.load_lora(state, keys, log_missing=False), 1.0,
+                                                      lambda key: host_utils.get_attr(unet.model, key))
+                        if not found:
+                            raise RuntimeError("The LoRA %s does not fit this checkpoint." % name)
+                        loras.append((found, schedule))
+                    made = lora_steps.OverSteps(loras, lora_steps.share_from_options(counted_share))
+                    inner = made.wrapper(unet.model, unet.model_options.get("model_function_wrapper"))
+
+                    def counted(apply_model, args):
+                        if not used:
+                            used.append(made)
+                        return inner(apply_model, args)
+
+                    unet.set_model_unet_function_wrapper(counted)
+                    p.sd_model.forge_objects.unet = unet
+
+            script = OverSteps()
+            script.args_from, script.args_to = 0, 0
+            if runner is None:
+                runner = scripts.ScriptRunner()
+                runner.alwayson_scripts, runner.scripts = [], []
+            runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
+            runner.scripts = list(runner.scripts) + [script]
+            return runner, used
 
         def generate(self, request, count, on_image, stopped):
             """Text to image, one picture at a time."""

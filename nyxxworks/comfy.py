@@ -671,16 +671,57 @@ class ComfyHost(Host):
             model, clip = nodes.LoraLoader().load_lora(model, clip, file_name, weight, weight)
         return model, clip
 
-    def _conditioning(self, request_model, prompt, negative):
+    def _conditioning(self, request_model, prompt, negative, steps=25):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
-        tags taken out and loaded, the rest encoded."""
+        tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
+        (nyxxworks.lora_steps) goes on the text encoder at its highest weight and on a clone of
+        the model as a wrapper that adds it at each step's weight."""
         import nodes
 
+        from . import lora_steps
+
         model, clip, vae = self._models(self._checkpoint_for(request_model))
+        prompt, over = lora_steps.split(prompt, int(steps or 25))
         text, tags = split_loras(prompt)
-        model, clip = self._with_loras(model, clip, tags)
+        later = dict((name.lower(), schedule) for name, schedule in over)
+        model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later])
+        if over:
+            model, clip = self._over_steps(model, clip, over)
         encode = nodes.CLIPTextEncode().encode
-        return model, vae, encode(clip, text)[0], encode(clip, split_loras(negative)[0])[0]
+        return model, vae, encode(clip, text)[0], encode(clip, split_loras(lora_steps.flat(negative, int(steps or 25)))[0])[0]
+
+    @staticmethod
+    def _over_steps(model, clip, over):
+        """The LoRAs whose weight changes over the steps: on the text encoder alone at their
+        highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
+        at each step's weight (nyxxworks.lora_steps.OverSteps)."""
+        import comfy.lora
+        import comfy.utils
+        import folder_paths
+        import nodes
+
+        from . import lora_steps, masked_lora
+
+        by_name = {}
+        for file_name in _files("loras"):
+            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        patched = model.clone()
+        keys = comfy.lora.model_lora_keys_unet(patched.model, {})
+        loras = []
+        for name, schedule in over:
+            file_name = by_name.get(name.lower())
+            if file_name is None:
+                raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
+            clip = nodes.LoraLoader().load_lora(patched, clip, file_name, 0.0, max(weight for _, weight in schedule))[1]
+            state = comfy.utils.load_torch_file(folder_paths.get_full_path("loras", file_name), safe_load=True)
+            found, _ = masked_lora.deltas(comfy.lora.load_lora(state, keys, log_missing=False), 1.0,
+                                          lambda key: comfy.utils.get_attr(patched.model, key))
+            if not found:
+                raise RuntimeError("The LoRA %s does not fit this checkpoint." % name)
+            loras.append((found, schedule))
+        made = lora_steps.OverSteps(loras, lora_steps.share_from_options())
+        patched.set_model_unet_function_wrapper(made.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
+        return patched, clip
 
     def _regional(self, model, positive, negative, request, width, height):
         """(model, positive, negative) for the regions of a request (nyxxworks.regions): each
@@ -697,7 +738,10 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         _, clip, _ = self._models(name)
-        _, clip = self._with_loras(model, clip, split_loras(str(request.get("prompt") or ""))[1])
+        from . import lora_steps
+
+        # A LoRA over the steps is on the text encoder at its highest weight, as for the base.
+        _, clip = self._with_loras(model, clip, split_loras(lora_steps.flat(str(request.get("prompt") or ""), int(request.get("steps") or 25)))[1])
         encode = nodes.CLIPTextEncode().encode
 
         def conditioning(text):
@@ -1026,7 +1070,7 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative)
+        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25)
         piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
         x0, y0, size = box
         side = int(resolution)
@@ -1284,7 +1328,8 @@ class ComfyHost(Host):
             def work(params=params):
                 import torch
 
-                model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
+                model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
+                                                                    request.get("steps") or 25)
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 model, positive, negative = self._regional(model, positive, negative, request, width, height)
                 model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
@@ -1327,7 +1372,7 @@ class ComfyHost(Host):
             import torch
 
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
-                                                                str(params.get("negative") or ""))
+                                                                str(params.get("negative") or ""), request["steps"])
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.

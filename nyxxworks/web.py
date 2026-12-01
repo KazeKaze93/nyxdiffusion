@@ -22,6 +22,7 @@ from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
+from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import detail
 from .library import KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters, stroke_mask
@@ -402,6 +403,9 @@ class Works(object):
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
+        why = lora_steps_problem(request)
+        if why:
+            return 400, {"error": why}
         count = request.pop("count")
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
