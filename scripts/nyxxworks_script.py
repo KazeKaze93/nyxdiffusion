@@ -398,6 +398,9 @@ try:
             if references:
                 runner, units, followed = self._reference_runner(references)
                 checks.append((followed, "ControlNet did not take part in the pass; see the host's console."))
+            if request.get("mix"):
+                runner, mixed = self._mix_runner(request["mix"], runner)
+                checks.append((mixed, "The second checkpoint was not mixed in; see the host's console."))
             if given:
                 runner, _, found = self._regions_runner(given, runner)
                 checks.extend(found)
@@ -405,6 +408,58 @@ try:
                 runner, applied = self._sampling_runner(request["sampling"], runner)
                 checks.append((applied, "The sampling options did not take part in the pass; see the host's console."))
             return runner, units, checks
+
+        _mixed_with = None  # (title, the second checkpoint's model) of the last mix: loaded once
+
+        def _mix_model(self, title):
+            """The model of a second checkpoint, loaded on its own beside the one the host has
+            (its UNet only), and kept for the next pass with the same one."""
+            from ldm_patched.modules import sd as host_sd
+            from modules import sd_models
+
+            if WebUIHost._mixed_with is not None and WebUIHost._mixed_with[0] == title:
+                return WebUIHost._mixed_with[1]
+            info = sd_models.get_closet_checkpoint_match(title)
+            if info is None:
+                raise RuntimeError("The checkpoint %s to mix in is not among the host's models any more." % title)
+            WebUIHost._mixed_with = None  # let go of the other one first
+            model = host_sd.load_checkpoint_guess_config(info.filename, output_vae=False, output_clip=False)[0]
+            WebUIHost._mixed_with = (title, model)
+            return model
+
+        def _mix_runner(self, mix, runner=None):
+            """A runner with a script of NyxxWorks' own that mixes a second checkpoint into a
+            clone of the UNet before sampling, ComfyUI's ModelMergeSimple (reForge's copy):
+            mix["ratio"] of it, the rest the loaded one. Nothing is saved. Says (runner, mixed)."""
+            import importlib
+
+            mixed = []
+            host = self
+
+            class Mixed(scripts.Script):
+                filename = "nyxxworks-mix"
+
+                def title(self):
+                    return "NyxxWorks checkpoint mix"
+
+                def show(self, is_img2img):
+                    return scripts.AlwaysVisible
+
+                def process_before_every_sampling(self, p, *args, **kwargs):
+                    merge = getattr(importlib.import_module("ldm_patched.contrib.nodes_model_merging"), "ModelMergeSimple")()
+                    # ModelMergeSimple's ratio is the share of the first model: the loaded one.
+                    p.sd_model.forge_objects.unet = merge.merge(p.sd_model.forge_objects.unet, host._mix_model(mix["model"]),
+                                                                1.0 - float(mix["ratio"]))[0]
+                    mixed.append(mix["model"])
+
+            script = Mixed()
+            script.args_from, script.args_to = 0, 0
+            if runner is None:
+                runner = scripts.ScriptRunner()
+                runner.alwayson_scripts, runner.scripts = [], []
+            runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
+            runner.scripts = list(runner.scripts) + [script]
+            return runner, mixed
 
         def _tiles_runner(self, runner=None):
             """A runner with a script of NyxxWorks' own that puts the tiled finish (nyxxworks.tiled)
@@ -724,7 +779,7 @@ try:
             # A picture made with regions is finished with them: the base prompt alone would
             # tell the model nothing of who stands where. (References are not used again here.)
             # The sampling options it was made with go on in finishing too.
-            again = dict((key, params[key]) for key in ("regions", "sampling") if params.get(key))
+            again = dict((key, params[key]) for key in ("regions", "sampling", "mix") if params.get(key))
             # A pose reference kept in finishing (how["pose"]: the core opens it into "_references").
             poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
             if poses:
