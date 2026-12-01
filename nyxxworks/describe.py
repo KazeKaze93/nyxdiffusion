@@ -100,6 +100,85 @@ AXES = {
     "sampler": ("Samplers side by side on the same seed.", ""),
 }
 
+# ------------------------------------------------------------ the tools' own choices
+
+# Keyed by tool, then by the list as the tool names it, then by the value as the tool spells
+# it (tools/anatomy, tools/textfix, tools/lettering). Each is (what it is, when to use it).
+TOOLS = {
+    "anatomy": {
+        "guide": {
+            "depth": ("A depth picture of the drawn fingers: near is bright, each finger a rounded cylinder.",
+                      "Holds the fingers' thickness and overlap; the usual choice for hands."),
+            "skeleton": ("The hand as an OpenPose skeleton: the wrist and four joints on every finger, in coloured bones.",
+                         "Holds the pose and the finger count, leaves the shape free; for an OpenPose model."),
+            "outline": ("White lines on black: the edges of the drawn fingers, eyes and mouths, and of the picture around them.",
+                        "Holds outlines closely; for a lineart or edge model."),
+        },
+        "hand": {
+            "open": ("Every finger straight and spread.", "A waving or reaching hand."),
+            "relaxed": ("Fingers a little bent, the little finger most: a hand at rest.", "A hand hanging or lying on something."),
+            "fist": ("Every finger curled in, the thumb bent.", ""),
+            "point": ("The index finger straight, the rest curled.", ""),
+            "peace": ("Index and middle finger straight and apart, the rest curled.", "The V sign."),
+            "thumbs_up": ("The thumb straight, the fingers curled.", ""),
+            "grip": ("Every finger half bent, as round a handle or a cup.", "A hand holding something."),
+        },
+        "foot": {
+            "flat": ("Toes straight.", "Standing."),
+            "curled": ("Toes bent down.", ""),
+            "spread": ("Toes straight and fanned apart.", ""),
+        },
+    },
+    "textfix": {
+        "search": {
+            "auto": ("The light detector when its models are here, else the search by looks.", "When unsure."),
+            "looks": ("Finds text by its look alone: strokes of one colour against what is around them.",
+                      "Needs no model; misses text on busy backgrounds."),
+            "light": ("A small text detector (PP-OCR mobile): fast, finds most lines.", "Most pictures."),
+            "full": ("The larger text detector (PP-OCR server): slower, finds small and slanted lines too.",
+                     "When the light one misses lines."),
+        },
+        "material": {
+            "none": ("Plain painted letters.", ""),
+            "embroidery": ("Satin stitches on a slant across each letter, darker where the thread enters the cloth.",
+                           "Text on clothes and fabric."),
+            "stencil": ("Bridges across each letter and worn patches, with a little overspray.", "Sprayed signs, crates, walls."),
+            "neon": ("A tube burning nearly white in the middle, with a glow on the wall around it.", "Shop signs at night."),
+            "engraving": ("Letters cut into the surface: the surface itself in shade, lit on one side of each cut.",
+                          "Stone, metal, wood."),
+        },
+    },
+    "lettering": {
+        "mood": {
+            "calm": ("Even letters on straight lines.", "Ordinary speech."),
+            "playful": ("Letters a little uneven in size and place, lines slightly tilted.", "Teasing, cheerful lines."),
+            "shout": ("Large changes in letter size, tilted and staggered lines, slightly rough edges.", "Shouting."),
+            "shaky": ("Letters jittering in place, rough edges.", "Fear, cold, a trembling voice."),
+            "rough": ("Straight letters with torn, rough edges.", "A rasping or angry voice."),
+            "scream": ("Letters of different sizes on strongly tilted, staggered lines, with torn edges.", "A scream."),
+            "custom": ("The jitter, tilt, spacing and roughness set by hand.", ""),
+        },
+        "fill": {
+            "light": ("The area is painted as a white bubble first, dark letters inside.", ""),
+            "dark": ("A dark bubble with light letters.", "Inner voice, a menacing line."),
+            "black": ("A black bubble with light letters, no outline.", ""),
+            "gray": ("A light gray bubble with no outline, as in a chat app.", ""),
+            "blue": ("A blue bubble with light letters, as in a chat app.", ""),
+            "soft": ("A half-clear gray patch with a smeared edge.", "Text over the art that should not hide it."),
+        },
+        "area": {
+            "text": ("The text is fitted into the area as into a bubble; its fill decides whether a bubble is painted first.", ""),
+            "sfx": ("The text is a sound effect, sized to the area and put in its middle.", ""),
+            "keepout": ("Nothing placed automatically may land here.", "Keep text off a face or a hand."),
+            "censor": ("The area is hidden: a bar, white, mosaic, blur or ghost copies.", ""),
+            "mark": ("A symbol drawn in the area: a heart, a star, a drop and the like.", ""),
+            "tone": ("A screen tone painted over the area: dots, hatching, cross-hatching or a fade.", "Shading, a mood on a part of the picture."),
+            "lines": ("Lines painted in the area: focus lines, speed lines, trembling lines, a halo or dashes.", "Movement, shock, shaking, a glow."),
+            "frame": ("The area gets a frame: a border, a double border, darkened, or an x-ray window.", "An inset or an x-ray view."),
+        },
+    },
+}
+
 # ------------------------------------------------------------ samplers
 
 # Keys are normalised names (see _key()).
@@ -480,6 +559,7 @@ def catalog(samplers=(), schedulers=(), upscalers=(), detectors=()):
         "upscalers": dict((name, upscaler(name)) for name in upscalers),
         "detectors": dict((name, detector(name)) for name in detectors),
         "measuredOn": MEASURED_ON,
+        "tools": dict((tool, dict((group, _table(values)) for group, values in lists.items())) for tool, lists in TOOLS.items()),
     }
 
 
