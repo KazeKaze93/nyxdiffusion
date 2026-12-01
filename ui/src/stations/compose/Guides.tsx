@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronDown, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { Select, SliderField, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
 
 /* Guides: the request's ControlNet units, by their name on the page (handoff 12). A guide
@@ -60,6 +60,9 @@ function guideOfKind(guide: Guide, type: string, controls: NonNullable<Options['
   }
 }
 
+/** The names of the model families that take no guides, as the page says them. */
+const FAMILY_NAMES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2 Klein' }
+
 /** The guide's line in the request panel: weight, steps, who leads (when there is a choice), masked. */
 function lineOf(guide: Guide, modes: number) {
   return [
@@ -79,7 +82,10 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
   const cards = useStore((state) => state.refCards)
   const { removeGuide } = useStore.getState()
   const most = controls?.max ?? 4
-  const offered = Object.keys(controls?.types ?? {}).length > 0
+  // A model of a family of its own (Anima, Z-Image, FLUX.2 Klein) takes no guides, whatever
+  // ControlNet files the host has.
+  const family = useStore((state) => familyOf(state))
+  const offered = Object.keys(controls?.types ?? {}).length > 0 && !family
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -96,7 +102,13 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
           </button>
         )}
       </div>
-      {!offered && <p className="text-xs leading-snug text-muted-foreground">This host has no ControlNet models, so there are no guides.</p>}
+      {family ? (
+        <p className="text-xs leading-snug text-muted-foreground">
+          {FAMILY_NAMES[family] ?? family} models take no guides{guides.length ? ': the next sheet is made without these.' : '.'}
+        </p>
+      ) : (
+        !offered && <p className="text-xs leading-snug text-muted-foreground">This host has no ControlNet models, so there are no guides.</p>
+      )}
       {guides.map((guide, index) => {
         const card = cards.find((entry) => entry.id === guide.ref)
         const modes = controls?.types[guide.type]?.modes.length ?? 1
