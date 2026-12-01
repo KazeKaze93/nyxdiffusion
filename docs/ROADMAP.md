@@ -101,7 +101,8 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 | Enlarge only, with no pass of the model: `"enlarge_only": true` in how a picture is finished (off by default), the host's upscaler alone through `Host.enlarge()`; detailing still runs when on. Tried live x2 with YandereNeoXL: reForge 2.6 s against 17.2 s with the pass, ComfyUI 4.7 s against 15.2 s; made small again, the picture differs from the draft by under 1 (8.1 and 4.2 with the pass) | done | core, host glue |
 | The Enlarge only switch on the page | next | page |
 | Colour hints in Repaint; extending the canvas | planned | core, page |
-| Tags read off a dropped picture (a booru tagger) into the words | planned | core, page |
+| Tags read off a picture (a booru tagger): `POST /tags` with the picture (or `?id=` of one in the library), a WD tagger (SmilingWolf's ONNX) on the CPU through onnxruntime (`nyxxworks/tagger.py`): the rating, characters from 0.85, general tags from 0.35, and the words as a prompt has them (spaces, brackets escaped, kaomoji kept); `options.tagger` names it. Used only when on disk, in a Taggers folder beside the models (wd-vit-tagger-v3 put in D:\SD\Models\Taggers with the user's OK); nothing is downloaded. Tried live on both hosts on a café picture: cup, mug, steam, sweater, window, elbows on table, from side; 0.2 s a picture after the first | done | core |
+| Dropping a picture on the words to take its tags | next | page |
 | What a picture file says about how it was made, without taking it in | later | page |
 | Finishing a folder of pictures | later | core, page |
 
