@@ -1155,6 +1155,24 @@ class AxesTest(Temp):
         # The form keeps all the cards.
         self.assertEqual(works.settings()["cards"], picks)
 
+    def test_a_lora_at_several_weights(self):
+        from nyxxworks.axes import with_lora_weight
+
+        self.assertEqual(with_lora_weight("1girl, <lora:example_style:0.8>, smile", "example_style", 0.3),
+                         "1girl, <lora:example_style:0.3>, smile")
+        self.assertEqual(with_lora_weight("1girl, <LoRA:Example_Style:0@0,1@1>", "example_style", 1), "1girl, <lora:example_style:1>")
+        self.assertEqual(with_lora_weight("1girl,", "example_style", 0.5), "1girl, <lora:example_style:0.5>")
+        works = Works(FakeHost(), self.folder, self.packs())
+        pictures = self.matrix(works, x={"kind": "lora", "lora": "example_style", "values": "0\n0.5\n1\n1\nx\n9"})
+        self.assertEqual(pictures[0]["params"]["matrix"]["xname"], "LoRA example_style")
+        self.assertEqual(pictures[0]["params"]["matrix"]["xs"], ["0", "0.5", "1", "3"])
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, <lora:example_style:%s>" % weight for weight in ("0", "0.5", "1", "3")])
+        self.assertEqual(len(set(p["params"]["seed"] for p in pictures)), 1)
+        ask = lambda **body: works.answer_matrix(dict(body, request={"prompt": "a cat"}))[0]  # noqa: E731
+        self.assertEqual(ask(x={"kind": "lora", "lora": "not_a_lora", "values": [0.5, 1]}), 400)
+        self.assertEqual(ask(x={"kind": "lora", "lora": "example_style", "values": "x"}), 400)
+
     def test_axes_that_cannot_be_are_refused(self):
         works = Works(FakeHost(), self.folder, self.packs())
         ask = lambda **body: works.answer_matrix(dict(body, request={"prompt": "a cat"}))[0]  # noqa: E731

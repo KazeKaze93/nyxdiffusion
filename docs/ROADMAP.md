@@ -37,7 +37,8 @@ The host shows models as tabs of cards under the prompt; NyxxWorks today has a c
 | A models drawer on Compose: folders, search over names, triggers and descriptions, sort by recent, used or picked, favourites, models of another base hidden | planned | page |
 | A LoRA in the request as a chip with a weight and trigger words as check boxes | planned | page |
 | Per-checkpoint defaults (steps, CFG, sampler, size, finishing) | planned | core, page |
-| LoRA weight as an axis of Compare | planned | core, page |
+| LoRA weight as an axis of Compare: `{"kind": "lora", "lora": a host's LoRA, "values": weights}` (-2 to 3), the tag's weight changed in the words put together (from the words or a card), else the tag added. Tried live on both hosts with a character LoRA at 0, 0.4, 0.8, 1.2 on one seed: it shows from 0.4, and past 0.8 the picture hardly changes | done | core |
+| The LoRA axis on the page | next | page |
 
 ## 3. Civitai
 

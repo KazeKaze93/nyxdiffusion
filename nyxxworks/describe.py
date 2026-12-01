@@ -98,6 +98,8 @@ AXES = {
     "cfg": ("How closely to follow the words, side by side.", ""),
     "steps": ("Where more steps stop helping.", ""),
     "sampler": ("Samplers side by side on the same seed.", ""),
+    "lora": ("One LoRA at several weights, side by side on the same seed.",
+             "Where it starts to show and where it starts to overcook the picture."),
 }
 
 # ------------------------------------------------------------ the tools' own choices

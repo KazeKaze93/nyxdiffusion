@@ -525,8 +525,8 @@ class Works(object):
         def card_of(pick):
             return self.cards.get(pick["source"], pick["name"])
 
-        x = axes.clean_axis(body.get("x"), request, card_of, limits, samplers)
-        y = axes.clean_axis(body.get("y"), request, card_of, limits, samplers)
+        x = axes.clean_axis(body.get("x"), request, card_of, limits, samplers, self.host.loras())
+        y = axes.clean_axis(body.get("y"), request, card_of, limits, samplers, self.host.loras())
         if x is None and y is not None:
             x, y = y, None
         if x is None:
