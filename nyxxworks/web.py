@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, canvas, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -157,6 +157,8 @@ class Works(object):
         self.civitai_key = civitai.Key(os.path.join(self.folder, "civitai-key.json"))
         self.civitai = civitai.Client(self.civitai_key.get)
         self.downloads = civitai.Downloads(self.civitai, host.model_folders)
+        # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
+        self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
@@ -797,6 +799,16 @@ class Works(object):
         except ValueError as error:
             return 400, {"error": str(error)}
 
+    def answer_civitai_post_preview(self, body):
+        """What a draft on Civitai would be (civitai_post.draft): the pictures as they would be
+        sent, the title, text and tags, whether the words go along, and a token of it all."""
+        return self._civitai(lambda: civitai_post.draft(self.library, civitai_post.clean(body))[0])
+
+    def answer_civitai_post(self, body):
+        """Make the draft that was shown: body as for the preview, with its token. Only ever a
+        draft; publishing is done on Civitai's site."""
+        token = str((body or {}).get("token") or "") if isinstance(body, dict) else ""
+        return self._civitai(lambda: civitai_post.send(self.civitai_mcp(), self.library, civitai_post.clean(body), token))
     def answer_civitai_search(self, query=None):
         """Civitai's models by the page's filters; "link" in place of them opens that model."""
         query = query if isinstance(query, dict) else {}
@@ -1591,6 +1603,8 @@ def routes(works, tools):
                            ("/civitai/download", works.answer_civitai_download),
                            ("/civitai/downloads/cancel", works.answer_civitai_cancel),
                            ("/civitai/installed", works.answer_civitai_installed),
+        ("/civitai/post/preview", works.answer_civitai_post_preview),
+        ("/civitai/post", works.answer_civitai_post),
                            ("/references/delete", works.answer_reference_delete)):
         found.append(("POST", path, "json", function))
     return found
