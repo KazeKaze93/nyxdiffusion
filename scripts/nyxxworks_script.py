@@ -728,7 +728,14 @@ try:
                     do_not_save_samples=True,
                     do_not_save_grid=True,
                 )
+                switch = request.get("switch")
+                if switch:
+                    # Going on with a second checkpoint part-way: the host's own refiner. It loads
+                    # that checkpoint in the middle of the pass and leaves it loaded.
+                    p.refiner_checkpoint = switch["model"]
+                    p.refiner_switch_at = float(switch["at"])
                 runner, units, checks = self._runner_for(request)
+                first = request.get("model") or self.model()
                 processed, interrupted = self._pass(p, request, "nyxxworks", runner, units)
                 if interrupted or stopped():
                     return  # a picture given up half-way is not a picture
@@ -737,7 +744,10 @@ try:
                 if not processed.images:
                     raise RuntimeError("The model pass gave no image.")
                 infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
-                params["model"] = self.model()
+                if switch and "Refiner:" not in infotext:
+                    raise RuntimeError("The pass did not go on with the second checkpoint; see the host's console.")
+                # The checkpoint the picture was begun with: after a switch the host has the other.
+                params["model"] = first if switch else self.model()
                 on_image(processed.images[0], params, infotext)
 
         def finish(self, image, params, how):

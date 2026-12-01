@@ -53,6 +53,29 @@ FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps":
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 # The share of a second checkpoint mixed into the model for one pass (request["mix"]).
 MIX_LIMITS = (0.05, 0.95)
+# The share of the steps after which a sheet's pass goes on with a second checkpoint (request["switch"]).
+SWITCH_LIMITS = (0.1, 0.9)
+
+
+def switch_conflict(request):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """Why a request cannot go on with a second checkpoint part-way, or None. What NyxxWorks
+    puts on the model for a pass (regions, sampling options, a mix, a LoRA over the steps, the
+    references) is on the first checkpoint only: the second would draw without it."""
+    if not request.get("switch"):
+        return None
+    from . import lora_steps
+
+    named = [("regions", "regions"), ("sampling", "sampling options"), ("mix", "a checkpoint mix"), ("refs", "reference pictures")]
+    for key, what in named:
+        if request.get(key):
+            return "Going on with a second checkpoint does not go with %s: they are on the first one only." % what
+    try:
+        if lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))[1]:
+            return "Going on with a second checkpoint does not go with a LoRA over the steps."
+    except ValueError:
+        return None  # lora_steps_problem() says what is wrong with it
+    return None
 FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
@@ -176,6 +199,15 @@ class Works(object):
             if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or ratio != ratio:
                 ratio = 0.5
             request["mix"] = {"model": mix["model"], "ratio": round(max(MIX_LIMITS[0], min(MIX_LIMITS[1], float(ratio))), 3)}
+        # A second checkpoint the sheet's pass goes on with from a share of its steps, as the
+        # A1111 family's refiner: {"model": its name, "at": the share}. Left out as "mix" is.
+        switch = given.get("switch")
+        if isinstance(switch, dict) and isinstance(switch.get("model"), str) and switch["model"] in self.host.models() \
+                and switch["model"] != request.get("model"):
+            at = switch.get("at")
+            if isinstance(at, bool) or not isinstance(at, (int, float)) or at != at:
+                at = 0.5
+            request["switch"] = {"model": switch["model"], "at": round(max(SWITCH_LIMITS[0], min(SWITCH_LIMITS[1], float(at))), 3)}
         return request
 
     def clean_finish(self, given):
@@ -414,7 +446,7 @@ class Works(object):
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
-        why = lora_steps_problem(request)
+        why = lora_steps_problem(request) or switch_conflict(request)
         if why:
             return 400, {"error": why}
         count = request.pop("count")
