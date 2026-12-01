@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled
+from . import axes, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -93,6 +93,7 @@ MAX_TEXT = 20000
 MAX_FINISH = 64           # pictures finished by one job
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
+CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name], ...]
 # The key a route that needs to know who asks finds the client's address under. It is set by
 # the framework glue after the query or the body is read, over anything sent with that name.
 CLIENT = "\u0000client"
@@ -457,12 +458,33 @@ class Works(object):
 
         if job.kind == "matrix":
             # A sheet with axes: one picture for each cell, each with a request of its own.
-            for cell in request["cells"]:
+            for number, cell in enumerate(request["cells"]):
                 if job.stop:
                     return
+                self.host.generate(self._with_references(self._drawn(cell, int(cell["seed"]), number)), 1, on_image, lambda: job.stop)
+            return
+        if wildcards.has_tokens(request.get("prompt")) or wildcards.has_tokens(request.get("negative")):
+            # Style Grid's {sg:...} tokens: each picture draws its own cards, so one at a time.
+            for index in range(job.total):
+                if job.stop:
+                    return
+                cell = self._drawn(dict(request, seed=int(request["seed"]) + index), int(request["seed"]), index)
                 self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
             return
         self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
+
+    def _drawn(self, request, seed, index):
+        # type: (Dict[str, Any], int, int) -> Dict[str, Any]
+        """A request with Style Grid's {sg:...} tokens of its words replaced by the cards drawn
+        for picture index of a sheet of seed (nyxxworks.wildcards), the cards in "drawn".
+        The negative takes the cards the prompt drew. As it was when it has no tokens."""
+        if not (wildcards.has_tokens(request.get("prompt")) or wildcards.has_tokens(request.get("negative"))):
+            return request
+        by_category = self.cards.by_category()
+        prompt, picks = wildcards.resolve(str(request.get("prompt") or ""), by_category, "prompt", seed, index)
+        negative, _ = wildcards.resolve(str(request.get("negative") or ""), by_category, "negative_prompt", seed, index, paired=picks)
+        drawn = [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
+        return dict(request, prompt=prompt, negative=negative, drawn=drawn)
 
     def _with_references(self, request):
         # type: (Dict[str, Any]) -> Dict[str, Any]
@@ -1062,8 +1084,46 @@ class Works(object):
             offset = int(query.get("offset") or 0)
         except (TypeError, ValueError):
             offset = 0
-        return 200, self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
+        liked = self._card_favourites()
+        if str(query.get("favourites") or "") in ("1", "true"):
+            # The favourites alone: every one that matches, on one page.
+            found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
+                                    str(query.get("q") or "")[:200], 0, limit=None)
+            cards = [card for card in found["cards"] if (card["source"], card["name"]) in liked]
+            found = {"total": len(cards), "offset": 0, "groups": [], "cards": cards}
+        else:
+            found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
                                     str(query.get("q") or "")[:200], offset)
+        for card in found["cards"]:
+            card["favourite"] = (card["source"], card["name"]) in liked
+        return 200, found
+
+    def _card_favourites(self):
+        """The favourite cards, as a set of (source, name): a card is its file and its name."""
+        try:
+            with io.open(os.path.join(self.folder, CARD_FAVOURITES), encoding="utf-8") as handle:
+                kept = json.load(handle)
+        except (IOError, OSError, ValueError):
+            return set()
+        return set((str(one[0]), str(one[1])) for one in kept if isinstance(one, list) and len(one) == 2)
+
+    def answer_card_favourite(self, body):
+        """Mark a card a favourite or not: body {"source", "name", "favourite"}."""
+        body = body or {}
+        key = (str(body.get("source") or ""), str(body.get("name") or ""))
+        if self.cards.get(*key) is None:
+            return 404, {"error": "There is no such card."}
+        with self._lock:
+            liked = self._card_favourites()
+            if body.get("favourite") is True:
+                liked.add(key)
+            else:
+                liked.discard(key)
+            path = os.path.join(self.folder, CARD_FAVOURITES)
+            with io.open(path + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(sorted([list(one) for one in liked]), ensure_ascii=False))
+            os.replace(path + ".tmp", path)
+        return 200, {"source": key[0], "name": key[1], "favourite": key in liked}
 
     def answer_compose(self, body):
         """What a text and cards give together, to show before a sheet is asked for:
@@ -1424,7 +1484,7 @@ def routes(works, tools):
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/mark", works.answer_mark), ("/finish", works.answer_finish),
+                           ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
