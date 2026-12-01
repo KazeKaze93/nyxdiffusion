@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
@@ -614,6 +614,52 @@ export function Sheets() {
   const asked = active(jobs)
     .filter((job) => job.sheet && !known.has(job.sheet) && job.kind !== 'finish' && job.kind !== 'repaint' && job.kind !== 'extend')
     .reverse()
+
+  // A sheet put above the ones on show ("More like this", a sheet asked for from elsewhere)
+  // must not move what is under the pointer: the list is scrolled down by as much as the
+  // sheets it had moved down. Not while the list is at its top with the pointer away from
+  // it: then the new sheet is simply shown. The browser's own scroll anchoring is off, so the
+  // list is not moved twice.
+  const list = useRef<HTMLDivElement>(null)
+  const inside = useRef(false)
+  const placed = useRef(new Map<string, number>())
+  // Room below the sheets for that scroll when the list is shorter than its window: a spacer
+  // at the end, dropped as soon as the list is scrolled up past it.
+  const spacer = useRef<HTMLDivElement>(null)
+  const extra = useRef(0)
+  const setExtra = (px: number) => {
+    extra.current = Math.max(0, Math.ceil(px))
+    if (spacer.current) spacer.current.style.height = `${extra.current}px`
+  }
+  /** Where the sheets end inside the list, in its own scrolled coordinates: the spacer's top. */
+  const endOf = (box: HTMLElement) =>
+    spacer.current ? spacer.current.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : box.scrollHeight
+  const order = [...asked.map((job) => job.sheet), ...sheets.map((sheet) => sheet.id)]
+  useLayoutEffect(() => {
+    const box = list.current
+    if (!box) {
+      placed.current = new Map()
+      return
+    }
+    const now = new Map<string, number>()
+    order.forEach((key, place) => {
+      const block = box.children[place] as HTMLElement | undefined
+      if (block) now.set(key, block.offsetTop)
+    })
+    const before = placed.current
+    const stayed = order.find((key) => before.has(key))
+    if (stayed !== undefined && (inside.current || box.scrollTop > 0)) {
+      const moved = (now.get(stayed) ?? 0) - (before.get(stayed) ?? 0)
+      if (moved > 0) {
+        const wanted = box.scrollTop + moved
+        // The spacer reaches as far as the window must, once scrolled.
+        setExtra(Math.max(extra.current, wanted + box.clientHeight - endOf(box)))
+        box.scrollTop = wanted
+      }
+    }
+    placed.current = now
+  })
+
   if (!sheets.length && !asked.length) {
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
@@ -624,7 +670,17 @@ export function Sheets() {
     )
   }
   return (
-    <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-2">
+    <div
+      ref={list}
+      className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-2 [overflow-anchor:none]"
+      onPointerEnter={() => (inside.current = true)}
+      onPointerLeave={() => (inside.current = false)}
+      onScroll={(event) => {
+        const box = event.currentTarget
+        // Once the window no longer reaches past the sheets, the spacer can go without moving them.
+        if (extra.current > 0 && box.scrollTop + box.clientHeight <= endOf(box)) setExtra(0)
+      }}
+    >
       {asked.map((job) => (
         <SheetBlock
           key={job.sheet}
@@ -641,6 +697,7 @@ export function Sheets() {
           everything made from them stay.
         </p>
       )}
+      <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>
   )
 }
