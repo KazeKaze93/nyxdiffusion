@@ -45,12 +45,14 @@ NyxxWorks' own implementation, on both hosts. The Civitai Browser+ extension is 
 
 | Item | Status | Layers |
 |---|---|---|
-| Search and browse (type, base model, sort, period, tags, creators, a pasted link) with paging that always ends | planned | core, page |
-| A model's page: versions, files, trigger words, example pictures and their settings ("use these settings" into a sheet or a recipe) | planned | core, page |
-| A download queue in the job style: progress, cancel, a `.part` file renamed when whole, the hash checked, never overwriting a file, safe file names | planned | core |
-| Downloads into the host's own folders, with a preview and a sidecar `.json` the host's cards read | planned | core |
-| Installed models looked up by hash in batches; a list of updates | planned | core |
-| The API key from an environment variable or the data folder, sent only as a header, never shown whole, never in a URL, a log or a picture | planned | core, page |
+| Search and browse (type, base model, sort, period, tag, creator, a pasted link) with paging that always ends (`nyxxworks/civitai.py`, `GET /civitai/search`) | built | core |
+| A model's page: versions, files, trigger words, example pictures with their settings as a request takes them (`GET /civitai/model`) | built | core |
+| A download queue in the job style: progress, cancel, a `.part` file renamed when whole, the sha256 checked, never overwriting a file, safe file names, only files on Civitai's own host and ones its scan passed (`POST /civitai/download`, `GET /civitai/downloads`) | built | core |
+| Downloads into the host's own folders, with a preview and a sidecar `.json` the host's LoRA page and the model index read | built | core, host glue |
+| Installed models looked up by hash in batches; which have a newer version (`POST /civitai/installed`, only when asked) | built | core |
+| The API key from `CIVITAI_API_KEY` or the data folder (`/civitai/key`), sent only as a header and only to Civitai's host, not on to its file store after a redirect; only its last four characters shown | built | core |
+| Tried live: a search with its second page, a model's page with its pictures' settings, one 3 MB public LoRA downloaded into a scratch folder (sha256 right, sidecar and preview beside it, the index reads it, a second download refused), four of the user's LoRAs looked up by hash (all found, versions as their sidecars say) | done | — |
+| The Civitai station on the page: search, a model's page, "use these settings", downloads, the key, updates | next | page |
 | Posting a picture as a draft through Civitai's own MCP endpoint (the public REST API has no upload), shown and confirmed before anything is sent | later | core, page |
 
 ## 4. Control and references

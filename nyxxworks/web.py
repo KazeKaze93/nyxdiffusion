@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, describe, model_index, model_notes, recipes, regions, sampling
+from . import axes, civitai, describe, model_index, model_notes, recipes, regions, sampling
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -114,6 +114,10 @@ class Works(object):
         self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
         # NyxxWorks' own notes on them: favourites, weight, chosen trigger words (model_notes.py).
         self.model_notes = ModelNotes(os.path.join(self.folder, "model-notes.json"))
+        # Civitai: search, downloads into the host's folders, lookups by hash (civitai.py).
+        self.civitai_key = civitai.Key(os.path.join(self.folder, "civitai-key.json"))
+        self.civitai = civitai.Client(self.civitai_key.get)
+        self.downloads = civitai.Downloads(self.civitai, host.model_folders)
         self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
@@ -475,6 +479,70 @@ class Works(object):
         note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
                                        entry.get("sha256") or "")
         return 200, {"kind": kind, "file": file, "mine": note}
+
+    # ------------------------------------------------------------ Civitai
+
+    @staticmethod
+    def _civitai(work):
+        """An answer from Civitai, or the reason there is none."""
+        try:
+            return 200, work()
+        except LookupError as error:
+            return 404, {"error": str(error)}
+        except (ValueError, FileExistsError) as error:
+            return 400, {"error": str(error)}
+        except RuntimeError as error:
+            return 502, {"error": str(error)}
+
+    def answer_civitai_key(self, query=None):
+        return 200, self.civitai_key.shown()
+
+    def answer_civitai_key_set(self, body):
+        body = body if isinstance(body, dict) else {}
+        try:
+            return 200, self.civitai_key.set(str(body.get("key") or ""))
+        except ValueError as error:
+            return 400, {"error": str(error)}
+
+    def answer_civitai_search(self, query=None):
+        """Civitai's models by the page's filters; "link" in place of them opens that model."""
+        query = query if isinstance(query, dict) else {}
+        link = civitai.link_of(query.get("link") or query.get("query") or "")
+        if link:
+            return self._civitai(lambda: {"items": [civitai.summary(self.civitai.get("/models/%d" % link["model"]))], "next": None, "link": link})
+        return self._civitai(lambda: self.civitai.search(query))
+
+    def answer_civitai_model(self, query=None):
+        query = query if isinstance(query, dict) else {}
+        link = civitai.link_of(query.get("link") or "")
+        model_id = link["model"] if link else query.get("id")
+        if not str(model_id or "").isdigit():
+            return 400, {"error": "Which model? Give its id or its link."}
+        return self._civitai(lambda: dict(self.civitai.model(int(model_id)), chosen=(link or {}).get("version")))
+
+    def answer_civitai_download(self, body):
+        body = body if isinstance(body, dict) else {}
+        if not str(body.get("version") or "").isdigit():
+            return 400, {"error": "Which version? Give its id."}
+        file_id = body.get("file")
+        return self._civitai(lambda: self.downloads.add(int(body["version"]), int(file_id) if str(file_id or "").isdigit() else None,
+                                                        str(body.get("folder") or "")))
+
+    def answer_civitai_downloads(self, query=None):
+        return 200, {"jobs": self.downloads.list()}
+
+    def answer_civitai_cancel(self, body):
+        body = body if isinstance(body, dict) else {}
+        return 200, {"cancelled": self.downloads.cancel(str(body.get("id") or ""))}
+
+    def answer_civitai_installed(self, body):
+        """The installed models of a kind that Civitai knows by their sha256, and which of them
+        have a newer version. Sends those sha256 to Civitai: only when the page asks."""
+        body = body if isinstance(body, dict) else {}
+        kind = str(body.get("kind") or "loras")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        return self._civitai(lambda: {"kind": kind, "models": civitai.lookup_installed(self.civitai, self.model_index.list(kind))})
 
     def model_picture(self, kind, file):
         # type: (str, str) -> Optional[Tuple[str, str, str]]
@@ -954,6 +1022,10 @@ def routes(works, tools):
         ("GET", "/cards/find", "json", works.answer_cards_find),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/models", "json", works.answer_models),
+        ("GET", "/civitai/key", "json", works.answer_civitai_key),
+        ("GET", "/civitai/search", "json", works.answer_civitai_search),
+        ("GET", "/civitai/model", "json", works.answer_civitai_model),
+        ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
         ("GET", "/recipes", "json", works.answer_recipes),
         ("GET", "/stats", "json", wants_client(works.answer_stats)),
@@ -975,6 +1047,10 @@ def routes(works, tools):
                            ("/recipes/delete", works.answer_recipe_delete),
                            ("/references/from", works.answer_reference_from),
                            ("/models/note", works.answer_model_note),
+                           ("/civitai/key", works.answer_civitai_key_set),
+                           ("/civitai/download", works.answer_civitai_download),
+                           ("/civitai/downloads/cancel", works.answer_civitai_cancel),
+                           ("/civitai/installed", works.answer_civitai_installed),
                            ("/references/delete", works.answer_reference_delete)):
         found.append(("POST", path, "json", function))
     return found
