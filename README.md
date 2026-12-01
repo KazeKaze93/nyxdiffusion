@@ -172,6 +172,8 @@ The picked pictures are enlarged with an upscaler of the host and gone over by t
 
 How pictures are finished is said in one line beside `Finish`; pressing it opens the panel with the upscaler, how much larger, the strength and the details. Everything there applies by itself.
 
+On the A1111 family finishing starts from what you have set up there yourself, as saved in the host's `ui-config.json` (Settings → Defaults → Apply, or the host's own saving of its page): the hires fix of txt2img gives the upscaler, how much larger, the strength, the hires steps (run as given, whatever the strength), the hires CFG and, when not "Use same", the hires sampler and schedule; the tabs of ADetailer give the steps of `Details`, in their order, each with its detector, how sure, top k (by confidence or by area), dilation, mask blur, strength, padding, size, its own steps, CFG, sampler and schedule when the tab sets them, and its own prompt and negative prompt (`[PROMPT]` stands for the picture's). What you change in the panel wins over that and is remembered; `As at first` goes back to the host's settings. ComfyUI has no such settings: there finishing starts from NyxxWorks' own numbers below.
+
 A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
 
 ![How pictures are finished: the panel that opens from the tray](docs/images/details-steps.jpg)
@@ -182,9 +184,9 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 | face | `face` | 0.3 | 6 | 0.3 |
 | hands | `hand` | 0.5 | 2 | 0.4 |
 
-- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on the A1111 family; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
+- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on the A1111 family, and the models ADetailer brings itself (`face_yolov8s.pt` and the like) where it has already fetched them into the Hugging Face cache; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
-- Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings the numbers of the table back. What is set is remembered and goes into a recipe.
+- Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings back the host's settings, or the numbers of the table where the host has none. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).

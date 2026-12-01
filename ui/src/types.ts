@@ -81,7 +81,12 @@ export interface FinishHow {
   /** After that, go over the faces, the hands and the like, where the host has detectors. */
   detail: boolean
   /** What was set by hand for the steps of that, by the step's name. */
-  steps: Record<string, DetailStep>
+  steps: Record<string, Partial<DetailStep>>
+  /** Which of upscaler, scale and denoise were set by hand; the rest follow the host's own
+   * settings (the hires fix of the A1111 family). */
+  own?: ('upscaler' | 'scale' | 'denoise')[]
+  /** What the model's pass takes from the host besides: steps, CFG, sampler, schedule. */
+  pass?: { steps?: number; cfg?: number; sampler?: string; scheduler?: string }
 }
 
 /** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */
@@ -109,6 +114,8 @@ export interface Options {
   /** The request of the last sheet. */
   settings: SheetRequest
   finish: FinishHow
+  /** How pictures are finished with nothing set by hand: the host's own settings, else NyxxWorks' own. */
+  finishBase?: FinishHow
   /** What is gone over after finishing, in this order, and the detector file of each. Empty: this host has none. */
   detail: { name: string; model: string; confidence: number; strength: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
   limits: Record<string, [number, number]>

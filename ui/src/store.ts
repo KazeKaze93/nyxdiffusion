@@ -526,7 +526,11 @@ export const useStore = create<State>((set, get) => {
 
     setFinish: (changes) => {
       const finish = get().finish
-      if (finish) set({ finish: { ...finish, ...changes } })
+      if (!finish) return
+      // Enlarging set by hand is kept as such; what is not keeps following the host's own settings.
+      const touched = (['upscaler', 'scale', 'denoise'] as const).filter((key) => key in changes)
+      const own = [...new Set([...(finish.own ?? []), ...touched])]
+      set({ finish: { ...finish, ...changes, own: 'own' in changes ? (changes.own ?? []) : own } })
     },
 
     setLikeness: (value) => {

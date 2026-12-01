@@ -341,6 +341,7 @@ const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side 
 function Finishing({ waiting }: { waiting: number }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
   const detail = useStore((state) => state.options?.detail ?? [])
+  const base = useStore((state) => state.options?.finishBase)
   const finish = useStore((state) => state.finish)
   // Two plain values: a selector that makes an object anew each time would never settle.
   const width = useStore((state) => state.request?.width ?? 0)
@@ -353,7 +354,7 @@ function Finishing({ waiting }: { waiting: number }) {
   /** A step as it is set now: what was set by hand, else what the host starts it with. */
   const stepOf = (name: string): DetailStep => {
     const start = detail.find((step) => step.name === name)
-    const mine: Partial<DetailStep> = finish.steps?.[name] ?? {}
+    const mine = finish.steps?.[name] ?? {}
     return { on: mine.on ?? true, confidence: mine.confidence ?? start?.confidence ?? 0.5, strength: mine.strength ?? start?.strength ?? 0.3 }
   }
   const setStep = (name: string, change: Partial<DetailStep>) => setFinish({ steps: { ...finish.steps, [name]: { ...stepOf(name), ...change } } })
@@ -484,14 +485,23 @@ function Finishing({ waiting }: { waiting: number }) {
                   ]
                 })}
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Done in this order, after enlarging.</span>
-                <Button variant="outline" size="sm" onClick={() => setFinish({ steps: {} })}>
-                  As at first
-                </Button>
-              </div>
+              <span className="text-xs text-muted-foreground">Done in this order, after enlarging.</span>
             </>
           )}
+          {/* What was not set by hand follows the host's own settings (its hires fix and ADetailer tabs). */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {Object.keys(base?.pass ?? {}).length > 0 ? 'What is not changed here is taken from the host’s own settings.' : ''}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!(finish.own?.length || Object.keys(finish.steps ?? {}).length)}
+              onClick={() => setFinish({ upscaler: base?.upscaler ?? finish.upscaler, scale: base?.scale ?? finish.scale, denoise: base?.denoise ?? finish.denoise, steps: {}, own: [] })}
+            >
+              As at first
+            </Button>
+          </div>
         </div>
       )}
     </div>
