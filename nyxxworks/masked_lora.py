@@ -192,6 +192,11 @@ class MaskedLoras(object):
         self._cache = {}  # type: Dict[Any, Any]
         self.calls = {"model": 0, "layers": 0, "skipped": 0}
 
+    def __deepcopy__(self, memo):
+        # reForge's UnetPatcher.clone() deep-copies model_options, where this wrapper lives:
+        # it is for one pass and does not change, so a clone shares it.
+        return self
+
     def __bool__(self):
         return bool(self.by_path)
 

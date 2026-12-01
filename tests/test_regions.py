@@ -239,6 +239,18 @@ class RegionsTest(unittest.TestCase):
                      skip_reshape=True, transformer_options=options)
         self.assertEqual((plain, found.calls["plain"]), ([True], 1))
 
+    def test_a_deep_copy_of_the_model_options_shares_the_patches(self):
+        # reForge's UnetPatcher.clone() deep-copies model_options; the patches' bound methods
+        # must survive that (they hold the torch module, which cannot be copied).
+        import copy
+
+        found, joint = self.region_set(), self.joint()
+        options = {"transformer_options": {"patches": {"attn2_patch": [found.attn2_patch]},
+                                           "optimized_attention_override": joint.attend}}
+        made = copy.deepcopy(options)
+        self.assertIs(made["transformer_options"]["patches"]["attn2_patch"][0].__self__, found)
+        self.assertIs(made["transformer_options"]["optimized_attention_override"].__self__, joint)
+
     def test_a_region_without_words_is_refused(self):
         with self.assertRaises(ValueError):
             regions.Regions(regions.split(8, 4, [1, 1]), [torch.zeros((1, 3, 6))])

@@ -174,6 +174,11 @@ class Regions(object):
         self.calls = {"attn2": 0, "attn1": 0, "bounded": 0}
         self._torch = torch
 
+    def __deepcopy__(self, memo):
+        # reForge's UnetPatcher.clone() deep-copies model_options, where these patches live:
+        # they are for one pass and do not change, so a clone shares them (and their caches).
+        return self
+
     @staticmethod
     def _tokens(conditioning):
         return 0 if conditioning is None else int(conditioning.shape[1])
@@ -383,6 +388,10 @@ class JointRegions(object):
         self._cache = {}  # type: Dict[Any, Any]
         self.calls = {"joint": 0, "text": 0, "cross": 0, "plain": 0}
         self._torch = torch
+
+    def __deepcopy__(self, memo):
+        # As Regions: a clone of the model shares the patch of one pass.
+        return self
 
     # ------------------------------------------------------------ the bias blocks
 
