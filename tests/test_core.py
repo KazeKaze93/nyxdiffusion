@@ -1319,6 +1319,16 @@ class AxesTest(Temp):
         self.assertEqual(ask(x={"kind": "steps", "values": many}, y={"kind": "cfg", "values": ["2", "3", "4", "5"]}), 400)
         # One axis is enough, and it may be given as the second.
         self.assertEqual(ask(y={"kind": "sampler", "values": ["Euler", "Euler a", "Euler"]}), 200)
+        # The checks of a plain sheet hold for every picture of it: a LoRA over the steps it
+        # cannot read, and a second checkpoint with what does not go with it.
+        sampler = {"kind": "sampler", "values": ["Euler", "Euler a"]}
+        status, answer = works.answer_matrix({"x": sampler, "request": {"prompt": "a cat <lora:X:1@soon>"}})
+        self.assertEqual(status, 400, answer)
+        status, answer = works.answer_matrix({"x": sampler, "request": {"prompt": "a cat", "switch": {"model": "fake-b", "at": 0.5},
+                                                                        "controls": [{"type": "depth"}]}})
+        self.assertEqual(status, 200)  # the guide is not the host's, so cleaned out: nothing clashes
+        text = {"kind": "text", "values": "a cat\na cat <lora:X:1@soon>"}
+        self.assertEqual(works.answer_matrix({"x": text, "request": {"prompt": "a dog"}})[0], 400)
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         pictures = works.answer_library()[1]["sheets"][0]["pictures"]
         self.assertEqual([p["params"]["sampler"] for p in pictures], ["Euler", "Euler a"])
