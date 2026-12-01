@@ -1249,10 +1249,19 @@ class Works(object):
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
         mask = stroke_mask(image.size, request["strokes"])
+        # A spot inside a region of a picture made with regions starts from that region's words
+        # and its negative, as detailing does: what is drawn there is that character's.
+        given = record["params"].get("regions")
+        region = regions.owner_of(mask, given) if given else -1
+        prompt, negative = request["prompt"], str(record["params"].get("negative") or "")
+        if region >= 0:
+            prompt, negative = regions.words_for(given, region, request["prompt"], negative)
         for index in range(job.total):
             if job.stop:
                 return
-            how = {"prompt": request["prompt"], "strength": request["strength"], "seed": request["seed"] + index}
+            how = {"prompt": prompt, "negative": negative, "strength": request["strength"], "seed": request["seed"] + index}
+            if region >= 0:
+                how["region"] = region
             if request.get("soft"):
                 how.update(soft=True, blur=SOFT_EDGE)
             if request.get("inpaint"):

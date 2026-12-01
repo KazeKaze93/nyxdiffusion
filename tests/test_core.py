@@ -755,6 +755,32 @@ class FixTest(Temp):
         self.assertEqual(works.library.latest(picture["id"]), variants[1]["id"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_library()[1]["tray"][0]["final"], variants[1]["id"])
 
+    def test_a_spot_inside_a_region_starts_from_its_words(self):
+        asked = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                asked.append(dict(how))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        works = Works(Host(), self.folder)
+        works.answer_sheet({"request": {"prompt": "2girls, park", "negative": "lowres", "count": 1, "seed": 5, "width": 256, "height": 320,
+                                        "regions": {"prompts": ["red hair", "blue hair"], "negatives": ["blue hair", "red hair"],
+                                                    "ratios": [1, 1]}}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        for strokes in ([{"points": [[200, 100], [230, 100]], "width": 20}], self.STROKE):   # right, then left
+            works.answer_repaint({"id": picture["id"], "strokes": strokes, "prompt": "a ribbon", "count": 1, "seed": 2})
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([(how["prompt"], how["negative"], how["region"]) for how in asked],
+                         [("a ribbon, blue hair", "lowres, red hair", 1), ("a ribbon, red hair", "lowres, blue hair", 0)])
+        # A picture with no regions: the words as written, its own negative.
+        plain = self.picked(works)
+        works.answer_repaint({"id": plain["id"], "strokes": self.STROKE, "prompt": "a ribbon", "count": 1, "seed": 2})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual((asked[-1]["prompt"], "region" in asked[-1]), ("a ribbon", False))
+
     def test_soft_edges_are_asked_of_the_host_only_when_wanted(self):
         asked = []
 

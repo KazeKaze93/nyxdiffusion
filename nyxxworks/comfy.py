@@ -1599,7 +1599,7 @@ class ComfyHost(Host):
         guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
 
         def work():
-            return self._masked(rgb, area, how["prompt"], str(params.get("negative") or ""), float(how["strength"]),
+            return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
                                 levels=levels, guide=guide, checkpoint=params.get("model"))
 
