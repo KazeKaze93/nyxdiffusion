@@ -612,7 +612,7 @@ export function Sheets() {
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet.
   const asked = active(jobs)
-    .filter((job) => job.sheet && !known.has(job.sheet) && job.kind !== 'finish' && job.kind !== 'repaint')
+    .filter((job) => job.sheet && !known.has(job.sheet) && job.kind !== 'finish' && job.kind !== 'repaint' && job.kind !== 'extend')
     .reverse()
   if (!sheets.length && !asked.length) {
     return (

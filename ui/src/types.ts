@@ -167,6 +167,8 @@ export interface Options {
   variation: { min: number; max: number; default: number }
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
   repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; inpaintModel?: string }
+  /** Extending the canvas: strength and variants it starts with and their limits; `most` a side in one go, `side` the largest result. */
+  extend?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; most: number; side: number }
   /** The guides this host can follow: the kinds it has a model for, and the limits of a guide. */
   controls?: {
     types: Record<string, GuideKind>
@@ -283,7 +285,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'matrix'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'matrix'
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number

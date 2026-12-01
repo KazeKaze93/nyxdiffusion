@@ -18,7 +18,7 @@ import type {
   Stroke,
 } from './types'
 
-type FixTool = 'anatomy' | 'text' | 'repaint' | 'letter'
+type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'letter'
 
 const BASE = '/nyxxworks'
 
@@ -75,6 +75,15 @@ export const api = {
     soft?: boolean
     inpaint?: boolean
   }) => post<{ job: Job }>('/fix/repaint', body),
+  /** Variants of a picked picture on a larger canvas, the new margins drawn by the model. */
+  extend: (body: {
+    id: string
+    sides: { left: number; right: number; top: number; bottom: number }
+    prompt: string
+    strength: number
+    count: number
+    inpaint?: boolean
+  }) => post<{ job: Job }>('/fix/extend', body),
   /** What the model is shown of a card by a guide's preprocessor, as a picture; `signal` drops a request no longer wanted. */
   guidePreview: (guide: Pick<Guide, 'ref' | 'type' | 'preprocessor' | 'resolution' | 'settings'>, signal?: AbortSignal) => {
     const query = new URLSearchParams({

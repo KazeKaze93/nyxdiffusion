@@ -58,13 +58,15 @@ interface State {
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
-  fixTool: 'anatomy' | 'text' | 'repaint'
-  setFixTool: (tool: 'anatomy' | 'text' | 'repaint') => void
+  fixTool: 'anatomy' | 'text' | 'repaint' | 'extend'
+  setFixTool: (tool: 'anatomy' | 'text' | 'repaint' | 'extend') => void
+  /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
+  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
   repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
-  promote: (variant: string) => Promise<boolean>
+  promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
   /** What `Undo` in the notice does, while that notice is on the page. */
@@ -106,6 +108,14 @@ interface State {
 }
 
 export type TileSize = 'S' | 'M' | 'L'
+
+/** How far each side of a picture grows, in its pixels. */
+export interface Sides {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
 
 /** What a tool of Fix or Letter has in the one top bar. */
 export interface ToolBar {
@@ -252,12 +262,25 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    promote: async (variant) => {
+    extend: async (sides, prompt, strength, count, inpaint) => {
+      const id = get().fixing
+      if (!id) return null
+      try {
+        const { job } = await api.extend({ id, sides, prompt, strength, count, ...(inpaint ? { inpaint: true } : {}) })
+        started(job)
+        return job.id
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
+    promote: async (variant, made = 'repainted') => {
       const id = get().fixing
       if (!id) return false
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: 'Kept: the repainted picture stands in the tray in place of the one it was made from.' })
+        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: `Kept: the ${made} picture stands in the tray in place of the one it was made from.` })
         return true
       } catch (error) {
         fail(error)
