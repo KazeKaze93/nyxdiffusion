@@ -136,14 +136,26 @@ class Cards(object):
                             "categories": [{"name": name, "count": count} for name, count in categories]})
         return listing
 
+    def by_category(self):
+        # type: () -> Dict[str, List[Dict[str, str]]]
+        """Every card of every pack by its category in lower case, as Style Grid's {sg:...}
+        tokens draw from them (nyxxworks.wildcards): name, prompt, negative_prompt, source."""
+        self._load()
+        made = OrderedDict()  # type: OrderedDict
+        for source, cards in self._packs.items():
+            for card in cards:
+                made.setdefault(card["category"].lower(), []).append(
+                    {"name": card["name"], "prompt": card["prompt"], "negative_prompt": card["negative"], "source": source})
+        return dict(made)
+
     def get(self, source, name):
         # type: (str, str) -> Optional[Dict[str, str]]
         self._load()
         card = self._index.get((source, name))
         return dict(card) if card else None
 
-    def find(self, source="", category="", query="", offset=0):
-        # type: (str, str, str, int) -> Dict[str, Any]
+    def find(self, source="", category="", query="", offset=0, limit=PAGE):
+        # type: (str, str, str, int, Optional[int]) -> Dict[str, Any]
         """The cards of a pack (of every pack for ""), of a category (of every one for ""),
         that have every word of the query in their title, name, description or prompt.
 
@@ -179,7 +191,7 @@ class Cards(object):
             found.extend(mine)
         offset = max(0, int(offset or 0))
         return {"total": len(found), "offset": offset, "groups": groups,
-                "cards": [dict(card) for card in found[offset:offset + PAGE]]}
+                "cards": [dict(card) for card in (found[offset:] if limit is None else found[offset:offset + limit])]}
 
     def clean(self, given):
         # type: (Any) -> List[Dict[str, str]]

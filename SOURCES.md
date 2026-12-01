@@ -75,8 +75,9 @@ From [sd-webui-style-organizer](https://github.com/KazeKaze93/sd-webui-style-org
 | `nyxxworks/cards.py`: `read_pack()`, `_category()` | `stylegrid/csv_io.py`: `parse_styles_csv()`, `enrich_style()` | written anew by the same rules, for Python 3.9 and with no ties to the host: which cell is what, the header row, the category and the title read from the name |
 | `nyxxworks/cards.py`: `Cards.compose()` | `scripts/style_grid.py`: `process()` and its helpers | written anew: the order of the parts, the cards' negatives after the user's, a negative tag dropped when the prompt has it |
 | `scripts/nyxxworks_script.py`: `style_files()` | `stylegrid/config.py`: `get_all_styles_file_paths()` | the host's styles files and the CSVs in the host's folder; Style Grid's own `styles/` and `samples/` folders are not looked into |
+| `nyxxworks/wildcards.py` | `stylegrid/wildcards.py` and `stylegrid/deck.py`, commit `aa42bec` | written for Python 3.9 (no dataclasses, no `X \| None`), the two files as one; the draws, the slices, the deck and its seams as they are; the pool is NyxxWorks' cards by category |
 
-Not taken: the rest of Style Grid (thumbnails, favorites, presets, wildcards, editing and saving of styles, the LoRA scan), its page and its host script. The packs themselves are not copied: they are read where they lie.
+Not taken: the rest of Style Grid (thumbnails, its favorites file, presets, editing and saving of styles, the LoRA scan, its LoRA and active-source pools for wildcards), its page and its host script. NyxxWorks keeps favourite cards of its own. The packs themselves are not copied: they are read where they lie.
 
 Rules for copies:
 

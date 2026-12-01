@@ -112,7 +112,8 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 
 | Item | Status | Layers |
 |---|---|---|
-| Style Grid's `{sg:…}` tokens and favourite cards | planned | core, page |
+| Style Grid's `{sg:…}` and `{sgd:…}` tokens in the words (`nyxxworks/wildcards.py`, taken from Style Grid's wildcards and deck): a card of a category drawn for each picture (the same for the same seed and picture), slices with names, `-name` and `name*`, a deck over a sheet with no card again before every one has come, nested tokens, the negative taking the card the prompt drew. A sheet with tokens is made a picture at a time; each picture keeps its words as drawn and the cards in `drawn`, its own words as written. Favourite cards: `/cards/favourite`, a `favourite` mark on every card found and `favourites=1` for them alone, kept in NyxxWorks' data. Tried live: on reForge `{sgd:lighting}` over the user's packs drew Candlelight, Soft Warm and Studio Three Point; on ComfyUI over a pack of three, each once, with its negative | done | core |
+| Tokens and favourites on the page | next | page |
 
 ## 7a. What every setting means
 
