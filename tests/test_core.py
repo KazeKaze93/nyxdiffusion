@@ -977,6 +977,82 @@ class FixTest(Temp):
         self.assertEqual(chosen["tray"][0]["final"], variants[0]["id"])
         self.assertEqual(works.answer_options()[1]["redraw"]["limits"]["strength"], [0.1, 1.0])
 
+    def test_colour_hints_are_painted_on_the_spot_before_the_repaint(self):
+        asked = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                asked.append((image.copy(), mask.copy(), dict(how)))
+                return image, ""
+
+        works = Works(Host(), self.folder)
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        hint = {"points": [[40, 40], [80, 40]], "width": 10, "colour": "#FF0000"}
+        self.assertEqual(works.answer_repaint({"id": picture["id"], "prompt": "a scarf",
+                                               "colours": [dict(hint, colour="red"), dict(hint, colour="#12345")]})[0], 400)
+        status, body = works.answer_repaint({"id": picture["id"], "prompt": "a red scarf", "colours": [hint], "count": 1,
+                                             "strokes": [{"points": [[200, 300]], "width": 10}]})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        image, mask, how = asked[0]
+        self.assertEqual(image.getpixel((60, 40)), (255, 0, 0))            # painted before the pass
+        self.assertEqual((mask.getpixel((60, 40)), mask.getpixel((200, 300)), mask.getpixel((150, 150))), (255, 255, 0))
+        variant = works.library.get(works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+        self.assertEqual(variant["params"]["repaint"]["colours"], 1)
+        self.assertNotEqual(works.library.open(picture["id"]).getpixel((60, 40)), (255, 0, 0))   # the picture itself is left
+
+    def test_extending_the_canvas_draws_the_new_margins_and_a_seam(self):
+        from nyxxworks import canvas
+
+        asked = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                asked.append((image.copy(), mask.copy(), dict(params), dict(how)))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        works = Works(Host(), self.folder)
+        works.answer_sheet({"request": {"prompt": "a cat", "negative": "blurry", "count": 1, "seed": 5, "width": 256, "height": 320,
+                                        "regions": {"prompts": ["a", "b"], "negatives": ["", ""], "ratios": [1, 1]}}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        self.assertEqual(works.answer_extend({"id": picture["id"], "sides": {"left": 3}})[0], 400)    # under 8: nothing
+        self.assertEqual(works.answer_extend({"id": "nope", "sides": {"left": 64}})[0], 404)
+        status, body = works.answer_extend({"id": picture["id"], "sides": {"right": 100, "left": 64}, "count": 2, "seed": 9})
+        self.assertEqual((status, body["job"]["kind"], body["job"]["total"]), (200, "extend", 2))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], len(job["pictures"])), ("done", 2), job["error"])
+        self.assertEqual(len(asked), 2 * 2)                                # a pass for each side that grew
+        image, mask, params, how = asked[0]
+        self.assertEqual(image.size, (256 + 64 + 96, 320))                 # 100 down to a multiple of 8
+        self.assertEqual((how["prompt"], how["negative"], how["strength"]), ("a cat", "blurry", 1.0))   # its own words
+        self.assertNotIn("regions", params)
+        self.assertEqual((mask.getpixel((20, 200)), mask.getpixel((100, 200)), mask.getpixel((200, 200))), (255, 255, 0))
+        right = asked[1][1]                                                # then the right margin, with the seam
+        self.assertEqual((right.getpixel((400, 200)), right.getpixel((280, 200)), right.getpixel((200, 200))), (255, 255, 0))
+        self.assertEqual(asked[1][3]["seed"], 1009)                        # a seed of its own
+        variant = works.library.get(job["pictures"][1])
+        self.assertEqual((variant["width"], variant["params"]["width"]), (416, 416))
+        self.assertEqual(variant["params"]["extend"]["sides"], {"left": 64, "right": 96, "top": 0, "bottom": 0})
+        self.assertEqual(variant["params"]["extend"]["seed"], 10)
+        # A strip longer than the canvas's shorter side is cut into overlapping pieces.
+        self.assertEqual(canvas.pieces(0, 1500, 1000), [(0, 1000), (872, 1500)])
+        # What a pass drew fades into the picture over the overlap, and is whole at the canvas's own edge.
+        blended = canvas.blend_in(Image.new("RGB", (400, 100), (255, 255, 255)), Image.new("RGB", (400, 100), (0, 0, 0)), (200, 0, 400, 100))
+        self.assertEqual([blended.getpixel((x, 50))[0] for x in (190, 200, 200 + canvas.OVERLAP // 2, 200 + canvas.OVERLAP, 399)],
+                         [255, 253, 126, 0, 0])
+        self.assertEqual(len(canvas.extended(Image.new("RGB", (1600, 400)), {"left": 0, "right": 0, "top": 200, "bottom": 0})[1]), 4)
+        # The sides are cut so that the result stays within the largest side.
+        self.assertEqual(canvas.clean_sides({"left": 1024, "right": 1024, "top": 2000}, 3000, 2400),
+                         {"left": 544, "right": 552, "top": 1024, "bottom": 0})
+        self.assertEqual(canvas.clean_sides({"left": 1024}, 512, 300)["left"], 144)   # half the shorter side, to 8
+        self.assertEqual(works.answer_options()[1]["extend"]["most"], canvas.MAX_EXTEND)
+
     def test_a_new_try_throws_the_unchosen_variants_away(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)
