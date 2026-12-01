@@ -855,6 +855,42 @@ class FixTest(Temp):
         self.assertIn("inpainting ControlNet", body["error"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["repaint"]["inpaintModel"], "")
 
+    def test_redrawing_a_whole_picture_with_new_words_gives_variants(self):
+        asked = []
+
+        class Host(FakeHost):
+            def finish(self, image, params, how):
+                asked.append((dict(params), dict(how)))
+                return FakeHost.finish(self, image, params, how)
+
+        works = Works(Host(), self.folder)
+        works.answer_sheet({"request": {"prompt": "a cat", "negative": "blurry", "count": 1, "seed": 5, "width": 256, "height": 320,
+                                        "regions": {"prompts": ["a", "b"], "negatives": ["", ""], "ratios": [1, 1]}}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        self.assertEqual(works.answer_redraw({"id": picture["id"], "prompt": " "})[0], 400)
+        self.assertEqual(works.answer_redraw({"id": "nope", "prompt": "a dog"})[0], 404)
+        self.assertEqual(works.answer_redraw({"id": picture["id"], "prompt": "a dog <lora:X:1@soon>"})[0], 400)
+        status, body = works.answer_redraw({"id": picture["id"], "prompt": "a dog", "strength": 0.6, "count": 2, "seed": 40})
+        self.assertEqual((status, body["job"]["kind"], body["job"]["total"]), (200, "redraw", 2))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], len(job["pictures"])), ("done", 2), job["error"])
+        self.assertEqual([params["seed"] for params, _ in asked], [40, 41])
+        params, how = asked[0]
+        self.assertEqual((params["prompt"], params["negative"]), ("a dog", "blurry"))      # its own negative kept
+        self.assertNotIn("regions", params)                                                # their words are the old picture's
+        self.assertEqual((how["scale"], how["denoise"], how["detail"]), (1.0, 0.6, False))
+        variants = [works.library.get(found) for found in job["pictures"]]
+        self.assertEqual(set(v["kind"] for v in variants), {"variant"})
+        self.assertEqual(variants[1]["params"]["redraw"], {"prompt": "a dog", "strength": 0.6, "seed": 41})
+        self.assertEqual(works.library.open(variants[0]["id"]).size, (256, 320))
+        status, chosen = works.answer_promote({"id": picture["id"], "variant": variants[0]["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(chosen["tray"][0]["final"], variants[0]["id"])
+        self.assertEqual(works.answer_options()[1]["redraw"]["limits"]["strength"], [0.1, 1.0])
+
     def test_a_new_try_throws_the_unchosen_variants_away(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)

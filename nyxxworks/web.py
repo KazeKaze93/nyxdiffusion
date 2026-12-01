@@ -84,6 +84,9 @@ REPAINT = {"strength": 0.75, "count": 4}
 # in pixels; without soft edges it is the host's usual 8.
 SOFT_EDGE = 24
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
+# Redrawing a whole picture with new words (image to image): how much may change, how many tries.
+REDRAW = {"strength": 0.5, "count": 4}
+REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
@@ -321,6 +324,8 @@ class Works(object):
             return self._run_finish(job)
         if job.kind == "repaint":
             return self._run_repaint(job)
+        if job.kind == "redraw":
+            return self._run_redraw(job)
         request = job.request
 
         def on_image(image, params, infotext):
@@ -459,6 +464,7 @@ class Works(object):
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model()),
+                     "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
     def answer_sheet(self, body):
@@ -1093,6 +1099,69 @@ class Works(object):
             job.pictures.append(variant["id"])
             job.done += 1
 
+    def answer_redraw(self, body):
+        """Redraw a whole picked picture with new words: body["id"], body["prompt"] (and
+        "negative", else the picture's own), body["strength"] how much of it may change,
+        body["count"] variants from body["seed"] on. It is the host's finish at the picture's
+        own size with those words (image to image); the variants stand as Repaint's do until one
+        is chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        if not prompt.strip():
+            return 400, {"error": "Write what the picture should show."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        negative = body.get("negative") if isinstance(body.get("negative"), str) else str(record["params"].get("negative") or "")
+        request = {"picture": picture_id, "source": source, "prompt": prompt[:MAX_TEXT], "negative": negative[:MAX_TEXT],
+                   "strength": number("strength", REDRAW["strength"], *REDRAW_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
+        if why:
+            return 400, {"error": why}
+        self.library.drop_variants(picture_id)
+        count = number("count", REDRAW["count"], *REDRAW_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("redraw", request, count)}
+
+    def _run_redraw(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        # The picture's settings with the new words. Its regions are left out: their words are
+        # of the old picture. What else it was made with (sampling options, a mix) goes on.
+        given = dict((key, value) for key, value in record["params"].items() if key not in ("regions", "refs", "controls"))
+        how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
+        for index in range(job.total):
+            if job.stop:
+                return
+            params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=request["seed"] + index)
+            params.pop("variation", None)
+            params.pop("subseed", None)
+            out, infotext = self.host.finish(image, params, how)
+            if job.stop:
+                return  # given up half-way: not kept
+            if out.size != image.size:
+                out = out.resize(image.size, Image.LANCZOS)
+            variant = self.library.add(out, dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
+                                                                 "seed": params["seed"]}),
+                                       record["sheet"], infotext, parent=request["picture"], kind="variant")
+            job.pictures.append(variant["id"])
+            job.done += 1
+
     def answer_promote(self, body):
         """A variant of a tool chosen: body["variant"] becomes the newest version of the
         picked picture body["id"], and the picture goes on to the next station."""
@@ -1177,7 +1246,7 @@ def routes(works, tools):
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
