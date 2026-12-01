@@ -1,0 +1,171 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { goTo, makeSheet, notice, open, settled, sheets } from './helpers'
+
+// Handoff 12: guides (ControlNet units) on Compose, `Keep the pose` in finishing, and Repaint's
+// two brushes and switches. The fake host offers two kinds of guide: depth (a reader with one
+// setting, two modes) and pose (one mode); it has no inpainting model.
+test.describe.configure({ mode: 'serial' })
+
+const CARD = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAQUlEQVR4nGM8YaPBQA3ARBVTGEYNGpqBzYIppLHlBDE6b/hY0MRFTKMGEQSjYUQYjIbRiA4jxtEKkiAYfLFGNYMAVq8FmcVXzlIAAAAASUVORK5CYII=',
+  'base64',
+)
+
+const panel = (page: Page) => page.locator('aside')
+
+test('a guide is added from a card, set, previewed on release and sent with the sheet', async ({ page, request }) => {
+  for (const name of ['guide card', 'mask card']) {
+    const answer = await request.post(`/nyxxworks/references/add?name=${encodeURIComponent(name)}.png`, { data: CARD })
+    expect(answer.ok()).toBe(true)
+  }
+  await open(page)
+  await goTo(page, 'Compose')
+  await expect(panel(page)).toContainText('Guides 0 of 4')
+
+  // Add a guide: the reference cards open under a heading; a click makes the guide, not a reference.
+  await panel(page).getByRole('button', { name: 'Add a guide' }).click()
+  await expect(page.getByRole('heading', { name: 'Pick the card for guide 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
+  await expect(page.getByText('Guide 1 of 1')).toBeVisible()
+  await expect(panel(page)).toContainText('Guides 1 of 4')
+  await expect(panel(page).getByText('Reference pictures')).toHaveCount(0)
+  // The first kind the host offers is Pose: one mode only, so who leads is not shown or said.
+  await expect(panel(page)).toContainText('Poseweight 1.00 · steps 0–1×')
+  await expect(page.getByText('Who leads')).toHaveCount(0)
+
+  // The kinds are the host's; depth's reader has its one setting, and who leads has two parts.
+  await page.getByRole('combobox').first().click()
+  await expect(page.getByRole('option')).toHaveText([/^Pose · /, /^Depth · /])
+  await page.getByRole('option', { name: /^Depth · / }).click()
+  await expect(page.getByRole('radio', { name: 'Words' })).toBeVisible()
+  await expect(page.getByText('Near', { exact: true })).toBeVisible()
+  await expect(panel(page)).toContainText('weight 1.00 · steps 0–1 · balanced')
+
+  // A slider asks for the preview once, when it is let go.
+  const asked: string[] = []
+  page.on('request', (sent) => {
+    if (sent.url().includes('/controls/preview')) asked.push(sent.url())
+  })
+  const near = page.getByRole('slider').last()
+  const box = (await near.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  for (let step = 1; step <= 5; step++) await page.mouse.move(box.x + box.width / 2 - step * 12, box.y + box.height / 2)
+  expect(asked.length).toBe(0)
+  await page.mouse.up()
+  await expect.poll(() => asked.length).toBe(1)
+  expect(decodeURIComponent(asked[0])).toContain('"near"')
+
+  // Read as none: the right picture is the card itself.
+  await page.getByRole('combobox').nth(1).click()
+  await page.getByRole('option', { name: /^none · / }).click()
+  await expect(page.getByText('The card as it is')).toBeVisible()
+
+  // A mask card.
+  await page.getByRole('button', { name: 'Choose a mask card' }).click()
+  await expect(page.getByRole('heading', { name: 'Pick a mask for guide 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
+  await expect(panel(page)).toContainText('· masked')
+  await page.getByRole('button', { name: 'Take the mask off' }).click()
+  await expect(panel(page)).not.toContainText('· masked')
+
+  // Esc goes back to the cards; the request keeps the guide.
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Guide 1 of 1')).toHaveCount(0)
+  await expect(panel(page)).toContainText('Guides 1 of 4')
+
+  // The sheet carries the guide as it is on the screen.
+  await panel(page).getByLabel('Your own words').fill('a lighthouse')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  const body = (await sent).postDataJSON() as { request: { controls: { type: string; preprocessor: string; weight: number; mode: string }[] } }
+  expect(body.request.controls).toHaveLength(1)
+  expect(body.request.controls[0]).toMatchObject({ type: 'depth', preprocessor: 'none', weight: 1, mode: 'balanced' })
+  await settled(request)
+})
+
+test('Clear takes the guides out and Undo brings them back; four is the most', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  for (let made = 0; made < 4; made++) {
+    await panel(page).getByRole('button', { name: 'Add a guide' }).click()
+    await page.getByRole('button', { name: 'guide card: press to choose it' }).click()
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+  }
+  await expect(panel(page)).toContainText('Guides 4 of 4')
+  await expect(panel(page).getByRole('button', { name: 'Add a guide' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Clear the request' }).click()
+  await expect(panel(page)).toContainText('Guides 0 of 4')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(panel(page)).toContainText('Guides 4 of 4')
+})
+
+test('Repaint: two brushes, a colour from the picker, undo in order, and what is sent', async ({ page, request }) => {
+  await makeSheet(request, 'a lighthouse at dusk', 1)
+  const picture = (await sheets(request))[0].pictures[0]
+  expect((await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await page.evaluate("window.localStorage.removeItem('nyxxworks.repaint.colours')") // no recent colours yet
+  await goTo(page, 'Fix')
+  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+
+  await expect(page.getByRole('radio', { name: 'Mark the spot' })).toHaveAttribute('data-state', 'on')
+  await expect(page.getByRole('button', { name: 'Other…' })).toBeVisible()
+  await expect(page.getByText('Fit what is around')).toHaveCount(0) // the fake host has no inpainting model
+
+  // A colour from the browser's own picker: it is in hand and first in the row.
+  // The picker itself is the browser's own window; the hidden input behind `Other…` takes the value.
+  await page.locator('input[type=color]').fill('#2266cc', { force: true })
+  await expect(page.getByRole('radio', { name: /Paint colour/ })).toHaveAttribute('data-state', 'on')
+  await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
+
+  const svg = page.locator('svg[preserveAspectRatio="xMidYMid meet"]')
+  const box = (await svg.boundingBox())!
+  const stroke = async (dy: number) => {
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5 + dy)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5 + dy)
+    await page.mouse.up()
+  }
+  await stroke(0) // colour
+  await page.getByRole('radio', { name: 'Mark the spot' }).click()
+  await stroke(40) // spot
+  await expect(svg.locator('polyline[stroke="#2266cc"]')).toHaveCount(1)
+  await expect(svg.locator('polyline')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Undo stroke' }).click()
+  await expect(svg.locator('polyline')).toHaveCount(1)
+  await expect(svg.locator('polyline[stroke="#2266cc"]')).toHaveCount(1) // the spot stroke went first
+
+  await page.getByLabel('What should be here').fill('a blue flag')
+  await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
+  await page.getByText('Soft edges', { exact: true }).click()
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/fix/repaint'))
+  await page.getByRole('button', { name: /^Repaint, \d+ variants?$/ }).click()
+  const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; inpaint?: boolean }
+  expect(body.strokes).toHaveLength(0)
+  expect(body.colours.map((entry) => entry.colour)).toEqual(['#2266cc'])
+  expect(body.soft).toBe(true)
+  expect(body.inpaint).toBeUndefined()
+  await settled(request)
+
+  // The recent colour and the switch are kept across a reload.
+  await page.reload()
+  await page.getByRole('button', { name: 'Repaint', exact: true }).click()
+  await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
+  await expect(page.getByRole('switch').first()).toHaveAttribute('data-state', 'checked')
+})
+
+// After Repaint's test: the finishing sentence stands in the tray, which has a picture in work now.
+test('Keep the pose is in finishing where the host has pose, and says so in the sentence', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Pick')
+  const sentence = page.getByRole('button', { name: /^How pictures are finished:/ })
+  await sentence.click()
+  const dialog = page.getByRole('dialog', { name: 'Finishing' })
+  await expect(dialog.getByText('Keep the pose')).toBeVisible()
+  await dialog.getByRole('switch').last().click()
+  await expect(sentence).toContainText('pose kept')
+  await dialog.getByRole('switch').last().click()
+  await expect(sentence).not.toContainText('pose kept')
+})

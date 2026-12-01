@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
@@ -17,8 +18,10 @@ const WORDS: Record<RefKind, { label: string; hint: string }> = {
   },
 }
 
-/** The reference cards as tiles: click puts one into the request, or takes it out. */
-export function ReferenceGrid() {
+/** The reference cards as tiles: click puts one into the request, or takes it out. With
+ * `picking`, a click instead chooses the card for a guide (its card or its mask) and the
+ * request's references are left alone. */
+export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: (id: string) => void; onBack: () => void } }) {
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   const chosen = useStore((state) => state.request?.refs ?? [])
@@ -28,7 +31,20 @@ export function ReferenceGrid() {
   const full = chosen.length >= 3
   return (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
-      {ways.length === 0 && (
+      {picking && (
+        <div className="mb-3 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={picking.onBack}
+            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden />
+            Back
+          </button>
+          <h2 className="text-sm font-bold">{picking.title}</h2>
+        </div>
+      )}
+      {!picking && ways.length === 0 && (
         <p className="mb-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
           This host cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.
         </p>
@@ -54,16 +70,20 @@ export function ReferenceGrid() {
           Add a picture
         </button>
         {cards.map((card) => {
-          const on = chosen.some((pick) => pick.id === card.id)
+          const on = !picking && chosen.some((pick) => pick.id === card.id)
           return (
             <div key={card.id} className="group relative">
               <button
                 type="button"
-                aria-pressed={on}
-                aria-label={`${card.name || 'Reference picture'}: ${on ? 'in the request, press to take out' : 'press to put into the request'}`}
-                disabled={!on && (full || ways.length === 0)}
-                title={!on && full ? 'A request follows three reference pictures at most' : card.name}
-                onClick={() => toggleRef(card.id)}
+                aria-pressed={picking ? undefined : on}
+                aria-label={
+                  picking
+                    ? `${card.name || 'Reference picture'}: press to choose it`
+                    : `${card.name || 'Reference picture'}: ${on ? 'in the request, press to take out' : 'press to put into the request'}`
+                }
+                disabled={!picking && !on && (full || ways.length === 0)}
+                title={!picking && !on && full ? 'A request follows three reference pictures at most' : card.name}
+                onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
                 className={cn(
                   'block w-full overflow-hidden rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
                   on ? 'border-chosen ring-1 ring-chosen' : 'hover:border-input',
@@ -104,7 +124,7 @@ export function ReferenceGrid() {
           )
         })}
       </div>
-      <p className="mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground">
+      <p className={cn('mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground', picking && 'hidden')}>
         A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your
         disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.
       </p>

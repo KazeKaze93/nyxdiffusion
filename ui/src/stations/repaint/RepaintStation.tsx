@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Pipette } from 'lucide-react'
 
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { Switch, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -58,6 +60,45 @@ function Range({
   )
 }
 
+/** Kept across reloads: the last colours used (newest first, six at most) and the two switches. */
+const COLOURS_KEY = 'nyxxworks.repaint.colours'
+const SWITCHES_KEY = 'nyxxworks.repaint.switches'
+const MOST_COLOURS = 6
+function stored<T>(key: string, fallback: T, valid: (value: unknown) => value is T): T {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null')
+    return valid(value) ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+function store(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Without storage the choice lasts until the page is loaded anew.
+  }
+}
+const HEX = /^#[0-9a-f]{6}$/
+const isColours = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && HEX.test(entry))
+const isSwitches = (value: unknown): value is { soft: boolean; inpaint: boolean } =>
+  !!value && typeof value === 'object' && typeof (value as { soft?: unknown }).soft === 'boolean' && typeof (value as { inpaint?: unknown }).inpaint === 'boolean'
+
+/** The colour of the picture shown at a pixel, read from the picture itself, not from the screen. */
+async function colourAt(url: string, x: number, y: number): Promise<string | null> {
+  const image = new Image()
+  image.src = url
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = 1
+  canvas.height = 1
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.drawImage(image, Math.floor(x), Math.floor(y), 1, 1, 0, 0, 1, 1)
+  const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+  return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+}
+
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
@@ -91,8 +132,35 @@ export function RepaintStation() {
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
   const [original, setOriginal] = useState(false) // held: the picture instead of the variant
+  // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
+  const [hand, setHand] = useState<'spot' | 'colour'>('spot')
+  const [colours, setColours] = useState<string[]>(() => stored(COLOURS_KEY, [], isColours))
+  const [colour, setColour] = useState<string | null>(colours[0] ?? null)
+  const [switches, setSwitches] = useState(() => stored(SWITCHES_KEY, { soft: false, inpaint: false }, isSwitches))
+  const [dropper, setDropper] = useState(false) // the next click takes a colour from the picture
+  const [pointer, setPointer] = useState<[number, number] | null>(null) // where the brush is, in the picture's pixels
+  const other = useRef<HTMLInputElement>(null)
+  const inpaintModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
   const drawing = useRef(false)
   const svg = useRef<SVGSVGElement>(null)
+
+  /** A colour chosen in any way: it is in hand, and first among the recent ones. */
+  const choose = (chosen: string) => {
+    const hex = chosen.toLowerCase()
+    setColour(hex)
+    setHand('colour')
+    setColours((now) => {
+      const next = [hex, ...now.filter((entry) => entry !== hex)].slice(0, MOST_COLOURS)
+      store(COLOURS_KEY, next)
+      return next
+    })
+  }
+  const setSwitch = (key: 'soft' | 'inpaint', value: boolean) =>
+    setSwitches((now) => {
+      const next = { ...now, [key]: value }
+      store(SWITCHES_KEY, next)
+      return next
+    })
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -128,7 +196,10 @@ export function RepaintStation() {
     if (!ready) return
     setShown(null)
     setAsked(count)
-    const started = await useStore.getState().repaint(strokes, prompt, strength, count)
+    const started = await useStore.getState().repaint(strokes, prompt, strength, count, {
+      soft: switches.soft,
+      inpaint: switches.inpaint && !!inpaintModel,
+    })
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
@@ -152,7 +223,9 @@ export function RepaintStation() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && dropper) {
+        setDropper(false) // Esc only puts the eyedropper away
+      } else if (event.key === 'Escape') {
         if (typing(event.target)) (event.target as HTMLElement).blur()
         else useStore.getState().closeFix()
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -167,7 +240,7 @@ export function RepaintStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, strokes, prompt, strength, count])
+  }, [ready, strokes, prompt, strength, count, switches, dropper])
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {
@@ -181,13 +254,21 @@ export function RepaintStation() {
   }
   const onDown = (event: PointerEvent<SVGSVGElement>) => {
     const point = at(event)
-    if (!point || shown || running || event.button !== 0) return
+    if (!point || event.button !== 0) return
+    if (dropper) {
+      // The colour under the click, from the picture shown (a variant when one is on show).
+      setDropper(false)
+      void colourAt(api.imageUrl(onShow, 'full'), point[0], point[1]).then((found) => found && choose(found))
+      return
+    }
+    if (shown || running) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drawing.current = true
-    setStrokes((list) => [...list, { points: [point], width }])
+    setStrokes((list) => [...list, hand === 'colour' && colour ? { points: [point], width, colour } : { points: [point], width }])
   }
   const onMove = (event: PointerEvent) => {
     const point = at(event)
+    setPointer(point)
     if (!drawing.current || !point) return
     setStrokes((list) => {
       const last = list[list.length - 1]
@@ -215,31 +296,57 @@ export function RepaintStation() {
               viewBox={`0 0 ${size.width} ${size.height}`}
               preserveAspectRatio="xMidYMid meet"
               className="h-full w-full"
-              style={{ cursor: shown || running ? 'default' : 'crosshair', touchAction: 'none' }}
+              style={{ cursor: dropper ? 'crosshair' : shown || running ? 'default' : 'none', touchAction: 'none' }}
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={onUp}
+              onPointerLeave={() => setPointer(null)}
             >
               <image href={api.imageUrl(onShow, 'full')} width={size.width} height={size.height} />
-              {/* The strokes are shown over the picture they were painted on, not over a variant. */}
+              {/* The strokes are shown over the picture they were painted on, not over a variant:
+                  a spot stroke as the translucent orange mark, a colour stroke in its colour, solid. */}
               {(!shown || original) &&
-                strokes.map((stroke, index) =>
-                  stroke.points.length > 1 ? (
+                strokes.map((stroke, index) => {
+                  const paint = stroke.colour ?? 'hsl(var(--primary))'
+                  const opacity = stroke.colour ? 1 : 0.5
+                  return stroke.points.length > 1 ? (
                     <polyline
                       key={index}
                       points={stroke.points.map(([x, y]) => `${x},${y}`).join(' ')}
                       fill="none"
-                      stroke="hsl(var(--primary))"
-                      strokeOpacity={0.5}
+                      stroke={paint}
+                      strokeOpacity={opacity}
                       strokeWidth={stroke.width}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
                   ) : (
-                    <circle key={index} cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill="hsl(var(--primary))" fillOpacity={0.5} />
-                  ),
-                )}
+                    <circle key={index} cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill={paint} fillOpacity={opacity} />
+                  )
+                })}
+              {/* The brush in hand, where the pointer is. */}
+              {pointer && !dropper && !shown && !running && (
+                <g pointerEvents="none">
+                  {hand === 'colour' && colour ? (
+                    <>
+                      <circle cx={pointer[0]} cy={pointer[1]} r={width / 2} fill="none" stroke={colour} strokeWidth={3} vectorEffect="non-scaling-stroke" />
+                      <circle cx={pointer[0]} cy={pointer[1]} r={width / 2} fill="none" stroke="white" strokeWidth={1} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+                    </>
+                  ) : (
+                    <circle
+                      cx={pointer[0]}
+                      cy={pointer[1]}
+                      r={width / 2}
+                      fill="hsl(var(--primary))"
+                      fillOpacity={0.15}
+                      stroke="white"
+                      strokeWidth={1.5}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </g>
+              )}
             </svg>
           ) : (
             <p className="text-sm text-muted-foreground">Opening the picture…</p>
@@ -299,9 +406,72 @@ export function RepaintStation() {
             />
           )}
         </Labeled>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">In your hand</span>
+          <ToggleGroup
+            value={hand}
+            onValueChange={(next) => {
+              // Paint colour with no colour yet: the browser's own picker opens to choose one.
+              if (next === 'colour' && !colour) return other.current?.click()
+              setHand(next)
+            }}
+            className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
+            items={[
+              { value: 'spot', label: 'Mark the spot' },
+              {
+                value: 'colour',
+                label: (
+                  <>
+                    {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
+                    Paint colour
+                  </>
+                ),
+              },
+            ]}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {colours.map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              aria-label={entry}
+              title={entry}
+              onClick={() => choose(entry)}
+              className={cn(
+                'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                hand === 'colour' && entry === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
+              )}
+              style={{ background: entry }}
+            />
+          ))}
+          <button
+            type="button"
+            aria-label="Pick a colour from the picture"
+            title="Pick a colour from the picture"
+            aria-pressed={dropper}
+            disabled={!size}
+            onClick={() => setDropper(!dropper)}
+            className={cn(QUIET, 'flex size-[26px] items-center justify-center', dropper && 'bg-secondary text-foreground')}
+          >
+            <Pipette className="size-3.5" aria-hidden />
+          </button>
+          <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
+            Other…
+          </button>
+          <input
+            ref={other}
+            type="color"
+            tabIndex={-1}
+            aria-hidden
+            className="pointer-events-none absolute size-0 opacity-0"
+            value={colour ?? '#000000'}
+            onChange={(event) => choose(event.target.value)}
+          />
+        </div>
         <Range
-          label="Brush"
-          hint="The width of the brush, as a share of the picture's shorter side"
+          label="Brush width"
+          hint="The width of both brushes, as a share of the picture's shorter side"
           value={brush}
           min={0.01}
           max={0.3}
@@ -329,6 +499,24 @@ export function RepaintStation() {
           show={String(count)}
           onChange={setCount}
         />
+        <label className="flex cursor-pointer items-start justify-between gap-3">
+          <span className="flex min-w-0 flex-col">
+            <span className="text-[13px]">Soft edges</span>
+            <span className="text-xs leading-snug text-muted-foreground">The spot fades into the picture over a wide edge. For skin and sky.</span>
+          </span>
+          <Switch className="mt-0.5" checked={switches.soft} onCheckedChange={(value) => setSwitch('soft', value)} />
+        </label>
+        {inpaintModel && (
+          <label className="flex cursor-pointer items-start justify-between gap-3">
+            <span className="flex min-w-0 flex-col">
+              <span className="text-[13px]">Fit what is around</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground">
+                Uses {inpaintModel}. A new thing is drawn whole and sits on the surface.
+              </span>
+            </span>
+            <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch('inpaint', value)} />
+          </label>
+        )}
         {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
         <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
           Repaint, {count} {count === 1 ? 'variant' : 'variants'}
@@ -358,7 +546,9 @@ export function RepaintStation() {
             ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
             : !prompt.trim()
               ? 'Say what should be in the painted spot.'
-              : 'Describe only what is in the spot, not the whole picture. The negative prompt and the settings are those of the picture.'}
+              : strokes.some((stroke) => stroke.colour)
+                ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
+                : 'Describe only what is in the spot, not the whole picture. The negative prompt and the settings are those of the picture.'}
         </p>
       </aside>
     </div>

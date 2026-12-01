@@ -11,7 +11,11 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardRef, Composed, Pack } from '@/types'
 
+import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { ChosenReferences, ReferenceGrid } from './References'
+
+/** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
+type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -264,6 +268,27 @@ export function ComposeStation() {
   useClosing(form, () => setForm(false), formInside)
   const asked = useRef(0)
   const refCount = useStore((state) => state.refCards.length)
+  const guideCount = useStore((state) => state.request?.controls?.length ?? 0)
+  const [guideView, setGuideView] = useState<GuideView>({ mode: 'none' })
+
+  // A guide taken out (or cleared) while it is open: the cards come back.
+  useEffect(() => {
+    if (guideView.mode === 'edit' && guideView.index >= guideCount) setGuideView({ mode: 'none' })
+  }, [guideView, guideCount])
+
+  /** A card chosen in the picker: a new guide on it, or the card or mask of the open one. */
+  const picked = (id: string) => {
+    if (guideView.mode !== 'pick') return
+    const { addGuide, setGuide, options } = useStore.getState()
+    if (guideView.what === 'new') {
+      const made = options?.controls ? newGuide(id, options.controls) : null
+      const index = made ? addGuide(made) : -1
+      setGuideView(index >= 0 ? { mode: 'edit', index } : { mode: 'none' })
+      return
+    }
+    setGuide(guideView.index, guideView.what === 'card' ? { ref: id } : { mask: id })
+    setGuideView({ mode: 'edit', index: guideView.index })
+  }
 
   useEffect(() => {
     void useStore.getState().loadReferences()
@@ -372,7 +397,22 @@ export function ComposeStation() {
             {failed}
           </p>
         )}
-        {source === REFERENCES ? (
+        {guideView.mode === 'edit' ? (
+          <GuideEditor
+            key={guideView.index}
+            index={guideView.index}
+            onBack={() => setGuideView({ mode: 'none' })}
+            onPick={(what) => setGuideView({ mode: 'pick', what, index: guideView.index })}
+          />
+        ) : guideView.mode === 'pick' ? (
+          <ReferenceGrid
+            picking={{
+              title: guideView.what === 'mask' ? `Pick a mask for guide ${guideView.index + 1}` : `Pick the card for guide ${guideView.index + 1}`,
+              onPick: picked,
+              onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
+            }}
+          />
+        ) : source === REFERENCES ? (
           <ReferenceGrid />
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
@@ -464,6 +504,11 @@ export function ComposeStation() {
             )}
           </div>
           <ChosenReferences />
+          <GuidesBlock
+            open={guideView.mode === 'edit' ? guideView.index : null}
+            onOpen={(index) => setGuideView({ mode: 'edit', index })}
+            onAdd={() => setGuideView({ mode: 'pick', what: 'new', index: guideCount })}
+          />
           <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
             {(id) => (
               <textarea

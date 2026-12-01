@@ -342,6 +342,8 @@ function Finishing({ waiting }: { waiting: number }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
   const detail = useStore((state) => state.options?.detail ?? [])
   const base = useStore((state) => state.options?.finishBase)
+  // `Keep the pose` only where the host can follow a pose at all.
+  const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
   // Two plain values: a selector that makes an object anew each time would never settle.
   const width = useStore((state) => state.request?.width ?? 0)
@@ -380,6 +382,7 @@ function Finishing({ waiting }: { waiting: number }) {
     `${finish.upscaler || 'the host’s own'} × ${finish.scale}`,
     `strength ${finish.denoise}`,
     detail.length ? (finish.detail && on.length ? `details: ${on.join(', ')}` : 'details off') : '',
+    posable && finish.pose ? 'pose kept' : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -486,6 +489,20 @@ function Finishing({ waiting }: { waiting: number }) {
                 })}
               </div>
               <span className="text-xs text-muted-foreground">Done in this order, after enlarging.</span>
+            </>
+          )}
+          {posable && (
+            <>
+              <hr className="border-border" />
+              <div className="flex items-start justify-between gap-3">
+                <label htmlFor="finish-pose" className="min-w-0 text-[13px]">
+                  <span className="font-medium">Keep the pose</span>
+                  <span className="block text-xs leading-snug text-muted-foreground">
+                    A picture made with a Pose reference is gone over with that pose followed again. Slower.
+                  </span>
+                </label>
+                <Switch id="finish-pose" className="mt-0.5" checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
+              </div>
             </>
           )}
           {/* What was not set by hand follows the host's own settings (its hires fix and ADetailer tabs). */}

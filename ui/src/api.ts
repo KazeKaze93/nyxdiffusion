@@ -4,6 +4,7 @@ import type {
   CardRef,
   Composed,
   FinishHow,
+  Guide,
   Job,
   Options,
   Pack,
@@ -64,8 +65,30 @@ export const api = {
   keep: (session: string, id: string, tool: FixTool) =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool }),
   /** Variants of a picked picture with a painted spot repainted by a description. */
-  repaint: (body: { id: string; strokes: Stroke[]; prompt: string; strength: number; count: number }) =>
-    post<{ job: Job }>('/fix/repaint', body),
+  repaint: (body: {
+    id: string
+    strokes: Stroke[]
+    colours?: Stroke[]
+    prompt: string
+    strength: number
+    count: number
+    soft?: boolean
+    inpaint?: boolean
+  }) => post<{ job: Job }>('/fix/repaint', body),
+  /** What the model is shown of a card by a guide's preprocessor, as a picture; `signal` drops a request no longer wanted. */
+  guidePreview: (guide: Pick<Guide, 'ref' | 'type' | 'preprocessor' | 'resolution' | 'settings'>, signal?: AbortSignal) => {
+    const query = new URLSearchParams({
+      ref: guide.ref,
+      type: guide.type,
+      preprocessor: guide.preprocessor,
+      resolution: String(guide.resolution),
+      settings: JSON.stringify(guide.settings ?? {}),
+    })
+    return fetch(`${BASE}/controls/preview?${query}`, { signal }).then((response) => {
+      if (!response.ok) throw new Error(`${response.status}`)
+      return response.blob()
+    })
+  },
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   /** The reference cards, and the ways this host can follow one. */

@@ -17,6 +17,49 @@ export interface SheetRequest {
   cards: CardRef[]
   /** The reference cards the pictures follow: three at most, each card once. */
   refs: RefPick[]
+  /** The guides (ControlNet units): a reference card followed closely in one way each; up to `controls.max`. */
+  controls?: Guide[]
+}
+
+/** A guide as the server takes it (nyxxworks/controls.py): a card followed in one way. */
+export interface Guide {
+  /** The reference card followed. */
+  ref: string
+  /** A key of `options.controls.types`. */
+  type: string
+  /** One of the type's preprocessors, or 'none': the card is the guide as it is. */
+  preprocessor: string
+  model: string
+  weight: number
+  start: number
+  end: number
+  mode: GuideMode
+  /** 0: the card's own size. */
+  resolution: number
+  /** The preprocessor's own settings set by hand; the rest stay its defaults. */
+  settings?: Record<string, number>
+  /** A card whose white is where the guide acts. */
+  mask?: string
+}
+
+export type GuideMode = 'balanced' | 'prompt' | 'picture'
+
+/** One of a preprocessor's own settings, as the host gives it. */
+export interface GuideSetting {
+  name: string
+  label: string
+  min: number
+  max: number
+  default: number
+  integer?: boolean
+}
+
+/** What one kind of guide has on this host. */
+export interface GuideKind {
+  preprocessors: string[]
+  models: string[]
+  modes: GuideMode[]
+  settings: Record<string, GuideSetting[]>
 }
 
 export type RefKind = 'pose' | 'character' | 'style'
@@ -87,6 +130,8 @@ export interface FinishHow {
   own?: ('upscaler' | 'scale' | 'denoise')[]
   /** What the model's pass takes from the host besides: steps, CFG, sampler, schedule. */
   pass?: { steps?: number; cfg?: number; sampler?: string; scheduler?: string }
+  /** A picture made with a Pose reference is gone over with that pose followed again. */
+  pose?: boolean
 }
 
 /** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */
@@ -121,7 +166,14 @@ export interface Options {
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
-  repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
+  repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; inpaintModel?: string }
+  /** The guides this host can follow: the kinds it has a model for, and the limits of a guide. */
+  controls?: {
+    types: Record<string, GuideKind>
+    max: number
+    defaults: { weight: number; start: number; end: number; resolution: number; mode: GuideMode }
+    limits: Record<'weight' | 'start' | 'end' | 'resolution', [number, number]>
+  }
   /** A sheet with axes: how many values an axis may have, and how many pictures the sheet. */
   axes: { values: number; cells: number }
 }
@@ -250,8 +302,10 @@ export interface Viewing {
   beside: string | null
 }
 
-/** One stroke of the brush over a picture, in its pixels. */
+/** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints
+ * that colour on the picture (Repaint's colour hints); without, it marks the spot. */
 export interface Stroke {
   points: [number, number][]
   width: number
+  colour?: string
 }
