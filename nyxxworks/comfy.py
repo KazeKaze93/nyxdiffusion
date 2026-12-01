@@ -1158,6 +1158,22 @@ class ComfyHost(Host):
             raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
                                % (sampling.LABELS[unet[0]], name))
 
+    def _empty(self, request_model):
+        """Empty words encoded by the checkpoint's own text encoder (Perp-Neg's pass)."""
+        import nodes
+
+        _, clip, _ = self._models(self._checkpoint_for(request_model))
+        return nodes.CLIPTextEncode().encode(clip, "")[0]
+
+    @staticmethod
+    def _sampling_helpers():
+        """ComfyUI's own sampling helpers, for the options NyxxWorks puts together itself."""
+        import comfy.sampler_helpers
+        import comfy.samplers
+
+        return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
+                "calc_cond_batch": comfy.samplers.calc_cond_batch}
+
     @staticmethod
     def _node(module, kind, model, settings):
         """One of ComfyUI's own nodes (comfy_extras), run on the model."""
@@ -1195,7 +1211,8 @@ class ComfyHost(Host):
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 model, positive, negative = self._regional(model, positive, negative, request, width, height)
-                model = sampling.apply(model, request.get("sampling"), node=self._node)
+                model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
+                                       helpers=self._sampling_helpers())
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
                     if one["kind"] == "pose" and family == "anima":
@@ -1238,7 +1255,8 @@ class ComfyHost(Host):
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.
-            model = sampling.apply(model, params.get("sampling"), node=self._node)
+            model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
+                                   helpers=self._sampling_helpers())
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}

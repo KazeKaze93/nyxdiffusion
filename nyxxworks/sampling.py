@@ -11,7 +11,9 @@ ldm_patched.contrib, ComfyUI in comfy_extras), put on a clone of the model for o
 - sag: self-attention guidance;
 - pag: perturbed-attention guidance;
 - apg: adaptive projected guidance, CFG with less over-saturation;
-- tcfg: tangential damping of the negative.
+- tcfg: tangential damping of the negative;
+- perpneg: Perp-Neg, the negative's part that runs along the prompt taken out (NyxxWorks' own,
+  on the hosts' sampling helpers).
 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
@@ -35,10 +37,14 @@ OPTIONS = {
     "pag": ("nodes_pag", "PerturbedAttentionGuidance", {"scale": (3.0, 0.0, 100.0)}, True),
     "apg": ("nodes_apg", "APG", {"eta": (1.0, -10.0, 10.0), "norm_threshold": (5.0, 0.0, 50.0), "momentum": (0.0, -5.0, 1.0)}, False),
     "tcfg": ("nodes_tcfg", "TCFG", {}, False),
+    # NyxxWorks' own (perp_neg_patch below): reForge's copy of the node calls a function its
+    # sample module does not have, and ComfyUI's is deprecated.
+    "perpneg": (None, "PerpNeg", {"neg_scale": (1.0, 0.0, 100.0)}, False),
 }
 
-# The order they go on the model: what changes the model's insides first, then the guidance.
-ORDER = ["hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg"]
+# The order they go on the model: what changes the model's insides first, then the guidance;
+# Perp-Neg last, as it replaces how the guidance is put together.
+ORDER = ["hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "perpneg"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -86,6 +92,10 @@ def conflict(request):
     if named and given.get("bound", 0) > 0:
         # Bounded regions replace self-attention themselves.
         return "%s cannot go together with bounded regions: turn one of them off." % _label(named[0])
+    if "perpneg" in options and given:
+        # Regions put their negatives into every pass without the words, Perp-Neg's empty one
+        # too, which is meant to have no words at all.
+        return "Perp-Neg cannot go together with regions: turn one of them off."
     if "hypertile" in options:
         # HyperTile cuts self-attention into tiles; a region's LoRA places its masks on the
         # whole frame's grid and would land in the wrong places on a tile.
@@ -96,24 +106,68 @@ def conflict(request):
     return None
 
 
-LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG"}
+LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
+          "perpneg": "Perp-Neg"}
 
 
 def _label(name):
     return LABELS.get(name, name)
 
 
-def apply(model, options, node=None):
-    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]]) -> Any
+def perp_neg(x, positive, negative, empty, neg_scale, cond_scale):
+    # type: (Any, Any, Any, Any, float, float) -> Any
+    """Perp-Neg's guidance (arXiv 2304.04968): the negative's part that runs along the positive
+    is taken out, so the negative words hold back what they name and not what the prompt asks
+    for. positive, negative, empty: the model's denoised predictions; the result is the noise
+    to take away, as a sampler's CFG function gives it."""
+    import torch
+
+    pos = positive - empty
+    neg = negative - empty
+    perp = neg - (torch.mul(neg, pos).sum() / (torch.norm(pos) ** 2)) * pos
+    return x - (empty + cond_scale * (pos - perp * neg_scale))
+
+
+def perp_neg_patch(model, empty_conditioning, neg_scale, helpers):
+    # type: (Any, Any, float, Dict[str, Callable[..., Any]]) -> Any
+    """Perp-Neg on a clone of the model. empty_conditioning: the encoding of empty words, as
+    ComfyUI's nodes take a conditioning ([[tensor, {"pooled_output": ...}]]). helpers: the
+    host's own convert_cond, encode_model_conds and calc_cond_batch."""
+    patched = model.clone()
+    nothing = helpers["convert_cond"](empty_conditioning)
+
+    def cfg_function(args):
+        x, sigma = args["input"], args["sigma"]
+        inner = args["model"]
+        if args.get("uncond_denoised") is None:
+            # No negative pass (CFG 1): nothing to take a part out of.
+            return x - args["cond_denoised"]
+        encoded = helpers["encode_model_conds"](inner.extra_conds, nothing, x, x.device, "negative")
+        empty = helpers["calc_cond_batch"](inner, [encoded], x, sigma, args["model_options"])[0]
+        return perp_neg(x, args["cond_denoised"], args["uncond_denoised"], empty, neg_scale, args["cond_scale"])
+
+    patched.set_model_sampler_cfg_function(cfg_function)
+    return patched
+
+
+def apply(model, options, node=None, empty=None, helpers=None):
+    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
-    the host's way to run one of its nodes: (module, class, model, settings) -> patched model."""
+    the host's way to run one of its nodes: (module, class, model, settings) -> patched model.
+    For Perp-Neg, empty() gives the encoding of empty words and helpers the host's sampling
+    helpers (perp_neg_patch)."""
     options = options or {}
     for name in ORDER:
         if name not in options:
             continue
+        module, kind, _, _ = OPTIONS[name]
+        if module is None:
+            if empty is None or helpers is None:
+                raise RuntimeError("This host cannot apply %s." % _label(name))
+            model = perp_neg_patch(model, empty(), options[name]["neg_scale"], helpers)
+            continue
         if node is None:
             raise RuntimeError("This host cannot apply %s." % _label(name))
-        module, kind, _, _ = OPTIONS[name]
         model = node(module, kind, model, dict(options[name]))
     return model
 

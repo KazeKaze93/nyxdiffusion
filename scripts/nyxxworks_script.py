@@ -415,7 +415,22 @@ try:
                     return scripts.AlwaysVisible
 
                 def process_before_every_sampling(self, p, *args, **kwargs):
-                    p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, node=node)
+                    def empty():
+                        # Empty words as ComfyUI's nodes take a conditioning. SDXL's "vector"
+                        # starts with CLIP-G's pooled output (1280), the size embeddings after it.
+                        made = p.sd_model.get_learned_conditioning([""])
+                        if not isinstance(made, dict):
+                            return [[made, {}]]
+                        vector = made.get("vector")
+                        extra = {"pooled_output": vector[:, :1280]} if vector is not None and vector.shape[-1] >= 1280 else {}
+                        return [[made["crossattn"], extra]]
+
+                    from ldm_patched.modules import sampler_helpers, samplers as host_samplers
+
+                    helpers = {"convert_cond": sampler_helpers.convert_cond, "encode_model_conds": host_samplers.encode_model_conds,
+                               "calc_cond_batch": host_samplers.calc_cond_batch}
+                    p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, node=node,
+                                                                   empty=empty, helpers=helpers)
                     applied.append(sorted(options))
 
             script = Options()

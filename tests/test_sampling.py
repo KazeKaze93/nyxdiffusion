@@ -27,6 +27,7 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(made["pag"], {"scale": 3.0})
         self.assertEqual(made["apg"], {"eta": 1.0, "norm_threshold": 5.0, "momentum": 0.0})
         self.assertEqual(made["tcfg"], {})
+        self.assertEqual(made["perpneg"], {"neg_scale": 1.0})
 
     def test_settings_are_kept_in_their_limits(self):
         made = sampling.clean({"hypertile": {"tile_size": 99999, "swap_size": 0, "max_depth": 3.6, "scale_depth": True},
@@ -77,6 +78,66 @@ class SamplingTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sampling.apply("model", options)
 
+    def test_perp_neg_takes_out_the_negatives_part_along_the_prompt(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+        x = torch.zeros(1, 2, 1, 1)
+        empty = torch.zeros(1, 2, 1, 1)
+        positive = torch.tensor([1.0, 0.0]).reshape(1, 2, 1, 1)
+        along = torch.tensor([2.0, 0.0]).reshape(1, 2, 1, 1)       # a negative along the prompt
+        across = torch.tensor([0.0, 3.0]).reshape(1, 2, 1, 1)      # a negative across it
+        # Along: nothing of it is left, the result is plain guidance towards the prompt.
+        noise = sampling.perp_neg(x, positive, along, empty, 1.0, 5.0)
+        self.assertTrue(torch.allclose(x - noise, empty + 5.0 * positive))
+        # Across: all of it is pushed away from.
+        noise = sampling.perp_neg(x, positive, across, empty, 1.0, 5.0)
+        self.assertTrue(torch.allclose(x - noise, empty + 5.0 * (positive - across)))
+
+    def test_perp_neg_goes_on_through_the_hosts_helpers(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+        calls = []
+
+        class Model(object):
+            def __init__(self):
+                self.function = None
+
+            def clone(self):
+                calls.append("clone")
+                return Model()
+
+            def set_model_sampler_cfg_function(self, function):
+                self.function = function
+
+        inner = type("Inner", (), {"extra_conds": staticmethod(lambda **kwargs: {})})()
+        helpers = {"convert_cond": lambda given: calls.append(("convert", given)) or ["converted"],
+                   "encode_model_conds": lambda extra, conds, x, device, kind: calls.append(("encode", conds, kind)) or ["encoded"],
+                   "calc_cond_batch": lambda model, conds, x, sigma, options: calls.append(("calc", conds)) or [torch.zeros_like(x)]}
+        made = sampling.apply(Model(), sampling.clean({"perpneg": True}), empty=lambda: "EMPTY", helpers=helpers)
+        self.assertEqual(calls[:2], ["clone", ("convert", "EMPTY")])
+        x = torch.zeros(1, 2, 1, 1)
+        positive = torch.tensor([1.0, 0.0]).reshape(1, 2, 1, 1)
+        args = {"input": x, "sigma": 1.0, "model": inner, "model_options": {}, "cond_scale": 5.0,
+                "cond_denoised": positive, "uncond_denoised": torch.tensor([0.0, 3.0]).reshape(1, 2, 1, 1)}
+        self.assertTrue(torch.allclose(x - made.function(args), 5.0 * (positive - args["uncond_denoised"])))
+        self.assertIn(("encode", ["converted"], "negative"), calls)
+        self.assertIn(("calc", [["encoded"]]), calls)
+        # CFG 1, no negative pass: the prompt's prediction as it is, no extra pass.
+        before = len(calls)
+        self.assertTrue(torch.allclose(x - made.function(dict(args, uncond_denoised=None)), positive))
+        self.assertEqual(len(calls), before)
+        with self.assertRaises(RuntimeError):
+            sampling.apply(Model(), sampling.clean({"perpneg": True}), node=lambda *a: None)
+
+    def test_perp_neg_is_refused_with_regions(self):
+        on = sampling.clean({"perpneg": True})
+        self.assertIn("Perp-Neg", sampling.conflict({"sampling": on, "regions": {"prompts": ["a", "b"], "bound": 0.0}}))
+        self.assertIsNone(sampling.conflict({"sampling": on}))
+
     def test_every_option_names_a_node_both_hosts_have(self):
         # The modules and classes as both hosts name them (checked against reForge's
         # ldm_patched.contrib and ComfyUI's comfy_extras when they are on this machine).
@@ -85,6 +146,8 @@ class SamplingTest(unittest.TestCase):
         if not roots:
             self.skipTest("no host on this machine")
         for name, (module, kind, _, _) in sampling.OPTIONS.items():
+            if module is None:
+                continue  # NyxxWorks' own (Perp-Neg)
             for root in roots:
                 with open(os.path.join(root, module + ".py"), encoding="utf-8") as text:
                     self.assertIn("class %s" % kind, text.read(), "%s: %s in %s" % (name, kind, root))
