@@ -96,7 +96,8 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 |---|---|---|
 | Redraw a whole picture with new words and a strength (image to image): `/fix/redraw` {id, prompt, negative, strength, count, seed}, the host's finish at the picture's own size with those words; variants that stand as Repaint's until one is chosen. The picture's regions are left out (their words are of the old picture), its sampling options and mix go on. Tried live on both hosts: at 0.4 the picture stays with the new light and colours, at 0.75 the scene is redrawn by the words | done | core |
 | Redraw on the page | next | page |
-| Enlarge only, with no pass of the model | planned | host glue, page |
+| Enlarge only, with no pass of the model: `"enlarge_only": true` in how a picture is finished (off by default), the host's upscaler alone through `Host.enlarge()`; detailing still runs when on. Tried live x2 with YandereNeoXL: reForge 2.6 s against 17.2 s with the pass, ComfyUI 4.7 s against 15.2 s; made small again, the picture differs from the draft by under 1 (8.1 and 4.2 with the pass) | done | core, host glue |
+| The Enlarge only switch on the page | next | page |
 | Colour hints in Repaint; extending the canvas | planned | core, page |
 | Tags read off a dropped picture (a booru tagger) into the words | planned | core, page |
 | What a picture file says about how it was made, without taking it in | later | page |

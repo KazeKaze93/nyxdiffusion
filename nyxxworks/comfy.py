@@ -1525,6 +1525,11 @@ class ComfyHost(Host):
             params["model"] = made[1]
             on_image(made[0], params, "")
 
+    def enlarge(self, image, scale, upscaler):
+        """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""
+        width, height = finish_size(image.width, image.height, float(scale))
+        return self._run(lambda: self._enlarged(image.convert("RGB"), width, height, upscaler or ""))
+
     def finish(self, image, params, how):
         """Enlarge the picture with the chosen upscaler, then go over the whole of it with the
         model, starting from the enlarged picture, with the prompt and settings it was made with."""

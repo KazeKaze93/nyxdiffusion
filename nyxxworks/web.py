@@ -253,6 +253,9 @@ class Works(object):
         # A tiled finish (tiled.py): the model goes over a large picture in tiles of its own
         # size. Off unless asked for; it changes nothing where the picture is one tile.
         how["tiles"] = given.get("tiles") is True
+        # Enlarging only: the upscaler alone, no pass of the model over the picture (detailing,
+        # when on, still goes over the parts it finds). Off unless asked for.
+        how["enlarge_only"] = given.get("enlarge_only") is True
         how["steps"] = detail.clean_steps(given.get("steps"))
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
@@ -410,11 +413,14 @@ class Works(object):
             if how.get("pose"):
                 poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
                 given = self._with_references(dict(given, refs=poses))
-            if how.get("tiles"):
-                why = tiled.conflict(given)
-                if why:
-                    raise RuntimeError(why)
-            out, infotext = self.host.finish(image, given, how)
+            if how.get("enlarge_only"):
+                out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
+            else:
+                if how.get("tiles"):
+                    why = tiled.conflict(given)
+                    if why:
+                        raise RuntimeError(why)
+                out, infotext = self.host.finish(image, given, how)
             if job.stop:
                 return  # given up half-way: not kept
             params = dict(record["params"], finish=how)

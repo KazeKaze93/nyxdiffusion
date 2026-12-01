@@ -28,7 +28,7 @@ from nyxxworks import detail as _detail
 STEPS = _detail.clean_steps(None)
 # A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
 # The pose reference is not kept in finishing, nor is the finish tiled, unless asked for.
-BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}, "pose": False, "tiles": False}
+BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}, "pose": False, "tiles": False, "enlarge_only": False}
 
 
 def wait_for(condition, seconds=10.0):
@@ -517,7 +517,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
         self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[],
-                                                 pose=False, tiles=False, **{"pass": {}}))
+                                                 pose=False, tiles=False, enlarge_only=False, **{"pass": {}}))
         self.assertEqual(options["finishBase"], options["finish"])
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):
@@ -854,6 +854,34 @@ class FixTest(Temp):
         self.assertEqual(status, 400)
         self.assertIn("inpainting ControlNet", body["error"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["repaint"]["inpaintModel"], "")
+
+    def test_enlarging_only_asks_the_host_for_no_model_pass(self):
+        called = []
+
+        class Host(FakeHost):
+            def finish(self, image, params, how):
+                called.append("finish")
+                return FakeHost.finish(self, image, params, how)
+
+            def enlarge(self, image, scale, upscaler):
+                called.append(("enlarge", scale, upscaler))
+                return FakeHost.enlarge(self, image, scale, upscaler)
+
+        works = Works(Host(), self.folder)
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        status, _ = works.answer_finish({"ids": [picture["id"]], "how": {"enlarge_only": True, "scale": 2.0, "upscaler": "Nearest",
+                                                                        "detail": False}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertEqual(called, [("enlarge", 2.0, "Nearest")])
+        final = works.library.get(job["pictures"][0])
+        self.assertEqual((final["kind"], final["params"]["finish"]["enlarge_only"]), ("final", True))
+        self.assertEqual(works.library.open(final["id"]).size, (512, 640))
+        self.assertIs(works.clean_finish({"enlarge_only": "yes"})["enlarge_only"], False)
 
     def test_redrawing_a_whole_picture_with_new_words_gives_variants(self):
         asked = []
