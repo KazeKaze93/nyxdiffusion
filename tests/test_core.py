@@ -1393,6 +1393,43 @@ class RecipesTest(Temp):
         self.assertEqual(len(use["notes"]), 4)
         self.assertIn("Coat", use["notes"][0])
 
+    def test_a_recipe_keeps_the_rest_of_the_request(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        card = works.references.add(Image.new("RGB", (32, 48), (1, 2, 3)), "dancer")["id"]
+        regions = {"across": True, "ratios": [1, 1], "prompts": ["a girl, red hair", "a girl, blue hair"], "negatives": ["", ""]}
+        guide = {"ref": card, "type": "depth", "preprocessor": "fake_depth", "model": "fake-depth", "weight": 0.7}
+        extras = {"regions": regions, "sampling": {"hypertile": True}, "mix": {"model": "fake-b", "ratio": 0.3},
+                  "switch": {"model": "fake-b", "at": 0.6}, "controls": [guide], "refs": [{"id": card, "kind": "pose", "weight": 0.8}]}
+        status, answer = works.answer_recipe_save({"name": "Two girls", "request": dict({"prompt": "two girls", "model": "fake-a"}, **extras)})
+        self.assertEqual(status, 200)
+        kept = answer["recipe"]["request"]
+        self.assertEqual(kept["regions"]["prompts"], regions["prompts"])
+        self.assertEqual((kept["controls"][0]["card"], kept["refs"][0]["card"]), ("dancer", "dancer"))
+        self.assertEqual((kept["mix"], kept["switch"]), ({"model": "fake-b", "ratio": 0.3}, {"model": "fake-b", "at": 0.6}))
+        use = works.answer_recipe_use({"id": answer["recipe"]["id"]})[1]
+        request = use["request"]
+        self.assertEqual(request["regions"]["prompts"], regions["prompts"])
+        self.assertIn("hypertile", request["sampling"])
+        self.assertEqual((request["mix"]["model"], request["switch"]["model"]), ("fake-b", "fake-b"))
+        self.assertEqual((request["controls"][0]["weight"], request["refs"][0]["weight"]), (0.7, 0.8))
+        self.assertTrue(any("regions of the frame (2 parts)" in note for note in use["notes"]), use["notes"])
+        self.assertTrue(any("Guides in the request: 1" in note for note in use["notes"]), use["notes"])
+        # Another install, which has the same checkpoints but not the card: the guide and the
+        # reference are left out, by the card's name; the rest is used.
+        name, data = works.recipe_file(answer["recipe"]["id"])
+        there = Works(FakeHost(), os.path.join(self.folder, "other"))
+        imported = there.answer_recipe_import(data)[1]["recipe"]
+        use = there.answer_recipe_use({"id": imported["id"]})[1]
+        self.assertEqual((use["request"].get("controls", []), use["request"].get("refs", [])), ([], []))
+        self.assertEqual(use["request"]["regions"]["prompts"], regions["prompts"])
+        self.assertTrue(any(note.startswith("Guides left out") and "dancer" in note for note in use["notes"]), use["notes"])
+        self.assertTrue(any(note.startswith("Reference pictures left out") for note in use["notes"]), use["notes"])
+        # A recipe from a picture keeps them too: what the picture was made with.
+        picture = works.library.add(Image.new("RGB", (64, 64)), works.clean(dict({"prompt": "two girls", "seed": 3}, **extras)), "sheet-x")
+        recipe = works.answer_recipe_from({"id": picture["id"]})[1]["recipe"]
+        self.assertEqual(recipe["request"]["regions"]["prompts"], regions["prompts"])
+        self.assertEqual(recipe["request"]["controls"][0]["card"], "dancer")
+
     def test_what_is_no_recipe_is_refused(self):
         works = Works(FakeHost(), self.folder)
         for data in (b"", b"not json", b"[1, 2]", b'{"kind": "something else"}', b"x" * (600 * 1024)):

@@ -12,7 +12,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -878,6 +878,42 @@ class Works(object):
 
     # ------------------------------------------------------------ recipes and statistics
 
+    @staticmethod
+    def _recipe_extras_notes(given, request):
+        # type: (Dict[str, Any], Dict[str, Any]) -> List[str]
+        """What became of a recipe's regions, sampling options, checkpoints mixed in or switched
+        to, guides and references on this host: what is in the request, and what was left out."""
+        notes = []  # type: List[str]
+        short = recipes.model_file
+        regions_given = given.get("regions") if isinstance(given.get("regions"), dict) else {}
+        if regions_given:
+            parts = len(request["regions"]["prompts"]) if request.get("regions") else 0
+            notes.append("The regions of the frame (%d parts) are in the request." % parts if parts
+                         else "The recipe's regions could not be used here.")
+        if given.get("sampling"):
+            kept = sorted(request.get("sampling") or {})
+            dropped = sorted(key for key in given["sampling"] if key not in kept) if isinstance(given["sampling"], dict) else []
+            if kept:
+                notes.append("Sampling options in the request: %s." % ", ".join(kept))
+            if dropped:
+                notes.append("Sampling options left out: %s." % ", ".join(dropped))
+        for key, kept_text, gone_text in (("mix", "The checkpoint %s is mixed in.", "The checkpoint %s to mix in is not here: left out."),
+                                          ("switch", "The last steps go on with %s.", "The second checkpoint %s is not here: left out.")):
+            other = given.get(key)
+            if isinstance(other, dict) and other.get("model"):
+                notes.append((kept_text if request.get(key) else gone_text) % short(str(other["model"])))
+        for key, ident, label in (("refs", "id", "Reference pictures"), ("controls", "ref", "Guides")):
+            asked = given.get(key) if isinstance(given.get(key), list) else []
+            if not asked:
+                continue
+            got = [one.get(ident) for one in request.get(key) or []]
+            gone = [str(one.get("card") or "a picture") for one in asked if isinstance(one, dict) and one.get(ident) not in got]
+            if got:
+                notes.append("%s in the request: %d." % (label, len(got)))
+            if gone:
+                notes.append("%s left out, their card or model is not here: %s." % (label, ", ".join(gone)))
+        return notes
+
     def _recipe_request(self, request):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """A cleaned request as a recipe holds it: the cards whole, and the checkpoint by its
@@ -886,6 +922,18 @@ class Works(object):
         kept["model"] = request.get("model") or self.host.model()
         kept["cards"] = [card for card in (self.cards.get(pick["source"], pick["name"]) for pick in request.get("cards") or [])
                          if card]
+        # The rest of the request; guides and references with the name of their card, which is
+        # what is said of them where the card is not.
+        names = dict((card["id"], card.get("name") or "") for card in self.references.list())
+        for key in recipes.EXTRAS:
+            value = request.get(key)
+            if not value:
+                continue
+            if key == "refs":
+                value = [dict(pick, card=names.get(pick["id"], "")) for pick in value]
+            elif key == "controls":
+                value = [dict(unit, card=names.get(unit["ref"], "")) for unit in value]
+            kept[key] = value
         return kept
 
     def answer_recipes(self, _body=None):
@@ -963,6 +1011,13 @@ class Works(object):
         if wanted and match is None and short(wanted) != short(self.host.model()):
             notes.append("The checkpoint %s is not here: the one that is loaded is used." % short(wanted))
         given["model"] = "" if match is None or match == self.host.model() else match
+        # A checkpoint mixed in or switched to is found by its name the same way.
+        for key in ("mix", "switch"):
+            other = given.get(key)
+            if isinstance(other, dict) and isinstance(other.get("model"), str):
+                found = next((name for name in self.host.models() if name == other["model"]), None) or \
+                    next((name for name in self.host.models() if short(name) == short(other["model"])), None)
+                given[key] = dict(other, model=found or other["model"])
         # A sampler or a schedule the other kind of host calls by another name is the same one
         # here, under this host's name, when the table of names knows the pair (names()).
         table = self.names()
@@ -981,6 +1036,7 @@ class Works(object):
         for key, label in (("sampler", "sampler"), ("scheduler", "schedule")):
             if given.get(key) and request[key] != given[key]:
                 notes.append("The %s %s is not here: %s is used." % (label, given[key], request[key] or "the host's own"))
+        notes.extend(self._recipe_extras_notes(given, request))
         finish = None
         if "finish" in recipe:
             finish = self.clean_finish(recipe["finish"])
