@@ -223,9 +223,14 @@ class CivitaiTest(unittest.TestCase):
     def test_through_the_routes(self):
         loras = self.loras
 
+        refreshed = []
+
         class Host(FakeHost):
             def model_folders(self):
                 return {"loras": [loras]}
+
+            def refresh_models(self):
+                refreshed.append(True)
 
         works = Works(Host(), folder=os.path.join(self.root, "works"))
         works.civitai.base, works.civitai.host = self.base, urllib.parse.urlsplit(self.base).netloc
@@ -239,6 +244,7 @@ class CivitaiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.wait(works.downloads)
         self.assertEqual(works.answer_civitai_downloads()[1]["jobs"][0]["state"], "done")
+        self.assertEqual(refreshed, [True])                                          # the host lists its models anew
         self.assertEqual(works.answer_civitai_download({"version": 12})[0], 400)    # it is there now
         works.civitai.base = "http://127.0.0.1:1/api/v1"                             # nothing listens there
         self.assertEqual(works.answer_civitai_search({"query": "x"})[0], 502)
