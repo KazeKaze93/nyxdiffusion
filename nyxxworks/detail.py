@@ -153,7 +153,12 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
 
     Each step looks at the picture as the steps before it left it, as ADetailer does, and
     repaints every place it finds with the words and settings of the picture (`params`).
+    A picture made with regions (params["regions"]) gives each place the words of the base and
+    of the region the place lies in: two faces get the words of their own characters.
     repaint is host.repaint. Ends early when stopped() says so."""
+    from . import regions as regional
+
+    given = params.get("regions") if isinstance(params.get("regions"), dict) else None
     seed = params.get("seed")
     seed = int(seed) if isinstance(seed, int) and not isinstance(seed, bool) and seed >= 0 else random.randrange(0, 2 ** 31)
     report = []
@@ -172,7 +177,13 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
             if stopped():
                 break
             turn += 1
-            image = repaint(image, grown(mask, step["grow"]), params, repaint_how(step, params, seed + turn, image.size))[0]
+            mine = params
+            if given:
+                number = regional.owner_of(mask, given)
+                prompt, negative = regional.words_for(given, number, str(params.get("prompt") or ""), str(params.get("negative") or ""))
+                mine = dict(params, prompt=prompt, negative=negative)
+                entry.setdefault("regions", []).append(number)
+            image = repaint(image, grown(mask, step["grow"]), mine, repaint_how(step, mine, seed + turn, image.size))[0]
             entry["done"] += 1
     return image, report
 
