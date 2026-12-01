@@ -64,7 +64,8 @@ Everything the host's ControlNet offers, through NyxxWorks' own page.
 | Every preprocessor and model the host has, several at once: lines, depth, edges, normal, segmentation, scribble, tile, recolor, inpaint and the rest; the union model with its control types | planned | core, host glue, page |
 | Each one's settings: weight, start and end (a share of the steps), control mode (prompt, balanced, picture), resize mode, pixel perfect or the processor's resolution, its thresholds, a mask | planned | host glue, page |
 | A preview of what the model sees from a reference, before a sheet | planned | core, page |
-| References kept in finishing, as an option (the host's hires option) | planned | host glue |
+| A picture's pose reference kept in finishing, as an option (`"pose": true` in how a picture is finished; off by default), on both hosts. A character or style reference is in the picture already and is not used again. Tried live at strength 0.6 on both hosts: it takes part (the pass is slower), the picture changes a little; at that strength the pose held without it too | built | core, host glue |
+| Its switch on the page, beside the finishing settings | next | page |
 | The same on ComfyUI, with its ControlNet nodes | planned | host glue |
 
 ## 5. Sampling options

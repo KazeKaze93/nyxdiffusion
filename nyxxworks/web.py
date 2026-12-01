@@ -192,6 +192,9 @@ class Works(object):
         how["own"] = own
         how["pass"] = dict((key, host[key]) for key in ("steps", "cfg", "sampler", "scheduler") if host.get(key) not in (None, "", 0))
         # Detailing is on unless it was turned off, and off where there is nothing to do it with.
+        # The picture's pose reference followed in finishing too, as the host's hires option
+        # does; off unless asked for. A character or style reference is in the picture already.
+        how["pose"] = given.get("pose") is True
         how["steps"] = detail.clean_steps(given.get("steps"))
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
@@ -295,7 +298,11 @@ class Works(object):
             if record is None or image is None:
                 job.done += 1  # deleted since it was asked for: nothing to finish
                 continue
-            out, infotext = self.host.finish(image, record["params"], how)
+            given = record["params"]
+            if how.get("pose"):
+                poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
+                given = self._with_references(dict(given, refs=poses))
+            out, infotext = self.host.finish(image, given, how)
             if job.stop:
                 return  # given up half-way: not kept
             params = dict(record["params"], finish=how)

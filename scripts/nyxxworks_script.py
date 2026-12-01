@@ -621,6 +621,10 @@ try:
             # tell the model nothing of who stands where. (References are not used again here.)
             # The sampling options it was made with go on in finishing too.
             again = dict((key, params[key]) for key in ("regions", "sampling") if params.get(key))
+            # A pose reference kept in finishing (how["pose"]: the core opens it into "_references").
+            poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
+            if poses:
+                again["_references"] = poses
             runner, units, checks = self._runner_for(again) if again else (None, None, [])
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
