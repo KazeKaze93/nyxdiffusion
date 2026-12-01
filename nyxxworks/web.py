@@ -568,7 +568,11 @@ class Works(object):
             how = self.finish_for(asked, given.get("model"))
             if how.get("pose"):
                 poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
-                given = self._with_references(dict(given, refs=poses))
+                # Pose guides too, each as it was in the request: its card, reader, model,
+                # weight, steps, mode, settings and mask. Guides of other kinds are not used
+                # again, as character and style references are not.
+                guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
+                given = self._with_references(dict(given, refs=poses, controls=guides))
             if how.get("enlarge_only"):
                 out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
             else:
