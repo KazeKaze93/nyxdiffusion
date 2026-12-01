@@ -148,6 +148,13 @@ class Host(object):
         prompt and settings it was made with. Returns (image, infotext)."""
         raise NotImplementedError
 
+    def enlarge(self, image, scale, upscaler):
+        # type: (Image.Image, float, str) -> Image.Image
+        """The picture made `scale` times bigger (sides rounded to 8, as finish() does) by the
+        host's upscaler of that name, with no pass of the model. Here: plain Lanczos."""
+        size = (max(64, int(round(image.width * float(scale) / 8.0)) * 8), max(64, int(round(image.height * float(scale) / 8.0)) * 8))
+        return image.convert("RGB").resize(size, Image.LANCZOS)
+
     def repaint(self, image, mask, params, how):
         # type: (Image.Image, Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
         """Repaint the white of `mask` in a picture so that it shows how["prompt"], as strongly

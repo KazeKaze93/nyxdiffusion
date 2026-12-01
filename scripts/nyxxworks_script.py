@@ -822,6 +822,17 @@ try:
                 params["model"] = first if switch else self.model()
                 on_image(processed.images[0], params, infotext)
 
+        def enlarge(self, image, scale, upscaler):
+            """The picture enlarged by the host's upscaler alone, at finish()'s size: no model
+            pass. It waits its turn in the host's queue, as an upscaler model uses the card."""
+            from modules import images
+            from modules.call_queue import queue_lock
+
+            width = max(64, int(round(image.width * float(scale) / 8.0)) * 8)
+            height = max(64, int(round(image.height * float(scale) / 8.0)) * 8)
+            with queue_lock:
+                return images.resize_image(0, image.convert("RGB"), width, height, upscaler_name=upscaler or None)
+
         def finish(self, image, params, how):
             """Enlarge the picture with the chosen upscaler, then image to image over the whole
             of it with the prompt and settings it was made with."""
