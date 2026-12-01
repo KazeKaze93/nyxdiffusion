@@ -773,6 +773,23 @@ class FixTest(Temp):
             self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([(how.get("soft"), how.get("blur")) for how in asked], [(None, None), (True, 24), (None, None)])
 
+    def test_a_second_checkpoint_is_mixed_in_only_when_the_host_has_it(self):
+        works = Works(FakeHost(), self.folder)
+        clean = works.clean
+        self.assertEqual(clean({"mix": {"model": "fake-b", "ratio": 0.3}})["mix"], {"model": "fake-b", "ratio": 0.3})
+        self.assertEqual(clean({"mix": {"model": "fake-b"}})["mix"], {"model": "fake-b", "ratio": 0.5})
+        self.assertEqual(clean({"mix": {"model": "fake-b", "ratio": 7}})["mix"]["ratio"], 0.95)
+        self.assertEqual(clean({"mix": {"model": "fake-b", "ratio": True}})["mix"]["ratio"], 0.5)
+        for wrong in ({"model": "nope"}, {"ratio": 0.4}, "fake-b", {"model": 3}):
+            self.assertNotIn("mix", clean({"mix": wrong}), wrong)
+        self.assertNotIn("mix", clean({"model": "fake-b", "mix": {"model": "fake-b"}}))   # itself: nothing to mix
+        # It goes with the picture, so its finish mixes the same.
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320,
+                                        "mix": {"model": "fake-b", "ratio": 0.25}}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        self.assertEqual(works.library.get(picture["id"])["params"]["mix"], {"model": "fake-b", "ratio": 0.25})
+
     def test_an_inpainting_model_is_followed_only_when_wanted_and_there(self):
         from nyxxworks.host import inpaint_controlnet
 

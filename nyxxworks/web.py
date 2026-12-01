@@ -51,6 +51,8 @@ LIMITS = {
 # "steps": what was set by hand for the steps of detailing (detail.clean_steps).
 FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+# The share of a second checkpoint mixed into the model for one pass (request["mix"]).
+MIX_LIMITS = (0.05, 0.95)
 FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
@@ -165,6 +167,15 @@ class Works(object):
         options = sampling.clean(given.get("sampling"))
         if options is not None:
             request["sampling"] = options
+        # A second checkpoint mixed into the model for this pass only, nothing saved:
+        # {"model": its name, "ratio": its share}. Left out when the host has no such model.
+        mix = given.get("mix")
+        if isinstance(mix, dict) and isinstance(mix.get("model"), str) and mix["model"] in self.host.models() \
+                and mix["model"] != request.get("model"):
+            ratio = mix.get("ratio")
+            if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or ratio != ratio:
+                ratio = 0.5
+            request["mix"] = {"model": mix["model"], "ratio": round(max(MIX_LIMITS[0], min(MIX_LIMITS[1], float(ratio))), 3)}
         return request
 
     def clean_finish(self, given):

@@ -1294,6 +1294,30 @@ class ComfyHost(Host):
         return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
                 "calc_cond_batch": comfy.samplers.calc_cond_batch}
 
+    def _mixed(self, model, mix):
+        """The model with a second checkpoint mixed in for this pass only (request["mix"]):
+        ComfyUI's ModelMergeSimple, mix["ratio"] of the second, the rest the first. The second
+        is loaded on its own (its model only) and kept for the next pass with the same one."""
+        if not mix:
+            return model
+        import comfy.sd
+        import folder_paths
+        from comfy_extras.nodes_model_merging import ModelMergeSimple
+
+        name = mix["model"]
+        if self.family(name):
+            raise RuntimeError("Mixing works with checkpoints of the A1111 family's kind (SDXL and the like), not with %s." % name)
+        mixed_with = getattr(self, "_mixed_with", None)
+        if mixed_with is None or mixed_with[0] != name:
+            self._mixed_with = None  # let go of the other one first
+            path = folder_paths.get_full_path("checkpoints", name)
+            if not path:
+                raise RuntimeError("The checkpoint %s to mix in is not in ComfyUI's checkpoints folder." % name)
+            mixed_with = (name, comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=False)[0])
+            self._mixed_with = mixed_with
+        # ModelMergeSimple's ratio is the share of the first model: the loaded one.
+        return ModelMergeSimple().merge(model, mixed_with[1], 1.0 - float(mix["ratio"]))[0]
+
     @staticmethod
     def _node(module, kind, model, settings):
         """One of ComfyUI's own nodes (comfy_extras), run on the model."""
@@ -1330,6 +1354,7 @@ class ComfyHost(Host):
 
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
                                                                     request.get("steps") or 25)
+                model = self._mixed(model, request.get("mix"))
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 model, positive, negative = self._regional(model, positive, negative, request, width, height)
                 model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
@@ -1373,6 +1398,8 @@ class ComfyHost(Host):
 
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
                                                                 str(params.get("negative") or ""), request["steps"])
+            # A second checkpoint mixed in for the picture is mixed in for its finish too.
+            model = self._mixed(model, params.get("mix"))
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.
