@@ -213,6 +213,37 @@ def finish_size(width, height, scale):
     return max(64, int(round(width * scale / 8.0)) * 8), max(64, int(round(height * scale / 8.0)) * 8)
 
 
+# Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
+# name: (module in comfy_extras, node class).
+SIGMA_SCHEDULES = {
+    "align_your_steps": ("nodes_align_your_steps", "AlignYourStepsScheduler"),
+    "gits": ("nodes_gits", "GITSScheduler"),
+}
+
+
+def _schedule_node(name):
+    """The node class of a schedule in SIGMA_SCHEDULES, or None where this ComfyUI has none."""
+    import importlib
+
+    module, kind = SIGMA_SCHEDULES[name]
+    try:
+        return getattr(importlib.import_module("comfy_extras." + module), kind)
+    except Exception:
+        return None
+
+
+def ays_model_type(config_name):
+    # type: (str) -> Optional[str]
+    """Which of Align Your Steps' tables fits a model, by the name of its ComfyUI config
+    class: SDXL, SD1 (SD 1.x and 2.x), or None for a model it has no table for."""
+    name = str(config_name or "")
+    if name.startswith("SDXL"):
+        return "SDXL"
+    if name.startswith("SD1") or name.startswith("SD2"):
+        return "SD1"
+    return None
+
+
 def steps_for(steps, denoise):
     # type: (int, float) -> int
     """The steps a pass over an existing picture runs, by the A1111 family's rule: the share
@@ -316,9 +347,11 @@ class ComfyHost(Host):
     def schedulers(self):
         try:
             import comfy.samplers
-            return list(comfy.samplers.KSampler.SCHEDULERS)
+            found = list(comfy.samplers.KSampler.SCHEDULERS)
         except Exception:
             return []
+        # The schedules ComfyUI has only as nodes (the A1111 family lists them as schedules).
+        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None]
 
     def defaults(self):
         """ComfyUI calls its samplers and schedules by other names than the A1111 family."""
@@ -848,6 +881,25 @@ class ComfyHost(Host):
             sigmas = getattr(made, "result", made)[0]
             if steps < len(sigmas) - 1:
                 sigmas = sigmas[-(steps + 1):]
+            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
+                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+        if request["scheduler"] in SIGMA_SCHEDULES:
+            # A schedule ComfyUI has as a node. The node takes the share of its steps that the
+            # strength is, as steps_for does.
+            import comfy.samplers
+
+            node = _schedule_node(request["scheduler"])
+            if node is None:
+                raise RuntimeError("This ComfyUI has no %s schedule." % request["scheduler"])
+            if request["scheduler"] == "align_your_steps":
+                kind = ays_model_type(type(model.model.model_config).__name__)
+                if kind is None:
+                    raise RuntimeError("Align Your Steps is made for SD 1.5 and SDXL; with this model choose another schedule.")
+                made = node.execute(kind, max(1, int(request["steps"])), min(1.0, float(denoise)))
+            else:
+                made = node.execute(1.20, max(2, int(request["steps"])), min(1.0, float(denoise)))
+            sigmas = getattr(made, "result", made)[0]
             return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
                                               sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed))

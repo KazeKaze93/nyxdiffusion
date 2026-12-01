@@ -164,6 +164,7 @@ SCHEDULERS = {
     "beta": ("More steps at both the start and the end.", "Few steps; often a little cleaner than Karras."),
     "kl optimal": ("A newer spacing for few steps.", "Few steps."),
     "align your steps": ("Step lists tuned by NVIDIA for SD 1.5 and SDXL: good pictures in 10 to 25 steps.", "Speed at near-full quality."),
+    "gits": ("A step list found from the shape of the sampling path (GITS): good pictures in 10 to 20 steps.", "Speed at near-full quality."),
     "ddim": ("For the DDIM sampler.", "With DDIM."),
     "ddim uniform": ("For the DDIM sampler.", "With DDIM."),
     "turbo": ("For SDXL Turbo.", "Turbo models."),
