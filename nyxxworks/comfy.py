@@ -655,26 +655,78 @@ class ComfyHost(Host):
             text = split_loras(text)[0]
             return encode(clip, text)[0] if text.strip() else None
 
+        from . import masked_lora
+
         family = self.family(name)
+        wanted = any(masked_lora.split_tags(text)[1] for text in given["prompts"])
         if family:
+            if wanted:
+                raise RuntimeError("A LoRA for one region works on UNet models (SDXL and the like) for now, not on %s." % family)
             return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
 
-        def encoded(text):
-            made = conditioning(text)
+        def encoded(text, found=None):
+            if found:
+                with masked_lora.Unmasked(clip.cond_stage_model, found):
+                    made = conditioning(text)
+            else:
+                made = conditioning(text)
             return made[0][0] if made is not None else None
 
-        positive_regions = [encoded(text) for text in given["prompts"]]
+        patched = model.clone()
+        loras = self._region_loras(patched, clip, given) if wanted else None
+        positive_regions = [encoded(text, loras[1][number] if loras else None) for number, text in enumerate(given["prompts"])]
         if any(one is None for one in positive_regions):
             raise RuntimeError("A region has no words.")
         negative_regions = [encoded(text) for text in given["negatives"]]
-        patched = model.clone()
         until = None
         if given["bound"] > 0 and given["until"] < 1.0:
             until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
-        made = regions.Regions(regions.split(max(1, width // 8), max(1, height // 8), given["ratios"], given["across"]),
-                               positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
+        masks = regions.split(max(1, width // 8), max(1, height // 8), given["ratios"], given["across"])
+        made = regions.Regions(masks, positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
         made.apply(patched, patched.model.diffusion_model)
+        if loras:
+            inside = masked_lora.MaskedLoras(masks, loras[0], regions=made)
+            patched.set_model_unet_function_wrapper(inside.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
         return patched, positive, negative
+
+    @staticmethod
+    def _region_loras(patched, clip, given):
+        """For each region, the differences of its LoRA tags on the model and on the text
+        encoder (nyxxworks.masked_lora), loaded with ComfyUI's own LoRA loader."""
+        import comfy.lora
+        import comfy.utils
+        import folder_paths
+
+        from . import masked_lora
+
+        by_name = {}
+        for file_name in _files("loras"):
+            by_name.setdefault(lora_name(file_name).lower(), file_name)
+
+        def find(name):
+            file_name = by_name.get(name.lower())
+            return folder_paths.get_full_path("loras", file_name) if file_name else None
+
+        files = masked_lora.lora_files(given["prompts"], find)
+        unet_keys = comfy.lora.model_lora_keys_unet(patched.model, {})
+        clip_keys = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, {})
+        on_unet, on_clip, loaded = [], [], {}
+        for region in files:
+            unet_parts, clip_parts = [], []
+            for path, weight in region:
+                if path not in loaded:
+                    loaded[path] = comfy.utils.load_torch_file(path, safe_load=True)
+                state = loaded[path]
+                found, _ = masked_lora.deltas(comfy.lora.load_lora(state, unet_keys, log_missing=False), weight,
+                                              lambda key: comfy.utils.get_attr(patched.model, key))
+                if not found:
+                    raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
+                unet_parts.append(found)
+                clip_parts.append(masked_lora.deltas(comfy.lora.load_lora(state, clip_keys, log_missing=False), weight,
+                                                     lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0])
+            on_unet.append(masked_lora.merged(unet_parts))
+            on_clip.append(masked_lora.merged(clip_parts))
+        return on_unet, on_clip
 
     @staticmethod
     def _joint_regional(family, model, positive, negative, given, width, height, conditioning):

@@ -20,11 +20,11 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
 | Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | done | core, host glue |
 | Measured on every model: SDXL, both Anima models, FLUX.2 Klein, Z-Image put each character where its region is, also with the regions swapped against the order of the words | done | — |
-| A LoRA for one region only, through the conditioning hooks both hosts have (`create_hook_lora`, `set_hooks_for_conditioning`) | planned | core, host glue |
+| A LoRA for one region only: a `<lora:NAME:WEIGHT>` tag in a region's words acts inside that region and on that region's words, in the same pass (`nyxxworks/masked_lora.py`), on both hosts; UNet models only for now | built | core, host glue |
 | A check after a sheet that every region has its character, marked on the tile | planned | core, page |
 | Regions in the Fix station's repaint (a spot inside a region starts from its words) | planned | core, page |
 | Measured against Regional Prompter at its working settings (Attention, two columns, base prompt at 0.5) on the same seeds: side by side, hugging, a woman and a man, from behind, with a pose reference. NyxxWorks 40 of 40 right, Regional Prompter 29 of 40: as right only with a pose reference, otherwise it loses the framing the words ask for (close-ups instead of full body, heads cut off) | done | — |
-| More measurement: a character LoRA in one region | next | — |
+| Measured: a character LoRA in the left region against the same LoRA on the whole frame, seeds 1001–1008, on both hosts: the left character takes the LoRA, the right half moves about a third less from the picture without the LoRA (reForge 34.5 → 28.2 and 29.5 → 17.7; ComfyUI 31.7 → 19.7 and 24.0 → 19.7, mean pixel difference) | done | — |
 
 ## 2. Models: cards for checkpoints, LoRAs and embeddings
 
@@ -101,7 +101,7 @@ reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and tha
 
 | What | Status | Layers |
 |---|---|---|
-| Conditioning hooks: a LoRA for one region only; a LoRA's strength changing over the steps | planned | core, host glue |
+| A LoRA's strength changing over the steps, through the conditioning hooks both hosts have (a LoRA for one region is done otherwise, in section 1) | planned | core, host glue |
 | Masks and areas on conditionings, and latent compositing | planned | core, host glue |
 | Custom sampling: the schedules above, two-stage sampling on split schedules, guiders of their own | planned | host glue, page |
 | Mixing two checkpoints, or LoRAs into a checkpoint, for one pass only, without saving a file | planned | host glue, page |

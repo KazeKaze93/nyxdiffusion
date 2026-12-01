@@ -245,20 +245,74 @@ try:
                 ways.append({"kind": "style", "with": "IP-Adapter %s, the style layers only" % adapter[1]})
             return ways
 
+        @staticmethod
+        def _lora_file(name):
+            """The file of a LoRA by the name a prompt calls it, from the host's Lora extension."""
+            networks = sys.modules.get("networks")
+            if networks is None:
+                return None
+            for attempt in range(2):
+                found = networks.available_network_aliases.get(name) or networks.available_networks.get(name)
+                if found is not None:
+                    return found.filename
+                if attempt == 0:
+                    networks.list_available_networks()
+            return None
+
+        def _region_loras(self, p, unet, given):
+            """For each region, the differences of its LoRA tags on the UNet and on the text
+            encoder (nyxxworks.masked_lora), loaded with the host's own LoRA loader."""
+            from ldm_patched.modules import lora as host_lora
+            from ldm_patched.modules import utils as host_utils
+
+            from nyxxworks import masked_lora
+
+            files = masked_lora.lora_files(given["prompts"], self._lora_file)
+            if not any(files):
+                return None
+            clip = p.sd_model.forge_objects.clip
+            unet_keys = host_lora.model_lora_keys_unet(unet.model, {})
+            clip_keys = host_lora.model_lora_keys_clip(clip.cond_stage_model, {})
+            on_unet, on_clip, loaded = [], [], {}
+            for region in files:
+                unet_parts, clip_parts = [], []
+                for path, weight in region:
+                    if path not in loaded:
+                        loaded[path] = host_utils.load_torch_file(path, safe_load=True)
+                    state = loaded[path]
+                    found, _ = masked_lora.deltas(host_lora.load_lora(state, unet_keys, log_missing=False), weight,
+                                                  lambda key: host_utils.get_attr(unet.model, key))
+                    if not found:
+                        raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
+                    unet_parts.append(found)
+                    clip_parts.append(masked_lora.deltas(host_lora.load_lora(state, clip_keys, log_missing=False), weight,
+                                                         lambda key: host_utils.get_attr(clip.cond_stage_model, key))[0])
+                on_unet.append(masked_lora.merged(unet_parts))
+                on_clip.append(masked_lora.merged(clip_parts))
+            return on_unet, on_clip, clip.cond_stage_model
+
         def _regions_runner(self, given, runner=None):
             """A runner with a script of NyxxWorks' own: before sampling it puts the regions'
-            attention patches on a clone of the UNet (nyxxworks.regions). Given a runner (the
+            attention patches on a clone of the UNet (nyxxworks.regions), and the LoRAs named in
+            a region's words inside that region only (nyxxworks.masked_lora). Given a runner (the
             one of a pose reference), the script goes into it after what is there. Says
-            (runner, args, done): done is filled when the patches were put on, as the host
-            swallows a script's errors."""
-            from nyxxworks import regions
+            (runner, args, checks): each check is a list filled when that part took part in the
+            pass, as the host swallows a script's errors."""
+            from nyxxworks import masked_lora, regions
 
-            done = []
+            done, used = [], []
+            host = self
+            wanted = any(masked_lora.split_tags(text)[1] for text in given["prompts"])
 
-            def encode(p, text):
+            def encode(p, text, found=None):
+                text = masked_lora.split_tags(text)[0]
                 if not text.strip():
                     return None
-                made = p.sd_model.get_learned_conditioning([text])
+                if found:
+                    with masked_lora.Unmasked(found[1], found[0]):
+                        made = p.sd_model.get_learned_conditioning([text])
+                else:
+                    made = p.sd_model.get_learned_conditioning([text])
                 return made["crossattn"] if isinstance(made, dict) else made
 
             class Regional(scripts.Script):
@@ -273,7 +327,9 @@ try:
                 def process_before_every_sampling(self, p, *args, **kwargs):
                     unet = p.sd_model.forge_objects.unet.clone()
                     masks = regions.split(max(1, p.width // 8), max(1, p.height // 8), given["ratios"], given["across"])
-                    positive = [encode(p, text) for text in given["prompts"]]
+                    loras = host._region_loras(p, unet, given) if wanted else None
+                    positive = [encode(p, text, (loras[1][number], loras[2]) if loras else None)
+                                for number, text in enumerate(given["prompts"])]
                     if any(one is None for one in positive):
                         raise RuntimeError("A region has no words.")
                     negative = [encode(p, text) for text in given["negatives"]]
@@ -282,6 +338,16 @@ try:
                         until = float(unet.model.model_sampling.percent_to_sigma(given["until"]))
                     made = regions.Regions(masks, positive, negative, strength=given["strength"], bound=given["bound"], bound_until=until)
                     made.apply(unet, unet.model.diffusion_model)
+                    if loras:
+                        inside = masked_lora.MaskedLoras(masks, loras[0], regions=made)
+                        inner = inside.wrapper(unet.model, unet.model_options.get("model_function_wrapper"))
+
+                        def counted(apply_model, args):
+                            if not used:
+                                used.append(inside)
+                            return inner(apply_model, args)
+
+                        unet.set_model_unet_function_wrapper(counted)
                     p.sd_model.forge_objects.unet = unet
                     done.append(made)
 
@@ -292,7 +358,10 @@ try:
                 runner.alwayson_scripts, runner.scripts = [], []
             runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
             runner.scripts = list(runner.scripts) + [script]
-            return runner, [], done
+            checks = [(done, "The regions did not take part in the pass; see the host's console.")]
+            if wanted:
+                checks.append((used, "A region's LoRA did not take part in the pass; see the host's console."))
+            return runner, [], checks
 
         def _runner_for(self, request):
             """The host scripts of a pass: ControlNet for reference pictures, NyxxWorks' own for
@@ -309,8 +378,8 @@ try:
                 runner, units, followed = self._reference_runner(references)
                 checks.append((followed, "ControlNet did not take part in the pass; see the host's console."))
             if given:
-                runner, _, done = self._regions_runner(given, runner)
-                checks.append((done, "The regions did not take part in the pass; see the host's console."))
+                runner, _, found = self._regions_runner(given, runner)
+                checks.extend(found)
             return runner, units, checks
 
         @staticmethod
