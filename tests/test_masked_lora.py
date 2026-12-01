@@ -163,6 +163,20 @@ class MaskedLoraTest(unittest.TestCase):
         self.assertEqual(on.layers, 1)
         self.assertTrue(torch.allclose(proj(x), plain))
 
+    def test_no_hook_stays_when_a_layer_is_missing(self):
+        proj = self.model.diffusion_model.proj
+        up, down = torch.randn(6, 2), torch.randn(2, 6)
+        found = {"diffusion_model.proj": masked_lora.deltas({"diffusion_model.proj.weight": LoRAAdapter(up, down, None)}, 1.0)[0]["diffusion_model.proj"],
+                 "diffusion_model.nowhere": masked_lora.deltas({"diffusion_model.proj.weight": LoRAAdapter(up, down, None)}, 1.0)[0]["diffusion_model.proj"]}
+        made = masked_lora.MaskedLoras(self._masks(8, 8), [found, {}])
+        with self.assertRaises(AttributeError):
+            made.register(self.model, (1, 4, 8, 8), [0])
+        self.assertEqual(len(proj._forward_hooks), 0)
+        with self.assertRaises(AttributeError):
+            with masked_lora.Unmasked(self.model, found):
+                pass
+        self.assertEqual(len(proj._forward_hooks), 0)
+
     def test_a_missing_lora_is_an_error(self):
         with self.assertRaises(RuntimeError):
             masked_lora.lora_files(["<lora:nobody:1>"], lambda name: None)
