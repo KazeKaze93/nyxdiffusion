@@ -170,10 +170,10 @@ class Host(object):
         asked for."""
         return {}
 
-    def preprocess(self, image, kind, preprocessor, resolution):
-        # type: (Image.Image, str, str, int) -> Image.Image
+    def preprocess(self, image, kind, preprocessor, resolution, settings=None):
+        # type: (Image.Image, str, str, int, Any) -> Image.Image
         """What a preprocessor of a type makes of a picture, as the model would be shown it;
-        resolution 0: the picture's own size."""
+        resolution 0: the picture's own size; settings: its own ones set by hand."""
         raise NotImplementedError
 
     def inpaint_model(self):
@@ -237,12 +237,15 @@ class FakeHost(Host):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
 
     def control_types(self):
-        return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"]},
+        return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],
+                          "settings": {"fake_depth": [{"name": "near", "label": "Near", "min": 0, "max": 255, "default": 100, "integer": True}]}},
                 "pose": {"preprocessors": ["fake_pose"], "models": ["fake-union"], "modes": ["balanced"]}}
 
-    def preprocess(self, image, kind, preprocessor, resolution):
-        """The picture in gray: what a preprocessor makes is a picture of its own."""
-        return image.convert("L").convert("RGB")
+    def preprocess(self, image, kind, preprocessor, resolution, settings=None):
+        """The picture in gray, as bright as settings["near"] says (100 is as it is)."""
+        gray = image.convert("L")
+        near = (settings or {}).get("near", 100)
+        return gray.point(lambda value: min(255, int(value * near / 100.0))).convert("RGB")
 
     def generate(self, request, count, on_image, stopped):
         self.interrupted = False

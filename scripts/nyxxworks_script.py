@@ -573,13 +573,33 @@ try:
                     preprocessors, tagged = [], []
                 models = list(dict.fromkeys(tagged + controls.models_for(kind, names)))
                 if models:
-                    made[kind] = {"preprocessors": preprocessors, "models": models, "modes": list(controls.MODES)}
+                    # Balanced alone: reForge's ldm_patched never reads the weights its ControlNet sets for
+                    # the other two modes (positive/negative_advanced_weighting), so they would do nothing.
+                    made[kind] = {"preprocessors": preprocessors, "models": models, "modes": ["balanced"],
+                                  "settings": dict((name, self._slider_specs(name)) for name in preprocessors)}
             return made
 
-        def preprocess(self, image, kind, preprocessor, resolution):
+        @staticmethod
+        def _slider_specs(name):
+            """The settings of one of the host's preprocessors: its first two sliders that show
+            (a unit takes them as threshold_a and threshold_b), with their limits and defaults."""
+            from lib_controlnet import global_state
+
+            found = global_state.get_preprocessor(name)
+            specs = []
+            for key in ("slider_1", "slider_2"):
+                given = getattr(getattr(found, key, None), "gradio_update_kwargs", None) or {}
+                if not given.get("visible"):
+                    continue
+                step = float(given.get("step", 0.01) or 0.01)
+                specs.append({"name": key, "label": str(given.get("label") or key), "min": float(given.get("minimum", 0.0)),
+                              "max": float(given.get("maximum", 1.0)), "default": given.get("value"), "integer": step >= 1.0})
+            return specs
+
+        def preprocess(self, image, kind, preprocessor, resolution, settings=None):
             """What a preprocessor of the host's ControlNet makes of a picture, with its own
-            default settings; resolution 0: the picture's shorter side. None where it makes no
-            picture (an adapter's embeddings)."""
+            default settings where `settings` sets none; resolution 0: the picture's shorter
+            side. None where it makes no picture (an adapter's embeddings)."""
             from lib_controlnet import global_state
             from modules.call_queue import queue_lock
 
@@ -587,10 +607,11 @@ try:
             if found is None:
                 return None
             picture = np.ascontiguousarray(np.asarray(image.convert("RGB")))
-            value = lambda slider: slider.gradio_update_kwargs.get("value")
+            asked = settings or {}
+            value = lambda key: asked.get(key, getattr(found, key).gradio_update_kwargs.get("value"))
             with queue_lock:
                 made = found(input_image=picture, resolution=int(resolution or min(picture.shape[:2])),
-                             slider_1=value(found.slider_1), slider_2=value(found.slider_2), slider_3=value(found.slider_3))
+                             slider_1=value("slider_1"), slider_2=value("slider_2"), slider_3=value("slider_3"))
             if not isinstance(made, np.ndarray) or made.ndim not in (2, 3):
                 return None
             if made.dtype != np.uint8:
@@ -605,8 +626,12 @@ try:
             picture = np.ascontiguousarray(np.asarray(unit["image"].convert("RGB")))
             modes = {"balanced": ControlMode.BALANCED, "prompt": ControlMode.PROMPT, "picture": ControlMode.CONTROL}
             module = "None" if unit["preprocessor"] == "none" else unit["preprocessor"]
+            # A unit's mask is put on its ControlNet by _reference_runner(), not given to the host:
+            # its ldm_patched never reads it, and its preprocessors would take it as their own.
+            settings = unit.get("settings") or {}
             return ControlNetUnit(enabled=True, module=module, model=unit["model"], weight=float(unit["weight"]),
                                   image={"image": picture, "mask": np.zeros_like(picture)},
+                                  threshold_a=float(settings.get("slider_1", -1)), threshold_b=float(settings.get("slider_2", -1)),
                                   guidance_start=float(unit["start"]), guidance_end=float(unit["end"]),
                                   control_mode=modes[unit["mode"]], pixel_perfect=not unit["resolution"],
                                   processor_res=int(unit["resolution"]) if unit["resolution"] else -1)
@@ -649,6 +674,8 @@ try:
                                             image={"image": picture, "mask": np.zeros_like(picture)}, threshold_a=fidelity,
                                             guidance_start=0.0, guidance_end=1.0, pixel_perfect=True))
             given_units = list(units_given or [])
+            # The place of each masked unit among all the units of the pass, and its mask.
+            masks = dict((len(units) + number, unit["mask_image"]) for number, unit in enumerate(given_units) if unit.get("mask_image") is not None)
             units.extend(self._control_unit(unit) for unit in given_units)
             union = controls.union_kind(given_units)
             net = copy.copy(found)  # its args_from and args_to belong to the page
@@ -659,6 +686,14 @@ try:
                 type(found).process_before_every_sampling(net, p, *given, **kwargs)
                 if union is not None and not AnatomyHost._tell_union(p, union):
                     raise RuntimeError("The union ControlNet could not be told its kind of hint.")
+                if masks:
+                    # The host sets a unit's mask where its ldm_patched never reads it: the mask is
+                    # put on that unit's ControlNet here. They are chained in the units' order.
+                    chain = list(reversed(p.sd_model.forge_objects.unet.list_controlnets()))
+                    if len(chain) != len(units):
+                        raise RuntimeError("The ControlNets of the pass are not one for each unit; a unit's mask cannot be put on.")
+                    for number, mask in masks.items():
+                        controls.weigh(chain[number], mask, p.width, p.height)
                 done.append(True)
 
             net.process_before_every_sampling = before_sampling

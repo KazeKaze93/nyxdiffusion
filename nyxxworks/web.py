@@ -500,7 +500,9 @@ class Works(object):
         for unit in request.get("controls") or []:
             image = self.references.open(unit["ref"])
             if image is not None:
-                units.append(dict(unit, image=image))
+                # A mask card (white where the unit acts) goes along as a picture of its own.
+                mask = self.references.open(unit["mask"]) if unit.get("mask") else None
+                units.append(dict(unit, image=image, mask_image=mask) if mask is not None else dict(unit, image=image))
         if units:
             request = dict(request, _controls=units)
         return dict(request, _references=opened) if opened else request
@@ -530,7 +532,12 @@ class Works(object):
             resolution = int(parts.get("resolution") or 0)
         except (TypeError, ValueError):
             resolution = 0
-        made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)))
+        try:
+            asked = json.loads(parts.get("settings") or "{}")
+        except ValueError:
+            asked = {}
+        settings = controls.clean_settings(asked, (offered.get("settings") or {}).get(preprocessor) or [])
+        made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)), settings)
         if made is None:
             return None
         buffer = io.BytesIO()

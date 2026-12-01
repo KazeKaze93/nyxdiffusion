@@ -1340,12 +1340,34 @@ class ComfyHost(Host):
         for kind in controls.TYPES:
             models = controls.models_for(kind, names)
             if models:
-                made[kind] = {"preprocessors": [name for name in CONTROL_NODES.get(kind, []) if name in mappings],
-                              "models": models, "modes": ["balanced"]}
+                found = [name for name in CONTROL_NODES.get(kind, []) if name in mappings]
+                made[kind] = {"preprocessors": found, "models": models, "modes": ["balanced"],
+                              "settings": dict((name, self._node_settings(mappings[name])) for name in found)}
         return made
 
     @staticmethod
-    def _preprocessed(name, image, resolution):
+    def _node_settings(node):
+        """The number inputs of a preprocessor node, but its resolution: its settings, with
+        their limits and defaults."""
+        specs = []
+        try:
+            inputs = node.INPUT_TYPES()
+        except Exception:
+            return specs
+        for group in ("required", "optional"):
+            for key, spec in (inputs.get(group) or {}).items():
+                if key in ("image", "resolution") or not isinstance(spec, (list, tuple)) or not spec:
+                    continue
+                kind = spec[0] if isinstance(spec[0], str) else ""
+                given = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
+                if kind not in ("INT", "FLOAT") or "default" not in given:
+                    continue
+                specs.append({"name": key, "label": key.replace("_", " "), "min": float(given.get("min", 0)),
+                              "max": float(given.get("max", 4096)), "default": given["default"], "integer": kind == "INT"})
+        return specs
+
+    @staticmethod
+    def _preprocessed(name, image, resolution, settings=None):
         """What a preprocessor node makes of a picture (PIL), with its own defaults: the
         picture is its "image", resolution 0 the picture's shorter side. A picture, PIL."""
         import numpy as np
@@ -1358,9 +1380,12 @@ class ComfyHost(Host):
         picture = image.convert("RGB")
         tensor = torch.from_numpy(np.asarray(picture).astype(np.float32) / 255.0)[None]
         given = {}
+        asked = settings or {}
         for group in ("required", "optional"):
             for key, spec in (found.INPUT_TYPES().get(group) or {}).items():
-                if key == "image":
+                if key in asked:
+                    given[key] = asked[key]
+                elif key == "image":
                     given[key] = tensor
                 elif key == "resolution":
                     given[key] = int(resolution or min(picture.size))
@@ -1374,8 +1399,8 @@ class ComfyHost(Host):
         pixels = (result[0][0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
         return Image.fromarray(pixels)
 
-    def preprocess(self, image, kind, preprocessor, resolution):
-        return self._run(lambda: self._preprocessed(preprocessor, image, resolution))
+    def preprocess(self, image, kind, preprocessor, resolution, settings=None):
+        return self._run(lambda: self._preprocessed(preprocessor, image, resolution, settings))
 
     def _controlled(self, positive, negative, vae, units, width, height):
         """The conditioning made to follow the request's ControlNet units (nyxxworks.controls):
@@ -1397,9 +1422,12 @@ class ComfyHost(Host):
                 raise RuntimeError("ComfyUI's ControlNet has no control mode: set the unit to balanced.")
             card = ImageOps.fit(unit["image"].convert("RGB"), (int(width), int(height)), Image.LANCZOS)
             if unit["preprocessor"] != controls.NO_PREPROCESSOR:
-                card = self._preprocessed(unit["preprocessor"], card, unit["resolution"]).resize((int(width), int(height)), Image.LANCZOS)
+                card = self._preprocessed(unit["preprocessor"], card, unit["resolution"], unit.get("settings")).resize(
+                    (int(width), int(height)), Image.LANCZOS)
             hint = torch.from_numpy(np.asarray(card).astype(np.float32) / 255.0)[None]
             net = self._control(unit["model"], controls.UNION_OF.get(unit["type"]) or "")
+            if unit.get("mask_image") is not None:
+                net = controls.masked_control(net, unit["mask_image"], int(width), int(height))
             positive, negative = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative, net, hint, float(unit["weight"]), float(unit["start"]), float(unit["end"]), vae=vae)[:2]
         return positive, negative

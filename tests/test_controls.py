@@ -104,6 +104,55 @@ class RoutesTest(unittest.TestCase):
         self.assertIsNone(self.works.answer_control_preview({"ref": self.card, "type": "depth", "preprocessor": "midas"}))
         self.assertIsNone(self.works.answer_control_preview({"ref": "gone", "type": "depth", "preprocessor": "fake_depth"}))
 
+    def test_settings_and_a_mask_of_a_unit(self):
+        self.assertEqual(controls.clean_settings({"near": 999, "far": 3, "x": "7"}, [{"name": "near", "min": 0, "max": 255, "integer": True},
+                                                                                    {"name": "far", "min": 0.5, "max": 1.0}]),
+                         {"near": 255, "far": 1.0})
+        buffer = io.BytesIO()
+        Image.new("L", (64, 48), 255).save(buffer, "PNG")
+        mask = self.works.answer_reference_add(buffer.getvalue(), "mask.png")[1]["card"]["id"]
+        unit = {"ref": self.card, "type": "depth", "preprocessor": "fake_depth", "model": "fake-depth",
+                "settings": {"near": 50, "other": 1}, "mask": mask}
+        made = controls.clean([unit, dict(unit, mask="gone")], self.works._control_types(), lambda card: card in (self.card, mask))
+        self.assertEqual((made[0]["settings"], made[0]["mask"]), ({"near": 50}, mask))
+        self.assertNotIn("mask", made[1])
+        # The mask card goes to the host as a picture of its own.
+        opened = self.works._with_references({"controls": made})["_controls"][0]
+        self.assertEqual(opened["mask_image"].size, (64, 48))
+        # A preview takes the settings: the fake preprocessor is darker at 50.
+        bright = Image.open(io.BytesIO(self.works.answer_control_preview({"ref": self.card, "type": "depth", "preprocessor": "fake_depth"})[1]))
+        dark = Image.open(io.BytesIO(self.works.answer_control_preview({"ref": self.card, "type": "depth", "preprocessor": "fake_depth",
+                                                                         "settings": '{"near": 50}'})[1]))
+        self.assertLess(dark.getpixel((5, 5))[0], bright.getpixel((5, 5))[0])
+
+    def test_a_mask_weights_only_its_own_control_on_comfyui(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+        from nyxxworks.controls import masked_control
+
+        class Net(object):
+            def control_merge(self, control, control_prev, output_dtype):
+                merged = dict((key, list(values)) for key, values in control.items())
+                if control_prev is not None:
+                    merged["input"] = merged["input"] + control_prev["input"]
+                return merged
+
+            def copy(self):
+                return Net()
+
+        mask = Image.new("L", (8, 4), 0)
+        mask.paste(255, (4, 0, 8, 4))                                       # the right half
+        net = masked_control(Net(), mask, 8, 4)
+        own = {"input": [torch.ones(1, 2, 4, 8)], "middle": [None], "output": []}
+        made = net.control_merge(own, {"input": [torch.ones(1, 2, 2, 4)]}, None)
+        self.assertEqual(float(made["input"][0][0, 0, 0, 0]), 0.0)
+        self.assertEqual(float(made["input"][0][0, 0, 0, 7]), 1.0)
+        self.assertEqual(float(made["input"][1].min()), 1.0)                # the one before it: as it was
+        again = net.copy().control_merge({"input": [torch.ones(1, 1, 2, 4)], "middle": [], "output": []}, None, None)
+        self.assertEqual(float(again["input"][0][0, 0, 0, 0]), 0.0)         # its copies are masked too
+
     def test_units_do_not_go_with_a_second_checkpoint(self):
         self.assertIn("ControlNet", switch_conflict({"switch": {"model": "fake-b", "at": 0.5}, "controls": [{"type": "depth"}]}))
 
