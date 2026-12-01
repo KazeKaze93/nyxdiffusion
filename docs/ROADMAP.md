@@ -15,7 +15,7 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | The same on ComfyUI | done | host glue |
 | Finishing (the hires pass) keeps the regions | done | host glue |
 | Details: each face or hand found gets the words of the region it is in | done | core |
-| Regions together with a pose reference (not with a character or style reference, which use the same attention) | done, not tried live | host glue |
+| Regions together with a pose reference (not with a character or style reference, which use the same attention): tried live, the pose held and each character kept its words in 8 of 8, against 0 of 8 with one prompt | done | host glue |
 | Measured: two characters side by side and hugging, 8 of 8 frames right, against 3–6 of 8 with one prompt | done | — |
 | Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
 | Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | done | core, host glue |
@@ -23,7 +23,8 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | A LoRA for one region only, through the conditioning hooks both hosts have (`create_hook_lora`, `set_hooks_for_conditioning`) | planned | core, host glue |
 | A check after a sheet that every region has its character, marked on the tile | planned | core, page |
 | Regions in the Fix station's repaint (a spot inside a region starts from its words) | planned | core, page |
-| More measurement: back views, a man and a woman, a character LoRA, side by side with Regional Prompter on the same seeds | next | — |
+| Measured against Regional Prompter at its working settings (Attention, two columns, base prompt at 0.5) on the same seeds: side by side, hugging, a woman and a man, from behind, with a pose reference. NyxxWorks 40 of 40 right, Regional Prompter 29 of 40: as right only with a pose reference, otherwise it loses the framing the words ask for (close-ups instead of full body, heads cut off) | done | — |
+| More measurement: a character LoRA in one region | next | — |
 
 ## 2. Models: cards for checkpoints, LoRAs and embeddings
 
