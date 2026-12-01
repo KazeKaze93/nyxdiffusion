@@ -1225,12 +1225,14 @@ try:
                 net.process_before_every_sampling = before_sampling
                 mine.append(net)
             if soft:
-                found = self._host_script(SOFT_TITLE)
-                if found is None:
+                # Its own name: before_sampling above reads `found` when the pass runs, so the
+                # ControlNet script must not be replaced by this one.
+                softer = self._host_script(SOFT_TITLE)
+                if softer is None:
                     raise RuntimeError("The host has no soft inpainting: turn Soft edges off.")
                 # A fresh one: it keeps the masks and overlays of its pass on itself.
-                fresh = type(found)()
-                fresh.filename, fresh.alwayson = found.filename, True
+                fresh = type(softer)()
+                fresh.filename, fresh.alwayson = softer.filename, True
                 fresh.args_from, fresh.args_to = len(args), len(args) + len(SOFT_ARGS)
                 args.extend(SOFT_ARGS)
                 mine.append(fresh)

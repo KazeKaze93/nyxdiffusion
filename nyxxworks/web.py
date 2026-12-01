@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import axes, canvas, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -25,7 +25,7 @@ from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import detail
-from .library import KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters, stroke_mask
+from .library import KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxxworks"
@@ -87,6 +87,10 @@ REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
 # Redrawing a whole picture with new words (image to image): how much may change, how many tries.
 REDRAW = {"strength": 0.5, "count": 4}
 REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
+# Extending the canvas: how much of the new margins' start (the picture's stretched edge) is
+# drawn over, and how many tries.
+EXTEND = {"strength": 1.0, "count": 4}
+EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
@@ -443,6 +447,8 @@ class Works(object):
             return self._run_repaint(job)
         if job.kind == "redraw":
             return self._run_redraw(job)
+        if job.kind == "extend":
+            return self._run_extend(job)
         request = job.request
 
         def on_image(image, params, infotext):
@@ -623,6 +629,8 @@ class Works(object):
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model()),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
+                     "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
+                                    most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
 
     def answer_sheet(self, body):
@@ -1269,7 +1277,10 @@ class Works(object):
         """Repaint a spot of a picked picture by a description: body["id"] the picked picture,
         body["strokes"] the brush strokes over the spot, in the pixels of its newest version,
         body["prompt"] what should be there. Makes body["count"] variants; none of them
-        stands in the tray until one is chosen (answer_promote)."""
+        stands in the tray until one is chosen (answer_promote).
+
+        body["colours"]: colour hints, strokes with a "colour" "#rrggbb", painted on the picture
+        before the pass and repainted with the spot; the strength says how much of them stays."""
         body = body or {}
         picture_id = str(body.get("id") or "")
         source = self.library.latest(picture_id)
@@ -1280,7 +1291,8 @@ class Works(object):
         if not prompt.strip():
             return 400, {"error": "Write what should be there."}
         strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
-        if not strokes:
+        colours = canvas.clean_colours(body.get("colours"), record["width"], record["height"])
+        if not strokes and not colours:
             return 400, {"error": "Paint over the spot first."}
 
         def number(key, default, low, high, whole=False):
@@ -1291,7 +1303,7 @@ class Works(object):
             return int(round(value)) if whole else round(float(value), 3)
 
         seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
-        request = {"picture": picture_id, "source": source, "strokes": strokes, "prompt": prompt[:MAX_TEXT],
+        request = {"picture": picture_id, "source": source, "strokes": strokes, "colours": colours, "prompt": prompt[:MAX_TEXT],
                    "strength": number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"]),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    # Soft edges: the repaint fades into the picture over a wide edge (the host's
@@ -1315,7 +1327,10 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
-        mask = stroke_mask(image.size, request["strokes"])
+        colours = request.get("colours") or []
+        mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
+        if colours:
+            image = canvas.paint_colours(image, colours)
         # A spot inside a region of a picture made with regions starts from that region's words
         # and its negative, as detailing does: what is drawn there is that character's.
         given = record["params"].get("regions")
@@ -1338,7 +1353,8 @@ class Works(object):
             out, infotext = self.host.repaint(image, mask, record["params"], how)
             if job.stop:
                 return  # given up half-way: not kept
-            variant = self.library.add(out, dict(record["params"], repaint=how), record["sheet"], infotext,
+            done = dict(how, colours=len(colours)) if colours else how
+            variant = self.library.add(out, dict(record["params"], repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant")
             job.pictures.append(variant["id"])
             job.done += 1
@@ -1403,6 +1419,78 @@ class Works(object):
             variant = self.library.add(out, dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
                                                                  "seed": params["seed"]}),
                                        record["sheet"], infotext, parent=request["picture"], kind="variant")
+            job.pictures.append(variant["id"])
+            job.done += 1
+
+    def answer_extend(self, body):
+        """Extend a picked picture's canvas: body["id"], body["sides"] {"left", "right", "top",
+        "bottom"} in pixels (canvas.clean_sides), body["prompt"] what the larger frame shows
+        (the picture's own words when empty), body["strength"], body["count"] variants from
+        body["seed"] on, body["inpaint"] to follow the host's inpainting ControlNet. The new
+        margins are drawn by the host's masked pass (Host.repaint); the variants are larger than
+        the picture and stand as Repaint's do until one is chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        sides = canvas.clean_sides(body.get("sides"), record["width"], record["height"])
+        if not any(sides.values()):
+            return 400, {"error": "Say how far a side should grow."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        prompt = prompt.strip() and prompt or str(record["params"].get("prompt") or "")
+        if not prompt.strip():
+            return 400, {"error": "Write what the larger frame should show."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        request = {"picture": picture_id, "source": source, "sides": sides, "prompt": prompt[:MAX_TEXT],
+                   "strength": number("strength", EXTEND["strength"], *EXTEND_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
+                   "inpaint": body.get("inpaint") is True}
+        if request["inpaint"] and not self._inpaint_model():
+            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
+                                  "turn Inpaint model off."}
+        self.library.drop_variants(picture_id)
+        count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("extend", request, count)}
+
+    def _run_extend(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        larger, spots = canvas.extended(image, request["sides"])
+        # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
+        params = dict((key, value) for key, value in record["params"].items() if key != "regions")
+        for index in range(job.total):
+            if job.stop:
+                return
+            how = {"prompt": request["prompt"], "negative": str(params.get("negative") or ""),
+                   "strength": request["strength"], "seed": request["seed"] + index}
+            if request.get("inpaint"):
+                how["inpaint"] = self._inpaint_model()
+                if not how["inpaint"]:
+                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
+            # One pass a spot, each on what the one before drew, with a seed of its own.
+            out, infotext = larger, ""
+            for number, spot in enumerate(spots):
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), params, dict(how, seed=how["seed"] + 1000 * number))
+                out = canvas.blend_in(out, drawn, spot)
+                if job.stop:
+                    return  # given up half-way: not kept
+            variant = self.library.add(out, dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
+                                       record["sheet"], infotext,
+                                       parent=request["picture"], kind="variant")
             job.pictures.append(variant["id"])
             job.done += 1
 
@@ -1492,7 +1580,7 @@ def routes(works, tools):
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
