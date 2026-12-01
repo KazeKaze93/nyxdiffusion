@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, controls, describe, model_index, model_notes, recipes, regions, sampling, tiled
+from . import axes, civitai, controls, describe, model_index, model_notes, recipes, regions, sampling, tagger, tiled
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -302,6 +302,49 @@ class Works(object):
             made["upscaler"] = mine["upscaler"]
         return made
 
+    def _tagger(self):
+        """The tagger on disk (nyxxworks.tagger), kept once found; None where there is none."""
+        try:
+            folder = tagger.find(tagger.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            folder = None
+        if folder is None:
+            return None
+        kept = getattr(self, "_tagger_kept", None)
+        if kept is None or kept.folder != folder:
+            kept = self._tagger_kept = tagger.Tagger(folder)
+        return kept
+
+    def answer_tags(self, data, query):
+        """Booru tags read off a picture: the picture in the body (one dropped on the page), or
+        query["id"], a picture of the library. query["general"], ["character"]: the thresholds."""
+        query = query or {}
+        found = self._tagger()
+        if found is None:
+            return 404, {"error": "No tagger is on disk: put a WD tagger's folder (model.onnx and selected_tags.csv) "
+                                  "into a Taggers folder beside the models."}
+        image = None
+        if data:
+            if len(data) > MAX_IMPORT:
+                return 400, {"error": "That file is too large."}
+            try:
+                image = Image.open(io.BytesIO(data))
+                image.load()
+            except Exception:
+                return 400, {"error": "That file is not a picture."}
+        elif query.get("id"):
+            image = self.library.open(str(query["id"]))
+        if image is None:
+            return 400, {"error": "Give a picture to read the tags of."}
+
+        def threshold(key, default):
+            try:
+                return max(0.05, min(0.99, float(query.get(key))))
+            except (TypeError, ValueError):
+                return default
+
+        return 200, found.tags(image, threshold("general", tagger.GENERAL), threshold("character", tagger.CHARACTER))
+
     def _inpaint_model(self):
         # type: () -> str
         """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
@@ -501,6 +544,8 @@ class Works(object):
                      "modelDefaults": host.model_defaults(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
+                     # The tagger that reads booru tags off a picture (/tags), "" where none is on disk.
+                     "tagger": getattr(self._tagger(), "name", ""),
                      # What each setting and each value of these lists means, in plain words.
                      "descriptions": describe.catalog(samplers, schedulers, upscalers,
                                                       [os.path.basename(step["model"]) for step in plan]),
@@ -1291,6 +1336,7 @@ def routes(works, tools):
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""))),
+        ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
