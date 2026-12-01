@@ -71,7 +71,8 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 
 | Item | Status | Layers |
 |---|---|---|
-| HyperTile | next | host glue, page |
+| HyperTile in a request (`"sampling": {"hypertile": …}`, `nyxxworks/sampling.py`), through each host's own HyperTile node, in a sheet's pass and in finishing, on both hosts; depth 1 by default, as at the host's depth 0 it does nothing on SDXL. Refused, with a reason, on diffusion transformers and together with a region's LoRA or bounded regions. Measured on SDXL at 1344 × 1728: it changes the picture (softer, less detail at the sheet stage) and is faster on reForge, about the same on ComfyUI | built | core, host glue |
+| A HyperTile switch on the page, with its settings | next | page |
 | FreeU, FreSca, SAG, PAG, APG, TCFG, skip-layer guidance, Perp-Neg (also as axes of Compare) | planned | host glue, page |
 | Deep shrink (drawing above the model's size without doubled bodies) | planned | host glue, page |
 | Schedules of their own: Align Your Steps, GITS, optimal steps | planned | host glue, page |

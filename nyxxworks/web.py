@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, recipes, regions
+from . import axes, recipes, regions, sampling
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -147,6 +147,10 @@ class Works(object):
         found = regions.clean(given.get("regions"))
         if found is not None:
             request["regions"] = found
+        # Options of the host's own extensions (sampling.py); all off unless asked for.
+        options = sampling.clean(given.get("sampling"))
+        if options is not None:
+            request["sampling"] = options
         return request
 
     def clean_finish(self, given):
