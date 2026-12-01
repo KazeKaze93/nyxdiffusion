@@ -84,6 +84,8 @@ SAMPLING = {
     "pag": ("Perturbed-attention guidance: firmer structure and form.", "Slower; changes the picture a lot. UNet models only."),
     "apg": ("CFG without the burn: a higher CFG keeps calm colours.", "Paler at the same CFG. Any model."),
     "tcfg": ("Aligns the negative with the positive: cleaner results from the negative words.", "Mild. Any model."),
+    "perpneg": ("Takes out the part of the negative that runs along the prompt: the negative words hold back what they name, not what the prompt asks for.",
+                "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
 }
 
 AXES = {
