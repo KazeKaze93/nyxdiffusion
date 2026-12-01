@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { AxisForm, CardRef, FinishHow, Job, Options, Picture, Recipe, ReferenceCard, RefPick, RefWay, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import type { AxisForm, CardRef, FinishHow, Guide, Job, Options, Picture, Recipe, ReferenceCard, RefPick, RefWay, Sheet, SheetRequest, Stroke, Viewing } from './types'
 
 interface State {
   options: Options | null
@@ -28,6 +28,10 @@ interface State {
   /** Put a reference card into the request, or take it out. */
   toggleRef: (id: string) => void
   setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight'>>) => void
+  /** Put a guide into the request, at the end; gives its place, or -1 when there is no room. */
+  addGuide: (guide: Guide) => number
+  setGuide: (index: number, changes: Partial<Guide>) => void
+  removeGuide: (index: number) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
@@ -56,8 +60,9 @@ interface State {
   /** Which tool of the Fix station is on the page. */
   fixTool: 'anatomy' | 'text' | 'repaint'
   setFixTool: (tool: 'anatomy' | 'text' | 'repaint') => void
-  /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number) => Promise<string | null>
+  /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
+   * Strokes with a colour are colour hints, the others mark the spot. */
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   promote: (variant: string) => Promise<boolean>
   error: string
@@ -163,7 +168,8 @@ const opening = (sheets: Sheet[], tray: Picture[]): Pick<State, 'station' | 'fix
 }
 
 /** Whether the request has anything that `Clear` empties. */
-export const clearable = (request: SheetRequest | null) => !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0)
+export const clearable = (request: SheetRequest | null) =>
+  !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0 || (request.controls?.length ?? 0) > 0)
 
 const POLL_MS = 700
 let timer: number | null = null
@@ -222,11 +228,22 @@ export const useStore = create<State>((set, get) => {
 
     setFixTool: (fixTool) => set({ fixTool, error: '', notice: '' }),
 
-    repaint: async (strokes, prompt, strength, count) => {
+    repaint: async (strokes, prompt, strength, count, extra) => {
       const id = get().fixing
       if (!id) return null
       try {
-        const { job } = await api.repaint({ id, strokes, prompt, strength, count })
+        const spot = strokes.filter((stroke) => !stroke.colour).map(({ points, width }) => ({ points, width }))
+        const colours = strokes.filter((stroke) => !!stroke.colour)
+        const { job } = await api.repaint({
+          id,
+          strokes: spot,
+          prompt,
+          strength,
+          count,
+          ...(colours.length ? { colours } : {}),
+          ...(extra?.soft ? { soft: true } : {}),
+          ...(extra?.inpaint ? { inpaint: true } : {}),
+        })
         started(job)
         return job.id
       } catch (error) {
@@ -255,7 +272,7 @@ export const useStore = create<State>((set, get) => {
     clearRequest: () => {
       const request = get().request
       if (!request || !clearable(request)) return
-      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs }
+      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs, controls: request.controls ?? [] }
       const notice = 'The request is cleared.'
       const run = () => {
         const now = get().request
@@ -269,12 +286,14 @@ export const useStore = create<State>((set, get) => {
             cards: [...cleared.cards, ...now.cards.filter((card) => !cleared.cards.some((old) => old.source === card.source && old.name === card.name))],
             prompt: [cleared.prompt, now.prompt].filter(Boolean).join(', '),
             refs: refs.slice(0, 3),
+            // The guides come back with their settings, before any put in since, as many as there is room for.
+            controls: [...cleared.controls.filter((guide) => kept.has(guide.ref)), ...(now.controls ?? [])].slice(0, get().options?.controls?.max ?? 4),
           },
           notice: '',
           noticeUndo: null,
         })
       }
-      set({ request: { ...request, cards: [], prompt: '', refs: [] }, error: '', notice, noticeUndo: { notice, run } })
+      set({ request: { ...request, cards: [], prompt: '', refs: [], controls: [] }, error: '', notice, noticeUndo: { notice, run } })
     },
 
     tileSize: storedTiles(),
@@ -347,7 +366,9 @@ export const useStore = create<State>((set, get) => {
       try {
         const { cards } = await api.deleteReference(id)
         const request = get().request
-        set({ refCards: cards, request: request ? { ...request, refs: request.refs.filter((pick) => pick.id !== id) } : request })
+        // A deleted card goes out of the request: as a reference, as the card of a guide, as a guide's mask.
+        const controls = (request?.controls ?? []).filter((guide) => guide.ref !== id).map((guide) => (guide.mask === id ? { ...guide, mask: undefined } : guide))
+        set({ refCards: cards, request: request ? { ...request, refs: request.refs.filter((pick) => pick.id !== id), controls } : request })
       } catch (error) {
         fail(error)
       }
@@ -365,6 +386,26 @@ export const useStore = create<State>((set, get) => {
     setRef: (id, changes) => {
       const request = get().request
       if (request) set({ request: { ...request, refs: request.refs.map((pick) => (pick.id === id ? { ...pick, ...changes } : pick)) } })
+    },
+
+    addGuide: (guide) => {
+      const request = get().request
+      const most = get().options?.controls?.max ?? 4
+      const now = request?.controls ?? []
+      if (!request || now.length >= most) return -1
+      set({ request: { ...request, controls: [...now, guide] } })
+      return now.length
+    },
+
+    setGuide: (index, changes) => {
+      const request = get().request
+      if (!request?.controls?.[index]) return
+      set({ request: { ...request, controls: request.controls.map((guide, place) => (place === index ? { ...guide, ...changes } : guide)) } })
+    },
+
+    removeGuide: (index) => {
+      const request = get().request
+      if (request?.controls) set({ request: { ...request, controls: request.controls.filter((_, place) => place !== index) } })
     },
 
     recipes: [],
@@ -506,7 +547,7 @@ export const useStore = create<State>((set, get) => {
         if (keep) set({ keep })
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
-        const request = { ...options.settings, cards: [], prompt: '', refs: [] }
+        const request = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray) })
         const { jobs } = await api.jobs()
         set({ jobs })
