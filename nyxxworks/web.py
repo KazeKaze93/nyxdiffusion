@@ -92,6 +92,7 @@ VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
 MAX_FINISH = 64           # pictures finished by one job
 MAX_IMPORT = 64 * 1024 * 1024
+FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
 # The key a route that needs to know who asks finds the client's address under. It is set by
 # the framework glue after the query or the body is read, over anything sent with that name.
 CLIENT = "\u0000client"
@@ -1055,9 +1056,46 @@ class Works(object):
         self._remember(finish=how)
         return 200, {"job": self.queue.submit("finish", {"ids": ids[:MAX_FINISH], "how": how}, len(ids[:MAX_FINISH]))}
 
-    def answer_import(self, data, name=""):
-        """Take a picture from outside into the library as a sheet of one, and read out of it
-        how it was made. Answers with the picture and with the request its parameters give."""
+    def answer_finish_folder(self, body):
+        """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
+        for answer_finish, body["prompt"] the words for a picture that says none of its own.
+        They are taken into the library as one sheet, each with what its file says of how it was
+        made, and finished in one job. Only from the machine itself: the request names a path."""
+        body = body or {}
+        if not is_loopback(str(body.get(CLIENT) or "")):
+            return 403, {"error": "A folder can be finished only from the machine the host runs on."}
+        folder = str(body.get("folder") or "").strip().strip('"')
+        if not folder or not os.path.isdir(folder):
+            return 400, {"error": "There is no such folder."}
+        names = sorted((name for name in os.listdir(folder) if name.lower().endswith(FOLDER_PICTURES)
+                        and os.path.isfile(os.path.join(folder, name))), key=str.lower)
+        if not names:
+            return 400, {"error": "That folder has no pictures."}
+        words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        sheet, ids, skipped = uuid.uuid4().hex, [], []
+        for name in names[:MAX_FINISH]:
+            path = os.path.join(folder, name)
+            if os.path.getsize(path) > MAX_IMPORT:
+                skipped.append(name)
+                continue
+            with open(path, "rb") as handle:
+                status, made = self.answer_import(handle.read(), name, sheet=sheet, words=words)
+            if status == 200:
+                ids.append(made["picture"]["id"])
+            else:
+                skipped.append(name)
+        skipped.extend(names[MAX_FINISH:])
+        if not ids:
+            return 400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}
+        how = self.clean_finish(body.get("how"))
+        self._remember(finish=how)
+        return 200, {"job": self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)), "sheet": sheet,
+                     "pictures": len(ids), "skipped": skipped}
+
+    def answer_import(self, data, name="", sheet=None, words=""):
+        """Take a picture from outside into the library as a sheet of one (or into `sheet`), and
+        read out of it how it was made; `words` stand for a picture that says none. Answers with
+        the picture and with the request its parameters give."""
         if not data:
             return 400, {"error": "no image"}
         if len(data) > MAX_IMPORT:
@@ -1071,13 +1109,15 @@ class Works(object):
         found = read_parameters(text) if isinstance(text, str) and text.strip() else {}
         found.setdefault("width", image.width)
         found.setdefault("height", image.height)
+        if words.strip() and not str(found.get("prompt") or "").strip():
+            found["prompt"] = words[:MAX_TEXT]
         request = self.clean(dict(found, count=self.settings()["count"]))
         if "seed" not in found:
             request["seed"] = -1
         params = dict((key, request[key]) for key in request if key != "count")
         params["model"] = str(found.get("model") or "")
         params["imported"] = str(name or "")[:200]
-        record = self.library.add(image, params, uuid.uuid4().hex, text if isinstance(text, str) else "")
+        record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")
         return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
 
     def answer_jobs(self, _body=None):
@@ -1341,6 +1381,7 @@ def routes(works, tools):
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
+        ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish),

@@ -104,7 +104,8 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 | Tags read off a picture (a booru tagger): `POST /tags` with the picture (or `?id=` of one in the library), a WD tagger (SmilingWolf's ONNX) on the CPU through onnxruntime (`nyxxworks/tagger.py`): the rating, characters from 0.85, general tags from 0.35, and the words as a prompt has them (spaces, brackets escaped, kaomoji kept); `options.tagger` names it. Used only when on disk, in a Taggers folder beside the models (wd-vit-tagger-v3 put in D:\SD\Models\Taggers with the user's OK); nothing is downloaded. Tried live on both hosts on a café picture: cup, mug, steam, sweater, window, elbows on table, from side; 0.2 s a picture after the first | done | core |
 | Dropping a picture on the words to take its tags | next | page |
 | What a picture file says about how it was made, without taking it in | later | page |
-| Finishing a folder of pictures | later | core, page |
+| Finishing a folder of pictures: `POST /finish/folder` {folder, how, prompt}, from the host's own machine only (the request names a path). Its pictures (png, jpg, webp, up to 64) are taken into the library as one sheet, each with what its file says of how it was made (`prompt` for one that says nothing), and finished in one job. Tried live on both hosts: two pictures made there read back their words, steps and seeds, a plain one took the given words, all three finished at 1.5x | done | core |
+| Choosing the folder on the page | next | page |
 
 ## 7. Compose
 

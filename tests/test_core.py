@@ -855,6 +855,38 @@ class FixTest(Temp):
         self.assertIn("inpainting ControlNet", body["error"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["repaint"]["inpaintModel"], "")
 
+    def test_a_folder_of_pictures_is_taken_in_as_one_sheet_and_finished(self):
+        from PIL import PngImagePlugin
+
+        from nyxxworks.web import CLIENT
+
+        folder = os.path.join(self.folder, "outside")
+        os.makedirs(folder)
+        said = PngImagePlugin.PngInfo()
+        said.add_text("parameters", "a red fox\nNegative prompt: blurry\nSteps: 12, Sampler: Euler a, CFG scale: 6, Seed: 42, Size: 64x48")
+        Image.new("RGB", (64, 48), (200, 80, 20)).save(os.path.join(folder, "a.png"), pnginfo=said)
+        Image.new("RGB", (40, 40), (20, 80, 200)).save(os.path.join(folder, "b.png"))
+        with open(os.path.join(folder, "c.png"), "wb") as handle:
+            handle.write(b"not a picture")
+        with open(os.path.join(folder, "notes.txt"), "w") as handle:
+            handle.write("left alone")
+        works = Works(FakeHost(), self.folder)
+        ask = lambda **body: works.answer_finish_folder(dict(body, how={"scale": 2.0, "detail": False}))  # noqa: E731
+        self.assertEqual(ask(folder=folder, **{CLIENT: "203.0.113.5"})[0], 403)
+        self.assertEqual(ask(folder=os.path.join(folder, "nope"), **{CLIENT: "127.0.0.1"})[0], 400)
+        status, body = ask(folder=folder, prompt="a landscape", **{CLIENT: "127.0.0.1"})
+        self.assertEqual((status, body["pictures"], body["skipped"]), (200, 2, ["c.png"]))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual((job["state"], len(job["pictures"])), ("done", 2), job["error"])
+        sheet = [one for one in works.answer_library()[1]["sheets"] if one["id"] == body["sheet"]][0]
+        taken = dict((p["params"]["imported"], p["params"]) for p in sheet["pictures"])
+        self.assertEqual(sorted(taken), ["a.png", "b.png"])
+        self.assertEqual((taken["a.png"]["prompt"], taken["a.png"]["steps"], taken["a.png"]["seed"]), ("a red fox", 12, 42))
+        self.assertEqual(taken["b.png"]["prompt"], "a landscape")                 # it said none of its own
+        finals = [works.library.get(found) for found in job["pictures"]]
+        self.assertEqual(sorted(works.library.open(final["id"]).size for final in finals), [(80, 80), (128, 96)])
+
     def test_enlarging_only_asks_the_host_for_no_model_pass(self):
         called = []
 
