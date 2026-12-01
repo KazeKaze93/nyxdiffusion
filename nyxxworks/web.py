@@ -16,8 +16,9 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, describe, model_index, recipes, regions, sampling
+from . import axes, describe, model_index, model_notes, recipes, regions, sampling
 from .model_index import ModelIndex
+from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -111,6 +112,8 @@ class Works(object):
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
         self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
+        # NyxxWorks' own notes on them: favourites, weight, chosen trigger words (model_notes.py).
+        self.model_notes = ModelNotes(os.path.join(self.folder, "model-notes.json"))
         self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
@@ -451,7 +454,27 @@ class Works(object):
         kind = str(query.get("kind") or "loras")
         if kind not in model_index.KINDS:
             return 400, {"error": "There is no such kind of model: %s." % kind}
-        return 200, {"kind": kind, "models": self.model_index.list(kind, str(query.get("q") or ""))}
+        found = []
+        for entry in self.model_index.list(kind, str(query.get("q") or "")):
+            found.append(dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or "")))
+        if str(query.get("favourites") or "") in ("1", "true"):
+            found = [entry for entry in found if entry["mine"].get("favourite")]
+        return 200, {"kind": kind, "models": found}
+
+    def answer_model_note(self, body):
+        """Change NyxxWorks' own note on a model: body {"kind", "file", and any of "favourite",
+        "weight", "triggers", "note", "defaults"}, None taking one away. The model must be one
+        the index has."""
+        body = body if isinstance(body, dict) else {}
+        kind, file = str(body.get("kind") or ""), str(body.get("file") or "")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        entry = next((one for one in self.model_index.list(kind) if one["file"] == file), None)
+        if entry is None:
+            return 404, {"error": "There is no such model here."}
+        note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
+                                       entry.get("sha256") or "")
+        return 200, {"kind": kind, "file": file, "mine": note}
 
     def model_picture(self, kind, file):
         # type: (str, str) -> Optional[Tuple[str, str, str]]
@@ -951,6 +974,7 @@ def routes(works, tools):
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),
                            ("/references/from", works.answer_reference_from),
+                           ("/models/note", works.answer_model_note),
                            ("/references/delete", works.answer_reference_delete)):
         found.append(("POST", path, "json", function))
     return found
