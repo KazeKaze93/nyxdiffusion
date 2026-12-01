@@ -373,6 +373,11 @@ try:
                 # A character or a style reference works through the same cross-attention the
                 # regions take over: one would undo the other.
                 raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
+            from nyxxworks import sampling
+
+            why = sampling.conflict(request)
+            if why:
+                raise RuntimeError(why)
             runner, units, checks = None, None, []
             if references:
                 runner, units, followed = self._reference_runner(references)
@@ -380,7 +385,45 @@ try:
             if given:
                 runner, _, found = self._regions_runner(given, runner)
                 checks.extend(found)
+            if request.get("sampling"):
+                runner, applied = self._sampling_runner(request["sampling"], runner)
+                checks.append((applied, "The sampling options did not take part in the pass; see the host's console."))
             return runner, units, checks
+
+        def _sampling_runner(self, options, runner=None):
+            """A runner with a script of NyxxWorks' own that puts the sampling options that are
+            on (nyxxworks.sampling) on a clone of the UNet before sampling, after any other
+            script of the runner. Says (runner, applied): applied is filled when they were put on."""
+            from nyxxworks import sampling
+
+            applied = []
+
+            def hypertile(model, tile_size, swap_size, max_depth, scale_depth):
+                from ldm_patched.contrib.nodes_hypertile import HyperTile
+
+                return HyperTile().patch(model, tile_size, swap_size, max_depth, scale_depth)[0]
+
+            class Options(scripts.Script):
+                filename = "nyxxworks-sampling"
+
+                def title(self):
+                    return "NyxxWorks sampling options"
+
+                def show(self, is_img2img):
+                    return scripts.AlwaysVisible
+
+                def process_before_every_sampling(self, p, *args, **kwargs):
+                    p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, hypertile=hypertile)
+                    applied.append(sorted(options))
+
+            script = Options()
+            script.args_from, script.args_to = 0, 0
+            if runner is None:
+                runner = scripts.ScriptRunner()
+                runner.alwayson_scripts, runner.scripts = [], []
+            runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
+            runner.scripts = list(runner.scripts) + [script]
+            return runner, applied
 
         @staticmethod
         def _checked(checks):
@@ -543,7 +586,9 @@ try:
                 p.override_settings_restore_afterwards = True
             # A picture made with regions is finished with them: the base prompt alone would
             # tell the model nothing of who stands where. (References are not used again here.)
-            runner, units, checks = self._runner_for({"regions": params["regions"]}) if params.get("regions") else (None, None, [])
+            # The sampling options it was made with (HyperTile) go on in finishing too.
+            again = dict((key, params[key]) for key in ("regions", "sampling") if params.get(key))
+            runner, units, checks = self._runner_for(again) if again else (None, None, [])
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
             processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxxworks finish", runner, units)
