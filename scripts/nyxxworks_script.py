@@ -96,6 +96,22 @@ try:
             except Exception:
                 return []
 
+        def model_folders(self):
+            # The host's own folders, as its command line sets them: --ckpt-dir besides the
+            # models folder, --lora-dir (the built-in Lora extension's) and --embeddings-dir.
+            found = {"checkpoints": [], "loras": [], "embeddings": []}
+            try:
+                from modules import sd_models
+
+                found["checkpoints"] = [folder for folder in (getattr(shared.cmd_opts, "ckpt_dir", None), sd_models.model_path) if folder]
+            except Exception:
+                pass
+            for kind, option in (("loras", "lora_dir"), ("embeddings", "embeddings_dir")):
+                folder = getattr(shared.cmd_opts, option, None)
+                if folder:
+                    found[kind] = [folder]
+            return found
+
         def loras(self):
             # The host's built-in Lora extension is the module `networks`; it is there once the
             # host has loaded its scripts. Without it there are simply no names to offer.

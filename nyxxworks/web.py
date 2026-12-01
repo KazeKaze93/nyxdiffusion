@@ -16,7 +16,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, describe, recipes, regions, sampling
+from . import axes, describe, model_index, recipes, regions, sampling
+from .model_index import ModelIndex
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -108,6 +109,8 @@ class Works(object):
         self.library = Library(self.folder)
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
         self.references = References(os.path.join(self.folder, "references"))
+        # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
+        self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
         self.queue =Queue(self._run, host.progress, host.interrupt)
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
@@ -440,6 +443,24 @@ class Works(object):
         if not self.references.delete(str((body or {}).get("id") or "")):
             return 404, {"error": "There is no such reference card."}
         return 200, {"cards": self.references.list()}
+
+    def answer_models(self, query=None):
+        """The host's models of a kind (query["kind"]: checkpoints, loras, embeddings), with what
+        the files beside them say; query["q"] keeps those that hold every word of it."""
+        query = query if isinstance(query, dict) else {}
+        kind = str(query.get("kind") or "loras")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        return 200, {"kind": kind, "models": self.model_index.list(kind, str(query.get("q") or ""))}
+
+    def model_picture(self, kind, file):
+        # type: (str, str) -> Optional[Tuple[str, str, str]]
+        path = self.model_index.picture(kind, file)
+        if path is None:
+            return None
+        ending = os.path.splitext(path)[1].lower()
+        # A preview can be swapped for a new one under the same name: kept for an hour only.
+        return path, model_index.PICTURE_TYPES.get(ending, "application/octet-stream"), "max-age=3600"
 
     def reference_file(self, card_id, size):
         # type: (str, str) -> Optional[Tuple[str, str]]
@@ -909,6 +930,8 @@ def routes(works, tools):
         ("GET", "/cards", "json", works.answer_cards),
         ("GET", "/cards/find", "json", works.answer_cards_find),
         ("GET", "/references", "json", works.answer_references),
+        ("GET", "/models", "json", works.answer_models),
+        ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
         ("GET", "/recipes", "json", works.answer_recipes),
         ("GET", "/stats", "json", wants_client(works.answer_stats)),
         ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),

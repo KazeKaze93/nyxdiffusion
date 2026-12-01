@@ -1,0 +1,326 @@
+"""An index of the host's checkpoints, LoRAs and embeddings: what is known of each file without
+loading it.
+
+For each model file it reads only what lies beside it or at its start:
+- the preview picture the host and the Civitai tools put next to it (NAME.preview.png, or
+  NAME.png and the like);
+- the sidecar NAME.json the A1111 family's LoRA page and Civitai tools write: description,
+  activation text (trigger words), preferred weight, notes, sha256, Civitai ids;
+- the header of a .safetensors file: what it was trained on and for which kind of model, and
+  the tags of its training pictures, most frequent first.
+
+The host's files are only read, never written. What was read is kept in a cache file in
+NyxxWorks' data folder, by path, size and time, so a folder of hundreds of LoRAs is read once.
+Plain Python, nothing of a host: the host says where its folders are (Host.model_folders()).
+"""
+import json
+import os
+import re
+import struct
+import threading
+from typing import Any, Callable, Dict, Iterable, List, Optional
+
+KINDS = ("checkpoints", "loras", "embeddings")
+EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
+PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".png", ".jpg", ".jpeg", ".webp")
+PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
+MOST_TAGS = 30
+CACHE_VERSION = 2   # 2: the base is also told from the tensors' names
+
+
+def read_safetensors(path):
+    # type: (str) -> tuple
+    """(metadata, tensor names) of a .safetensors file's header; ({}, []) for another file or a
+    bad header. Only the header is read, not the tensors."""
+    if not path.lower().endswith((".safetensors", ".sft")):
+        return {}, []
+    try:
+        with open(path, "rb") as source:
+            length = struct.unpack("<Q", source.read(8))[0]
+            if length <= 0 or length > MOST_HEADER:
+                return {}, []
+            header = json.loads(source.read(length).decode("utf-8"))
+    except Exception:
+        return {}, []
+    if not isinstance(header, dict):
+        return {}, []
+    found = header.get("__metadata__")
+    meta = dict((str(key), str(value)) for key, value in found.items()) if isinstance(found, dict) else {}
+    return meta, [str(key) for key in header if key != "__metadata__"]
+
+
+def read_header(path):
+    # type: (str) -> Dict[str, str]
+    """The metadata of a .safetensors file's header, or {} for another file or a bad header."""
+    return read_safetensors(path)[0]
+
+
+# When the metadata does not say, the names of the tensors do: (pattern, name), the first that
+# any name holds. Checked against the user's own files: SDXL checkpoints and LoRAs, Anima,
+# FLUX.2 Klein and Z-Image diffusion models.
+BY_TENSORS = [
+    (r"double_stream_modulation_img", "FLUX.2"),
+    (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
+    (r"cap_embedder|context_refiner", "Z-Image"),
+    (r"llm_adapter|^net\.blocks\.|lora_unet_blocks_\d+_cross_attn", "Anima"),
+    (r"^conditioner\.embedders\.1\.|^lora_te2_", "SDXL"),
+    (r"^cond_stage_model\.model\.", "SD 2"),
+    (r"^cond_stage_model\.transformer\.|^lora_te_|^lora_te1_|lora_unet_down_blocks_", "SD 1.5"),
+]
+
+
+def base_by_tensors(names):
+    # type: (List[str]) -> str
+    for pattern, name in BY_TENSORS:
+        test = re.compile(pattern)
+        if any(test.search(key) for key in names):
+            return name
+    return ""
+
+
+# What a header's architecture or base version says, to a short name: (pattern, name).
+BASES = [
+    (r"flux.?2", "FLUX.2"),
+    (r"flux", "FLUX.1"),
+    (r"z.?image", "Z-Image"),
+    (r"anima|cosmos", "Anima"),
+    (r"stable-diffusion-3|sd3", "SD3"),
+    (r"sdxl|stable-diffusion-xl", "SDXL"),
+    (r"sd.?v?2|stable-diffusion-v2", "SD 2"),
+    (r"sd.?v?1|stable-diffusion-v1", "SD 1.5"),
+]
+
+# The model a LoRA was trained on, from its name, to the line it belongs to.
+LINES = [
+    (r"noob", "NoobAI"),
+    (r"illustrious|illu", "Illustrious"),
+    (r"pony", "Pony"),
+    (r"animagine", "Animagine"),
+]
+
+
+def base_of(meta):
+    # type: (Dict[str, str]) -> str
+    """What kind of model a file is for, from its header: "SDXL", "SD 1.5", "FLUX.1"... or ""."""
+    for key in ("modelspec.architecture", "ss_base_model_version", "ss_v2", "ss_sd_model_name"):
+        value = str(meta.get(key) or "").lower()
+        if key == "ss_v2":
+            if value == "true":
+                return "SD 2"
+            continue
+        for pattern, name in BASES:
+            if value and re.search(pattern, value):
+                return name
+    return ""
+
+
+def line_of(meta, file_name=""):
+    # type: (Dict[str, str], str) -> str
+    """The line of models a LoRA was trained on (Illustrious, NoobAI, Pony...), from the name
+    of the model in its header, else from the LoRA's own file name, or ""."""
+    for text in (meta.get("ss_sd_model_name"), meta.get("modelspec.title"), file_name):
+        text = str(text or "").lower()
+        for pattern, name in LINES:
+            if text and re.search(pattern, text):
+                return name
+    return ""
+
+
+def tags_of(meta, most=MOST_TAGS):
+    # type: (Dict[str, str], int) -> List[str]
+    """The tags of a LoRA's training pictures, most frequent first, from its header."""
+    try:
+        frequency = json.loads(meta.get("ss_tag_frequency") or "{}")
+    except Exception:
+        return []
+    counts = {}  # type: Dict[str, int]
+    if isinstance(frequency, dict):
+        for found in frequency.values():
+            if isinstance(found, dict):
+                for tag, count in found.items():
+                    tag = str(tag).strip()
+                    if tag and isinstance(count, (int, float)):
+                        counts[tag] = counts.get(tag, 0) + int(count)
+    return [tag for tag, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:most]]
+
+
+def _sidecar(stem):
+    # type: (str) -> Dict[str, Any]
+    try:
+        with open(stem + ".json", encoding="utf-8") as source:
+            found = json.load(source)
+        return found if isinstance(found, dict) else {}
+    except Exception:
+        return {}
+
+
+def _number(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(str(value))
+    except Exception:
+        return None
+
+
+def _picture(stem):
+    # type: (str) -> str
+    for ending in PICTURES:
+        if os.path.isfile(stem + ending):
+            return stem + ending
+    return ""
+
+
+def describe_file(kind, root, path):
+    # type: (str, str, str) -> Dict[str, Any]
+    """What is known of one model file without loading it."""
+    stem = os.path.splitext(path)[0]
+    relative = os.path.relpath(path, root).replace("\\", "/")
+    side = _sidecar(stem)
+    meta, tensors = read_safetensors(path)
+    stat = os.stat(path)
+    version = side.get("modelVersionId")
+    weight = _number(side.get("preferred weight"))
+    entry = {
+        "kind": kind,
+        "name": os.path.basename(stem),
+        "file": relative,
+        "folder": os.path.dirname(relative),
+        "size": int(stat.st_size),
+        "modified": int(stat.st_mtime),
+        "picture": bool(_picture(stem)),
+        "description": str(side.get("description") or "").strip(),
+        "triggers": str(side.get("activation text") or "").strip(),
+        "weight": weight if weight else None,
+        "notes": str(side.get("notes") or "").strip(),
+        "sha256": str(side.get("sha256") or "").lower(),
+        "civitai": {"model": side.get("modelId"), "version": version}
+        if isinstance(version, int) or str(version or "").isdigit() else None,
+        "base": base_of(meta) or base_by_tensors(tensors),
+        "line": line_of(meta, os.path.basename(stem)) if kind == "loras" else "",
+        "tags": tags_of(meta) if kind == "loras" else [],
+        "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),
+    }
+    return entry
+
+
+class ModelIndex(object):
+    """The host's model files, as describe_file() says them, kept in a cache file.
+
+    folders: a function giving {kind: [folder, ...]}; cache: the cache file's path, or None."""
+
+    def __init__(self, folders, cache=None):
+        # type: (Callable[[], Dict[str, Iterable[str]]], Optional[str]) -> None
+        self.folders = folders
+        self.cache_path = cache
+        self._lock = threading.Lock()
+        self._cache = None  # type: Optional[Dict[str, Any]]
+
+    def _load(self):
+        if self._cache is None:
+            self._cache = {}
+            if self.cache_path:
+                try:
+                    with open(self.cache_path, encoding="utf-8") as source:
+                        found = json.load(source)
+                    if found.get("version") == CACHE_VERSION and isinstance(found.get("files"), dict):
+                        self._cache = found["files"]
+                except Exception:
+                    pass
+        return self._cache
+
+    def _save(self):
+        if not self.cache_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+            temporary = self.cache_path + ".tmp"
+            with open(temporary, "w", encoding="utf-8") as target:
+                json.dump({"version": CACHE_VERSION, "files": self._cache}, target, ensure_ascii=False)
+            os.replace(temporary, self.cache_path)
+        except Exception:
+            pass
+
+    def roots(self, kind):
+        # type: (str) -> List[str]
+        found = (self.folders() or {}).get(kind) or []
+        seen, roots = set(), []
+        for folder in found:
+            real = os.path.realpath(str(folder))
+            if os.path.isdir(real) and real not in seen:
+                seen.add(real)
+                roots.append(real)
+        return roots
+
+    def files(self, kind):
+        # type: (str) -> List[tuple]
+        """(root, path) of every model file of a kind, following linked folders."""
+        found = []
+        seen = set()
+        for root in self.roots(kind):
+            for folder, _, names in os.walk(root, followlinks=True):
+                for name in sorted(names):
+                    if name.lower().endswith(EXTENSIONS):
+                        path = os.path.join(folder, name)
+                        real = os.path.realpath(path)
+                        if real not in seen:
+                            seen.add(real)
+                            found.append((root, path))
+        return found
+
+    def list(self, kind, query=""):
+        # type: (str, str) -> List[Dict[str, Any]]
+        """The models of a kind, by folder and name; with a query, those whose name, title,
+        trigger words, description or tags hold every word of it."""
+        if kind not in KINDS:
+            return []
+        with self._lock:
+            cache = self._load()
+            changed = False
+            made = []
+            for root, path in self.files(kind):
+                try:
+                    stat = os.stat(path)
+                except OSError:
+                    continue
+                stem = os.path.splitext(path)[0]
+                side = stem + ".json"
+                stamp = [int(stat.st_size), int(stat.st_mtime),
+                         int(os.stat(side).st_mtime) if os.path.isfile(side) else 0, bool(_picture(stem))]
+                key = "%s|%s" % (kind, os.path.realpath(path))
+                kept = cache.get(key)
+                if not kept or kept.get("stamp") != stamp:
+                    kept = {"stamp": stamp, "entry": describe_file(kind, root, path)}
+                    cache[key] = kept
+                    changed = True
+                made.append(kept["entry"])
+            if changed:
+                self._save()
+        words = [word for word in re.split(r"\s+", str(query or "").lower()) if word]
+        if words:
+            def text(entry):
+                return " ".join([entry["name"], entry["title"], entry["triggers"], entry["description"], " ".join(entry["tags"])]).lower()
+            made = [entry for entry in made if all(word in text(entry) for word in words)]
+        return sorted(made, key=lambda entry: (entry["folder"].lower(), entry["name"].lower()))
+
+    def picture(self, kind, file):
+        # type: (str, str) -> Optional[str]
+        """The preview picture of a model named by its file as list() gives it, or None. Only
+        a file inside one of the kind's folders is looked at."""
+        if kind not in KINDS or not file:
+            return None
+        parts = str(file).replace("\\", "/").split("/")
+        if any(part in ("", ".", "..") for part in parts) or os.path.isabs(str(file)) or ":" in str(file):
+            return None
+        for root in self.roots(kind):
+            # Not resolved: a subfolder may be a link to another place (the user's model
+            # folders are), and the file is in the kind's folder as far as the host goes.
+            path = os.path.normpath(os.path.join(root, *parts))
+            if not path.startswith(root + os.sep) or not os.path.isfile(path) or not path.lower().endswith(EXTENSIONS):
+                continue
+            found = _picture(os.path.splitext(path)[0])
+            return found or None
+        return None
