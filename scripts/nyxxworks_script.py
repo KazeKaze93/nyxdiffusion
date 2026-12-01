@@ -245,11 +245,12 @@ try:
                 ways.append({"kind": "style", "with": "IP-Adapter %s, the style layers only" % adapter[1]})
             return ways
 
-        def _regions_runner(self, given):
-            """A runner with one script of NyxxWorks' own: before sampling it puts the regions'
-            attention patches on a clone of the UNet (nyxxworks.regions). Says (runner, args,
-            done): done is filled when the patches were put on, as the host swallows a
-            script's errors."""
+        def _regions_runner(self, given, runner=None):
+            """A runner with a script of NyxxWorks' own: before sampling it puts the regions'
+            attention patches on a clone of the UNet (nyxxworks.regions). Given a runner (the
+            one of a pose reference), the script goes into it after what is there. Says
+            (runner, args, done): done is filled when the patches were put on, as the host
+            swallows a script's errors."""
             from nyxxworks import regions
 
             done = []
@@ -286,10 +287,37 @@ try:
 
             script = Regional()
             script.args_from, script.args_to = 0, 0
-            runner = scripts.ScriptRunner()
-            runner.alwayson_scripts = [script]
-            runner.scripts = [script]
+            if runner is None:
+                runner = scripts.ScriptRunner()
+                runner.alwayson_scripts, runner.scripts = [], []
+            runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
+            runner.scripts = list(runner.scripts) + [script]
             return runner, [], done
+
+        def _runner_for(self, request):
+            """The host scripts of a pass: ControlNet for reference pictures, NyxxWorks' own for
+            regions, both for regions with a pose reference. Says (runner, args, checks): each
+            check is a list that must not be empty after the pass, with what it means."""
+            references = request.get("_references") or []
+            given = request.get("regions")
+            if given and any(one["kind"] != "pose" for one in references):
+                # A character or a style reference works through the same cross-attention the
+                # regions take over: one would undo the other.
+                raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
+            runner, units, checks = None, None, []
+            if references:
+                runner, units, followed = self._reference_runner(references)
+                checks.append((followed, "ControlNet did not take part in the pass; see the host's console."))
+            if given:
+                runner, _, done = self._regions_runner(given, runner)
+                checks.append((done, "The regions did not take part in the pass; see the host's console."))
+            return runner, units, checks
+
+        @staticmethod
+        def _checked(checks):
+            for done, what in checks:
+                if not done:
+                    raise RuntimeError(what)
 
         def _reference_runner(self, references):
             """A script runner with the host's ControlNet alone, one unit for each reference.
@@ -396,21 +424,12 @@ try:
                     do_not_save_samples=True,
                     do_not_save_grid=True,
                 )
-                references = request.get("_references") or []
-                if references and request.get("regions"):
-                    raise RuntimeError("Regions and reference pictures cannot be used together yet.")
-                if request.get("regions"):
-                    runner, units, followed = self._regions_runner(request["regions"])
-                else:
-                    runner, units, followed = self._reference_runner(references) if references else (None, None, None)
+                runner, units, checks = self._runner_for(request)
                 processed, interrupted = self._pass(p, request, "nyxxworks", runner, units)
-                if request.get("regions") and not followed:
-                    raise RuntimeError("The regions did not take part in the pass; see the host's console.")
                 if interrupted or stopped():
                     return  # a picture given up half-way is not a picture
-                # A picture meant to follow a reference must not pass for one that did.
-                if references and not followed:
-                    raise RuntimeError("ControlNet did not take part in the pass; see the host's console.")
+                # A picture meant to follow a reference or regions must not pass for one that did.
+                self._checked(checks)
                 if not processed.images:
                     raise RuntimeError("The model pass gave no image.")
                 infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
@@ -453,9 +472,13 @@ try:
                 # pass otherwise runs only the strength's share of its steps.
                 p.override_settings = {"img2img_fix_steps": True}
                 p.override_settings_restore_afterwards = True
+            # A picture made with regions is finished with them: the base prompt alone would
+            # tell the model nothing of who stands where. (References are not used again here.)
+            runner, units, checks = self._runner_for({"regions": params["regions"]}) if params.get("regions") else (None, None, [])
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
-            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxxworks finish")
+            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxxworks finish", runner, units)
+            self._checked(checks)
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
             infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""

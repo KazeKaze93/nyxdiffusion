@@ -633,6 +633,38 @@ class ComfyHost(Host):
         encode = nodes.CLIPTextEncode().encode
         return model, vae, encode(clip, text)[0], encode(clip, split_loras(negative)[0])[0]
 
+    def _regional(self, model, request, width, height):
+        """The model with the regions of a request on a clone of it (nyxxworks.regions): each
+        region's words encoded by the same text encoder, with the prompt's LoRAs, as the base's.
+        The model itself as it was when the request has no regions."""
+        given = request.get("regions")
+        if not given:
+            return model
+        import nodes
+
+        from . import regions
+
+        _, clip, _ = self._models(self._checkpoint_for(request.get("model")))
+        _, clip = self._with_loras(model, clip, split_loras(str(request.get("prompt") or ""))[1])
+        encode = nodes.CLIPTextEncode().encode
+
+        def encoded(text):
+            text = split_loras(text)[0]
+            return encode(clip, text)[0][0][0] if text.strip() else None
+
+        positive = [encoded(text) for text in given["prompts"]]
+        if any(one is None for one in positive):
+            raise RuntimeError("A region has no words.")
+        negative = [encoded(text) for text in given["negatives"]]
+        patched = model.clone()
+        until = None
+        if given["bound"] > 0 and given["until"] < 1.0:
+            until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
+        made = regions.Regions(regions.split(max(1, width // 8), max(1, height // 8), given["ratios"], given["across"]),
+                               positive, negative, strength=given["strength"], bound=given["bound"], bound_until=until)
+        made.apply(patched, patched.model.diffusion_model)
+        return patched
+
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
@@ -981,6 +1013,9 @@ class ComfyHost(Host):
         cannot = [one["kind"] for one in references if one["kind"] not in can]
         if cannot:
             raise RuntimeError("With the model %s a reference cannot be followed for its %s: take it out of the request." % (name, cannot[0]))
+        if request.get("regions") and any(one["kind"] != "pose" for one in references):
+            # A character reference works through the same attention the regions take over.
+            raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
         variation = request.get("variation")
         for index in range(count):
             if stopped():
@@ -996,6 +1031,7 @@ class ComfyHost(Host):
 
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
+                model = self._regional(model, request, width, height)
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
                     if one["kind"] == "pose" and family == "anima":
@@ -1034,6 +1070,8 @@ class ComfyHost(Host):
 
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
                                                                 str(params.get("negative") or ""))
+            # A picture made with regions is finished with them.
+            model = self._regional(model, params, width, height)
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}
