@@ -11,7 +11,8 @@ What a note can hold:
 - triggers: the trigger words chosen to go in with it, a list of short texts;
 - note: the user's own words;
 - defaults: for a checkpoint, the settings a sheet starts with: steps, cfg, sampler,
-  scheduler, width, height.
+  scheduler, width, height; and how its pictures are finished where that is not set by hand:
+  scale, denoise, upscaler.
 """
 import json
 import os
@@ -24,7 +25,8 @@ MOST_TRIGGERS = 50
 MOST_TRIGGER = 200
 MOST_NOTE = 2000
 MOST_NAME = 80
-DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "width": (256, 2048), "height": (256, 2048)}
+DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "width": (256, 2048), "height": (256, 2048),
+                  "scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 FIELDS = ("favourite", "weight", "triggers", "note", "defaults")
 
 
@@ -48,13 +50,13 @@ def clean_defaults(given):
         if value is None:
             continue
         value = max(low, min(high, value))
-        if key == "cfg":
+        if key in ("cfg", "scale", "denoise"):
             made[key] = round(float(value), 2)
         elif key in ("width", "height"):
             made[key] = max(low, int(round(value / 8.0)) * 8)
         else:
             made[key] = int(round(value))
-    for key in ("sampler", "scheduler"):
+    for key in ("sampler", "scheduler", "upscaler"):
         if isinstance(given.get(key), str) and given[key].strip():
             made[key] = given[key].strip()[:MOST_NAME]
     return made

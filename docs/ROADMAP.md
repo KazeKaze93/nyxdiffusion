@@ -36,7 +36,8 @@ The host shows models as tabs of cards under the prompt; NyxxWorks today has a c
 | NyxxWorks' own notes beside them (`nyxxworks/model_notes.py`, in the data folder): favourite, weight, chosen trigger words, the user's own words, a checkpoint's starting settings; shown with each model in `GET /models` (`mine`), `favourites=1` keeps the favourites, `POST /models/note` changes one; a note follows its file to another folder by its sha256. The host's files only read: tried live, the LoRA's own sidecar byte for byte the same | done | core |
 | A models drawer on Compose: folders, search over names, triggers and descriptions, sort by recent, used or picked, favourites, models of another base hidden | planned | page |
 | A LoRA in the request as a chip with a weight and trigger words as check boxes | planned | page |
-| Per-checkpoint defaults (steps, CFG, sampler, size, finishing) | planned | core, page |
+| Per-checkpoint defaults: a checkpoint's note keeps steps, CFG, sampler, schedule, size and its finishing (scale, denoise, upscaler); `options.checkpointDefaults` gives them under the host's own name for the checkpoint (matched to the index's file by path without reForge's [hash], else by file name), and a finish follows the picture's checkpoint for what was not set by hand. Tried live on both hosts: reForge's `sd\nyx_v2.fp16.safetensors [73e5270214]` and ComfyUI's `nyx_v2.fp16.safetensors` found their note, a finish with nothing set by hand took its 1.25 | done | core |
+| The form taking them when a checkpoint is picked | next | page |
 | LoRA weight as an axis of Compare: `{"kind": "lora", "lora": a host's LoRA, "values": weights}` (-2 to 3), the tag's weight changed in the words put together (from the words or a card), else the tag added. Tried live on both hosts with a character LoRA at 0, 0.4, 0.8, 1.2 on one seed: it shows from 0.4, and past 0.8 the picture hardly changes | done | core |
 | The LoRA axis on the page | next | page |
 

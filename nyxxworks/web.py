@@ -260,6 +260,48 @@ class Works(object):
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
 
+    def checkpoint_defaults(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """The user's own defaults of each checkpoint (model_notes "defaults"), under the name
+        the host gives the checkpoint. The host's name and the index's file are matched by
+        their path without the host's [hash], else by the file's name alone."""
+        try:
+            entries = self.model_index.list("checkpoints")
+        except Exception:
+            return {}
+        noted = {}
+        for entry in entries:
+            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
+            if mine.get("defaults"):
+                noted[entry["file"].replace("\\", "/").lower()] = mine["defaults"]
+        if not noted:
+            return {}
+        by_name = {}
+        for path, defaults in noted.items():
+            by_name.setdefault(path.rsplit("/", 1)[-1], defaults)
+        made = {}
+        for name in self.host.models():
+            path = re.sub(r"\s*\[[0-9a-fA-F]+\]\s*$", "", str(name)).replace("\\", "/").lower()
+            found = noted.get(path) or by_name.get(path.rsplit("/", 1)[-1])
+            if found:
+                made[name] = dict(found)
+        return made
+
+    def finish_for(self, how, model):
+        # type: (Dict[str, Any], Any) -> Dict[str, Any]
+        """How a picture made with `model` is finished: what was set by hand as it was, the rest
+        from that checkpoint's own defaults where it has them (scale, denoise, upscaler)."""
+        mine = self.checkpoint_defaults().get(str(model or "")) or {}
+        if not mine:
+            return how
+        made = dict(how)
+        for key, (low, high) in FINISH_LIMITS.items():
+            if key not in how.get("own", []) and isinstance(mine.get(key), (int, float)):
+                made[key] = round(max(low, min(high, float(mine[key]))), 3)
+        if "upscaler" not in how.get("own", []) and mine.get("upscaler") in self.host.upscalers():
+            made["upscaler"] = mine["upscaler"]
+        return made
+
     def _inpaint_model(self):
         # type: () -> str
         """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
@@ -400,7 +442,7 @@ class Works(object):
 
     def _run_finish(self, job):
         # type: (Job) -> None
-        how = job.request["how"]
+        asked = job.request["how"]
         for picture_id in job.request["ids"]:
             if job.stop:
                 return
@@ -410,6 +452,8 @@ class Works(object):
                 job.done += 1  # deleted since it was asked for: nothing to finish
                 continue
             given = record["params"]
+            # What was not set by hand follows the picture's checkpoint's own defaults.
+            how = self.finish_for(asked, given.get("model"))
             if how.get("pose"):
                 poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
                 given = self._with_references(dict(given, refs=poses))
@@ -455,6 +499,8 @@ class Works(object):
         return 200, {"names": names, "host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
                      "modelDefaults": host.model_defaults(),
+                     # The user's own defaults of each checkpoint, for the form when one is picked.
+                     "checkpointDefaults": self.checkpoint_defaults(),
                      # What each setting and each value of these lists means, in plain words.
                      "descriptions": describe.catalog(samplers, schedulers, upscalers,
                                                       [os.path.basename(step["model"]) for step in plan]),
