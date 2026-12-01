@@ -5,10 +5,12 @@ request["controls"] is a list of units, each
      for that type, or "none" (the card is the hint as it is), "model": a ControlNet model the
      host gives for that type, "weight": 0..2, "start", "end": shares of the steps,
      "mode": one of MODES the host can do, "resolution": the preprocessor's, 0 for the
-     picture's own size (pixel perfect)}
+     picture's own size (pixel perfect), and optionally "settings": {name: number} of the
+     preprocessor's own (its thresholds), "mask": a card whose white is where the unit acts}
 
 What each type has on a host comes from Host.control_types():
-    {type: {"preprocessors": [...], "models": [...], "modes": [...]}}
+    {type: {"preprocessors": [...], "models": [...], "modes": [...],
+            "settings": {preprocessor: [{"name", "label", "min", "max", "default", "integer"}]}}}
 and only what is there is kept. The simple references (references.KINDS: a pose, a
 character, a style) stay as they are and go in the same pass.
 
@@ -95,11 +97,67 @@ def clean(given, offered, card_exists):
         if end <= start:
             start, end = DEFAULTS["start"], DEFAULTS["end"]
         mode = unit.get("mode") if unit.get("mode") in (has.get("modes") or ["balanced"]) else "balanced"
-        made.append({"ref": card, "type": kind, "preprocessor": preprocessor, "model": unit["model"],
-                     "weight": _number(unit.get("weight"), "weight"), "start": start, "end": end, "mode": mode,
-                     "resolution": _number(unit.get("resolution"), "resolution")})
+        found = {"ref": card, "type": kind, "preprocessor": preprocessor, "model": unit["model"],
+                 "weight": _number(unit.get("weight"), "weight"), "start": start, "end": end, "mode": mode,
+                 "resolution": _number(unit.get("resolution"), "resolution")}
+        settings = clean_settings(unit.get("settings"), (has.get("settings") or {}).get(preprocessor) or [])
+        if settings:
+            found["settings"] = settings
+        mask = unit.get("mask")
+        if isinstance(mask, str) and mask and card_exists(mask):
+            found["mask"] = mask
+        made.append(found)
     return made
 
+
+def clean_settings(given, specs):
+    # type: (Any, List[Dict[str, Any]]) -> Dict[str, Any]
+    """A preprocessor's settings set by hand, each one it has (specs: {"name", "min", "max",
+    "integer"}) and in its limits; the rest stay its own defaults."""
+    given = given if isinstance(given, dict) else {}
+    made = {}  # type: Dict[str, Any]
+    for spec in specs:
+        value = given.get(spec["name"])
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            continue
+        value = max(float(spec["min"]), min(float(spec["max"]), float(value)))
+        made[spec["name"]] = int(round(value)) if spec.get("integer") else round(value, 4)
+    return made
+
+
+def masked_control(net, mask, width, height):
+    """A copy of a ControlNet (ComfyUI's, or reForge's ldm_patched one: the same control_merge
+    and copy) whose own control is weighted by a mask (PIL, white where it acts), at the size
+    of each of its outputs. Neither host applies a unit's mask itself: ComfyUI's apply node
+    has none, and reForge sets advanced_mask_weighting that its ldm_patched never reads."""
+    return weigh(net.copy(), mask, width, height)
+
+
+def weigh(target, mask, width, height):
+    """Weight a ControlNet's own control by a mask, in place (a ControlNet already in a pass's
+    chain, as on reForge). The control of a ControlNet before it in the chain is left as it
+    is; its copies are weighted too."""
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+
+    weights = torch.from_numpy(np.asarray(mask.convert("L").resize((int(width), int(height))), dtype=np.float32) / 255.0)[None, None]
+
+    def weighted(control):
+        made = {}
+        for key, outputs in control.items():
+            made[key] = [None if x is None else x * F.interpolate(weights.to(x.device, x.dtype), size=tuple(x.shape[-2:]), mode="bilinear")
+                         if x.ndim == 4 else x for x in outputs]
+        return made
+
+    merge, copy = target.control_merge, target.copy
+
+    def control_merge(control, control_prev, output_dtype):
+        return merge(weighted(control), control_prev, output_dtype)
+
+    target.control_merge = control_merge
+    target.copy = lambda: weigh(copy(), mask, width, height)
+    return target
 
 def union_kind(units):
     # type: (List[Dict[str, Any]]) -> Optional[str]
