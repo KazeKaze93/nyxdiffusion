@@ -123,7 +123,7 @@ reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and tha
 
 | What | Status | Layers |
 |---|---|---|
-| A LoRA's strength changing over the steps, through the conditioning hooks both hosts have (a LoRA for one region is done otherwise, in section 1) | planned | core, host glue |
+| A LoRA's strength changing over the steps: `<lora:NAME:0@0,1@0.5>` in the words, WEIGHT@WHEN as sd-webui-loractl writes it (WHEN a share of the steps, above 1 a step's number), in a straight line between the points (`nyxxworks/lora_steps.py`). Not through conditioning hooks: reForge's A1111 pipeline has none. The model's part is added by forward hooks at each step's weight, as a region's LoRA is; the text encoder gets the LoRA at its highest weight (`<lora:NAME:TE:0>` for the A1111 family's own loader). The step comes from the run's `sample_sigmas`, else the host's own count. Refused with a list that cannot be read and in a region's words. Tried live on both hosts with a character LoRA on one seed: on only from 50% of the steps the picture is the one without it, on only until 40% it is the one with it all the way: what such a LoRA changes is settled early | done | core, host glue |
 | Masks and areas on conditionings, and latent compositing | planned | core, host glue |
 | Custom sampling: the schedules above, two-stage sampling on split schedules, guiders of their own | planned | host glue, page |
 | Mixing two checkpoints, or LoRAs into a checkpoint, for one pass only, without saving a file | planned | host glue, page |
