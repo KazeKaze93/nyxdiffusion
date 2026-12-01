@@ -790,6 +790,33 @@ class FixTest(Temp):
         picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
         self.assertEqual(works.library.get(picture["id"])["params"]["mix"], {"model": "fake-b", "ratio": 0.25})
 
+    def test_going_on_with_a_second_checkpoint_alone_and_only_with_what_it_keeps(self):
+        from nyxxworks.web import switch_conflict
+
+        works = Works(FakeHost(), self.folder)
+        clean = works.clean
+        self.assertEqual(clean({"switch": {"model": "fake-b", "at": 0.6}})["switch"], {"model": "fake-b", "at": 0.6})
+        self.assertEqual(clean({"switch": {"model": "fake-b"}})["switch"]["at"], 0.5)
+        self.assertEqual(clean({"switch": {"model": "fake-b", "at": 0.99}})["switch"]["at"], 0.9)
+        self.assertNotIn("switch", clean({"switch": {"model": "nope"}}))
+        self.assertNotIn("switch", clean({"model": "fake-b", "switch": {"model": "fake-b"}}))
+        base = {"switch": {"model": "fake-b", "at": 0.5}, "prompt": "a cat"}
+        self.assertIsNone(switch_conflict(base))
+        self.assertIsNone(switch_conflict({"prompt": "a cat <lora:Hero:0@0,1@1>"}))
+        for extra, word in (({"regions": {"prompts": ["a", "b"]}}, "regions"), ({"sampling": {"apg": {}}}, "sampling"),
+                            ({"mix": {"model": "fake-a", "ratio": 0.5}}, "mix"), ({"refs": [{"id": "x"}]}, "reference"),
+                            ({"prompt": "a cat <lora:Hero:0@0,1@1>"}, "over the steps")):
+            self.assertIn(word, switch_conflict(dict(base, **extra)), extra)
+        status, body = works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "switch": {"model": "fake-b"},
+                                                       "sampling": {"apg": {}}}})
+        self.assertEqual(status, 400)
+        self.assertIn("sampling options", body["error"])
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320,
+                                        "switch": {"model": "fake-b", "at": 0.4}}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        self.assertEqual(works.library.get(picture["id"])["params"]["switch"], {"model": "fake-b", "at": 0.4})
+
     def test_an_inpainting_model_is_followed_only_when_wanted_and_there(self):
         from nyxxworks.host import inpaint_controlnet
 

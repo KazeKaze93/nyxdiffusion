@@ -895,7 +895,7 @@ class ComfyHost(Host):
         made.apply(patched)
         return patched, positive, negative
 
-    def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0):
+    def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made."""
@@ -929,6 +929,8 @@ class ComfyHost(Host):
         self._part = 0.0
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self.family(self._checkpoint)
+        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
+            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind and the usual schedules.")
         if family and FAMILIES[family].get("sigmas") == "flux2":
             # FLUX.2 has a schedule of its own, set by the size of the picture: what the
             # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
@@ -962,6 +964,22 @@ class ComfyHost(Host):
             return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
                                               sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed))
+        if switch is not None:
+            # Two stages on one schedule, as KSamplerAdvanced does it: the first checkpoint for
+            # the steps before switch["at"], left with its noise; the second for the rest, with
+            # no new noise added. The schedule is the one comfy.sample.sample would run.
+            import comfy.samplers
+
+            sigmas = comfy.samplers.KSampler(model, steps=steps, device=model.load_device, sampler=request["sampler"],
+                                             scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas
+            cut = max(1, min(len(sigmas) - 2, int(round((len(sigmas) - 1) * float(switch["at"])))))
+            sampler = comfy.samplers.sampler_object(request["sampler"])
+            begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
+                                               latent_image, noise_mask=latent.get("noise_mask"), callback=callback,
+                                               disable_pbar=quiet, seed=int(seed))
+            return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
+                                              switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
         return comfy.sample.sample(model, noise, steps, float(request["cfg"]), request["sampler"], request["scheduler"],
                                    positive, negative, latent_image, denoise=float(denoise), noise_mask=latent.get("noise_mask"),
                                    callback=callback, disable_pbar=quiet, seed=int(seed))
@@ -1294,6 +1312,34 @@ class ComfyHost(Host):
         return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
                 "calc_cond_batch": comfy.samplers.calc_cond_batch}
 
+    def _switched(self, switch, prompt, negative):
+        """What the second stage of a pass needs (request["switch"]): the second checkpoint's
+        model, and the words encoded by its own text encoder with the prompt's LoRAs on both,
+        as the A1111 family's refiner has them. Loaded on its own and kept for the next pass."""
+        if not switch:
+            return None
+        import comfy.sd
+        import folder_paths
+        import nodes
+
+        name = switch["model"]
+        if self.family(name):
+            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind, not with %s." % name)
+        kept = getattr(self, "_switch_to", None)
+        if kept is None or kept[0] != name:
+            self._switch_to = None  # let go of the other one first
+            path = folder_paths.get_full_path("checkpoints", name)
+            if not path:
+                raise RuntimeError("The checkpoint %s to go on with is not in ComfyUI's checkpoints folder." % name)
+            made = comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=True)
+            kept = (name, made[0], made[1])
+            self._switch_to = kept
+        text, tags = split_loras(prompt)
+        model, clip = self._with_loras(kept[1], kept[2], tags)
+        encode = nodes.CLIPTextEncode().encode
+        return {"model": model, "at": float(switch["at"]), "positive": encode(clip, text)[0],
+                "negative": encode(clip, split_loras(negative)[0])[0]}
+
     def _mixed(self, model, mix):
         """The model with a second checkpoint mixed in for this pass only (request["mix"]):
         ComfyUI's ModelMergeSimple, mix["ratio"] of the second, the rest the first. The second
@@ -1372,7 +1418,8 @@ class ComfyHost(Host):
                     model, latent = self._like(model, vae, looks, latent, width, height)
                 try:
                     samples = self._sample(model, positive, negative, latent, request, params["seed"],
-                                           subseed=params.get("subseed"), strength=float(variation or 0.0))
+                                           subseed=params.get("subseed"), strength=float(variation or 0.0),
+                                           switch=self._switched(request.get("switch"), request["prompt"], request["negative"]))
                 finally:
                     if looks and family == "anima":
                         self._unlike_anima(model)
