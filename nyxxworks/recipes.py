@@ -1,6 +1,7 @@
 """Recipes: a way of working kept as one file that can be handed to someone else.
 
-A recipe holds what a sheet is asked with (the words, the cards, the settings), how the
+A recipe holds what a sheet is asked with (the words, the cards, the settings, and the regions,
+sampling options, checkpoints mixed in or switched to, guides and references), how the
 picked pictures are finished, and the axes of a sheet to compare, when there are any. It is a
 plain JSON file. The cards are written into it whole, not only by name, so it gives the same
 prompt for someone who does not have the packs.
@@ -26,6 +27,13 @@ MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
 MAX_CARDS = 40
 NUMBERS = ("width", "height", "steps", "cfg", "seed", "count")
 NAMES = ("sampler", "scheduler", "model")
+# The rest of a request, kept as the request had it: regions of the frame, the sampling options,
+# a checkpoint mixed in, a second checkpoint for the last steps, guides and reference pictures.
+# What they mean to this host is judged when the recipe is used (Works.clean). Guides and
+# references name reference cards by id, with the card's name: the pictures themselves are not
+# in the recipe, so on another NyxxWorks they are left out unless it has the same cards.
+EXTRAS = ("regions", "sampling", "mix", "switch", "controls", "refs")
+MAX_EXTRA = 20000  # characters of each, as JSON
 CARD_TEXT = ("source", "name", "title", "category", "prompt", "negative")
 
 
@@ -65,6 +73,10 @@ def clean(given):
         if len(cards) >= MAX_CARDS:
             break
     kept["cards"] = cards
+    for key in EXTRAS:
+        value = request.get(key)
+        if isinstance(value, (dict, list)) and value and len(json.dumps(value)) <= MAX_EXTRA:
+            kept[key] = value
     recipe["request"] = kept
     finish = given.get("finish")
     if isinstance(finish, dict):
