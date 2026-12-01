@@ -67,6 +67,23 @@ class Host(object):
         schedules, from the host's own lists (recipes.same_names). Empty on any other host."""
         return {}
 
+    def finish_defaults(self):
+        # type: () -> Dict[str, Any]
+        """How the host itself enlarges a picture and goes over it, as finishing starts from
+        when nothing was set by hand: {"upscaler", "scale", "denoise", "steps", "cfg",
+        "sampler", "scheduler"}, each only when the host says it. The A1111 family: the hires
+        fix of its txt2img page as saved in its ui-config. Empty: NyxxWorks' own values."""
+        return {}
+
+    def detail_tabs(self):
+        # type: () -> List[Dict[str, Any]]
+        """The host's own settings for going over faces, hands and the like, in their order:
+        [{"detector": file name, "confidence", "top", "by" ("confidence" or "area"), "grow",
+        "blur", "strength", "padding", "size" ("picture" or [width, height]), and where the
+        tab sets them "steps", "cfg", "sampler", "scheduler", "prompt", "negative"}]. The A1111
+        family: ADetailer's tabs as saved in its ui-config. Empty: detail.CHAIN."""
+        return []
+
     def can_open_folder(self):
         # type: () -> bool
         """Whether this host lets its page open folders on its machine at all: an A1111-family

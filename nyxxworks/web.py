@@ -48,6 +48,7 @@ LIMITS = {
 # "steps": what was set by hand for the steps of detailing (detail.clean_steps).
 FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
 # Repainting a spot by a description: how strongly the model goes over it, and how many tries.
 REPAINT = {"strength": 0.75, "count": 4}
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
@@ -146,15 +147,32 @@ class Works(object):
 
     def clean_finish(self, given):
         # type: (Any) -> Dict[str, Any]
+        """How pictures are finished. The enlarging (upscaler, scale, strength) is what was set
+        by hand in the page, the keys named in "own"; what was not set by hand follows the host's
+        own settings for it (Host.finish_defaults(): the hires fix of the A1111 family), and
+        FINISH where the host has none. "pass" says what the model's pass over the picture takes
+        from the host besides: its steps, CFG, sampler and schedule."""
         given = given if isinstance(given, dict) else {}
+        # The page says which values were set by hand. A way of finishing that does not say it
+        # (a recipe, a call made without the page) means every value it gives.
+        if isinstance(given.get("own"), list):
+            own = [key for key in FINISH_OWN if key in given["own"]]
+        else:
+            own = [key for key in FINISH_OWN if key in given]
+        try:
+            host = self.host.finish_defaults() or {}
+        except Exception:
+            host = {}
         how = dict(FINISH)
         for key, (low, high) in FINISH_LIMITS.items():
-            value = given.get(key)
+            value = given.get(key) if key in own else host.get(key)
             if not isinstance(value, bool) and isinstance(value, (int, float)) and value == value:
                 how[key] = round(max(low, min(high, float(value))), 3)
         names = self.host.upscalers()
-        how["upscaler"] = given["upscaler"] if isinstance(given.get("upscaler"), str) and given["upscaler"] in names \
-            else (names[0] if names else "")
+        wanted = given.get("upscaler") if "upscaler" in own else host.get("upscaler")
+        how["upscaler"] = wanted if isinstance(wanted, str) and wanted in names else (names[0] if names else "")
+        how["own"] = own
+        how["pass"] = dict((key, host[key]) for key in ("steps", "cfg", "sampler", "scheduler") if host.get(key) not in (None, "", 0))
         # Detailing is on unless it was turned off, and off where there is nothing to do it with.
         how["steps"] = detail.clean_steps(given.get("steps"))
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
@@ -163,9 +181,16 @@ class Works(object):
     def detail_plan(self, settings=None):
         # type: (Any) -> List[Dict[str, Any]]
         """The steps of detailing this host can do now: none without detectors or ultralytics.
-        settings: what was set by hand for them; a step turned off is left out."""
+        They are the host's own detailing settings where it has them (Host.detail_tabs()), else
+        detail.CHAIN. settings: what was set by hand for them; a step turned off is left out."""
         try:
-            return detail.plan(self.host.detectors(), settings) if detail.available() else []
+            if not detail.available():
+                return []
+            try:
+                tabs = self.host.detail_tabs()
+            except Exception:
+                tabs = []
+            return detail.plan(self.host.detectors(), settings, tabs)
         except Exception:
             return []
 
@@ -286,6 +311,7 @@ class Works(object):
                      "samplers": host.samplers(), "schedulers": host.schedulers(), "upscalers": host.upscalers(),
                      "modelDefaults": host.model_defaults(),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
+                     "finishBase": self.clean_finish({}),
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],

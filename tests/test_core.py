@@ -26,6 +26,8 @@ from nyxxworks import detail as _detail
 
 # The steps of detailing as they are when nothing was set by hand.
 STEPS = _detail.clean_steps(None)
+# A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
+BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}}
 
 
 def wait_for(condition, seconds=10.0):
@@ -229,6 +231,92 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(states[0]["error"], "ValueError: boom")
 
 
+class HostSettingsTest(Temp):
+    """Finishing and detailing start from what an A1111-family host has saved as its own."""
+
+    # The saved defaults of a txt2img page with a hires fix and three ADetailer tabs.
+    UI = {
+        "txt2img/Upscaler/value": "4x_Example", "txt2img/Upscale by/value": 1.5, "txt2img/Denoising strength/value": 0.4,
+        "txt2img/Hires steps/value": 10, "txt2img/Hires CFG Scale/value": 5.0,
+        "txt2img/Hires sampling method/value": "Use same sampler", "txt2img/Hires schedule type/value": "Use same scheduler",
+        "txt2img/ADetailer detector/value": "ntd11_anime_segm.pt", "txt2img/Detection model confidence threshold/value": 0.8,
+        "txt2img/Mask only the top k (0 to disable)/value": 0, "txt2img/Method to filter top k masks by (confidence or area)/value": "Area",
+        "txt2img/Mask erosion (-) / dilation (+)/value": 4, "txt2img/Inpaint mask blur/value": 4,
+        "txt2img/Inpaint denoising strength/value": 0.3, "txt2img/Inpaint only masked padding, pixels/value": 64,
+        "txt2img/Use separate width/height/value": False, "txt2img/inpaint width/value": 768, "txt2img/inpaint height/value": 768,
+        "txt2img/Use separate steps/value": True, "txt2img/ADetailer steps/value": 25,
+        "txt2img/Use separate CFG scale/value": True, "txt2img/ADetailer CFG scale/value": 5.0,
+        "txt2img/Use separate sampler/value": True, "txt2img/ADetailer sampler/value": "Euler", "txt2img/ADetailer scheduler/value": "SGM Uniform",
+        "txt2img/ad_prompt/value": "",
+        "txt2img/ADetailer detector 2nd/value": "face_yolov8s.pt", "txt2img/Detection model confidence threshold 2nd/value": 0.3,
+        "txt2img/Inpaint denoising strength 2nd/value": 0.3, "txt2img/Use separate steps 2nd/value": False,
+        "txt2img/ADetailer detector 3rd/value": "hand_yolov8s.pt", "txt2img/Detection model confidence threshold 3rd/value": 0.5,
+        "txt2img/Mask only the top k (0 to disable) 3rd/value": 2,
+        "txt2img/Method to filter top k masks by (confidence or area) 3rd/value": "Confidence",
+        "txt2img/Mask erosion (-) / dilation (+) 3rd/value": 8, "txt2img/Inpaint denoising strength 3rd/value": 0.4,
+        "txt2img/Use separate width/height 3rd/value": True, "txt2img/inpaint width 3rd/value": 768, "txt2img/inpaint height 3rd/value": 768,
+        "txt2img/ad_prompt 3rd/value": "[PROMPT], detailed hands", "txt2img/ad_negative_prompt 3rd/value": "extra fingers",
+        "txt2img/ADetailer detector 4th/value": "None",
+    }
+    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8s.pt", r"C:\m\ntd11_anime_segm.pt"]
+
+    def test_the_hires_fix_and_the_adetailer_tabs_are_read(self):
+        from nyxxworks import a1111_config
+
+        self.assertEqual(a1111_config.finish_defaults(self.UI),
+                         {"upscaler": "4x_Example", "scale": 1.5, "denoise": 0.4, "steps": 10, "cfg": 5.0})   # "use same": left out
+        self.assertEqual(a1111_config.finish_defaults({"txt2img/Hires steps/value": 0}), {})                # 0 steps: as many as the first pass
+        tabs = a1111_config.detail_tabs(self.UI, 4)
+        self.assertEqual([tab["detector"] for tab in tabs], ["ntd11_anime_segm.pt", "face_yolov8s.pt", "hand_yolov8s.pt"])
+        self.assertEqual(tabs[0], {"detector": "ntd11_anime_segm.pt", "confidence": 0.8, "top": 0, "by": "area", "grow": 4, "blur": 4,
+                                   "strength": 0.3, "padding": 64, "size": "picture", "steps": 25, "cfg": 5.0,
+                                   "sampler": "Euler", "scheduler": "SGM Uniform"})
+        self.assertNotIn("steps", tabs[1])                                              # separate steps off: the picture's
+        self.assertEqual((tabs[2]["top"], tabs[2]["by"], tabs[2]["size"], tabs[2]["prompt"], tabs[2]["negative"]),
+                         (2, "confidence", [768, 768], "[PROMPT], detailed hands", "extra fingers"))
+        self.assertEqual(a1111_config.detail_tabs(self.UI, 1), tabs[:1])                # only as many tabs as ADetailer shows
+        self.assertEqual(a1111_config.detail_tabs({}, 4), [])
+        self.assertEqual(a1111_config._suffix(10), " 11th")
+
+    def test_detailing_follows_the_tabs_and_what_was_set_by_hand_wins(self):
+        from nyxxworks import detail
+
+        tabs = [dict(tab) for tab in __import__("nyxxworks.a1111_config", fromlist=["x"]).detail_tabs(self.UI, 4)]
+        steps = detail.plan(self.FILES, {"face": {"strength": 0.5}, "hands": {"on": False}}, tabs)
+        self.assertEqual([(step["name"], step["strength"]) for step in steps], [("parts", 0.3), ("face", 0.5)])
+        # A tab whose detector is not on this machine is left out.
+        self.assertEqual([step["name"] for step in detail.plan(self.FILES[:2], None, tabs)], ["face", "hands"])
+        # What a place is repainted with: the tab's own words, with [PROMPT] for the picture's.
+        hands = detail.plan(self.FILES, None, tabs)[2]
+        how = detail.repaint_how(hands, {"prompt": "a knight", "negative": "blurry"}, 7, (1344, 1728))
+        self.assertEqual(how, {"prompt": "a knight, detailed hands", "strength": 0.4, "seed": 7, "negative": "extra fingers",
+                               "blur": 4, "padding": 32, "size": [768, 768]})
+        parts = detail.repaint_how(detail.plan(self.FILES, None, tabs)[0], {"prompt": "a knight"}, 8, (1344, 1728))
+        self.assertEqual((parts["prompt"], parts["size"], parts["steps"], parts["sampler"]), ("a knight", [1344, 1728], 25, "Euler"))
+        # Without tabs: the steps of CHAIN, asking for nothing of their own.
+        plain = detail.repaint_how(detail.plan(self.FILES)[1], {"prompt": "a knight"}, 9, (64, 64))
+        self.assertEqual(plain, {"prompt": "a knight", "strength": 0.3, "seed": 9})
+
+    def test_finishing_follows_the_host_unless_set_by_hand(self):
+        class Saved(FakeHost):
+            def upscalers(self):
+                return ["Lanczos", "4x_Example"]
+
+            def finish_defaults(self):
+                return {"upscaler": "4x_Example", "scale": 1.5, "denoise": 0.35, "steps": 10, "cfg": 5.0}
+
+        works = Works(Saved(), self.folder)
+        base = works.clean_finish({})
+        self.assertEqual((base["upscaler"], base["scale"], base["denoise"], base["own"], base["pass"]),
+                         ("4x_Example", 1.5, 0.35, [], {"steps": 10, "cfg": 5.0}))
+        # The page sends what it shows; only what it says was set by hand counts.
+        page = works.clean_finish(dict(base, scale=2.0, denoise=0.6, upscaler="Lanczos", own=["scale"]))
+        self.assertEqual((page["upscaler"], page["scale"], page["denoise"], page["own"]), ("4x_Example", 2.0, 0.35, ["scale"]))
+        # Without "own" (a recipe, a call without the page) every value given counts.
+        recipe = works.clean_finish({"scale": 2.0, "upscaler": "Lanczos"})
+        self.assertEqual((recipe["upscaler"], recipe["scale"], recipe["denoise"]), ("Lanczos", 2.0, 0.35))
+
+
 class DiskTest(Temp):
     """What the page is told about deleting old drafts and about the data folder."""
 
@@ -427,7 +515,8 @@ class SecondStepTest(Temp):
         self.assertEqual(options["models"], ["fake-a", "fake-b"])
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
-        self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS))
+        self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[], **{"pass": {}}))
+        self.assertEqual(options["finishBase"], options["finish"])
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):
         works = Works(FakeHost(), self.folder)
@@ -462,7 +551,7 @@ class SecondStepTest(Temp):
         imported = works.answer_import(buffer.getvalue(), "x.png")[1]["picture"]
         self.assertEqual(works.answer_sheet({"like": {"id": imported["id"]}})[0], 400)
         out_of_range = works.clean_finish({"scale": 99, "denoise": -1, "upscaler": "No such"})
-        self.assertEqual(out_of_range, dict({"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False}, steps=STEPS))
+        self.assertEqual(out_of_range, dict({"scale": 4.0, "denoise": 0.05, "upscaler": "Lanczos", "detail": False}, steps=STEPS, **BY_HAND))
 
     def test_finishing_makes_a_final_that_stands_in_the_tray(self):
         works = Works(FakeHost(), self.folder)
@@ -480,7 +569,7 @@ class SecondStepTest(Temp):
         self.assertEqual([(p["id"], p["final"], p["station"]) for p in tray], [(first["id"], job["pictures"][0], "fix")])
         final = works.library.get(tray[0]["final"])
         self.assertEqual((final["kind"], final["parent"], final["width"], final["height"]), ("final", first["id"], 512, 640))
-        self.assertEqual(final["params"]["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS))
+        self.assertEqual(final["params"]["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS, **BY_HAND))
         self.assertEqual(works.finish_settings()["upscaler"], "Nearest")
         self.assertEqual(works.settings()["prompt"], "a cat")            # remembering one keeps the other
         # A final is not finished again, and nothing picked is an error.
@@ -944,7 +1033,7 @@ class RecipesTest(Temp):
         self.assertEqual((status, use["notes"]), (200, []))
         self.assertEqual((request["prompt"], request["cards"], request["steps"], request["cfg"], request["sampler"], request["model"]),
                          ("1girl", self.PICKS, 30, 6.5, "Euler", "fake-b"))
-        self.assertEqual(use["finish"], dict({"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False}, steps=STEPS))
+        self.assertEqual(use["finish"], dict({"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False}, steps=STEPS, **BY_HAND))
         self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
         # Using a recipe makes nothing and remembers nothing.
         self.assertEqual(works.answer_library()[1]["sheets"], [])
@@ -1007,6 +1096,7 @@ class RecipesTest(Temp):
         self.assertEqual((recipe["name"], recipe["request"]["prompt"], recipe["request"]["seed"], recipe["request"]["steps"]),
                          ("Seed 41", "1girl", 41, 22))
         self.assertEqual([card["name"] for card in recipe["request"]["cards"]], ["SCENE_Park", "CLOTHES_Coat"])
+        # A recipe keeps the values, not where they came from: given back, they count as set by hand.
         self.assertEqual(recipe["finish"], dict({"scale": 2.0, "denoise": 0.5, "upscaler": "Nearest", "detail": False}, steps=STEPS))
         # A picture that does not have its words apart gives its whole prompt, and no cards twice.
         works.answer_sheet({"like": {"id": pictures[0]["id"], "strength": 0.3, "count": 1}})
@@ -1169,12 +1259,13 @@ class DetailTest(Temp):
     def test_a_step_can_be_turned_off_and_its_numbers_set_by_hand(self):
         from nyxxworks import detail
 
-        self.assertEqual(detail.clean_steps(None)["hands"], {"on": True, "confidence": 0.5, "strength": 0.4})
+        # Only what was set by hand is kept: the rest keeps following where the steps come from.
+        self.assertEqual(detail.clean_steps(None), {})
         set_by_hand = detail.clean_steps({"face": {"on": False}, "hands": {"confidence": 0.7, "strength": 9, "more": 1},
                                           "parts": {"confidence": True, "strength": "x"}, "tail": {"on": True}})
-        self.assertEqual(set_by_hand, {"parts": {"on": True, "confidence": 0.8, "strength": 0.3},      # what is no number is not taken
-                                       "face": {"on": False, "confidence": 0.3, "strength": 0.3},
-                                       "hands": {"on": True, "confidence": 0.7, "strength": 1.0}})     # within its limits; no step of that name
+        self.assertEqual(set_by_hand, {"face": {"on": False},                                     # what is no number is not taken
+                                       "hands": {"confidence": 0.7, "strength": 1.0},              # within its limits
+                                       "tail": {"on": True}})                                      # kept; it names no step and does nothing
         steps = detail.plan(self.FILES, set_by_hand)
         self.assertEqual([(step["name"], step["confidence"], step["strength"]) for step in steps],
                          [("parts", 0.8, 0.3), ("hands", 0.7, 1.0)])

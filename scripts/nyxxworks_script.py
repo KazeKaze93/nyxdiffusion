@@ -53,6 +53,22 @@ try:
             except Exception:
                 return []  # an A1111 older than 1.9 has no schedule types
 
+        def _ui_defaults(self):
+            # The defaults the host's page was saved with (--ui-config-file, ui-config.json).
+            from nyxxworks import a1111_config
+            return a1111_config.read(getattr(shared.cmd_opts, "ui_config_file", "") or "ui-config.json")
+
+        def finish_defaults(self):
+            # Finishing starts from the hires fix of the txt2img page as saved.
+            from nyxxworks import a1111_config
+            return a1111_config.finish_defaults(self._ui_defaults())
+
+        def detail_tabs(self):
+            # Going over the details follows the ADetailer tabs as saved, when there are some.
+            from nyxxworks import a1111_config
+            most = shared.opts.data.get("ad_max_models", 4) if hasattr(shared.opts, "data") else 4
+            return a1111_config.detail_tabs(self._ui_defaults(), most)
+
         def can_open_folder(self):
             # The host hides its own folder buttons when started with --hide-ui-dir-config
             # (modules/ui_common.py); NyxxWorks follows it.
@@ -96,13 +112,37 @@ try:
                 return []
 
         def detectors(self):
-            # Where the ADetailer extension keeps its models: models/adetailer.
+            # Where the ADetailer extension keeps its models: models/adetailer, then the models
+            # it brings itself (face_yolov8s.pt and the like), which it has fetched into the
+            # Hugging Face cache, Bingsu/adetailer. Only what is on disk; nothing is fetched.
+            import glob
+            found, names = [], set()
+            folders = []
             try:
                 from modules import paths
-                folder = os.path.join(paths.models_path, "adetailer")
-                return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, name))]
+                folders.append(os.path.join(paths.models_path, "adetailer"))
+                caches = [os.path.join(paths.models_path, "diffusers")]
             except Exception:
-                return []
+                caches = []
+            try:
+                from huggingface_hub import constants
+                caches.append(constants.HF_HUB_CACHE)
+            except Exception:
+                pass
+            for cache in caches:
+                folders.extend(sorted(glob.glob(os.path.join(cache, "models--Bingsu--adetailer", "snapshots", "*"))))
+            for folder in folders:
+                try:
+                    files = sorted(os.listdir(folder))
+                except OSError:
+                    continue
+                for name in files:
+                    path = os.path.join(folder, name)
+                    # A file of the same name found earlier is the one in use: the user's own first.
+                    if name.lower() not in names and os.path.isfile(path):
+                        names.add(name.lower())
+                        found.append(path)
+            return found
 
         def style_files(self):
             # Where Style Grid looks, apart from its own folders: the host's styles files,
@@ -333,6 +373,9 @@ try:
             height = max(64, int(round(image.height * how["scale"] / 8.0)) * 8)
             enlarged = images.resize_image(0, image, width, height, upscaler_name=how.get("upscaler") or None)
             seed = params.get("seed")
+            # What the hires fix of the host's page sets for its pass (how["pass"]), over what
+            # the picture was made with.
+            done = how.get("pass") or {}
             p = processing.StableDiffusionProcessingImg2Img(
                 sd_model=shared.sd_model,
                 outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
@@ -342,9 +385,9 @@ try:
                 resize_mode=0,
                 denoising_strength=float(how["denoise"]),
                 seed=int(seed) if isinstance(seed, int) and seed >= 0 else -1,
-                steps=int(params.get("steps") or 25),
-                cfg_scale=float(params.get("cfg") or 5.0),
-                sampler_name=str(params.get("sampler") or "Euler a"),
+                steps=int(done.get("steps") or params.get("steps") or 25),
+                cfg_scale=float(done.get("cfg") or params.get("cfg") or 5.0),
+                sampler_name=str(done.get("sampler") or params.get("sampler") or "Euler a"),
                 width=width,
                 height=height,
                 batch_size=1,
@@ -352,9 +395,14 @@ try:
                 do_not_save_samples=True,
                 do_not_save_grid=True,
             )
+            if done.get("steps"):
+                # Hires steps are the steps the pass runs, whatever the strength; an img2img
+                # pass otherwise runs only the strength's share of its steps.
+                p.override_settings = {"img2img_fix_steps": True}
+                p.override_settings_restore_afterwards = True
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
-            processed, _ = self._pass(p, {"scheduler": params.get("scheduler")}, "nyxxworks finish")
+            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxxworks finish")
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
             infotext = processed.infotexts[0] if getattr(processed, "infotexts", None) else ""
@@ -364,30 +412,33 @@ try:
             """A masked inpaint of the spot, "only masked": the spot with some of what is around
             it is repainted large and put back, so a small spot gets the model's full attention.
             It starts from what is there; at full strength nothing of it is left."""
+            # A step of detailing may bring settings of its own (ADetailer's tab: detail.repaint_how);
+            # the Fix station's repaint brings none and gets the numbers below.
+            size = how.get("size") or [1024, 1024]
             p = processing.StableDiffusionProcessingImg2Img(
                 sd_model=shared.sd_model,
                 outpath_samples=shared.opts.outdir_samples or shared.opts.outdir_img2img_samples,
                 prompt=how["prompt"],
-                negative_prompt=str(params.get("negative") or ""),
+                negative_prompt=str(how.get("negative") or params.get("negative") or ""),
                 init_images=[image],
                 mask=mask,
-                mask_blur=8,
+                mask_blur=int(how.get("blur", 8)),
                 inpainting_fill=1,
                 inpaint_full_res=True,
-                inpaint_full_res_padding=64,
+                inpaint_full_res_padding=int(how.get("padding", 64)),
                 denoising_strength=float(how["strength"]),
                 seed=int(how["seed"]),
-                steps=int(params.get("steps") or 25),
-                cfg_scale=float(params.get("cfg") or 5.0),
-                sampler_name=str(params.get("sampler") or "Euler a"),
-                width=1024,
-                height=1024,
+                steps=int(how.get("steps") or params.get("steps") or 25),
+                cfg_scale=float(how.get("cfg") or params.get("cfg") or 5.0),
+                sampler_name=str(how.get("sampler") or params.get("sampler") or "Euler a"),
+                width=max(64, int(size[0]) // 8 * 8),
+                height=max(64, int(size[1]) // 8 * 8),
                 batch_size=1,
                 n_iter=1,
                 do_not_save_samples=True,
                 do_not_save_grid=True,
             )
-            processed, _ = self._pass(p, {"scheduler": params.get("scheduler")}, "nyxxworks repaint")
+            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler")}, "nyxxworks repaint")
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
             out = processed.images[0].convert("RGB")

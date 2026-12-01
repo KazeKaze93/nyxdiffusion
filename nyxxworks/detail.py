@@ -36,34 +36,67 @@ _loaded = {}  # type: Dict[str, Any]  # the detector used last, by its path
 
 def clean_steps(given):
     # type: (Any) -> Dict[str, Dict[str, Any]]
-    """What was set by hand for the steps, as {name: {"on", "confidence", "strength"}}: for
-    every step of CHAIN, its own values where nothing fitting was given."""
+    """What was set by hand for the steps, as {name: {"on", "confidence", "strength"}}: only
+    what was given and fits. What was not set by hand is not filled in here, so that it keeps
+    following where the steps come from (the host's own detailing settings, or CHAIN)."""
     given = given if isinstance(given, dict) else {}
     cleaned = {}
-    for step in CHAIN:
-        mine = given.get(step["name"]) if isinstance(given.get(step["name"]), dict) else {}
-        one = {"on": mine.get("on") is not False}
+    for name, mine in given.items():
+        if not isinstance(name, str) or not isinstance(mine, dict):
+            continue
+        one = {}  # type: Dict[str, Any]
+        if isinstance(mine.get("on"), bool):
+            one["on"] = mine["on"]
         for key, (low, high) in STEP_LIMITS.items():
             value = mine.get(key)
-            fits = not isinstance(value, bool) and isinstance(value, (int, float)) and value == value
-            one[key] = round(max(low, min(high, float(value))), 2) if fits else step[key]
-        cleaned[step["name"]] = one
+            if not isinstance(value, bool) and isinstance(value, (int, float)) and value == value:
+                one[key] = round(max(low, min(high, float(value))), 2)
+        if one:
+            cleaned[name[:60]] = one
     return cleaned
 
 
-def plan(detectors, settings=None):
-    # type: (List[str], Any) -> List[Dict[str, Any]]
-    """The steps of CHAIN this host has a detector for, each with the file it uses in "model".
-    settings: what was set by hand (clean_steps); a step turned off there is left out."""
+def name_of(detector, taken):
+    # type: (str, List[str]) -> str
+    """The name a step is shown by: the word of CHAIN its detector file has (parts, face,
+    hands), else the file's own name; a second step of the same name gets a number."""
+    base = os.path.basename(detector)
+    lower = base.lower()
+    name = next((step["name"] for step in CHAIN if any(word in lower for word in step["match"])), os.path.splitext(base)[0])
+    found, number = name, 2
+    while found in taken:
+        found, number = "%s %d" % (name, number), number + 1
+    return found
+
+
+def plan(detectors, settings=None, tabs=None):
+    # type: (List[str], Any, Any) -> List[Dict[str, Any]]
+    """The steps of detailing, each with the detector file it uses in "model".
+
+    tabs: the host's own detailing settings (Host.detail_tabs(): ADetailer's tabs on the A1111
+    family), in their order, with their numbers. Without them, the steps of CHAIN this host has a
+    detector for. settings: what was set by hand (clean_steps); it wins over both, and a step
+    turned off there is left out."""
     files = sorted((path for path in detectors or [] if path.lower().endswith(ENDINGS)),
                    key=lambda path: os.path.basename(path).lower())
     settings = clean_steps(settings)
+    found = []  # type: List[Dict[str, Any]]
+    if tabs:
+        for tab in tabs:
+            wanted = os.path.basename(str(tab.get("detector") or "")).lower()
+            model = next((path for path in files if os.path.basename(path).lower() == wanted), None)
+            if model is not None:
+                found.append(dict(tab, name=name_of(model, [step["name"] for step in found]), model=model))
+    else:
+        for step in CHAIN:
+            model = next((path for path in files if any(word in os.path.basename(path).lower() for word in step["match"])), None)
+            if model is not None:
+                found.append(dict(step, model=model))
     steps = []
-    for step in CHAIN:
-        model = next((path for path in files if any(word in os.path.basename(path).lower() for word in step["match"])), None)
-        mine = settings[step["name"]]
-        if model is not None and mine["on"]:
-            steps.append(dict(step, model=model, confidence=mine["confidence"], strength=mine["strength"]))
+    for step in found:
+        mine = settings.get(step["name"], {})
+        if mine.get("on") is not False:
+            steps.append(dict(step, confidence=mine.get("confidence", step["confidence"]), strength=mine.get("strength", step["strength"])))
     return steps
 
 
@@ -129,6 +162,9 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
         if stopped():
             break
         places = finder(image, step["model"], step["confidence"])
+        # The places kept, when there are more than "top": the surest, or the largest.
+        if step.get("by") == "area":
+            places = sorted(places, key=lambda one: -area(one[1]))
         places = places[:step["top"] or MAX_PLACES]
         entry = {"name": step["name"], "model": os.path.basename(step["model"]), "found": len(places), "done": 0}
         report.append(entry)
@@ -136,7 +172,35 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False):
             if stopped():
                 break
             turn += 1
-            how = {"prompt": str(params.get("prompt") or ""), "strength": float(step["strength"]), "seed": seed + turn}
-            image = repaint(image, grown(mask, step["grow"]), params, how)[0]
+            image = repaint(image, grown(mask, step["grow"]), params, repaint_how(step, params, seed + turn, image.size))[0]
             entry["done"] += 1
     return image, report
+
+
+def area(mask):
+    # type: (Image.Image) -> int
+    """How many pixels of a mask are white."""
+    return int(sum(mask.convert("L").point(lambda value: 1 if value > 127 else 0).histogram()[1:]))
+
+
+def repaint_how(step, params, seed, size):
+    # type: (Dict[str, Any], Dict[str, Any], int, Tuple[int, int]) -> Dict[str, Any]
+    """What host.repaint is asked for one place of a step: the words (the step's own, with
+    [PROMPT] standing for the picture's, as in ADetailer; the picture's when it has none), the
+    strength and the seed, and what the step sets of its own: steps, CFG, sampler, schedule,
+    the edge of the mask, the room around the place, and the size it is repainted at
+    ("picture": as large as the picture)."""
+    own = str(params.get("prompt") or "")
+    words = str(step.get("prompt") or "").strip()
+    how = {"prompt": words.replace("[PROMPT]", own) if words else own, "strength": float(step["strength"]), "seed": int(seed)}
+    against = str(step.get("negative") or "").strip()
+    if against:
+        how["negative"] = against.replace("[PROMPT]", str(params.get("negative") or ""))
+    for key in ("steps", "cfg", "sampler", "scheduler", "blur", "padding"):
+        if step.get(key) not in (None, ""):
+            how[key] = step[key]
+    if step.get("size") == "picture":
+        how["size"] = [int(size[0]), int(size[1])]
+    elif isinstance(step.get("size"), (list, tuple)) and len(step["size"]) == 2:
+        how["size"] = [int(step["size"][0]), int(step["size"][1])]
+    return how
