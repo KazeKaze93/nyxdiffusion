@@ -27,8 +27,8 @@ from nyxxworks import detail as _detail
 # The steps of detailing as they are when nothing was set by hand.
 STEPS = _detail.clean_steps(None)
 # A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
-# The pose reference is not kept in finishing unless asked for.
-BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}, "pose": False}
+# The pose reference is not kept in finishing, nor is the finish tiled, unless asked for.
+BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}, "pose": False, "tiles": False}
 
 
 def wait_for(condition, seconds=10.0):
@@ -517,7 +517,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
         self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[],
-                                                 pose=False, **{"pass": {}}))
+                                                 pose=False, tiles=False, **{"pass": {}}))
         self.assertEqual(options["finishBase"], options["finish"])
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):

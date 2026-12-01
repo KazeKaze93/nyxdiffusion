@@ -406,6 +406,35 @@ try:
                 checks.append((applied, "The sampling options did not take part in the pass; see the host's console."))
             return runner, units, checks
 
+        def _tiles_runner(self, runner=None):
+            """A runner with a script of NyxxWorks' own that puts the tiled finish (nyxxworks.tiled)
+            on a clone of the UNet before sampling, around what the runner's other scripts put
+            there. Says (runner, tiles): tiles.seen is filled when the model went through it."""
+            from nyxxworks import tiled
+
+            tiles = tiled.Tiles()
+
+            class Tiled(scripts.Script):
+                filename = "nyxxworks-tiles"
+
+                def title(self):
+                    return "NyxxWorks tiled finish"
+
+                def show(self, is_img2img):
+                    return scripts.AlwaysVisible
+
+                def process_before_every_sampling(self, p, *args, **kwargs):
+                    p.sd_model.forge_objects.unet = tiles.apply(p.sd_model.forge_objects.unet.clone())
+
+            script = Tiled()
+            script.args_from, script.args_to = 0, 0
+            if runner is None:
+                runner = scripts.ScriptRunner()
+                runner.alwayson_scripts, runner.scripts = [], []
+            runner.alwayson_scripts = list(runner.alwayson_scripts) + [script]
+            runner.scripts = list(runner.scripts) + [script]
+            return runner, tiles
+
         def _sampling_runner(self, options, runner=None):
             """A runner with a script of NyxxWorks' own that puts the sampling options that are
             on (nyxxworks.sampling) on a clone of the UNet before sampling, after any other
@@ -626,6 +655,9 @@ try:
             if poses:
                 again["_references"] = poses
             runner, units, checks = self._runner_for(again) if again else (None, None, [])
+            if how.get("tiles"):
+                runner, tiles = self._tiles_runner(runner)
+                checks.append((tiles.seen, "The tiled finish did not take part in the pass; see the host's console."))
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
             processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxxworks finish", runner, units)
