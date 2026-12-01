@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, controls, describe, model_index, model_notes, recipes, regions, sampling, tagger, tiled
+from . import axes, civitai, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -316,6 +316,33 @@ class Works(object):
             kept = self._tagger_kept = tagger.Tagger(folder)
         return kept
 
+    def region_check(self, image, params):
+        """Whether each region's character is where its region is (nyxxworks.region_check),
+        read by the tagger; None where there is no tagger. A check that fails says so and the
+        picture is kept as it is."""
+        found = self._tagger()
+        if found is None:
+            return None
+        try:
+            return region_check.check(image, str(params.get("prompt") or ""), params["regions"],
+                                      lambda part: found.seen(part, region_check.GENERAL), found.vocabulary(), self._faces(image))
+        except Exception as error:
+            return {"error": str(error) or type(error).__name__}
+
+    def _faces(self, image):
+        """The face boxes the host's face detector finds in a picture, or None where it has none
+        or finds none (the check then reads each region's part of the frame)."""
+        try:
+            if not detail.available():
+                return None
+            path = next((one for one in self.host.detectors() if "face" in os.path.basename(one).lower()), None)
+            if path is None:
+                return None
+            boxes = [mask.getbbox() for _, mask in detail.find(image, path, 0.3)]
+            return [box for box in boxes if box] or None
+        except Exception:
+            return None
+
     def answer_tags(self, data, query):
         """Booru tags read off a picture: the picture in the body (one dropped on the page), or
         query["id"], a picture of the library. query["general"], ["character"]: the thresholds."""
@@ -420,6 +447,10 @@ class Works(object):
         def on_image(image, params, infotext):
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
+            if params.get("regions"):
+                found = self.region_check(image, params)
+                if found is not None:
+                    params["region_check"] = found
             record = self.library.add(image, params, request["sheet"], infotext, parent=request.get("parent"))
             job.pictures.append(record["id"])
             job.done += 1

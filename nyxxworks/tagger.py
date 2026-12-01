@@ -127,6 +127,19 @@ class Tagger(object):
             self._names = read_tags(os.path.join(self.folder, "selected_tags.csv"))
         return self._session
 
+    def vocabulary(self):
+        # type: () -> set
+        """Every general and character tag the model knows, written with spaces."""
+        with self._lock:
+            self._load()
+        return set(name.replace("_", " ") for name, category in self._names or [] if category in (GENERALS, CHARACTERS))
+
+    def seen(self, image, general=GENERAL):
+        # type: (Any, float) -> set
+        """The general and character tags a picture shows, written with spaces."""
+        made = self.tags(image, general=general)
+        return set(name.replace("_", " ") for name, _ in made["general"] + made["characters"])
+
     def tags(self, image, general=GENERAL, character=CHARACTER):
         # type: (Any, float, float) -> Dict[str, Any]
         with self._lock:
