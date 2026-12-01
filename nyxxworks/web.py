@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, recipes
+from . import axes, recipes, regions
 from .cards import PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -143,6 +143,10 @@ class Works(object):
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
         request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references(request.get("model"))])
+        # Regions of the frame with words of their own (experimental: no page for it yet).
+        found = regions.clean(given.get("regions"))
+        if found is not None:
+            request["regions"] = found
         return request
 
     def clean_finish(self, given):
