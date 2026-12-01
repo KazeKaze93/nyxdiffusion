@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
 
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
@@ -139,10 +139,7 @@ export function ChosenReferences() {
   const ways = useStore((state) => state.refWays)
   // Where the host has pose guides, a Pose reference is the quick way and a guide the full one.
   // Not with a model of a family of its own (Anima and the other DiT models): those have no guides.
-  const poseGuides = useStore((state) => {
-    const model = state.request?.model || state.options?.model || ''
-    return !!state.options?.controls?.types.pose && !state.options?.modelDefaults?.[model]?.family
-  })
+  const poseGuides = useStore((state) => !!state.options?.controls?.types.pose && !familyOf(state))
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
   return (

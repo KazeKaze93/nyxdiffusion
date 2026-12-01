@@ -177,6 +177,17 @@ const opening = (sheets: Sheet[], tray: Picture[]): Pick<State, 'station' | 'fix
   return { station: sheets.length ? 'pick' : 'compose', fixing: null }
 }
 
+/** The family of the model the next sheet is made with ('anima', 'zimage', 'flux2klein'), or ''
+ * for one of the A1111 family's kind (SDXL and the like). */
+export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
+  const model = state.request?.model || state.options?.model || ''
+  return state.options?.modelDefaults?.[model]?.family ?? ''
+}
+
+/** The request as it is sent: a model of a family of its own takes no guides. */
+const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest =>
+  familyOf(state) && request.controls?.length ? { ...request, controls: [] } : request
+
 /** Whether the request has anything that `Clear` empties. */
 export const clearable = (request: SheetRequest | null) =>
   !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0 || (request.controls?.length ?? 0) > 0)
@@ -526,7 +537,7 @@ export const useStore = create<State>((set, get) => {
             ? { kind: 'cards', category: form.kind.slice('cards:'.length) }
             : { kind: form.kind, values: form.values }
       try {
-        const { job } = await api.matrix(request, axis(axisX), axis(axisY))
+        const { job } = await api.matrix(sendable(get(), request), axis(axisX), axis(axisY))
         if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: shape } })
         started(job)
       } catch (error) {
@@ -606,7 +617,7 @@ export const useStore = create<State>((set, get) => {
       const request = get().request
       if (!request) return
       try {
-        started((await api.sheet(request)).job)
+        started((await api.sheet(sendable(get(), request))).job)
       } catch (error) {
         fail(error)
       }
