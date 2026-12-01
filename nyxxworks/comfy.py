@@ -633,37 +633,122 @@ class ComfyHost(Host):
         encode = nodes.CLIPTextEncode().encode
         return model, vae, encode(clip, text)[0], encode(clip, split_loras(negative)[0])[0]
 
-    def _regional(self, model, request, width, height):
-        """The model with the regions of a request on a clone of it (nyxxworks.regions): each
+    def _regional(self, model, positive, negative, request, width, height):
+        """(model, positive, negative) for the regions of a request (nyxxworks.regions): each
         region's words encoded by the same text encoder, with the prompt's LoRAs, as the base's.
-        The model itself as it was when the request has no regions."""
+        A UNet gets attention patches on a clone; a diffusion transformer gets the regions' words
+        joined to the base's conditioning and an attention override on a clone. As they were
+        when the request has no regions."""
         given = request.get("regions")
         if not given:
-            return model
+            return model, positive, negative
         import nodes
 
         from . import regions
 
-        _, clip, _ = self._models(self._checkpoint_for(request.get("model")))
+        name = self._checkpoint_for(request.get("model"))
+        _, clip, _ = self._models(name)
         _, clip = self._with_loras(model, clip, split_loras(str(request.get("prompt") or ""))[1])
         encode = nodes.CLIPTextEncode().encode
 
-        def encoded(text):
+        def conditioning(text):
             text = split_loras(text)[0]
-            return encode(clip, text)[0][0][0] if text.strip() else None
+            return encode(clip, text)[0] if text.strip() else None
 
-        positive = [encoded(text) for text in given["prompts"]]
-        if any(one is None for one in positive):
+        family = self.family(name)
+        if family:
+            return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
+
+        def encoded(text):
+            made = conditioning(text)
+            return made[0][0] if made is not None else None
+
+        positive_regions = [encoded(text) for text in given["prompts"]]
+        if any(one is None for one in positive_regions):
             raise RuntimeError("A region has no words.")
-        negative = [encoded(text) for text in given["negatives"]]
+        negative_regions = [encoded(text) for text in given["negatives"]]
         patched = model.clone()
         until = None
         if given["bound"] > 0 and given["until"] < 1.0:
             until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
         made = regions.Regions(regions.split(max(1, width // 8), max(1, height // 8), given["ratios"], given["across"]),
-                               positive, negative, strength=given["strength"], bound=given["bound"], bound_until=until)
+                               positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
         made.apply(patched, patched.model.diffusion_model)
-        return patched
+        return patched, positive, negative
+
+    @staticmethod
+    def _joint_regional(family, model, positive, negative, given, width, height, conditioning):
+        """Regions on a diffusion transformer: the base's and the regions' words joined into one
+        conditioning, in that order, and regions.JointRegions on a clone of the model, told who
+        each text token belongs to and where each picture token is."""
+        import math
+
+        import torch
+
+        from . import regions
+
+        diffusion = model.model.diffusion_model
+
+        def parts(made):
+            """The text tensor of a conditioning and the rest of it; tokens the encoder masked
+            out are left out, and Anima's words go through its own adapter here, one part at a
+            time, so that each part is as long as its words."""
+            tensor, extra = made[0][0], dict(made[0][1])
+            mask = extra.pop("attention_mask", None)
+            if mask is not None:
+                keep = mask.reshape(-1).bool().to(tensor.device)
+                if keep.shape[0] == tensor.shape[1]:
+                    tensor = tensor[:, keep]
+            if family == "anima" and extra.get("t5xxl_ids") is not None:
+                ids = extra.pop("t5xxl_ids")
+                weights = extra.pop("t5xxl_weights", None)
+                device = next(diffusion.llm_adapter.parameters()).device
+                dtype = next(diffusion.llm_adapter.parameters()).dtype
+                with torch.no_grad():
+                    out = diffusion.preprocess_text_embeds(
+                        tensor.to(device=device, dtype=dtype), ids.unsqueeze(0).to(device),
+                        t5xxl_weights=None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(device=device, dtype=dtype))
+                tensor = out[:, :ids.shape[-1]].cpu()
+            return tensor, extra
+
+        def joined(base, texts):
+            first, extra = parts(base)
+            pieces, lengths = [first], [first.shape[1]]
+            for text in texts:
+                made = conditioning(text) if str(text).strip() else None
+                if made is None:
+                    lengths.append(0)
+                    continue
+                tensor, _ = parts(made)
+                pieces.append(tensor.to(first.dtype))
+                lengths.append(tensor.shape[1])
+            whole = torch.cat(pieces, 1)
+            front = back = 0
+            if family == "flux2klein":
+                front = max(0, 512 - whole.shape[1])          # FLUX.2 pads its text in front, to 512
+            elif family == "zimage":
+                multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
+                back = (-whole.shape[1]) % multiple           # Z-Image pads its caption behind
+            elif family == "anima":
+                back = max(0, 512 - whole.shape[1])           # as Anima's adapter pads, done here
+                whole = torch.nn.functional.pad(whole, (0, 0, 0, back))
+            return [[whole, extra]], regions.text_owners(lengths, front, 0 if family == "anima" else back) + ([regions.BASE] * back if family == "anima" else [])
+
+        if any(not str(text).strip() for text in given["prompts"]):
+            raise RuntimeError("A region has no words.")
+        positive, owners_positive = joined(positive, given["prompts"])
+        negative, owners_negative = joined(negative, given["negatives"])
+        # The picture is cut into tokens of 16 × 16 pixels in all three; Z-Image pads their count.
+        rows, columns = int(math.ceil(height / 16.0)), int(math.ceil(width / 16.0))
+        tokens = rows * columns
+        if family == "zimage":
+            multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
+            tokens += (-tokens) % multiple
+        made = regions.JointRegions(regions.split(columns, rows, given["ratios"], given["across"]),
+                                    {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=given["strength"])
+        patched = model.clone()
+        made.apply(patched)
+        return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
@@ -1031,7 +1116,7 @@ class ComfyHost(Host):
 
                 model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"])
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
-                model = self._regional(model, request, width, height)
+                model, positive, negative = self._regional(model, positive, negative, request, width, height)
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
                     if one["kind"] == "pose" and family == "anima":
@@ -1071,7 +1156,7 @@ class ComfyHost(Host):
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
                                                                 str(params.get("negative") or ""))
             # A picture made with regions is finished with them.
-            model = self._regional(model, params, width, height)
+            model, positive, negative = self._regional(model, positive, negative, params, width, height)
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}
