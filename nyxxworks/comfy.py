@@ -24,7 +24,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import sampling
+from . import sampling, tiled
 from .host import Host
 from .shared import tensors_of
 
@@ -1333,12 +1333,18 @@ class ComfyHost(Host):
                         model = self._posed_anima(model, one, width, height)
                     else:
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
+            # A tiled finish (how["tiles"]): the model goes over the picture in tiles of its own size.
+            tiles = tiled.Tiles() if how.get("tiles") else None
+            if tiles is not None:
+                model = tiles.apply(model.clone())
             enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
             pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
             latent = {"samples": vae.encode(pixels[:, :, :, :3])}
             samples = self._sample(model, positive, negative, latent, request,
                                    seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
                                    denoise=float(how["denoise"]))
+            if tiles is not None and not tiles.seen:
+                raise RuntimeError("The tiled finish did not take part in the pass.")
             return self._picture(vae, samples)
 
         return self._run(work), ""

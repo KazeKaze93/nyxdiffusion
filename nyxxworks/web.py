@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, civitai, describe, model_index, model_notes, recipes, regions, sampling
+from . import axes, civitai, describe, model_index, model_notes, recipes, regions, sampling, tiled
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -198,6 +198,9 @@ class Works(object):
         # The picture's pose reference followed in finishing too, as the host's hires option
         # does; off unless asked for. A character or style reference is in the picture already.
         how["pose"] = given.get("pose") is True
+        # A tiled finish (tiled.py): the model goes over a large picture in tiles of its own
+        # size. Off unless asked for; it changes nothing where the picture is one tile.
+        how["tiles"] = given.get("tiles") is True
         how["steps"] = detail.clean_steps(given.get("steps"))
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
@@ -305,6 +308,10 @@ class Works(object):
             if how.get("pose"):
                 poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
                 given = self._with_references(dict(given, refs=poses))
+            if how.get("tiles"):
+                why = tiled.conflict(given)
+                if why:
+                    raise RuntimeError(why)
             out, infotext = self.host.finish(image, given, how)
             if job.stop:
                 return  # given up half-way: not kept
