@@ -188,6 +188,57 @@ class RegionsTest(unittest.TestCase):
                                  ("2girls, red hair, blue dress", "lowres", "2girls, red hair, blue dress")])
         self.assertEqual(report[0]["regions"], [1, 0])
 
+    def joint(self):
+        # Two regions, left and right, on a picture of 2 × 4 tokens; text: 3 base, 2 + 2 regions.
+        masks = regions.split(4, 2, [1, 1], feather=0.01)
+        owners = regions.text_owners([3, 2, 2], pad_front=2)
+        self.assertEqual(owners, [-1, -1, -1, -1, -1, 0, 0, 1, 1])
+        return regions.JointRegions(masks, {0: owners, 1: regions.text_owners([3, 0, 0], pad_front=6)}, picture_tokens=8)
+
+    def test_a_diffusion_transformer_call_is_told_by_its_lengths(self):
+        found = self.joint()
+        self.assertEqual(found.form_of(0, 17, 17), "joint")
+        self.assertEqual(found.form_of(0, 9, 9), "text")
+        self.assertEqual(found.form_of(0, 9, 10), None)
+        self.assertEqual(found.form_of(0, 8, 8), None)          # picture alone: left as it is
+        self.assertEqual(found.form_of(0, 8, 9), "cross")       # a cross-attention of its own (Anima)
+        self.assertEqual(found.form_of(1, 17, 17), "joint")
+        # As many text tokens as picture tokens: text alone cannot be told from picture alone.
+        same = regions.JointRegions(regions.split(4, 2, [1, 1]), {0: regions.text_owners([4, 2, 2])}, picture_tokens=8)
+        self.assertEqual((same.form_of(0, 8, 8), same.form_of(0, 16, 16)), (None, "joint"))
+
+    def test_picture_and_text_see_each_other_by_region(self):
+        found = self.joint()
+        bias = found.bias(0, "joint", "cpu", torch.float32)[0, 0]       # (17, 17): text 9, then picture 8
+        left, right = 9 + 0, 9 + 3                                       # picture tokens: first row, far left and far right
+        self.assertTrue(bool((bias[left, :5] == 0).all()))               # the base: everywhere
+        self.assertAlmostEqual(float(bias[left, 5]), 0.0, places=4)      # region 0 at the left
+        self.assertLess(float(bias[left, 7]), -9.0)                      # region 1 not at the left
+        self.assertLess(float(bias[right, 5]), -9.0)
+        self.assertAlmostEqual(float(bias[right, 7]), 0.0, places=4)
+        self.assertTrue(bool((bias[:, 9:] == 0).all()))                  # anything to the picture: as it was
+        self.assertEqual(float(bias[5, 7]), regions.FAR)                 # region 0's words do not see region 1's
+        self.assertEqual(float(bias[5, 0]), 0.0)                         # but see the base
+        self.assertEqual(float(bias[0, 5]), regions.FAR)                 # the base does not see the regions
+
+    def test_the_override_adds_the_bias_and_leaves_other_calls_alone(self):
+        found = self.joint()
+        q = torch.zeros((2, 1, 17, 4))
+        v = torch.zeros((2, 1, 17, 4))
+        v[:, :, 5:7] = 1.0     # region 0's words
+        v[:, :, 7:9] = -1.0    # region 1's words
+        options = {"cond_or_uncond": [1, 0]}
+        out = found.attend(None, q, q, v, 1, skip_reshape=True, transformer_options=options)
+        self.assertEqual(tuple(out.shape), (2, 17, 4))
+        self.assertEqual(found.calls["joint"], 1)
+        # The conditional row: the left of the picture leans to region 0, the right to region 1.
+        self.assertGreater(float(out[1, 9].mean()), 0.0)
+        self.assertLess(float(out[1, 12].mean()), 0.0)
+        plain = []
+        found.attend(lambda *args, **kwargs: plain.append(True), q[:, :, :7], q[:, :, :7], v[:, :, :7], 1,
+                     skip_reshape=True, transformer_options=options)
+        self.assertEqual((plain, found.calls["plain"]), ([True], 1))
+
     def test_a_region_without_words_is_refused(self):
         with self.assertRaises(ValueError):
             regions.Regions(regions.split(8, 4, [1, 1]), [torch.zeros((1, 3, 6))])

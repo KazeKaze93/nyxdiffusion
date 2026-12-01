@@ -350,3 +350,150 @@ class Regions(object):
         if not count:
             raise RuntimeError("This model has no cross-attention blocks of the kind regions work on.")
         return count
+
+
+class JointRegions(object):
+    """Regions on a diffusion transformer (Anima, FLUX.2, Z-Image): the same idea as Regions,
+    in models whose attention is not split into UNet blocks.
+
+    The regions' words are joined to the base's in the model's text input, and every attention
+    call of the model passes through attend() (ComfyUI's optimized_attention_override). It
+    tells the calls apart by their lengths and adds a bias where text and picture meet:
+    - picture to text: a picture token sees the base everywhere and a region's words by that
+      region's mask, softly;
+    - text to text: a region's words see themselves and the base, the base sees itself;
+    - picture to picture and text to picture: unchanged.
+
+    masks: (regions, rows, columns) at the model's grid of picture tokens (rows × columns real
+    tokens; the model may pad more after them). owners: for kind 0 (conditional) and 1
+    (unconditional), who each text token belongs to as the model sees the text, its padding
+    included: BASE, a region's number, or PAD. text_first: the joint sequence is text then
+    picture (FLUX.2, Z-Image); a model with a cross-attention of its own (Anima) has no joint
+    sequence. picture_tokens: how many picture tokens the model has, its padding included."""
+
+    def __init__(self, masks, owners, picture_tokens=None, strength=0.0):
+        # type: (Any, Dict[int, List[int]], Optional[int], float) -> None
+        import torch
+
+        self.masks = masks.float().clamp(0.0, 1.0).reshape(masks.shape[0], -1)   # (R, n)
+        self.real = int(self.masks.shape[1])
+        self.picture = int(picture_tokens or self.real)
+        self.owners = dict((int(kind), list(found)) for kind, found in owners.items())
+        self.strength = float(strength)
+        self._cache = {}  # type: Dict[Any, Any]
+        self.calls = {"joint": 0, "text": 0, "cross": 0, "plain": 0}
+        self._torch = torch
+
+    # ------------------------------------------------------------ the bias blocks
+
+    def _picture_to_text(self, kind, device):
+        """(picture tokens, text tokens): what a picture token may see of the text."""
+        torch = self._torch
+        who = torch.tensor(self.owners[kind], device=device)
+        masks = self.masks.to(device)
+        bias = torch.zeros((self.picture, who.shape[0]), device=device)
+        for number in range(masks.shape[0]):
+            mine = who == number
+            if bool(mine.any()):
+                inside = torch.zeros((self.picture, 1), device=device)
+                inside[:self.real, 0] = masks[number]
+                bias[:, mine] = torch.log(inside.clamp(min=1e-4)) + self.strength * inside
+        bias[:, who == PAD] = FAR
+        return bias
+
+    def _text_to_text(self, kind, device):
+        """(text tokens, text tokens): a region's words see themselves and the base."""
+        torch = self._torch
+        who = torch.tensor(self.owners[kind], device=device)
+        query, key = who[:, None], who[None, :]
+        seen = (query == key) | (key == BASE) | (key == PAD) & (query == BASE)
+        bias = torch.full((who.shape[0], who.shape[0]), FAR, device=device)
+        bias[seen] = 0.0
+        return bias
+
+    def bias(self, kind, form, device, dtype):
+        """The bias of one kind of call: "joint" (text then picture), "text" or "cross"."""
+        key = (kind, form, str(device), str(dtype))
+        if key in self._cache:
+            return self._cache[key]
+        torch = self._torch
+        if form == "cross":
+            made = self._picture_to_text(kind, device)
+        elif form == "text":
+            made = self._text_to_text(kind, device)
+        else:
+            text = len(self.owners[kind])
+            made = torch.zeros((text + self.picture, text + self.picture), device=device)
+            made[:text, :text] = self._text_to_text(kind, device)
+            made[text:, :text] = self._picture_to_text(kind, device)
+        made = made.to(dtype)[None, None]
+        self._cache[key] = made
+        return made
+
+    # ------------------------------------------------------------ the attention
+
+    def form_of(self, kind, queries, keys):
+        """Which kind of call an attention is, by its lengths: None for one left alone."""
+        text = len(self.owners.get(kind, []))
+        if not text:
+            return None
+        if queries == keys == text + self.picture:
+            return "joint"
+        # Text alone, unless the picture has as many tokens: then a call of the picture alone
+        # could not be told from it, and it is safer to leave both alone.
+        if queries == keys == text and text != self.picture:
+            return "text"
+        if queries == self.picture and keys == text and text != self.picture:
+            return "cross"
+        return None
+
+    def attend(self, func, q, k, v, heads, mask=None, **kwargs):
+        """ComfyUI's optimized_attention_override: the call as it was, with the regions'
+        bias added where text and picture meet."""
+        torch = self._torch
+        options = kwargs.get("transformer_options") or {}
+        kinds = options.get("cond_or_uncond") or [0]
+        if not kwargs.get("skip_reshape"):
+            self.calls["plain"] += 1
+            return func(q, k, v, heads, mask=mask, **kwargs)
+        batch, queries, keys = q.shape[0], q.shape[2], k.shape[2]
+        forms = [self.form_of(kind, queries, keys) for kind in kinds]
+        if any(form is None for form in forms) or batch % len(kinds):
+            self.calls["plain"] += 1
+            return func(q, k, v, heads, mask=mask, **kwargs)
+        rows = batch // len(kinds)
+        bias = torch.cat([self.bias(kind, form, q.device, q.dtype).expand(rows, 1, -1, -1) for kind, form in zip(kinds, forms)], 0)
+        if mask is not None:
+            given = mask.to(q.device)
+            if given.dtype == torch.bool:
+                given = torch.zeros_like(given, dtype=q.dtype).masked_fill(~given, FAR)
+            while given.ndim < 4:
+                given = given.unsqueeze(1 if given.ndim == 3 else 0)
+            bias = bias + given.to(q.dtype)
+        self.calls[forms[0]] += 1
+        try:
+            from comfy.ldm.modules.attention import attention_pytorch
+        except ImportError:  # outside ComfyUI (the tests): the same with torch alone
+            import torch.nn.functional as F
+            out = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
+            return out if kwargs.get("skip_output_reshape") else out.transpose(1, 2).reshape(batch, queries, -1)
+        return attention_pytorch(q, k, v, heads, mask=bias, **kwargs)
+
+    def apply(self, patcher):
+        """Put attend() on a ModelPatcher (a clone made for this pass)."""
+        attend = self.attend
+
+        def override(func, *args, **kwargs):
+            return attend(func, *args, **kwargs)
+
+        patcher.model_options.setdefault("transformer_options", {})["optimized_attention_override"] = override
+
+
+def text_owners(lengths, pad_front=0, pad_back=0):
+    # type: (Sequence[int], int, int) -> List[int]
+    """Who each text token belongs to, for the base (the first length) and the regions after it,
+    with the model's padding (seen as the base's) before or after."""
+    found = [BASE] * int(pad_front)
+    for number, length in enumerate(lengths):
+        found.extend([BASE if number == 0 else number - 1] * int(length))
+    return found + [BASE] * int(pad_back)
