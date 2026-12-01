@@ -156,7 +156,8 @@ class Works(object):
         # Civitai: search, downloads into the host's folders, lookups by hash (civitai.py).
         self.civitai_key = civitai.Key(os.path.join(self.folder, "civitai-key.json"))
         self.civitai = civitai.Client(self.civitai_key.get)
-        self.downloads = civitai.Downloads(self.civitai, host.model_folders)
+        # A downloaded model is offered at once: the host lists its folders again when one is in.
+        self.downloads = civitai.Downloads(self.civitai, host.model_folders, refreshed=host.refresh_models)
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue =Queue(self._run, host.progress, host.interrupt)
@@ -710,6 +711,12 @@ class Works(object):
         cells = axes.cells(request, x, y, card_of, self.cards.compose)
         if any(not cell["prompt"].strip() for cell in cells):
             return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+        # The same checks as a plain sheet's, for every picture: an axis changes the words or the
+        # steps a LoRA over the steps is read against.
+        for cell in cells:
+            why = lora_steps_problem(cell) or switch_conflict(cell)
+            if why:
+                return 400, {"error": why}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
                      "sheet": request["sheet"]}
 
