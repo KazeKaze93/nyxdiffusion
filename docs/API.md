@@ -17,7 +17,30 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 | Route | What it gives |
 |---|---|
-| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults`, `defaults` and `settings` (the form as new and as it was last), `finish`, `limits`, `variation`, `detail`, `repaint`, `axes` |
+| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `checkpointDefaults` (a checkpoint's own settings from its note), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `axes`, `descriptions` (what every setting means, `nyxxworks/describe.py`) |
+| `GET /controls/preview` | What the model is shown of a reference card by a guide's reader, before a sheet: query `ref`, `type`, `preprocessor`, `resolution`, `settings`. A picture |
+
+## Models
+
+| Route | Body or query | What it does |
+|---|---|---|
+| `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The host's model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxxWorks' own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
+| `GET /models/{kind}/picture` | `file` | A model's preview picture, only from inside the host's model folders |
+| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` | Change NyxxWorks' own note on a model; `null` takes one away. The host's files are only read |
+
+## Civitai
+
+| Route | Body or query | What it does |
+|---|---|---|
+| `GET /civitai/search` | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
+| `GET /civitai/model` | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
+| `POST /civitai/download` | the version and file | Download into the host's own folder for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten |
+| `GET /civitai/downloads` | | The download queue |
+| `POST /civitai/downloads/cancel` | the download | |
+| `POST /civitai/installed` | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
+| `GET /civitai/key`, `POST /civitai/key` | | Whether a key is set (its last four characters only), and setting it. It is sent only as a header, only to Civitai |
+| `POST /civitai/post/preview` | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
+| `POST /civitai/post` | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
 
 ## Jobs
 
@@ -26,10 +49,19 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 | `GET /jobs` | | `jobs`: each with `id`, `kind`, `state`, `total`, `done`, `progress`, `error`, `pictures`, `sheet`; and `model`, the checkpoint the host has loaded now |
 | `POST /jobs/cancel` | `job` | A waiting job is dropped; a running one ends after the picture being made |
 | `POST /sheet` | `request`; or `like`: `{id, strength, count}` | Ask for a sheet. A seed of -1 is settled here. With `like`, a sheet of pictures like that one |
-| `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out |
-| `POST /finish` | `ids`, `how` | Finish picked pictures: enlarge, go over, then the details |
+| `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out. An axis is `{kind, values}` with `kind` one of `text`, `cards` (with `category`), `cfg`, `steps`, `sampler`, `lora` (with `lora`, values the weights), `sampling` (with `option` and `setting`, values numbers, `off` and `on`; or without `option`, values naming options) |
+| `POST /finish` | `ids`, `how` | Finish picked pictures: enlarge, go over, then the details. `how` may say `enlarge_only` (the upscaler alone) and `pose` (keep the pose references and pose guides) |
+| `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the host runs on |
 
-A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`).
+A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`), and may have:
+
+- `controls`: up to four guides (ControlNet units), each a reference card with a type, reader, model, weight, the steps it acts in, and its own settings and mask (`nyxxworks/controls.py`);
+- `regions`: parts of the frame with words of their own (`nyxxworks/regions.py`);
+- `sampling`: options of the host's own extensions, all off unless named: `deepshrink`, `hypertile`, `freeu`, `sag`, `pag`, `fresca`, `apg`, `tcfg`, `slg`, `perpneg`, each `true` or its settings (`nyxxworks/sampling.py`);
+- `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only;
+- `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps.
+
+`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture (`nyxxworks/wildcards.py`); `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxxworks/lora_steps.py`).
 
 ## The library
 
@@ -39,6 +71,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /mark` | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
 | `GET /image/{id}/{size}` | | A picture; `size` is `thumb` or `full`. Never changes, so the browser may keep it |
 | `POST /import?name=` | a PNG file | Take a picture in as a sheet of one; answers with the request its parameters give |
+| `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
+| `POST /folder/open` | | Open the data folder on the host's machine, only from that machine |
 
 ## Cards
 
@@ -47,6 +81,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /cards` | | `packs` with their categories, and `total` |
 | `GET /cards/find` | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
 | `POST /cards/compose` | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
+| `POST /cards/favourite` | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
 
 ## Reference pictures
 
@@ -62,7 +97,9 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `POST /fix/repaint` | `id`, `strokes`, `prompt`, `count`, `strength` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet |
+| `POST /fix/repaint` | `id`, `strokes`, `colours`, `prompt`, `count`, `strength`, `inpaint`, `soft` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet. `colours` are strokes painted solid before the pass |
+| `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
+| `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint` | Grow the canvas; the model draws the new margins. Variants larger than the picture |
 | `POST /fix/promote` | `id`, `variant` | A variant becomes the newest version of the picked picture |
 | `POST /fix/keep` | `tool`, `session`, `id` | Keep what the anatomy tool, the text tool or the Letter station made of a picture |
 
