@@ -156,6 +156,43 @@ class ModelIndexTest(unittest.TestCase):
         self.assertEqual((os.path.basename(path), kind, cache), ("Watercolor Look.preview.png", "image/png", "max-age=3600"))
         self.assertIsNone(works.model_picture("loras", "../x"))
 
+    def test_how_often_a_model_was_used_and_picked(self):
+        folders = self.folders
+
+        class Host(FakeHost):
+            def model_folders(self):
+                return folders
+
+        works = Works(Host(), folder=os.path.join(self.root, "works"))
+
+        def picture(prompt, picked=False, created=0, kind="draft", **params):
+            return {"kind": kind, "picked": picked, "created": created, "params": dict(params, prompt=prompt)}
+
+        records = [
+            picture("1girl, <lora:Watercolor Look:0.7>", picked=True, created=50, model="sd\\base_model.safetensors [0123abcd]"),
+            picture("1girl, <LORA:watercolor look:0@0,1@1>", created=90, mix={"model": "base_model.safetensors", "ratio": 0.5}),
+            picture("1girl, <lora:Watercolor Look:0>", created=99),       # a LoRA axis's picture without it
+            picture("1girl", created=120, regions={"prompts": ["a <lora:plain:1>", "b"]}),
+            picture("1girl, <lora:plain:1>", picked=True, created=200, kind="finish"),   # finishing is the same choice
+            picture("1girl, <lora:plain:1>", created=300, imported=True),                 # not made here
+        ]
+        works.library.records = lambda: records
+        loras = works.answer_models({"kind": "loras"})[1]["models"]
+        self.assertEqual(dict((entry["name"], entry["use"]) for entry in loras),
+                         {"plain": {"used": 1, "picked": 0, "last": 120}, "Watercolor Look": {"used": 2, "picked": 1, "last": 90}})
+        self.assertEqual([entry["name"] for entry in works.answer_models({"kind": "loras", "sort": "used"})[1]["models"]],
+                         ["Watercolor Look", "plain"])
+        self.assertEqual([entry["name"] for entry in works.answer_models({"kind": "loras", "sort": "last"})[1]["models"]],
+                         ["plain", "Watercolor Look"])
+        self.assertEqual([entry["name"] for entry in works.answer_models({"kind": "loras", "sort": "picked"})[1]["models"]],
+                         ["Watercolor Look", "plain"])
+        # A checkpoint by its file, whatever folder and hash the host writes; mixed in counts too.
+        checkpoints = works.answer_models({"kind": "checkpoints"})[1]["models"]
+        self.assertEqual(checkpoints[0]["use"], {"used": 2, "picked": 1, "last": 90})
+        # The order of an unknown sort is the index's own.
+        self.assertEqual([entry["name"] for entry in works.answer_models({"kind": "loras", "sort": "x"})[1]["models"]],
+                         ["plain", "Watercolor Look"])
+
 
 if __name__ == "__main__":
     unittest.main()
