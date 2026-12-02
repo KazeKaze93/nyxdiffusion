@@ -4,6 +4,11 @@ What NyxxWorks is to get next, in rough order. Everything is NyxxWorks' own code
 
 Status: **done** (on `main`), **built** (on a branch, not merged yet), **next**, **planned**, **later**. Each item names the layers it touches: core (`nyxxworks/`), host glue (`scripts/nyxxworks_script.py`, `nyxxworks/comfy.py`), page (`ui/`). Page work starts from a design handoff.
 
+Notes for the design (decided 2026-12-02):
+
+- **Letter is not a stage of the path.** Making a comic is optional: most pictures are never lettered. The path of a picture is make, pick, finish, fix; Letter is a tool any picture can be taken to, not a step every picture goes through or a step anything else is placed before or after. Today the top bar shows it in a row with the stations (`Compose › Pick › Fix › Letter`); the design should set it apart.
+- **No announcing before a walk-through.** The repository is public, but it is not announced anywhere (Civitai, Reddit, X) until the user has gone through every station by hand after the design work. Before that: the README's screenshots taken again from the designed page (today's are of 2026-11-30, before guides, Extend and Repaint's colours), and the README and `docs/API.md` checked against the program once more.
+
 ## 1. Regions: several characters in one frame
 
 Parts of the frame follow words of their own, in place of the Regional Prompter extension and free of its known faults: regions found by counting 75-token chunks (a long region shifting into the next), attributes leaking across a hard cut, one negative for everyone, faces detailed with the whole prompt, breakage with host updates.
@@ -134,7 +139,7 @@ A picture made better the way a photo editor does it, with no pass of the model:
 | How it works inside (proposed): not one fixed recipe but a stack of operations (a list of "operation + settings") in `nyxxworks/grade.py` with a registry of operations; the preview worked out on a smaller copy, the full size only when applied; the stack kept with the picture and taken into Recipes; before and after through Compare (to check: today Compare makes sheets along axes, it has no before/after of one picture); a folder at a time after the pattern of `/finish/folder`; an endpoint of its own; tests in the style of `tests/` | planned | core |
 | Its station on the page, through a design handoff | planned | page |
 
-Open questions for the design: where it stands (proposed: between Finish and Letter, so that the bubbles' text lands on a picture already graded and is not graded itself); whether an edit makes a new picture in the library, as Repaint's variants do, or changes the picture in place; whether a stack can be saved apart from a recipe, as a look of its own; which operations go in a first version. Order of work: the core first, then the page. The proposal's author offers the core as a patch (their copy of the repository is read-only); a patch from outside is read and checked here like any other change.
+Open questions for the design: where it stands. It was proposed between Finish and Letter, but Letter is not a stage of the path (see the notes at the top): the editor belongs to the path after finishing and fixing. What the proposal meant to keep is still a question: whether a lettered picture may be graded, which would grade the bubbles' text with it. Also open: whether an edit makes a new picture in the library, as Repaint's variants do, or changes the picture in place; whether a stack can be saved apart from a recipe, as a look of its own; which operations go in a first version. Order of work: the core first, then the page. The proposal's author offers the core as a patch (their copy of the repository is read-only); a patch from outside is read and checked here like any other change.
 
 ## 7. Compose
 

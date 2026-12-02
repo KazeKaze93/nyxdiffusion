@@ -20,7 +20,7 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 - [Reference pictures](#reference-pictures)
 - [Pick: sheets and choosing](#pick-sheets-and-choosing)
 - [Finishing and details](#finishing-and-details)
-- [Fix: anatomy, text, any spot](#fix-anatomy-text-any-spot)
+- [Fix: anatomy, text, any spot, a larger canvas](#fix-anatomy-text-any-spot-a-larger-canvas)
 - [Letter](#letter)
 - [Compare: sheets with axes](#compare-sheets-with-axes)
 - [Recipes](#recipes)
@@ -28,6 +28,7 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
 - [Where things are kept](#where-things-are-kept)
+- [In the core, not on the page yet](#in-the-core-not-on-the-page-yet)
 - [Limits](#limits)
 - [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
@@ -41,10 +42,11 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 | **Finishing only what was picked** | The picked drafts are enlarged with an upscaler and gone over by the model; faces and hands are then found and repainted large. |
 | **The request from cards** | A card is one style of a styles CSV pack. Chosen cards and your own words are put together into the prompt by [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer)'s rules. |
 | **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
-| **Fixing** | Three tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), and repainting any spot. |
-| **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). |
+| **Guides** | Up to four ControlNet units built from reference pictures: lines, edges, depth, pose, tile and the rest, each with what the model sees shown beside the picture. |
+| **Fixing** | Four tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, and extending the canvas. |
+| **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). For the pictures that need it: not a step every picture goes through. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
-| **Recipes** | Words, cards, settings and finishing as one `.nyxx.json` file that works for someone who does not have your packs. |
+| **Recipes** | Words, cards, settings, guides and finishing as one `.nyxx.json` file that works for someone who does not have your packs. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
 | **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
 
@@ -92,9 +94,9 @@ Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the gra
 2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
-5. Point at a picture in the tray and send it to `Fix` or `Letter` from the small panel above it. `Keep` in the top bar puts the result back into the tray.
+5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work: **Compose › Pick › Fix › Letter**, with **Compare** beside them and `Recipes` and `Statistics` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, then **Letter** for the pictures that get lettering, with **Compare** beside them and `Recipes` and `Statistics` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 ## Compose: the request from cards
 
@@ -108,6 +110,8 @@ A card is one style of a pack; a pack is a styles CSV file of the A1111 family (
 - A card is known by its pack and its name together, so the same name in two packs is two cards.
 - The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
 - `Make a sheet of N` makes the sheet and goes to Pick. The settings of the sheet are one line above the button; pressing it opens the same form as on Pick.
+- Style Grid's tokens work in your own words: `{sg:lighting}` draws a card of that category for each picture (the same one again for the same seed), `{sgd:lighting}` deals them like a deck over the sheet, so none comes twice before every one has come. Each picture keeps the words as drawn and the cards it drew.
+- A LoRA's weight can change over the steps: `<lora:name:0@0,1@0.5>` is off at first and at full weight from half of the steps.
 - A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
 
 Where packs are found:
@@ -142,7 +146,18 @@ What a host and a model can follow, and with what:
 
 What the host cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
-Reference pictures are not part of a recipe: a recipe holds no pictures.
+A recipe holds no pictures: it names the reference cards it follows, and on another NyxxWorks they are followed only where the same cards are there.
+
+### Guides
+
+`Guides N of 4` in Compose's request panel turns reference cards into ControlNet units: the model follows the card's lines, edges, soft edges, scribble, depth, normals, segmentation, pose, tile, colours or what is around a spot. A guide opens over the card grid with the card and what the model sees from it side by side, and beside them its settings: the kind, the reader (the host's preprocessor) and its own settings, the model, the weight, the steps it acts in, who leads (where the host has more than balanced), and a mask card that keeps the guide to a part of the frame. The preview is asked for when a setting is let go.
+
+| Host | What runs the guides |
+|---|---|
+| A1111 family | The host's own ControlNet and its preprocessors |
+| ComfyUI | ControlNet nodes with the preprocessors of `comfyui_controlnet_aux`; every guide is balanced there |
+
+A union model (ProMax and the like) is offered for every type it knows. Diffusion transformers (Anima, Z-Image, FLUX.2) take no guides. The readers fetch their own model files the first time they are used, as on the host's own page.
 
 ## Pick: sheets and choosing
 
@@ -172,6 +187,8 @@ The picked pictures are enlarged with an upscaler of the host and gone over by t
 
 How pictures are finished is said in one line beside `Finish`; pressing it opens the panel with the upscaler, how much larger, the strength and the details. Everything there applies by itself.
 
+`Keep the pose`, beside the finishing settings where the host has pose, has the finishing pass follow the request's pose references and pose guides again, each with its own settings and mask (`· pose kept` in the line). Guides of other kinds and the character and style references are not used again: they are in the picture already. It is off by default; the pass is slower with it.
+
 On the A1111 family finishing starts from what you have set up there yourself, as saved in the host's `ui-config.json` (Settings → Defaults → Apply, or the host's own saving of its page): the hires fix of txt2img gives the upscaler, how much larger, the strength, the hires steps (run as given, whatever the strength), the hires CFG and, when not "Use same", the hires sampler and schedule; the tabs of ADetailer give the steps of `Details`, in their order, each with its detector, how sure, top k (by confidence or by area), dilation, mask blur, strength, padding, size, its own steps, CFG, sampler and schedule when the tab sets them, and its own prompt and negative prompt (`[PROMPT]` stands for the picture's). What you change in the panel wins over that and is remembered; `As at first` goes back to the host's settings. ComfyUI has no such settings: there finishing starts from NyxxWorks' own numbers below.
 
 A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
@@ -191,19 +208,25 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
-## Fix: anatomy, text, any spot
+## Fix: anatomy, text, any spot, a larger canvas
 
-A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has three tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
+A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has four tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
 
 | Tool | What it does |
 |---|---|
 | **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. |
 | **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): it finds the gibberish text on clothes, signs and equipment, you click a line and type what it should say, and the model blends the new letters in. |
 | **Repaint** | NyxxWorks' own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
+| **Extend** | NyxxWorks' own: grow the picture on any side, and the model draws the new margins to fit what is there. |
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
 
 For Repaint, describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. The strip of variants stands under the picture from the moment `Repaint` is pressed. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs.
+
+- `Paint colour`, the second brush, lays a colour on the picture before the pass: a red stroke with `a bush of red roses` turns into roses at a high strength and stays a flat blob at a low one. Six recent colours are kept, and an eyedropper takes one from the picture.
+- `Fit what is around` follows the host's inpainting ControlNet, where the host has one, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.
+
+For Extend, drag the edges of the frame or set each side in steps of 8, or pick a shape (1:1 to 9:16) that puts the picture in the middle. The words are for the whole larger frame; left empty, the picture's own are used. Each side grows by up to 1024 pixels and half the picture's shorter side, and the result by 4096 at most; a shape those limits do not allow is greyed with the reason. The variants are larger than the picture; after `Keep` the sides go back to 0. `Fit what is around` is the same switch as Repaint's.
 
 ![The anatomy tool](docs/images/fix-anatomy.jpg)
 
@@ -251,12 +274,12 @@ The request is the one of Compose and Pick. An axis has 12 values at most, a she
 
 ![Recipes: the request the forms hold now on the left, the kept recipes on the right](docs/images/recipes.jpg)
 
-A recipe is a way of working kept as one file: your own words, the cards, the model and the settings, how the picked pictures are finished, and, if you want, the axes of Compare.
+A recipe is a way of working kept as one file: your own words, the cards, the model and the settings, the guides and reference cards it follows (by name, without the pictures), how the picked pictures are finished, and, if you want, the axes of Compare. What only the API sets today (regions, sampling options, a checkpoint mixed in or switched to) is kept too.
 
 - **Save** the request the forms hold now, with a name and a note. Or open a picture large and press `Save as a recipe`: that keeps how that picture was made, its seed included.
 - **Use** fills the forms and goes to Pick. It makes nothing by itself.
 - **Download** gives the recipe as a `.nyxx.json` file to hand to someone else. **Open a recipe file**, or drop one on the page, takes one in.
-- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. A sampler or a schedule that the other kind of host only calls by another name is kept, under the name of this host (`Euler a` and `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
+- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. Guides and reference cards they do not have are left out, and the page names them. A sampler or a schedule that the other kind of host only calls by another name is kept, under the name of this host (`Euler a` and `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
 - A recipe file is plain JSON and is read as a description only: anything in it that a recipe does not have is dropped when it is taken in.
 
 On the same host a recipe with a seed gives the same picture again. (The very first picture after the host starts can differ by a hair from all later ones of the same request; that is the host warming up, with or without a recipe.)
@@ -273,7 +296,7 @@ A setting gets a table when the sheets have more than one value of it; the ones 
 
 NyxxWorks is a page beside the graph. A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows.
 
-What works there: sheets, sheets with axes, "more like this", finishing with details, the three tools of Fix, reference pictures, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
+What works there: sheets, sheets with axes, "more like this", finishing with details, the four tools of Fix, reference pictures and guides, and everything that needs no model (the library, Compose with its cards, Letter, recipes, statistics).
 
 Models:
 
@@ -313,9 +336,23 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 
 Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxxWorks throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXXWORKS_DATA` at another folder.
 
+## In the core, not on the page yet
+
+These work through the HTTP routes ([docs/API.md](docs/API.md)) and were tried live, but the page has no controls for them yet; they come with the page's next design. [docs/ROADMAP.md](docs/ROADMAP.md) says for each what was tried and on which host.
+
+- **Regions**: parts of the frame with words and a LoRA of their own, for two characters in one picture.
+- **Sampling options**: Deep Shrink, HyperTile, FreeU, SAG, PAG, FreSca, APG, TCFG, Perp-Neg, and skip-layer guidance for Anima, Z-Image and FLUX.2 klein on ComfyUI. All off unless turned on.
+- **A second checkpoint**: mixed into the model for one sheet, or taking over the last share of the steps.
+- **Compare axes** of a LoRA's weight and of sampling options.
+- **Models**: an index of checkpoints, LoRAs and embeddings with their previews, trigger words and Civitai ids, your own notes and favourites on them, a checkpoint's own starting settings, and how often each was used and picked.
+- **Civitai**: search, a model's page with its example pictures' settings, downloads into the host's folders, updates of installed models, and posting pictures as a draft (publishing stays on Civitai's site).
+- **Redraw** a whole picture with new words; **enlarge only**, with no pass of the model; **finish a folder** of pictures from disk.
+- **Tags** read off a picture by a WD tagger, when one is on disk.
+- **Favourite cards**.
+
 ## Limits
 
-- Compose has no previews on the cards, no editing of packs, no Style Grid `{sg:...}` wildcards and no favorites.
+- Compose has no previews on the cards and no editing of packs.
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
@@ -342,7 +379,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 | [docs/API.md](docs/API.md) | The HTTP routes of the page |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page, the tests, conventions, running both hosts on scratch data |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Reference pictures in full: files, folders and what came of trying each way |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What comes next: regions, model cards, Civitai, control, sampling options, picture tools |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | What is done and what comes next, item by item, with what was tried: regions, models, Civitai, guides, sampling options, picture tools, photo editing |
 | [docs/COMFYUI.md](docs/COMFYUI.md) | ComfyUI in full: model families, what was tried, how passes are run |
 | [SOURCES.md](SOURCES.md) | What was copied from which repository and commit |
 
