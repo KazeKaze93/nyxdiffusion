@@ -15,7 +15,9 @@ ldm_patched.contrib, ComfyUI in comfy_extras), put on a clone of the model for o
 - apg: adaptive projected guidance, CFG with less over-saturation;
 - tcfg: tangential damping of the negative;
 - perpneg: Perp-Neg, the negative's part that runs along the prompt taken out (NyxxWorks' own,
-  on the hosts' sampling helpers).
+  on the hosts' sampling helpers);
+- slg: skip-layer guidance, guidance away from a pass with some blocks skipped (NyxxWorks' own,
+  for the diffusion transformers on ComfyUI).
 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
@@ -51,14 +53,30 @@ OPTIONS = {
     # NyxxWorks' own (perp_neg_patch below): reForge's copy of the node calls a function its
     # sample module does not have, and ComfyUI's is deprecated.
     "perpneg": (None, "PerpNeg", {"neg_scale": (1.0, 0.0, 100.0)}, False),
+    # NyxxWorks' own (slg_patch below), for the diffusion transformers only. ComfyUI's
+    # SkipLayerGuidanceDiT skips blocks through the "dit" replace patches, which FLUX.2 Klein
+    # reads and Anima and Z-Image do not. block -1 is the family's own (SLG_FIRST); "count"
+    # blocks from there are skipped. Scale and the end are the node's defaults; it starts at
+    # the first step, not the node's 1%, or a model of few steps (Klein's 4) has none in it.
+    "slg": (None, "SkipLayerGuidance", {"scale": (3.0, 0.0, 10.0), "block": (-1, -1, 63), "count": (3, 1, 8),
+                                        "start_percent": (0.0, 0.0, 1.0), "end_percent": (0.15, 0.0, 1.0)}, False),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
 # Perp-Neg last, as it replaces how the guidance is put together.
-ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "perpneg"]
+ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
+
+# Options for the diffusion transformers alone (Anima, Z-Image, FLUX.2 Klein), so ComfyUI's.
+DIT_ONLY = ("slg",)
+
+# Where skip-layer guidance starts in each family when the request does not say: where
+# skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
+# blocks; Z-Image 30, falling apart from 4 and from 14 at scale 3, whole from 7; Klein's are
+# its 20 single-stream blocks (the 4B).
+SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}
 
 
 def _setting(value, default, low, high):
@@ -94,6 +112,12 @@ def unet_only(options):
     return [name for name in ORDER if name in (options or {}) and OPTIONS[name][3]]
 
 
+def dit_only(options):
+    # type: (Optional[Dict[str, Any]]) -> List[str]
+    """The options that are on and work on a diffusion transformer only."""
+    return [name for name in ORDER if name in (options or {}) and name in DIT_ONLY]
+
+
 def conflict(request):
     # type: (Dict[str, Any]) -> Optional[str]
     """Why the request's sampling options cannot go with the rest of it, or None."""
@@ -120,7 +144,7 @@ def conflict(request):
 
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
-          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink"}
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance"}
 
 
 def _label(name):
@@ -163,17 +187,80 @@ def perp_neg_patch(model, empty_conditioning, neg_scale, helpers):
     return patched
 
 
-def apply(model, options, node=None, empty=None, helpers=None):
-    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]]) -> Any
+def slg_blocks(diffusion, family, settings):
+    # type: (Any, str, Dict[str, Any]) -> Tuple[str, List[int]]
+    """Which blocks skip-layer guidance skips: (where they are, their numbers). Where is
+    "single_block" for FLUX.2 Klein (skipped through ComfyUI's "dit" replace patches), else the
+    name of the model's own list of blocks: "blocks" (Anima), "layers" (Z-Image)."""
+    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks"}.get(family)
+    if where is None:
+        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image and FLUX.2 Klein only.")
+    total = len(getattr(diffusion, where, None) or [])
+    first = settings["block"] if settings["block"] >= 0 else SLG_FIRST[family]
+    numbers = list(range(first, first + settings["count"]))
+    if not total or numbers[-1] >= total:
+        asked = "block %d" % numbers[0] if len(numbers) == 1 else "blocks %d to %d" % (numbers[0], numbers[-1])
+        raise RuntimeError("Skip-layer guidance: this model has blocks 0 to %d; %s will not fit." % (total - 1, asked))
+    return ("single_block" if family == "flux2klein" else where), numbers
+
+
+def slg_patch(model, settings, family, helpers):
+    # type: (Any, Dict[str, Any], str, Dict[str, Callable[..., Any]]) -> Any
+    """Skip-layer guidance on a clone of the model: in a share of the steps, one more pass of the
+    words with some blocks skipped, and the guidance pushed away from what that pass gives.
+    The blocks are skipped for that pass alone: on Klein through ComfyUI's "dit" replace
+    patches, on Anima and Z-Image by a hook on each block that hands back its input, put on
+    before the pass and taken off after it. helpers: the host's calc_cond_batch and
+    set_model_options_patch_replace (as "patch_replace")."""
+    where, numbers = slg_blocks(model.get_model_object("diffusion_model"), family, settings)
+    timing = model.get_model_object("model_sampling")
+    high, low = float(timing.percent_to_sigma(settings["start_percent"])), float(timing.percent_to_sigma(settings["end_percent"]))
+    scale = settings["scale"]
+    patched = model.clone()
+
+    def handed_back(module, given, named, output):
+        return given[0] if given else output
+
+    def post_cfg(args):
+        sigma = float(args["sigma"][0])
+        if scale <= 0 or not low <= sigma <= high:
+            return args["denoised"]
+        options = args["model_options"].copy()
+        hooks = []
+        if where == "single_block":
+            for number in numbers:
+                options = helpers["patch_replace"](options, lambda given, extra: given, "dit", "single_block", number)
+        else:
+            blocks = getattr(args["model"].diffusion_model, where)
+            hooks = [blocks[number].register_forward_hook(handed_back, with_kwargs=True) for number in numbers]
+        try:
+            skipped = helpers["calc_cond_batch"](args["model"], [args["cond"]], args["input"], args["sigma"], options)[0]
+        finally:
+            for hook in hooks:
+                hook.remove()
+        return args["denoised"] + (args["cond_denoised"] - skipped) * scale
+
+    patched.set_model_sampler_post_cfg_function(post_cfg)
+    return patched
+
+
+def apply(model, options, node=None, empty=None, helpers=None, family=None):
+    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
     the host's way to run one of its nodes: (module, class, model, settings) -> patched model.
     For Perp-Neg, empty() gives the encoding of empty words and helpers the host's sampling
-    helpers (perp_neg_patch)."""
+    helpers (perp_neg_patch); for skip-layer guidance, family is the model's family
+    (slg_patch)."""
     options = options or {}
     for name in ORDER:
         if name not in options:
             continue
         module, kind, _, _ = OPTIONS[name]
+        if name == "slg":
+            if not family or helpers is None or "patch_replace" not in helpers:
+                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein) on ComfyUI only.")
+            model = slg_patch(model, options[name], family, helpers)
+            continue
         if module is None:
             if empty is None or helpers is None:
                 raise RuntimeError("This host cannot apply %s." % _label(name))

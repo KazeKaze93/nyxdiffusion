@@ -1338,6 +1338,17 @@ class AxesTest(Temp):
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         sheet = [s for s in works.answer_library()[1]["sheets"] if s["id"] == pictures[1]["sheet"]][0]["pictures"]
         self.assertEqual(sorted(("sampling" in p["params"], p["params"]["matrix"]["x"]) for p in sheet), [(False, 0), (True, 1)])
+        # "off" on one axis wins over a setting of the same option on the other, whichever is x.
+        for x, y in (("off\n0.5", "1\n2"), ("1\n2", "off\n0.5")):
+            status, answer = works.answer_matrix({"request": {"prompt": "1girl"},
+                                                  "x": {"kind": "sampling", "option": "sag", "values": x},
+                                                  "y": {"kind": "sampling", "option": "sag", "setting": "blur_sigma", "values": y}})
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            sheet = [s for s in works.answer_library()[1]["sheets"] if s["id"] == answer["sheet"]][0]["pictures"]
+            off = [p for p in sheet if "off" in (p["params"]["matrix"]["xs"][p["params"]["matrix"]["x"]],
+                                                  p["params"]["matrix"]["ys"][p["params"]["matrix"]["y"]])]
+            self.assertEqual((len(off), [p["params"].get("sampling") for p in off]), (2, [None, None]))
         # What cannot be is refused: no such option or setting value, and an option that does not
         # go with the rest of a picture's request.
         ask = lambda **body: works.answer_matrix(dict(body, request=body.pop("request", {"prompt": "a cat"})))[0]  # noqa: E731

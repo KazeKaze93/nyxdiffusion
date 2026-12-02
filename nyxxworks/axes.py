@@ -238,12 +238,14 @@ def cells(request, x, y, card_of, compose):
                 for key in ("cfg", "steps", "sampler"):
                     if key in value:
                         cell[key] = value[key]
-                if "sampling" in value:
-                    options = with_sampling(cell.get("sampling"), value["sampling"])
-                    if options:
-                        cell["sampling"] = options
-                    else:
-                        cell.pop("sampling", None)
+            # A value that turns an option off wins over one of the other axis that sets it: an
+            # "off" column of a scale axis by a block axis stays off.
+            for value in sorted((value for value in here if value.get("sampling")), key=lambda value: not value["sampling"]["on"]):
+                options = with_sampling(cell.get("sampling"), value["sampling"])
+                if options:
+                    cell["sampling"] = options
+                else:
+                    cell.pop("sampling", None)
             cell["own"] = {"prompt": text, "negative": request["negative"]}  # the words before the cards
             composed = compose(text, request["negative"], picks)
             cell["prompt"], cell["negative"], cell["cards"] = composed["prompt"], composed["negative"], picks

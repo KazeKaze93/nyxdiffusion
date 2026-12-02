@@ -149,6 +149,85 @@ class SamplingTest(unittest.TestCase):
         self.assertIn("Perp-Neg", sampling.conflict({"sampling": on, "regions": {"prompts": ["a", "b"], "bound": 0.0}}))
         self.assertIsNone(sampling.conflict({"sampling": on}))
 
+    def test_skip_layer_guidance_is_for_diffusion_transformers(self):
+        on = sampling.clean({"slg": True, "apg": True})
+        self.assertEqual(on["slg"], {"scale": 3.0, "block": -1, "count": 3, "start_percent": 0.0, "end_percent": 0.15})
+        self.assertEqual((sampling.dit_only(on), sampling.unet_only(on)), (["slg"], []))
+        self.assertEqual(sampling.clean({"slg": {"block": 99, "count": 0}})["slg"]["block"], 63)
+        # Without a family (reForge, or a UNet model) it is refused, not left out.
+        with self.assertRaises(RuntimeError):
+            sampling.apply("model", on, node=lambda *a: a[2])
+        blocks = type("Net", (), {"blocks": [0] * 28, "layers": [0] * 30, "single_blocks": [0] * 20})()
+        self.assertEqual(sampling.slg_blocks(blocks, "anima", on["slg"]), ("blocks", [15, 16, 17]))
+        self.assertEqual(sampling.slg_blocks(blocks, "zimage", dict(on["slg"], block=2, count=1)), ("layers", [2]))
+        self.assertEqual(sampling.slg_blocks(blocks, "flux2klein", on["slg"]), ("single_block", [7, 8, 9]))
+        with self.assertRaises(RuntimeError):
+            sampling.slg_blocks(blocks, "anima", dict(on["slg"], block=26))   # 26 to 28 of 28
+        with self.assertRaises(RuntimeError):
+            sampling.slg_blocks(blocks, "sdxl", on["slg"])
+
+    def test_skip_layer_guidance_skips_the_blocks_for_its_own_pass_only(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+
+        class Add(torch.nn.Module):
+            def __init__(self, amount):
+                super(Add, self).__init__()
+                self.amount = amount
+
+            def forward(self, x, context=None):
+                return x + self.amount
+
+        class Net(torch.nn.Module):
+            def __init__(self):
+                super(Net, self).__init__()
+                self.blocks = torch.nn.ModuleList([Add(1.0), Add(10.0), Add(100.0)])
+
+            def forward(self, x):
+                for block in self.blocks:
+                    x = block(x, context="words")
+                return x
+
+        inner = type("Inner", (), {})()
+        inner.diffusion_model = Net()
+        timing = type("Timing", (), {"percent_to_sigma": staticmethod(lambda percent: 1.0 - percent)})()
+
+        class Patcher(object):
+            def __init__(self):
+                self.post = None
+
+            def get_model_object(self, name):
+                return {"diffusion_model": inner.diffusion_model, "model_sampling": timing}[name]
+
+            def clone(self):
+                return Patcher()
+
+            def set_model_sampler_post_cfg_function(self, function):
+                self.post = function
+
+        passes = []
+
+        def calc(model, conds, x, sigma, options):
+            passes.append(conds)
+            return [model.diffusion_model(x)]
+
+        settings = sampling.clean({"slg": {"block": 1, "count": 1, "scale": 2.0, "start_percent": 0.0, "end_percent": 0.5}})["slg"]
+        made = sampling.apply(Patcher(), {"slg": settings}, helpers={"calc_cond_batch": calc, "patch_replace": None}, family="anima")
+        x = torch.zeros(1)
+        args = {"model": inner, "cond": "COND", "input": x, "model_options": {}, "denoised": torch.tensor([5.0]),
+                "cond_denoised": torch.tensor([111.0])}
+        # In its share of the steps (sigma 1 to 0.5): the pass without block 1 gives 101, so the
+        # result is pushed by 2 x (111 - 101).
+        self.assertEqual(float(made.post(dict(args, sigma=torch.tensor([0.8])))), 25.0)
+        self.assertEqual(passes, [["COND"]])
+        # The hook is gone after its pass: the model is whole again.
+        self.assertEqual(float(inner.diffusion_model(x)), 111.0)
+        # Outside its share no extra pass.
+        self.assertEqual(float(made.post(dict(args, sigma=torch.tensor([0.2])))), 5.0)
+        self.assertEqual(len(passes), 1)
+
     def test_every_option_names_a_node_both_hosts_have(self):
         # The modules and classes as both hosts name them (checked against reForge's
         # ldm_patched.contrib and ComfyUI's comfy_extras when they are on this machine).

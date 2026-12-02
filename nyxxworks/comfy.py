@@ -1311,6 +1311,10 @@ class ComfyHost(Host):
         if unet and self.family(name):
             raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
                                % (sampling.LABELS[unet[0]], name))
+        dit = sampling.dit_only(request["sampling"])
+        if dit and not self.family(name):
+            raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
+                               % (sampling.LABELS[dit[0]], name))
 
     def _empty(self, request_model):
         """Empty words encoded by the checkpoint's own text encoder (Perp-Neg's pass)."""
@@ -1322,11 +1326,12 @@ class ComfyHost(Host):
     @staticmethod
     def _sampling_helpers():
         """ComfyUI's own sampling helpers, for the options NyxxWorks puts together itself."""
+        import comfy.model_patcher
         import comfy.sampler_helpers
         import comfy.samplers
 
         return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
-                "calc_cond_batch": comfy.samplers.calc_cond_batch}
+                "calc_cond_batch": comfy.samplers.calc_cond_batch, "patch_replace": comfy.model_patcher.set_model_options_patch_replace}
 
     def control_types(self):
         """What each type of unit has here: the preprocessor nodes this ComfyUI has for it, and
@@ -1524,7 +1529,7 @@ class ComfyHost(Host):
                 width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
                 model, positive, negative = self._regional(model, positive, negative, request, width, height)
                 model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
-                                       helpers=self._sampling_helpers())
+                                       helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))))
                 latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
                 for one in references:
                     if one["kind"] == "pose" and family == "anima":
@@ -1578,7 +1583,7 @@ class ComfyHost(Host):
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.
             model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
-                                   helpers=self._sampling_helpers())
+                                   helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))))
             # A pose reference kept in finishing (how["pose"]: the core opens it into
             # "_references"), at the finished picture's size.
             poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
