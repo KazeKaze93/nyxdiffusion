@@ -100,6 +100,8 @@ AXES = {
     "sampler": ("Samplers side by side on the same seed.", ""),
     "lora": ("One LoRA at several weights, side by side on the same seed.",
              "Where it starts to show and where it starts to overcook the picture."),
+    "sampling": ("One sampling option off and at several strengths, or several options side by side, on the same seed.",
+                 "Whether an option is worth its time on this model, and how strong to set it."),
 }
 
 # ------------------------------------------------------------ the tools' own choices
