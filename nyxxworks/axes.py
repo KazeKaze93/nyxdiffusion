@@ -7,13 +7,97 @@ say and nothing more.
 import re
 from typing import Any, Callable, Dict, List, Optional
 
+from . import sampling
+
 MAX_VALUES = 12   # on one axis
 MAX_CELLS = 36    # pictures of one sheet
 MAX_FRAGMENT = 600
 NOTHING = "-"     # a text value that adds nothing: the picture to compare the others with
-KINDS = ("text", "cards", "cfg", "steps", "sampler", "lora")
+KINDS = ("text", "cards", "cfg", "steps", "sampler", "lora", "sampling")
 NAMES = {"text": "Text", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler"}
 LORA_WEIGHTS = (-2.0, 3.0)   # the weights a LoRA axis may try
+OFF, ON = "off", "on"         # values of a sampling option's axis that turn it off, or on as it is
+
+
+def _number_settings(option):
+    # type: (str) -> List[str]
+    """The settings of a sampling option that are numbers, in the order the option has them."""
+    return [key for key, limits in sampling.OPTIONS[option][2].items()
+            if isinstance(limits[0], (int, float)) and not isinstance(limits[0], bool)]
+
+
+def _option_named(raw):
+    # type: (Any) -> Optional[str]
+    """The sampling option a value names, by its key or its label in any case."""
+    text = str(raw).strip().lower() if isinstance(raw, str) else ""
+    for name in sampling.ORDER:
+        if text in (name, sampling.LABELS.get(name, name).lower()):
+            return name
+    return None
+
+
+def _sampling_axis(given):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """A sampling axis (see clean_axis), or None when it has no value to speak of."""
+    values = []  # type: List[Dict[str, Any]]
+    seen = set()
+
+    def add(key, label, change):
+        if key not in seen and len(values) < MAX_VALUES:
+            seen.add(key)
+            values.append({"label": label, "sampling": change})
+
+    option = given.get("option")
+    if option is None:
+        # The options side by side, each at the request's own settings or its defaults.
+        for raw in _values(given.get("values")):
+            if isinstance(raw, str) and raw.strip() == NOTHING:
+                add("", "—", None)
+            else:
+                name = _option_named(raw)
+                if name is not None:
+                    add(name, sampling.LABELS.get(name, name), {"option": name, "on": True})
+        return {"kind": "sampling", "name": "Sampling option", "values": values} if values else None
+    if option not in sampling.OPTIONS:
+        return None
+    numbers = _number_settings(option)
+    setting = given.get("setting") if given.get("setting") in numbers else (numbers[0] if numbers else None)
+    label = sampling.LABELS.get(option, option)
+    for raw in _values(given.get("values")):
+        word = raw.strip().lower() if isinstance(raw, str) else None
+        if word in (OFF, NOTHING):
+            add(OFF, OFF, {"option": option, "on": False})
+        elif word == ON:
+            add(ON, ON, {"option": option, "on": True})
+        elif setting is not None:
+            number = _number(raw)
+            if number is None:
+                continue
+            default, low, high = sampling.OPTIONS[option][2][setting]
+            number = sampling._setting(number, default, low, high)
+            add(number, "%g" % number, {"option": option, "on": True, "settings": {setting: number}})
+    if not values:
+        return None
+    axis = {"kind": "sampling", "name": label + (" " + setting.replace("_", " ") if setting else ""), "values": values,
+            "option": option}
+    if setting:
+        axis["setting"] = setting
+    return axis
+
+
+def with_sampling(options, change):
+    # type: (Optional[Dict[str, Any]], Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]
+    """A request's sampling options with one value of a sampling axis worked in, usable, or None
+    when none is on. An option turned on keeps the request's own settings for it, else its
+    defaults; a value of a setting changes that setting alone."""
+    options = dict(options or {})
+    if change:
+        name = change["option"]
+        if change.get("on"):
+            options[name] = dict(options.get(name) or {}, **(change.get("settings") or {}))
+        else:
+            options.pop(name, None)
+    return sampling.clean(options)
 
 
 def with_lora_weight(text, name, weight):
@@ -57,11 +141,17 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
     "-" is a piece that adds nothing. "cards": given["category"] names a category, and the
     values are the cards of the request in it, one at a time instead of all together. "cfg",
     "steps", "sampler": given["values"] are the settings to try. "lora": given["lora"] names
-    one of the host's `loras`, and given["values"] are its weights to try. A value said twice
+    one of the host's `loras`, and given["values"] are its weights to try. "sampling": with
+    given["option"] (a key of sampling.OPTIONS), the values are that option's numeric setting
+    given["setting"] (its first one when none is named), "off" and "on" (as the request has
+    it, else its defaults); without it, the values name options (by key or label), each
+    turned on beside the request's own, and "-" is the request as it is. A value said twice
     is one."""
     if not isinstance(given, dict) or given.get("kind") not in KINDS:
         return None
     kind = given["kind"]
+    if kind == "sampling":
+        return _sampling_axis(given)
     if kind == "lora":
         name = given.get("lora") if isinstance(given.get("lora"), str) else ""
         if name not in list(loras):
@@ -148,6 +238,12 @@ def cells(request, x, y, card_of, compose):
                 for key in ("cfg", "steps", "sampler"):
                     if key in value:
                         cell[key] = value[key]
+                if "sampling" in value:
+                    options = with_sampling(cell.get("sampling"), value["sampling"])
+                    if options:
+                        cell["sampling"] = options
+                    else:
+                        cell.pop("sampling", None)
             cell["own"] = {"prompt": text, "negative": request["negative"]}  # the words before the cards
             composed = compose(text, request["negative"], picks)
             cell["prompt"], cell["negative"], cell["cards"] = composed["prompt"], composed["negative"], picks

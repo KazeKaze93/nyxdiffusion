@@ -1307,6 +1307,47 @@ class AxesTest(Temp):
         self.assertEqual(ask(x={"kind": "lora", "lora": "not_a_lora", "values": [0.5, 1]}), 400)
         self.assertEqual(ask(x={"kind": "lora", "lora": "example_style", "values": "x"}), 400)
 
+    def test_a_sampling_option_off_and_at_several_strengths(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        # One option's setting: "off", numbers kept in its limits, "on" as the request has it.
+        request = {"sampling": {"pag": {"scale": 2}, "apg": True}}
+        pictures = self.matrix(works, request=request, x={"kind": "sampling", "option": "pag", "values": "off\n1\n5\n5\n500\non\nx"})
+        first = pictures[0]["params"]["matrix"]
+        self.assertEqual((first["xname"], first["xs"]), ("PAG scale", ["off", "1", "5", "100", "on"]))
+        options = [p["params"].get("sampling") for p in pictures]
+        self.assertEqual([sorted(one) for one in options], [["apg"], ["apg", "pag"], ["apg", "pag"], ["apg", "pag"], ["apg", "pag"]])
+        self.assertEqual([one["pag"]["scale"] for one in options[1:]], [1.0, 5.0, 100.0, 2.0])
+        self.assertEqual(len(set(p["params"]["seed"] for p in pictures)), 1)
+        # Options side by side, by key or label, each at the request's settings or its defaults;
+        # "-" is the request as it is. An option with no number to vary goes off and on.
+        status, answer = works.answer_matrix({"request": {"prompt": "1girl", "seed": 3, "sampling": {"freeu": {"b1": 1.1}}},
+                                              "x": {"kind": "sampling", "values": ["-", "FreeU", "pag", "nothing", "PAG"]},
+                                              "y": {"kind": "sampling", "option": "tcfg", "values": "off\non\n3"}})
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        sheet = [s for s in works.answer_library()[1]["sheets"] if s["id"] == answer["sheet"]][0]["pictures"]
+        self.assertEqual((sheet[0]["params"]["matrix"]["xs"], sheet[0]["params"]["matrix"]["ys"]), (["—", "FreeU", "PAG"], ["off", "on"]))
+        made = [(p["params"]["matrix"]["x"], p["params"]["matrix"]["y"], sorted(p["params"].get("sampling") or {})) for p in sheet]
+        self.assertEqual(sorted(made), [(0, 0, ["freeu"]), (0, 1, ["freeu", "tcfg"]), (1, 0, ["freeu"]), (1, 1, ["freeu", "tcfg"]),
+                                        (2, 0, ["freeu", "pag"]), (2, 1, ["freeu", "pag", "tcfg"])])
+        self.assertEqual(set(p["params"]["sampling"]["freeu"]["b1"] for p in sheet), {1.1})
+        # A picture the request turns nothing on in carries no sampling options at all.
+        pictures = works.answer_matrix({"request": {"prompt": "1girl", "sampling": {"sag": True}},
+                                        "x": {"kind": "sampling", "option": "sag", "values": "off\n0.5"}})
+        self.assertEqual(pictures[0], 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        sheet = [s for s in works.answer_library()[1]["sheets"] if s["id"] == pictures[1]["sheet"]][0]["pictures"]
+        self.assertEqual(sorted(("sampling" in p["params"], p["params"]["matrix"]["x"]) for p in sheet), [(False, 0), (True, 1)])
+        # What cannot be is refused: no such option or setting value, and an option that does not
+        # go with the rest of a picture's request.
+        ask = lambda **body: works.answer_matrix(dict(body, request=body.pop("request", {"prompt": "a cat"})))[0]  # noqa: E731
+        self.assertEqual(ask(x={"kind": "sampling", "option": "nope", "values": "1"}), 400)
+        self.assertEqual(ask(x={"kind": "sampling", "values": "nope\nx"}), 400)
+        bounded = {"prompt": "a cat", "regions": {"prompts": ["red hair", "blonde hair"], "bound": 2.0}}
+        self.assertEqual(ask(request=bounded, x={"kind": "sampling", "values": "-\npag"}), 400)
+        self.assertEqual(ask(request=bounded, x={"kind": "sampling", "values": "-\napg"}), 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
     def test_axes_that_cannot_be_are_refused(self):
         works = Works(FakeHost(), self.folder, self.packs())
         ask = lambda **body: works.answer_matrix(dict(body, request={"prompt": "a cat"}))[0]  # noqa: E731

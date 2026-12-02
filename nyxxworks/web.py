@@ -712,9 +712,9 @@ class Works(object):
         if any(not cell["prompt"].strip() for cell in cells):
             return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
         # The same checks as a plain sheet's, for every picture: an axis changes the words or the
-        # steps a LoRA over the steps is read against.
+        # steps a LoRA over the steps is read against, or turn on a sampling option.
         for cell in cells:
-            why = lora_steps_problem(cell) or switch_conflict(cell)
+            why = lora_steps_problem(cell) or switch_conflict(cell) or sampling.conflict(cell)
             if why:
                 return 400, {"error": why}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
