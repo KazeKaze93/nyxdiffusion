@@ -117,6 +117,24 @@ Options of the host's own extensions, applied by NyxxWorks itself as model patch
 | Finishing a folder of pictures: `POST /finish/folder` {folder, how, prompt}, from the host's own machine only (the request names a path). Its pictures (png, jpg, webp, up to 64) are taken into the library as one sheet, each with what its file says of how it was made (`prompt` for one that says nothing), and finished in one job. Tried live on both hosts: two pictures made there read back their words, steps and seeds, a plain one took the given words, all three finished at 1.5x | done | core |
 | Choosing the folder on the page | next | page |
 
+## 6a. Photo editing without a model
+
+A picture made better the way a photo editor does it, with no pass of the model: tone, colour, sharpness, light and texture, on the whole picture or a part of it. Written down as a proposal (2026-12-02); **each item needs a detailed design before any code**: which operations, their settings and limits, their order, what the page shows.
+
+| Item | Status | Layers |
+|---|---|---|
+| Detailed design of the stage: the operations and their settings, masks, the stack's form, where it stands among the stations, what goes into a recipe, what the page shows. Open questions below | planned | — |
+| Tone: levels and curves (all channels and each one), auto levels, a lift of the blacks (haze) | planned | core |
+| Colour: white balance, hue, saturation and vibrance, colour balance apart for shadows, midtones and highlights, HSL by colour range, a LUT taken in (`.cube`) | planned | core |
+| Detail: unsharp mask, high-pass, clarity (local contrast), noise and JPEG-artefact reduction (OpenCV, already a dependency in `pyproject.toml`) | planned | core |
+| Light and atmosphere: bloom, a gradient of light, a vignette. The proposal's author has them in a `grade.py` of their own, not in this repository: to be read before it is taken over | planned | core |
+| Texture: grain, chromatic aberration, and dithering against banding on flat backgrounds after a grade | planned | core |
+| Masks: the whole picture, by brightness (luminosity mask), and a brush; the brush can be Repaint's (`nyxxworks/canvas.py`) to keep an edit to a part of the picture | planned | core, page |
+| How it works inside (proposed): not one fixed recipe but a stack of operations (a list of "operation + settings") in `nyxxworks/grade.py` with a registry of operations; the preview worked out on a smaller copy, the full size only when applied; the stack kept with the picture and taken into Recipes; before and after through Compare (to check: today Compare makes sheets along axes, it has no before/after of one picture); a folder at a time after the pattern of `/finish/folder`; an endpoint of its own; tests in the style of `tests/` | planned | core |
+| Its station on the page, through a design handoff | planned | page |
+
+Open questions for the design: where it stands (proposed: between Finish and Letter, so that the bubbles' text lands on a picture already graded and is not graded itself); whether an edit makes a new picture in the library, as Repaint's variants do, or changes the picture in place; whether a stack can be saved apart from a recipe, as a look of its own; which operations go in a first version. Order of work: the core first, then the page. The proposal's author offers the core as a patch (their copy of the repository is read-only); a patch from outside is read and checked here like any other change.
+
 ## 7. Compose
 
 | Item | Status | Layers |
