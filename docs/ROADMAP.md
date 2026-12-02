@@ -6,7 +6,7 @@ Status: **done** (on `main`), **built** (on a branch, not merged yet), **next**,
 
 Notes for the design (decided 2026-12-02):
 
-- **Letter is not a stage of the path.** Making a comic is optional: most pictures are never lettered. The path of a picture is make, pick, finish, fix; Letter is a tool any picture can be taken to, not a step every picture goes through or a step anything else is placed before or after. Today the top bar shows it in a row with the stations (`Compose › Pick › Fix › Letter`); the design should set it apart.
+- **Letter is not a stage of the path.** Making a comic is optional: most pictures are never lettered. The path of a picture is make, pick, finish, fix; Letter is a tool any picture can be taken to, not a step every picture goes through or a step anything else is placed before or after. It is **not hidden**: it stays in view and one click away, as it is now, but apart from the path. The page's path is to be redone for it: today the top bar shows Letter in the row of stations (`PATH` in `ui/src/components/Shell.tsx`: `Compose › Pick › Fix › Letter`), with only Compare beside it (`BESIDE`), and the tray puts `lettered` in a row with `draft`, `finished`, `fixed` (`STATES` in the same file) as if it were the next step. Through a design handoff.
 - **No announcing before a walk-through.** The repository is public, but it is not announced anywhere (Civitai, Reddit, X) until the user has gone through every station by hand after the design work. Before that: the README's screenshots taken again from the designed page (today's are of 2026-11-30, before guides, Extend and Repaint's colours), and the README and `docs/API.md` checked against the program once more.
 
 ## 1. Regions: several characters in one frame
