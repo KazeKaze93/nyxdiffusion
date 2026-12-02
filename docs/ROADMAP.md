@@ -141,6 +141,19 @@ A picture made better the way a photo editor does it, with no pass of the model:
 
 Open questions for the design: where it stands. It was proposed between Finish and Letter, but Letter is not a stage of the path (see the notes at the top): the editor belongs to the path after finishing and fixing. What the proposal meant to keep is still a question: whether a lettered picture may be graded, which would grade the bubbles' text with it. Also open: whether an edit makes a new picture in the library, as Repaint's variants do, or changes the picture in place; whether a stack can be saved apart from a recipe, as a look of its own; which operations go in a first version. Order of work: the core first, then the page. The proposal's author offers the core as a patch (their copy of the repository is read-only); a patch from outside is read and checked here like any other change.
 
+## 6b. Letter: comic pages from sd-comic-lettering
+
+The Letter station is sd-comic-lettering at `4a2effc` (1.10.0), its Python byte for byte and its editor with only its address and imports changed (SOURCES.md). Since then (1.11.0 to 1.11.2, `43d0d15`, 21 commits of 2026-12-02) the tool has **comic pages**: several pictures laid out as the panels of one page, each cropped, lettered as a page. Decided 2026-12-02 to take it over; this reverses the decision of 2026-11-30 that NyxxWorks has no comic-page mode. A page is made of several pictures, so it fits Letter standing apart from the path (see the notes at the top).
+
+What the tool has now: a page of a size, margin, gutter, border and background; layouts of one to four panels, cut by hand (split, join, gutters dragged), numbered in reading order; a picture per panel, moved and zoomed in it, with a mark when it is enlarged more than 1.5 times; bubbles, captions, effects and areas drawn inside the panel they are in, a bubble's tail dragged to the speaker's mouth; a voice box for a speaker outside the panel and a card (a form with labels and handwritten values); auto-place of a panel or the page around keep zones, in reading order, text shrinking to a floor and never dropped; undo of layout, crops and lettering together; pages saved to open again; a page built from a text spec (`python -m comic_lettering.page`, also imported in the editor).
+
+| Item | Status | Layers |
+|---|---|---|
+| The core of 1.11.2 taken over as before, byte for byte into `nyxxworks/tools/lettering/`: `core.py` and `web.py` as they are now and the new `page.py` (the page composer, about 1950 lines); the page's routes added to `attach_lettering()` under `/nyxxworks/letter`; the tool's tests `test_page_composer.py` and `test_page_editor.py` brought in, changed only to import it by its NyxxWorks name; SOURCES.md to the new commit | planned | core |
+| The editor's Comic page mode in `ui/src/stations/letter/` (`PagePanels.tsx`, `PageSection.tsx`, `pageLayout.ts`, and the changes to its `store.ts`, `Canvas.tsx`, `ToolRail.tsx`, `App.tsx`, `api.ts`, `types.ts`, `geometry.ts`), with the same changes as before: the address and imports | planned | page |
+| Made to fit NyxxWorks, to be designed first: a panel's pictures from NyxxWorks' library and tray, not the host's gallery and outputs folders; where a page is kept (today the tool writes `outputs/comic-pages/<project>/page_NN.png` and an `_edit/` folder: in NyxxWorks the data folder and the library, a page being a picture made of several); what `Keep` does with a page; where saved pages and spec files are found | planned | core, page |
+| How a page is reached and shown: several pictures chosen in the tray or the library and taken to Letter as a page; Letter beside the path, not after it. Through a design handoff | planned | page |
+
 ## 7. Compose
 
 | Item | Status | Layers |
