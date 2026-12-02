@@ -759,16 +759,32 @@ class Works(object):
 
     def answer_models(self, query=None):
         """The host's models of a kind (query["kind"]: checkpoints, loras, embeddings), with what
-        the files beside them say; query["q"] keeps those that hold every word of it."""
+        the files beside them say; query["q"] keeps those that hold every word of it.
+
+        Checkpoints and LoRAs carry "use" (recipes.model_use): how many pictures of the
+        sheets were made with them, how many of those were picked, and when one last was.
+        query["sort"]: "used", "picked", "last" (last used), "recent" (the file's date), else by
+        folder and name."""
         query = query if isinstance(query, dict) else {}
         kind = str(query.get("kind") or "loras")
         if kind not in model_index.KINDS:
             return 400, {"error": "There is no such kind of model: %s." % kind}
+        use = recipes.model_use(self.library.records()).get(kind) if kind in ("checkpoints", "loras") else None
         found = []
         for entry in self.model_index.list(kind, str(query.get("q") or "")):
-            found.append(dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or "")))
+            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or ""))
+            if use is not None:
+                key = recipes.lora_key(entry["name"]) if kind == "loras" else recipes.model_file(entry["file"]).lower()
+                entry["use"] = dict(use.get(key) or {"used": 0, "picked": 0, "last": 0})
+            found.append(entry)
         if str(query.get("favourites") or "") in ("1", "true"):
             found = [entry for entry in found if entry["mine"].get("favourite")]
+        order = {"used": lambda entry: (-entry["use"]["used"], -entry["use"]["picked"]),
+                 "picked": lambda entry: (-entry["use"]["picked"], -entry["use"]["used"]),
+                 "last": lambda entry: -entry["use"]["last"],
+                 "recent": lambda entry: -entry.get("modified", 0)}.get(str(query.get("sort") or ""))
+        if order is not None and (use is not None or query.get("sort") == "recent"):
+            found.sort(key=order)  # stable: the same count stays in folder and name order
         return 200, {"kind": kind, "models": found}
 
     def answer_model_note(self, body):

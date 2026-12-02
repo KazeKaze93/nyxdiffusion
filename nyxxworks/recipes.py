@@ -211,6 +211,61 @@ def same_names(samplers, schedulers):
                               if isinstance(label, str) and isinstance(name, str) and name and name != label)}
 
 
+def _drafts(records):
+    # type: (List[Dict[str, Any]]) -> List[Dict[str, Any]]
+    """The pictures of sheets: what was finished or fixed from a picture is the same choice,
+    and a picture taken in from outside was not made here."""
+    return [record for record in records if record.get("kind", "draft") == "draft"
+            and "imported" not in record.get("params", {})]
+
+
+LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
+
+
+def lora_key(name):
+    # type: (Any) -> str
+    """A LoRA as a picture's words and the model index both know it: its file's name without
+    the folder and ending, in any case."""
+    text = os.path.basename(str(name).strip().replace("\\", "/"))
+    stem, ending = os.path.splitext(text)
+    return (stem if ending.lower() in (".safetensors", ".pt", ".ckpt", ".bin") else text).lower()
+
+
+def model_use(records):
+    # type: (List[Dict[str, Any]]) -> Dict[str, Dict[str, Dict[str, Any]]]
+    """How often each checkpoint and LoRA went into the pictures of the sheets:
+    {"checkpoints": {model_file in lower case: row}, "loras": {lora_key: row}}, each row
+    {"used": pictures made with it, "picked": of those picked, "last": when it was last used}.
+
+    A checkpoint counts as the picture's own, one mixed in or one switched to. A LoRA counts
+    where a <lora:...> tag of the picture's words or of a region's words names it, unless its
+    weight is plainly 0 (a LoRA axis's picture without it)."""
+    use = {"checkpoints": {}, "loras": {}}  # type: Dict[str, Dict[str, Dict[str, Any]]]
+    for record in _drafts(records):
+        params = record.get("params") or {}
+        found = {"checkpoints": set(), "loras": set()}  # type: Dict[str, Any]
+        for value in (params.get("model"), (params.get("mix") or {}).get("model"), (params.get("switch") or {}).get("model")):
+            if isinstance(value, str) and value:
+                found["checkpoints"].add(model_file(value).lower())
+        texts = [params.get("prompt")] + list((params.get("regions") or {}).get("prompts") or [])
+        for text in texts:
+            for match in LORA_TAG.finditer(text if isinstance(text, str) else ""):
+                weight = (match.group(2) or "").strip()
+                try:
+                    if weight and float(weight) == 0:
+                        continue
+                except ValueError:
+                    pass  # a weight over the steps: used
+                found["loras"].add(lora_key(match.group(1)))
+        for kind, keys in found.items():
+            for key in keys:
+                row = use[kind].setdefault(key, {"used": 0, "picked": 0, "last": 0})
+                row["used"] += 1
+                row["picked"] += 1 if record.get("picked") else 0
+                row["last"] = max(row["last"], int(record.get("created") or 0))
+    return use
+
+
 def statistics(records, title_of, names=None):
     # type: (List[Dict[str, Any]], Any, Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]
     """What was picked and what never is, counted over the pictures of the sheets.
@@ -225,8 +280,7 @@ def statistics(records, title_of, names=None):
     or a schedule the A1111 family calls otherwise; such a value is counted under the A1111
     name. A name the table does not have is counted as the picture has it."""
     names = names or {}
-    drafts = [record for record in records if record.get("kind", "draft") == "draft"
-              and "imported" not in record.get("params", {})]
+    drafts = _drafts(records)
     cards = {}  # type: Dict[Any, Dict[str, Any]]
     settings = dict((key, {}) for key in ("model", "sampler", "scheduler", "steps", "cfg", "size"))  # type: Dict[str, Dict[Any, Dict[str, Any]]]
 
