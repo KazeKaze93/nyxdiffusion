@@ -9,13 +9,14 @@ look.
 
 Where faces are found (the host's face detector), each is given to the region its middle is in,
 and the figure below it is read: a character standing at a border is read whole, wherever the
-border falls. Without faces, each region's part of the frame is read, cut a little inside its
-region so a neighbour at the border is not taken for a leak.
+border falls; a figure stops halfway to a face that reaches into it, so two characters standing
+close are not read with each other's look. Without faces, each region's part of the frame is
+read, cut a little inside its region so a neighbour at the border is not taken for a leak.
 
 Plain Python; the tagger is given.
 """
 import re
-from typing import Any, Callable, Dict, List, Set
+from typing import Any, Callable, Dict, List, Sequence, Set
 
 from . import regions
 
@@ -84,10 +85,35 @@ def parts(image, given, faces):
     if faces is None:
         return [[box] for box in boxes(image.width, image.height, given)]
     made = [[] for _ in given.get("ratios") or []]  # type: List[List[Any]]
-    for face in faces:
+    for face, box in zip(faces, figures(faces, image.width, image.height)):
         number = owner(((face[0] + face[2]) / 2.0, (face[1] + face[3]) / 2.0), image.width, image.height, given)
         if 0 <= number < len(made):
-            made[number].append(figure(face, image.width, image.height))
+            made[number].append(box)
+    return made
+
+
+def figures(faces, width, height):
+    # type: (Sequence[Any], int, int) -> List[Any]
+    """The figure of each face (figure()), kept clear of the others: where another face reaches
+    into a figure, the figure stops halfway between the two faces' middles, across the way they lie
+    apart (side by side, or one above the other). Two characters standing close would otherwise
+    each be read with the other's hair and clothes, and neither would hold."""
+    middles = [((face[0] + face[2]) / 2.0, (face[1] + face[3]) / 2.0) for face in faces]
+    made = []
+    for face, (x, y) in zip(faces, middles):
+        box = list(figure(face, width, height))
+        for other, (ox, oy) in zip(faces, middles):
+            # Only a face that reaches into this figure is in the way.
+            if other is face or other[0] >= box[2] or other[2] <= box[0] or other[1] >= box[3] or other[3] <= box[1]:
+                continue
+            # The axis they lie apart along: the one where their middles are further apart.
+            axis, mine, theirs = (0, x, ox) if abs(ox - x) >= abs(oy - y) else (1, y, oy)
+            half = int((mine + theirs) / 2.0)
+            if theirs < mine:
+                box[axis] = max(box[axis], half)
+            elif theirs > mine:
+                box[axis + 2] = min(box[axis + 2], half)
+        made.append(tuple(box))
     return made
 
 
