@@ -1,0 +1,152 @@
+import type { Picture, RegionCheck, Regions, SheetRequest } from '@/types'
+
+/* Regions: a frame split into parts, each with words of its own (handoff 15a §4), and the check
+ * of the pictures made so (§5). What the server takes is in nyxxworks/regions.py `clean()`. */
+
+export const MOST_PARTS = 4
+/** The most words of a part, as the server cuts them (`MAX_WORDS`). */
+export const MAX_WORDS = 4000
+/** No part narrower than this share of the frame, in percent: room for a figure. */
+export const FLOOR = 10
+
+/** The model families that are diffusion transformers: no keeping apart, no LoRA for one part. */
+export const DIT = new Set(['anima', 'zimage', 'flux2klein'])
+export const FAMILY_NAMES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2 Klein' }
+export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
+
+/** A part's colour, by its place (0 is part 1). */
+export const regionColor = (index: number, alpha = 1) => `hsl(var(--region-${(index % MOST_PARTS) + 1}) / ${alpha})`
+
+/** The parts' names, by how the frame is split. */
+export function partNames(count: number, across: boolean): string[] {
+  const [first, last] = across ? ['Left', 'Right'] : ['Top', 'Bottom']
+  if (count <= 2) return [first, last]
+  if (count === 3) return [first, 'Middle', last]
+  return [first, 'Second', 'Third', last]
+}
+
+/** Equal whole percents: the first parts get what is left over (34 : 33 : 33). */
+export function equalShares(count: number): number[] {
+  const base = Math.floor(100 / count)
+  return Array.from({ length: count }, (_, index) => base + (index < 100 - base * count ? 1 : 0))
+}
+
+/** The shares as whole percents that add up to 100, whatever numbers the request holds. */
+export function percents(ratios: number[]): number[] {
+  const total = ratios.reduce((sum, value) => sum + Math.max(0, value), 0) || 1
+  const exact = ratios.map((value) => (Math.max(0, value) / total) * 100)
+  const whole = exact.map(Math.floor)
+  let left = 100 - whole.reduce((sum, value) => sum + value, 0)
+  // The largest remainders get the percents that are left.
+  const order = exact.map((value, index) => [value - Math.floor(value), index] as const).sort((a, b) => b[0] - a[0])
+  for (const [, index] of order) {
+    if (left <= 0) break
+    whole[index] += 1
+    left -= 1
+  }
+  return whole
+}
+
+export const isEqual = (ratios: number[]) => {
+  const shares = percents(ratios)
+  return shares.every((value, index) => value === equalShares(shares.length)[index])
+}
+
+/** Two parts side by side at 50 : 50, no words: what `Split the frame` makes. */
+export const newRegions = (): Regions => ({ across: true, ratios: [50, 50], prompts: ['', ''], negatives: ['', ''], strength: 0, bound: 0, until: 0.4 })
+
+/** The split as the panel's row says it: `Side by side · 50 : 50`. */
+export const splitLine = (regions: Regions) =>
+  `${regions.across ? 'Side by side' : 'One above the other'} · ${percents(regions.ratios).join(' : ')}`
+
+const LORA = /<lora:[^>]*>/i
+const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
+
+/** What stops a part from being made, under its words: '' for nothing. */
+export function partProblem(regions: Regions, index: number, family: string): string {
+  const words = regions.prompts[index] ?? ''
+  const against = regions.negatives[index] ?? ''
+  if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return 'A LoRA’s weight over the steps works in the base words, not in a part’s.'
+  if (DIT.has(family) && LORA.test(words)) return `A LoRA for one region works on SDXL models for now, not on ${familyName(family)}.`
+  return ''
+}
+
+/** Why the request cannot be made as it is because of its regions, in one line; '' when it can. */
+export function regionsBlock(request: SheetRequest | null, family: string): string {
+  const regions = request?.regions
+  if (!regions) return ''
+  const empty = regions.prompts.findIndex((words) => !words.trim())
+  if (empty >= 0) return `Part ${empty + 1} has no words.`
+  const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family))
+  if (wrong >= 0) return `Part ${wrong + 1} cannot be made: see under its words.`
+  if (request.refs.some((pick) => pick.kind !== 'pose')) return 'Regions go with a Pose reference only.'
+  return ''
+}
+
+/** The regions as they are sent: a diffusion transformer has no keeping apart. */
+export function regionsToSend(regions: Regions, family: string): Regions {
+  if (!DIT.has(family)) return regions
+  const { bound: _bound, until: _until, ...rest } = regions
+  return rest
+}
+
+/** Which part a word of another part's own came from (1-based), or 0. */
+function fromPart(check: RegionCheck, index: number, word: string) {
+  const parts = check.regions ?? []
+  const found = parts.findIndex((part, other) => other !== index && part.own.includes(word))
+  return found + 1
+}
+
+export type CheckMark = {
+  /** quiet: checked and fine, or not told; bad: a part does not hold. */
+  tone: 'quiet' | 'bad'
+  icon: 'check' | 'alert' | 'help'
+  /** The chip's text on a tile, and on a narrow one. */
+  text: string
+  short: string
+  /** The sentence of the large view when it does not hold. */
+  sentence: string
+}
+
+/** What the check of a picture says, for its chip; null for a picture with no check. */
+export function checkMark(check: RegionCheck | undefined): CheckMark | null {
+  if (!check) return null
+  if (check.error) return { tone: 'quiet', icon: 'help', text: 'Not checked', short: 'Not checked', sentence: '' }
+  const parts = check.regions ?? []
+  const told = parts.map((part, index) => ({ part, index })).filter(({ part }) => part.share !== null)
+  if (!told.length) return { tone: 'quiet', icon: 'help', text: 'Cannot tell', short: 'Cannot tell', sentence: '' }
+  const failing = told.filter(({ part }) => !part.holds)
+  if (!failing.length) {
+    const text = `${told.length} of ${told.length}`
+    return { tone: 'quiet', icon: 'check', text, short: `${told.length}/${told.length}`, sentence: '' }
+  }
+  if (failing.length > 1) {
+    const text = `${failing.length} parts do not hold`
+    return { tone: 'bad', icon: 'alert', text, short: `${failing.length} parts`, sentence: `${text}.` }
+  }
+  const { part, index } = failing[0]
+  const number = index + 1
+  const from = part.others.length ? fromPart(check, index, part.others[0]) : 0
+  if (from) {
+    return { tone: 'bad', icon: 'alert', text: `Part ${number} took part ${from}’s look`, short: `Part ${number}`, sentence: `Part ${number} does not hold: it took part ${from}’s look.` }
+  }
+  if (part.figures === 0) {
+    return { tone: 'bad', icon: 'alert', text: `No one in part ${number}`, short: `Part ${number}`, sentence: `Part ${number} does not hold: no one was found in it.` }
+  }
+  return { tone: 'bad', icon: 'alert', text: `Part ${number} is not clear`, short: `Part ${number}`, sentence: `Part ${number} does not hold: its look is not clear.` }
+}
+
+/** Another part's words seen in part `index`, by the part they belong to. */
+export function leaksOf(check: RegionCheck, index: number): { from: number; words: string[] }[] {
+  const part = check.regions?.[index]
+  if (!part) return []
+  const by = new Map<number, string[]>()
+  for (const word of part.others) {
+    const from = fromPart(check, index, word)
+    by.set(from, [...(by.get(from) ?? []), word])
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([from, words]) => ({ from, words }))
+}
+
+/** The regions a picture was made with, as the server keeps them in its params. */
+export const regionsOf = (picture: Picture | undefined) => (picture?.params.regions?.prompts?.length ? picture.params.regions : undefined)

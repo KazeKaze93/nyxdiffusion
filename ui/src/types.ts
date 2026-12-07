@@ -19,6 +19,46 @@ export interface SheetRequest {
   refs: RefPick[]
   /** The guides (ControlNet units): a reference card followed closely in one way each; up to `controls.max`. */
   controls?: Guide[]
+  /** Parts of the frame with words of their own (nyxxworks/regions.py `clean()`); none when the frame is one. */
+  regions?: Regions
+}
+
+/** A frame split into two to four parts side by side or one above the other, each with words of its own. */
+export interface Regions {
+  /** Side by side (true) or one above the other. */
+  across: boolean
+  /** One share for each part, in their order: any positive numbers, the page keeps whole percents. */
+  ratios: number[]
+  prompts: string[]
+  negatives: string[]
+  /** 0..2: how firmly each part holds against the whole frame's words inside it. */
+  strength: number
+  /** 0..10: how strongly the parts are kept apart in the early steps. Not sent for a diffusion transformer. */
+  bound?: number
+  /** 0..1: for how much of the steps they are kept apart. */
+  until?: number
+}
+
+/** What the check after a sheet with regions found (nyxxworks/region_check.py). */
+export interface RegionCheck {
+  holds?: boolean
+  /** Where each part was read: below the faces found, or its part of the frame. */
+  by?: 'faces' | 'regions'
+  regions?: {
+    /** The part's own words the tagger knows, that no other part and not the whole frame's words have. */
+    own: string[]
+    /** Those of them seen in the part. */
+    found: string[]
+    /** Other parts' own words seen in this part. */
+    others: string[]
+    /** found of own, or null when the part has no words the tagger knows. */
+    share: number | null
+    /** The faces read in this part. */
+    figures: number
+    holds: boolean
+  }[]
+  /** The check could not run. */
+  error?: string
 }
 
 /** A guide as the server takes it (nyxxworks/controls.py): a card followed in one way. */
@@ -158,6 +198,8 @@ export interface Options {
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
+  /** The tagger that reads booru tags off a picture, '' where none is on disk. */
+  tagger?: string
   finish: FinishHow
   /** How pictures are finished with nothing set by hand: the host's own settings, else NyxxWorks' own. */
   finishBase?: FinishHow
@@ -242,6 +284,10 @@ export interface Picture {
     matrix?: Matrix
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
+    /** The tool that made this version ('letter' for the Letter station). */
+    fixed?: string
+    /** For a picture made with regions: what the check after the sheet found; none where no tagger was on disk. */
+    region_check?: RegionCheck
   }
   picked: boolean
   rejected: boolean
@@ -255,6 +301,8 @@ export interface Picture {
   last?: '' | 'finished' | 'fixed' | 'lettered'
   /** In the tray: the newest version with no lettering on it, the picture itself when there is none. */
   clean?: string
+  /** In the tray: what was done to make that version, 'draft' for the picture itself. */
+  reached?: 'draft' | 'finished' | 'fixed'
 }
 
 export interface Sheet {

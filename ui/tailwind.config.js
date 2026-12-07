@@ -21,6 +21,11 @@ export default {
         found: 'hsl(var(--found))',
         chosen: 'hsl(var(--chosen))',
         warning: 'hsl(var(--warning))',
+        // One color for each part of a split frame (regions).
+        'region-1': 'hsl(var(--region-1) / <alpha-value>)',
+        'region-2': 'hsl(var(--region-2) / <alpha-value>)',
+        'region-3': 'hsl(var(--region-3) / <alpha-value>)',
+        'region-4': 'hsl(var(--region-4) / <alpha-value>)',
         // The color names of the Letter station's editor (sd-comic-lettering), given the
         // colors of NyxxWorks so that the station looks like the rest of the page.
         'cl-bg': 'hsl(var(--background) / <alpha-value>)',

@@ -1,0 +1,122 @@
+import { Check, CircleAlert, CircleHelp } from 'lucide-react'
+
+import { checkMark, leaksOf, partNames, regionColor, regionsOf } from '@/lib/regions'
+import { cn } from '@/lib/utils'
+import type { Picture } from '@/types'
+
+/* The check after a sheet with regions (handoff 15a §5): its chip on a tile and in the large
+ * view's strip, and the section `The regions` of the large view. */
+
+const ICONS = { check: Check, alert: CircleAlert, help: CircleHelp }
+
+/** The check's chip: quiet when the parts hold or nothing can be told, red when a part does not
+ * hold. `fit` shortens its text on a narrow tile (a container query of `.tile-box`). */
+export function RegionChip({ picture, fit, className }: { picture: Picture; fit?: boolean; className?: string }) {
+  const mark = checkMark(picture.params.region_check)
+  if (!mark) return null
+  const Icon = ICONS[mark.icon]
+  return (
+    <span
+      className={cn(
+        'flex h-[22px] items-center gap-[5px] whitespace-nowrap rounded-[11px] px-2 text-xs',
+        mark.tone === 'bad' ? 'bg-destructive font-semibold text-[hsl(var(--canvas))]' : 'bg-[hsl(var(--canvas)/0.82)] text-foreground',
+        className,
+      )}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden />
+      {fit ? (
+        <>
+          <span className="chip-long">{mark.text}</span>
+          <span className="chip-short">{mark.short}</span>
+        </>
+      ) : (
+        mark.text
+      )}
+    </span>
+  )
+}
+
+/** The full sentence of a picture's check, for a tile's title; '' when there is none. */
+export const checkTitle = (picture: Picture) => {
+  const mark = checkMark(picture.params.region_check)
+  if (!mark) return ''
+  return mark.sentence || (mark.icon === 'check' ? `Regions: every part holds (${mark.text}).` : `Regions: ${mark.text}.`)
+}
+
+/** The section `The regions` of the large view, for a picture made with regions; nothing for
+ * another. `onPoint` says whether the pointer is over it: the parts are then drawn on the picture. */
+export function RegionsSection({ picture, onPoint }: { picture: Picture | undefined; onPoint?: (over: boolean) => void }) {
+  const regions = regionsOf(picture)
+  if (!picture || !regions) return null
+  const check = picture.params.region_check
+  const names = partNames(regions.prompts.length, regions.across !== false)
+  const mark = checkMark(check)
+  const faces = (check?.regions ?? []).reduce((sum, part) => sum + (part.figures || 0), 0)
+  return (
+    <section
+      aria-label="The regions"
+      onPointerEnter={() => onPoint?.(true)}
+      onPointerLeave={() => onPoint?.(false)}
+      className="flex flex-col gap-2 text-[13px] leading-snug"
+    >
+      <h2 className="text-sm font-semibold">The regions</h2>
+      {!check ? (
+        <p className="text-xs text-muted-foreground">Not checked: no tagger is on disk.</p>
+      ) : check.error ? (
+        <p className="text-xs text-muted-foreground">The check could not run on this picture: {check.error}</p>
+      ) : (
+        <>
+          {mark?.tone === 'bad' && (
+            <p className="flex items-start gap-1.5 rounded-md bg-destructive/15 px-2 py-1.5 text-xs">
+              <CircleAlert className="mt-px size-3.5 shrink-0 text-destructive" aria-hidden />
+              {mark.sentence}
+            </p>
+          )}
+          {(check.regions ?? []).map((part, index) => {
+            const missing = part.own.filter((word) => !part.found.includes(word))
+            const leaks = leaksOf(check, index)
+            return (
+              <div key={index} className="relative flex flex-col gap-1 overflow-hidden rounded-lg border border-border bg-background p-2 pl-3">
+                <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[hsl(var(--canvas))]"
+                    style={{ background: regionColor(index) }}
+                  >
+                    {index + 1}
+                  </span>
+                  <span className="font-bold">{names[index] ?? `Part ${index + 1}`}</span>
+                  {part.share !== null && (
+                    <span className={cn('ml-auto text-xs tabular-nums', part.holds ? 'text-muted-foreground' : 'text-destructive')}>
+                      {part.holds ? 'holds' : 'does not hold'} · {part.found.length} of {part.own.length}
+                    </span>
+                  )}
+                </div>
+                {part.share === null ? (
+                  <p className="text-xs text-muted-foreground">Cannot be told: none of its words are ones the tagger knows.</p>
+                ) : (
+                  <>
+                    {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">No face was found in this part.</p>}
+                    {part.found.length > 0 && <p className="text-xs text-muted-foreground">Seen: {part.found.join(', ')}</p>}
+                    {missing.length > 0 && <p className="text-xs text-muted-foreground">Not seen: {missing.join(', ')}</p>}
+                    {leaks.map((leak) => (
+                      <p key={leak.from} className="text-xs text-foreground">
+                        {leak.from ? `From part ${leak.from}: ` : 'From another part: '}
+                        <b>{leak.words.join(', ')}</b>
+                      </p>
+                    ))}
+                  </>
+                )}
+              </div>
+            )
+          })}
+          <p className="text-xs text-muted-foreground">
+            {check.by === 'faces' ? `Read below the ${faces} ${faces === 1 ? 'face' : 'faces'} found.` : 'No faces found: each part of the frame was read.'} Words
+            the parts share, and the whole frame’s words, are not counted.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}

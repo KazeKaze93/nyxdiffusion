@@ -96,7 +96,7 @@ Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the gra
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, then **Letter** for the pictures that get lettering, with **Compare** beside them and `Recipes` and `Statistics` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Recipes` and `Statistics` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 ## Compose: the request from cards
 
@@ -159,6 +159,12 @@ A recipe holds no pictures: it names the reference cards it follows, and on anot
 
 A union model (ProMax and the like) is offered for every type it knows. Diffusion transformers (Anima, Z-Image, FLUX.2) take no guides. The readers fetch their own model files the first time they are used, as on the host's own page.
 
+### Regions
+
+`Split the frame`, under the guides, gives two to four characters words of their own: the frame is split into parts side by side or one above the other, and each part gets its words, and words it must not have. Your own words and the cards still speak for the whole frame. The parts open over the card grid: the frame in the request's shape with a line to drag between two parts, and each part's words beside it. `How firmly each part holds` and `Keep the parts apart` are there too; diffusion transformers do without the second. A `<lora:…>` in a part's words acts in that part only, on SDXL models; a LoRA with a weight over the steps belongs in the base words. Regions go with a Pose reference, not with a Character or Style one.
+
+Where a tagger is on disk, each picture made with regions is checked: the tagger reads each part and looks for that part's own words, and for the other parts' words. The tile on Pick carries the result (`2 of 2`, or what went wrong, such as `Part 2 took part 1's look`), and the large view says per part what was seen and what came from another part.
+
 ## Pick: sheets and choosing
 
 ![Pick: the request in one line, sheets with picked and rejected drafts, the tray in groups at the bottom](docs/images/pick.jpg)
@@ -181,7 +187,7 @@ Every picture is kept as a PNG with its generation parameters, in the form the A
 
 ## Finishing and details
 
-The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. The pictures of the tray stand in groups by what was done to them last: `draft`, `finished`, `fixed`, `lettered`.
+The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft and opens beside it for comparing. The pictures of the tray stand in groups by how far along the path they have come: `draft`, `finished`, `fixed`. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
 ![A draft on the left and the same picture finished on the right](docs/images/finished-compare.jpg)
 
@@ -351,7 +357,6 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 
 These work through the HTTP routes ([docs/API.md](docs/API.md)) and were tried live, but the page has no controls for them yet; they come with the page's next design. [docs/ROADMAP.md](docs/ROADMAP.md) says for each what was tried and on which host.
 
-- **Regions**: parts of the frame with words and a LoRA of their own, for two characters in one picture.
 - **Sampling options**: Deep Shrink, HyperTile, FreeU, SAG, PAG, FreSca, APG, TCFG, Perp-Neg, and skip-layer guidance for Anima, Z-Image and FLUX.2 klein on ComfyUI. All off unless turned on.
 - **A second checkpoint**: mixed into the model for one sheet, or taking over the last share of the steps.
 - **Compare axes** of a LoRA's weight and of sampling options.

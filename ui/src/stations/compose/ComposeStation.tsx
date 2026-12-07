@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { api } from '@/api'
@@ -7,12 +7,14 @@ import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
+import { regionsBlock } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { familyOf, useStore } from '@/store'
 import type { Card, CardRef, Composed, Pack } from '@/types'
 
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { ChosenReferences, ReferenceGrid } from './References'
+import { RegionEditor, RegionsBlock } from './Regions'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
@@ -270,6 +272,15 @@ export function ComposeStation() {
   const refCount = useStore((state) => state.refCards.length)
   const guideCount = useStore((state) => state.request?.controls?.length ?? 0)
   const [guideView, setGuideView] = useState<GuideView>({ mode: 'none' })
+  // The regions open in the middle column; a guide opened closes them, and the reverse.
+  const [regionsOpen, setRegionsOpen] = useState(false)
+  const regionCount = useStore((state) => state.request?.regions?.prompts.length ?? 0)
+  const blocked = useStore((state) => regionsBlock(state.request, familyOf(state)))
+  const closeRegions = useCallback(() => setRegionsOpen(false), [])
+  const openGuides = (view: GuideView) => {
+    setRegionsOpen(false)
+    setGuideView(view)
+  }
 
   // A guide taken out (or cleared) while it is open: the cards come back.
   useEffect(() => {
@@ -353,6 +364,7 @@ export function ComposeStation() {
     `${request.steps} steps`,
     `CFG ${request.cfg}`,
     request.sampler,
+    regionCount ? `regions ${regionCount}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -397,7 +409,9 @@ export function ComposeStation() {
             {failed}
           </p>
         )}
-        {guideView.mode === 'edit' ? (
+        {regionsOpen ? (
+          <RegionEditor onBack={closeRegions} />
+        ) : guideView.mode === 'edit' ? (
           <GuideEditor
             key={guideView.index}
             index={guideView.index}
@@ -505,9 +519,16 @@ export function ComposeStation() {
           </div>
           <ChosenReferences />
           <GuidesBlock
-            open={guideView.mode === 'edit' ? guideView.index : null}
-            onOpen={(index) => setGuideView({ mode: 'edit', index })}
-            onAdd={() => setGuideView({ mode: 'pick', what: 'new', index: guideCount })}
+            open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
+            onOpen={(index) => openGuides({ mode: 'edit', index })}
+            onAdd={() => openGuides({ mode: 'pick', what: 'new', index: guideCount })}
+          />
+          <RegionsBlock
+            open={regionsOpen}
+            onOpen={() => {
+              setGuideView({ mode: 'none' })
+              setRegionsOpen(true)
+            }}
           />
           <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
             {(id) => (
@@ -609,7 +630,7 @@ export function ComposeStation() {
             </label>
             <Button
               className={cn('h-9 min-w-0 flex-1', DISABLED)}
-              disabled={!ready}
+              disabled={!ready || !!blocked}
               onClick={() => {
                 void makeSheet()
                 goTo('pick')
@@ -619,6 +640,7 @@ export function ComposeStation() {
               Make a sheet of {request.count}
             </Button>
           </div>
+          {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}
         </div>
       </aside>
     </div>

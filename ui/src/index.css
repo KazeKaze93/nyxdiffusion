@@ -27,6 +27,11 @@
     --found: 45 100% 50%;
     --chosen: 205 90% 42%;
     --warning: 38 92% 50%;
+    /* The parts of a split frame (regions), one color each; nothing else uses them. */
+    --region-1: 330 70% 46%;
+    --region-2: 160 70% 30%;
+    --region-3: 40 90% 38%;
+    --region-4: 265 60% 50%;
     /* The Letter station: text in the accent color, and what was placed by hand. */
     --primary-text: 24 90% 40%;
     --hand: 268 62% 52%;
@@ -83,6 +88,10 @@
     --border: 222 12% 21%;
     --input: 222 12% 27%;
     --chosen: 205 90% 60%;
+    --region-1: 330 80% 66%;
+    --region-2: 160 60% 52%;
+    --region-3: 45 90% 58%;
+    --region-4: 265 80% 72%;
     --primary-text: 24 96% 68%;
     --hand: 270 100% 77%;
     --cat-0: 329 86% 70%;
@@ -176,5 +185,21 @@
 @media (prefers-reduced-motion: reduce) {
   .tf-march {
     animation: none;
+  }
+}
+
+/* A tile of a sheet: the chip of the regions' check shortens its text on a tile under 220 px. */
+.tile-box {
+  container-type: inline-size;
+}
+.chip-short {
+  display: none;
+}
+@container (max-width: 219px) {
+  .chip-long {
+    display: none;
+  }
+  .chip-short {
+    display: inline;
   }
 }

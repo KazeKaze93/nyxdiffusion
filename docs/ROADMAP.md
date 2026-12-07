@@ -6,7 +6,7 @@ Status: **done** (on `main`), **built** (on a branch, not merged yet), **next**,
 
 Notes for the design (decided 2026-12-02):
 
-- **Letter is not a stage of the path.** Making a comic is optional: most pictures are never lettered. The path of a picture is make, pick, finish, fix; Letter is a tool any picture can be taken to, not a step every picture goes through or a step anything else is placed before or after. It is **not hidden**: it stays in view and one click away, as it is now, but apart from the path. The page's path is to be redone for it: today the top bar shows Letter in the row of stations (`PATH` in `ui/src/components/Shell.tsx`: `Compose › Pick › Fix › Letter`), with only Compare beside it (`BESIDE`), and the tray puts `lettered` in a row with `draft`, `finished`, `fixed` (`STATES` in the same file) as if it were the next step. Through a design handoff.
+- **Letter is not a stage of the path.** Making a comic is optional: most pictures are never lettered. The path of a picture is make, pick, finish, fix; Letter is a tool any picture can be taken to, not a step every picture goes through or a step anything else is placed before or after. It is **not hidden**: it stays in view and one click away, as it is now, but apart from the path. Since handoff 15a the top bar reads `Compose › Pick › Fix`, then Compare and Letter beside the path, and the tray has no `lettered` group: a lettered picture stays in the group it had reached (`reached` in the tray), with a mark.
 - **No announcing before a walk-through.** The repository is public, but it is not announced anywhere (Civitai, Reddit, X) until the user has gone through every station by hand after the design work. Before that: the README's screenshots taken again from the designed page (today's are of 2026-11-30, before guides, Extend and Repaint's colours), and the README and `docs/API.md` checked against the program once more.
 
 ## 1. Regions: several characters in one frame
@@ -22,7 +22,8 @@ Parts of the frame follow words of their own, in place of the Regional Prompter 
 | Details: each face or hand found gets the words of the region it is in | done | core |
 | Regions together with a pose reference (not with a character or style reference, which use the same attention): tried live, the pose held and each character kept its words in 8 of 8, against 0 of 8 with one prompt | done | host glue |
 | Measured: two characters side by side and hugging, 8 of 8 frames right, against 3–6 of 8 with one prompt | done | — |
-| Regions on Compose: split presets, a brush, regions from a pose; cards and words per region | next | page |
+| Regions on Compose: the frame split two to four ways, side by side or one above the other, words per part, the check's mark on the tiles and in the large view (handoff 15a) | done | page |
+| Regions drawn with a brush, regions from a pose, a 2 × 2 grid, cards per region | next | core, page |
 | Diffusion transformers (Anima, FLUX.2 Klein, Z-Image), on ComfyUI where they run: the regions' words joined to the base's, and a mask in every attention call where text and picture meet, through ComfyUI's attention override | done | core, host glue |
 | Measured on every model: SDXL, both Anima models, FLUX.2 Klein, Z-Image put each character where its region is, also with the regions swapped against the order of the words | done | — |
 | A LoRA for one region only: a `<lora:NAME:WEIGHT>` tag in a region's words acts inside that region and on that region's words, in the same pass (`nyxxworks/masked_lora.py`), on both hosts; UNet models only for now | done | core, host glue |

@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type Wh
 import { Check } from 'lucide-react'
 
 import { api } from '@/api'
+import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { useClosing } from '@/lib/closing'
+import { percents, regionColor } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Picture, Sheet } from '@/types'
+import type { Picture, Regions, Sheet } from '@/types'
 
 interface Lens {
   zoom: number
@@ -21,19 +23,49 @@ const STRIP = 40
 const SIDE_ROOM = 336
 
 /** One picture in a pane. Every pane is moved by the same lens, so two pictures side by side
- * always show the same spot at the same size. Nothing is drawn over the picture. */
-function Pane({ id, lens, onSize }: { id: string; lens: Lens; onSize?: (width: number, height: number) => void }) {
+ * always show the same spot at the same size. Nothing is drawn over the picture, except the
+ * parts of its regions while the pointer is over the section that tells of them (`parts`). */
+function Pane({ id, lens, onSize, parts }: { id: string; lens: Lens; onSize?: (width: number, height: number) => void; parts?: Regions | null }) {
+  const picture = useRef<HTMLImageElement>(null)
+  const transform = `translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`
+  const image = picture.current
+  let edges = 0
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas">
+    <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas">
       <img
+        ref={picture}
         src={api.imageUrl(id, 'full')}
         alt=""
         draggable={false}
         data-viewed={id}
         onLoad={(event) => onSize?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
         className="max-h-full max-w-full select-none"
-        style={{ transform: `translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`, transformOrigin: 'center' }}
+        style={{ transform, transformOrigin: 'center' }}
       />
+      {parts && image && (
+        // Over the picture as it lies on the page, moved by the same lens.
+        <div
+          aria-hidden
+          className="pointer-events-none absolute"
+          style={{ left: image.offsetLeft, top: image.offsetTop, width: image.offsetWidth, height: image.offsetHeight, transform, transformOrigin: 'center' }}
+        >
+          {percents(parts.ratios).map((share, index) => {
+            const from = edges
+            edges += share
+            return (
+              <span
+                key={index}
+                className="absolute"
+                style={
+                  parts.across !== false
+                    ? { left: `${from}%`, width: `${share}%`, top: 0, height: 3, background: regionColor(index) }
+                    : { top: `${from}%`, height: `${share}%`, left: 0, width: 3, background: regionColor(index) }
+                }
+              />
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -146,6 +178,8 @@ export function Viewer() {
   const [loaded, setLoaded] = useState<{ id: string; width: number; height: number } | null>(null)
   const [made, setMade] = useState(false) // "How it was made", open over the picture
   const [menu, setMenu] = useState(false)
+  // The pointer over the section `The regions`: its parts are drawn on the picture.
+  const [pointing, setPointing] = useState(false)
   const madeInside = useRef<HTMLDivElement>(null)
   const menuInside = useRef<HTMLDivElement>(null)
   const over = useRef(false) // a panel lies over the picture: Esc closes it first
@@ -167,6 +201,7 @@ export function Viewer() {
     setLens(START)
     setMade(false)
     setMenu(false)
+    setPointing(false)
     const onKey = (event: KeyboardEvent) => {
       const state = useStore.getState()
       const now = state.viewing
@@ -287,7 +322,7 @@ export function Viewer() {
       onPointerCancel={onUp}
     >
       {beside !== null && <Pane id={beside} lens={lens} />}
-      <Pane id={id} lens={lens} onSize={(width, height) => setLoaded({ id, width, height })} />
+      <Pane id={id} lens={lens} onSize={(width, height) => setLoaded({ id, width, height })} parts={pointing && !beside ? draft?.params.regions : null} />
       {side && (
         <>
           <aside
@@ -305,7 +340,8 @@ export function Viewer() {
               {oneButton}
             </p>
             <hr className="border-border" />
-            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pr-1">
+            <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+              <RegionsSection picture={draft} onPoint={setPointing} />
               <Made picture={draft} sheet={sheet} />
             </div>
           </aside>
@@ -372,6 +408,18 @@ export function Viewer() {
     </div>
   )
 
+  /** The check's chip in the bar: a click opens the section `The regions` where `How it was made` opens. */
+  const chip = draft?.params.region_check && !beside && (
+    <button
+      type="button"
+      title="The regions: how each part held"
+      onClick={() => (madeInBar ? setMade(true) : setMenu(true))}
+      className="shrink-0 rounded-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    >
+      <RegionChip picture={draft} />
+    </button>
+  )
+
   /** The buttons of the bar: what can be done with the picture the keys act on. */
   const actions = (
     <span className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -404,8 +452,9 @@ export function Viewer() {
             <div
               role="dialog"
               aria-label="How it was made"
-              className="scroll-thin absolute bottom-full right-2 z-10 mb-2 max-h-[calc(100vh-80px)] w-[320px] overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
+              className="scroll-thin absolute bottom-full right-2 z-10 mb-2 flex max-h-[calc(100vh-80px)] w-[320px] flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
             >
+              <RegionsSection picture={draft} onPoint={setPointing} />
               <Made picture={draft} sheet={sheet} />
             </div>
           )}
@@ -445,7 +494,8 @@ export function Viewer() {
                 </>
               )}
               {draft && !madeInBar && (
-                <div className={cn('p-2', current && 'mt-1 border-t pt-3')}>
+                <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
+                  <RegionsSection picture={draft} onPoint={setPointing} />
                   <Made picture={draft} sheet={sheet} />
                 </div>
               )}
@@ -493,6 +543,7 @@ export function Viewer() {
               <State picture={current} small />
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{scaleLine}</span>
               {oneButton}
+              {chip}
               {actions}
             </div>
           )}
