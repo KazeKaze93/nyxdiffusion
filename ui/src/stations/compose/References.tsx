@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
-import { familyOf, useStore } from '@/store'
+import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
 
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
@@ -27,11 +27,13 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
   const chosen = useStore((state) => state.request?.refs ?? [])
   // With regions, a reference is followed for its pose only: where the host has no Pose way, none can be put in.
   const regions = useStore((state) => !!state.request?.regions)
+  // None while the pass goes on with a second model.
+  const goingOn = useStore((state) => !!state.request?.switch)
   const { addReference, toggleRef, deleteReference } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
   const [sure, setSure] = useState<string | null>(null)
   const full = chosen.length >= 3
-  const noWay = regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0
+  const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
   return (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
       {picking && (
@@ -52,7 +54,8 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           This host cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.
         </p>
       )}
-      {!picking && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">Not with regions: a Pose reference only.</p>}
+      {!picking && goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}
+      {!picking && !goingOn && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">Not with regions: a Pose reference only.</p>}
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
         <input
           ref={file}

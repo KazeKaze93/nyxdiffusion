@@ -7,14 +7,16 @@ import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
-import { regionsBlock } from '@/lib/regions'
+import { settingsSentence } from '@/lib/loras'
 import { cn } from '@/lib/utils'
-import { familyOf, useStore } from '@/store'
-import type { Card, CardRef, Composed, Pack } from '@/types'
+import { requestBlock, sendable, useStore } from '@/store'
+import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
+import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
 import { RegionEditor, RegionsBlock } from './Regions'
+import { KIND_NAMES, Shelf } from './Shelf'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
@@ -25,6 +27,10 @@ const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-x
 
 /** In place of a pack's file name: the reference pictures are shown instead of cards. */
 const REFERENCES = '\u0000references'
+/** In place of a pack's file name: a kind of the host's models is shown on the shelf. */
+const MODELS = '\u0000models:'
+const KINDS: ModelKind[] = ['checkpoints', 'loras', 'embeddings']
+const shelfKind = (source: string) => (source.startsWith(MODELS) ? (source.slice(MODELS.length) as ModelKind) : null)
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 const keyOf = (card: CardRef) => `${card.source}\n${card.name}`
@@ -70,7 +76,18 @@ function PackList({
   choose: (source: string, category: string) => void
 }) {
   /** The packs whose categories are shown. */
-  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES ? [source] : []))
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES && !shelfKind(source) ? [source] : []))
+  // How many models of each kind there are, once that kind was read.
+  const counts = useStore((state) => state.models)
+  // Each kind is read once, so the three entries have their counts before one is opened.
+  useEffect(() => {
+    for (const kind of KINDS) {
+      void useStore
+        .getState()
+        .readModels(kind)
+        .catch(() => undefined)
+    }
+  }, [])
   const fold = (pack: string, open: boolean) =>
     setUnfolded((now) => {
       const next = new Set(now)
@@ -78,7 +95,7 @@ function PackList({
       else next.delete(pack)
       return next
     })
-  const row = (label: string, count: number, on: boolean, onClick: () => void, inner = false) => (
+  const row = (label: string, count: number | null, on: boolean, onClick: () => void, inner = false) => (
     <button
       key={`${inner ? 'c' : 'p'}:${label}`}
       type="button"
@@ -89,11 +106,14 @@ function PackList({
       <span className="min-w-0 flex-1 truncate" title={label}>
         {label}
       </span>
-      <span className="shrink-0 tabular-nums opacity-70">{count}</span>
+      {count !== null && <span className="shrink-0 tabular-nums opacity-70">{count}</span>}
     </button>
   )
   return (
     <nav aria-label="Packs of cards" className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
+      <span className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">Models</span>
+      {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
+      <hr className="my-1" />
       {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
@@ -242,13 +262,6 @@ const heldOpen = () => {
   }
 }
 
-/** The model as a few words: its file without the folder, the ending and the hash. */
-const modelName = (name: string) =>
-  name
-    .replace(/^.*[\\/]/, '')
-    .replace(/\s*\[[0-9a-f]+\]$/i, '')
-    .replace(/\.(safetensors|sft|ckpt)$/i, '')
-
 type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number }[] }
 
 /** The Compose station: the request put together from cards, with the text as the other way in. */
@@ -275,7 +288,9 @@ export function ComposeStation() {
   // The regions open in the middle column; a guide opened closes them, and the reverse.
   const [regionsOpen, setRegionsOpen] = useState(false)
   const regionCount = useStore((state) => state.request?.regions?.prompts.length ?? 0)
-  const blocked = useStore((state) => regionsBlock(state.request, familyOf(state)))
+  const blocked = useStore(requestBlock)
+  /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
+  const [shelfSelect, setShelfSelect] = useState('')
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
@@ -316,7 +331,7 @@ export function ComposeStation() {
   // The cards shown follow the pack, the category and the search, a moment after the last change.
   useEffect(() => {
     const mine = ++asked.current
-    if (source === REFERENCES) return
+    if (source === REFERENCES || shelfKind(source)) return
     const timer = window.setTimeout(() => {
       api
         .findCards(source, category, query, 0)
@@ -335,8 +350,9 @@ export function ComposeStation() {
     })
   }
 
-  // What the text and the cards give together, shown before a sheet is asked for.
-  const prompt = request?.prompt ?? ''
+  // What the text and the cards give together, shown before a sheet is asked for: the LoRA
+  // chips are in the words as they will be sent.
+  const prompt = useStore((state) => (state.request ? sendable(state, state.request).prompt : ''))
   const negative = request?.negative ?? ''
   const cards = request?.cards ?? []
   const cardsKey = cards.map(keyOf).join('\n\n')
@@ -358,16 +374,7 @@ export function ComposeStation() {
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
   const heldTags = composed?.negative ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
-  const settings = [
-    modelName(request.model || loaded),
-    `${request.width} × ${request.height}`,
-    `${request.steps} steps`,
-    `CFG ${request.cfg}`,
-    request.sampler,
-    regionCount ? `regions ${regionCount}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const settings = settingsSentence(request, loaded, regionCount)
   const limits = useStore.getState().options?.limits.count
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
@@ -400,6 +407,12 @@ export function ComposeStation() {
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
             setCategory(nextCategory)
+            setShelfSelect('')
+            // A kind of model chosen: the shelf takes the middle column.
+            if (shelfKind(nextSource)) {
+              setRegionsOpen(false)
+              setGuideView({ mode: 'none' })
+            }
           }}
         />
       )}
@@ -424,6 +437,15 @@ export function ComposeStation() {
               title: guideView.what === 'mask' ? `Pick a mask for guide ${guideView.index + 1}` : `Pick the card for guide ${guideView.index + 1}`,
               onPick: picked,
               onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
+            }}
+          />
+        ) : shelfKind(source) ? (
+          <Shelf
+            kind={shelfKind(source) as ModelKind}
+            select={shelfSelect}
+            onShowCheckpoint={(file) => {
+              setShelfSelect(file)
+              setSource(MODELS + 'checkpoints')
             }}
           />
         ) : source === REFERENCES ? (
@@ -517,6 +539,14 @@ export function ComposeStation() {
               </ul>
             )}
           </div>
+          <LorasBlock
+            onBrowse={() => {
+              setRegionsOpen(false)
+              setGuideView({ mode: 'none' })
+              setShelfSelect('')
+              setSource(MODELS + 'loras')
+            }}
+          />
           <ChosenReferences />
           <GuidesBlock
             open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
@@ -540,6 +570,8 @@ export function ComposeStation() {
                 spellCheck={false}
                 placeholder="What the cards do not say: who, how many, what is happening"
                 onChange={(event) => setRequest({ prompt: event.target.value })}
+                // A LoRA tag typed or pasted here becomes a chip when the field is left.
+                onBlur={() => useStore.getState().takeTags()}
               />
             )}
           </Labeled>

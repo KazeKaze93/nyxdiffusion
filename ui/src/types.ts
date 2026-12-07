@@ -21,6 +21,77 @@ export interface SheetRequest {
   controls?: Guide[]
   /** Parts of the frame with words of their own (nyxxworks/regions.py `clean()`); none when the frame is one. */
   regions?: Regions
+  /** The LoRA tags of the own words, as chips: the page's own, put back at the end of the words when the request is sent. */
+  loras?: LoraChip[]
+  /** A second checkpoint the pass goes on with from a share of its steps (0.1 to 0.9). */
+  switch?: { model: string; at: number }
+  /** A second checkpoint mixed in for this pass only: its share (0.05 to 0.95). */
+  mix?: { model: string; ratio: number }
+}
+
+/** A LoRA of the own words, as a chip. */
+export interface LoraChip {
+  name: string
+  /** The weight; null when the tag has another form, kept in `text` as written. */
+  weight: number | null
+  /** What stands after the name in a tag of another form: a weight over the steps (`0@0,1@0.5`)
+   * or the A1111 text-encoder form (`1:0`). '' for a plain weight. */
+  text: string
+  /** The trigger words ticked: they go into the words after the tag. */
+  triggers: string[]
+  /** Every change of the chip is written to the LoRA's note. */
+  keep?: boolean
+}
+
+/** What a model file is, as the index of the host's folders says (`GET /models`). */
+export interface ModelEntry {
+  kind: ModelKind
+  name: string
+  /** The file inside its folder of the host, as `models/note` takes it. */
+  file: string
+  folder: string
+  size: number
+  modified: number
+  picture: boolean
+  description: string
+  /** The trigger words its sidecar names, at commas. */
+  triggers: string
+  weight: number | null
+  notes: string
+  sha256: string
+  base: string
+  line: string
+  tags: string[]
+  title: string
+  /** NyxxWorks' own note on it. */
+  mine: ModelNote
+  use?: { used: number; picked: number; last: number }
+}
+
+export type ModelKind = 'checkpoints' | 'loras' | 'embeddings'
+
+/** What the user keeps on a model (nyxxworks/model_notes.py). */
+export interface ModelNote {
+  favourite?: boolean
+  weight?: number
+  triggers?: string[]
+  note?: string
+  defaults?: CheckpointDefaults
+}
+
+/** A checkpoint's own settings. */
+export interface CheckpointDefaults {
+  steps?: number
+  cfg?: number
+  sampler?: string
+  scheduler?: string
+  width?: number
+  height?: number
+  scale?: number
+  denoise?: number
+  upscaler?: string
+  /** The line of models it belongs to: NoobAI, Illustrious, Pony, Animagine. */
+  line?: string
 }
 
 /** A frame split into two to four parts side by side or one above the other, each with words of its own. */
@@ -191,6 +262,10 @@ export interface Options {
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
   modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number }>
+  /** A checkpoint's own settings from its note, under the host's name for it. */
+  checkpointDefaults?: Record<string, CheckpointDefaults>
+  /** The line of models each checkpoint belongs to, where its note or its files say it. */
+  checkpointLines?: Record<string, string>
   loras: string[]
   samplers: string[]
   schedulers: string[]
@@ -238,6 +313,8 @@ export interface Matrix {
 export interface AxisForm {
   kind: string
   values: string
+  /** For 'lora': which LoRA's weight changes. */
+  lora?: string
 }
 
 /** A way of working kept as one file: the request with its cards whole, how pictures are

@@ -47,7 +47,31 @@ writeFileSync(
   ]),
 )
 
+// A folder of models for the shelf: files with a safetensors header and nothing after it, which
+// is all the model index reads. Their tensors' names tell the base, the header's model name the line.
+const models = join(run, 'models')
+const model = (kind, file, tensors, meta = {}, side = null) => {
+  const folder = dirname(join(models, kind, file))
+  mkdirSync(folder, { recursive: true })
+  const header = Buffer.from(
+    JSON.stringify({ __metadata__: meta, ...Object.fromEntries(tensors.map((name) => [name, { dtype: 'F16', shape: [1], data_offsets: [0, 0] }])) }),
+  )
+  const length = Buffer.alloc(8)
+  length.writeBigUInt64LE(BigInt(header.length))
+  writeFileSync(join(models, kind, file), Buffer.concat([length, header]))
+  if (side) writeFileSync(join(models, kind, file.replace(/\.safetensors$/, '.json')), JSON.stringify(side))
+}
+const XL = ['conditioner.embedders.1.model.ln_final.weight', 'model.diffusion_model.out.0.weight']
+const XL_LORA = ['lora_te2_text_model_encoder_layers_0_mlp_fc1.alpha']
+model('checkpoints', 'fake-a.safetensors', XL)
+model('checkpoints', 'fake-b.safetensors', XL)
+model('loras', 'detail_slider.safetensors', XL_LORA, { ss_sd_model_name: 'noobaiXLNAIXL_epsilonPred11' }, { 'activation text': 'detailed, sharp focus, intricate', 'preferred weight': 0.6, description: 'More or less <b>detail</b>.' })
+model('loras', 'characters/knight_girl.safetensors', XL_LORA, { ss_sd_model_name: 'illustriousXL_v01' }, { 'activation text': 'knight girl, silver armor' })
+model('loras', 'styles/pony_look.safetensors', XL_LORA, { ss_sd_model_name: 'ponyDiffusionV6XL' }, { 'activation text': 'pony look' })
+model('loras', 'styles/old_ink.safetensors', ['lora_te_text_model_encoder_layers_0_mlp_fc1.alpha'])
+model('embeddings', 'soft_negative.safetensors', ['clip_g', 'clip_l'])
+
 const python = process.env.NYXX_PYTHON || 'python'
-const server = spawn(python, ['-B', '-m', 'nyxxworks', port, join(run, 'data'), join(run, 'styles')], { cwd: repo, stdio: 'inherit' })
+const server = spawn(python, ['-B', '-m', 'nyxxworks', port, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
 server.on('exit', (code) => process.exit(code ?? 0))
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill())
