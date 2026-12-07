@@ -653,14 +653,20 @@ class FixTest(Temp):
         def last():
             return works.answer_library()[1]["tray"][0]["last"]
 
-        self.assertEqual(last(), "")
+        def reached():
+            return works.answer_library()[1]["tray"][0]["reached"]
+
+        self.assertEqual((last(), reached()), ("", "draft"))
         works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
-        self.assertEqual(last(), "finished")
-        works.answer_keep({"session": "s", "id": picture["id"], "tool": "anatomy"}, lambda session: made)
-        self.assertEqual(last(), "fixed")
+        self.assertEqual((last(), reached()), ("finished", "finished"))
         works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
-        self.assertEqual(last(), "lettered")
+        # Lettered after finishing: it had come as far as finished.
+        self.assertEqual((last(), reached()), ("lettered", "finished"))
+        works.answer_keep({"session": "s", "id": picture["id"], "tool": "anatomy"}, lambda session: made)
+        self.assertEqual((last(), reached()), ("fixed", "fixed"))
+        works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
+        self.assertEqual((last(), reached()), ("lettered", "fixed"))
         # A repainted spot is a fix too.
         works.answer_repaint({"id": picture["id"], "prompt": "red balloon", "strength": 0.7, "count": 1, "seed": 3,
                               "strokes": self.STROKE})

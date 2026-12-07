@@ -67,7 +67,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /library` | | `sheets` with their pictures, and `tray`: the picked pictures |
+| `GET /library` | | `sheets` with their pictures, and `tray`: the picked pictures, each with `final` (its newest version), `last` (what made it: `finished`, `fixed`, `lettered`), `clean` (its newest version without lettering) and `reached` (what made that one, `draft` for the picture itself) |
 | `POST /mark` | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
 | `GET /image/{id}/{size}` | | A picture; `size` is `thumb` or `full`. Never changes, so the browser may keep it |
 | `POST /import?name=` | a PNG file | Take a picture in as a sheet of one; answers with the request its parameters give |

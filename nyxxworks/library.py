@@ -231,12 +231,15 @@ class Library(object):
         # type: () -> List[Dict[str, Any]]
         """The picked pictures, in the order they were made. Each says in "final" which picture
         was finished from it last, or "" for none yet, in "last" what was done to make that one
-        ("finished", "fixed" or "lettered"; "" for none yet), and in "clean" the newest version
-        with no lettering on it, the picture itself when there is none: what is lettered anew."""
+        ("finished", "fixed" or "lettered"; "" for none yet), in "clean" the newest version
+        with no lettering on it, the picture itself when there is none: what is lettered anew,
+        and in "reached" what was done to make that clean version ("draft" for the picture
+        itself): how far along the path a lettered picture had come before its lettering."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
             lasts = {}   # type: Dict[str, str]
             cleans = {}  # type: Dict[str, str]
+            reached = {}  # type: Dict[str, str]
             for record in self._records.values():
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
@@ -247,8 +250,9 @@ class Library(object):
                                                "lettered" if fixed == LETTERED else "fixed" if fixed else "finished")
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
+                        reached[record["parent"]] = lasts[record["parent"]]
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
-                         clean=cleans.get(record["id"], record["id"]))
+                         clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"))
                     for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft"]
 
