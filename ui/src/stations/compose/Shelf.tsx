@@ -473,8 +473,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
         <div className="mt-[10px] flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4">
-          <div className="flex max-w-full items-center gap-2">
-            <label className="relative flex w-[320px] min-w-[150px] shrink items-center">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+            <label className="relative flex w-[320px] min-w-[120px] max-w-full shrink items-center">
               <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden />
               <input
                 type="search"

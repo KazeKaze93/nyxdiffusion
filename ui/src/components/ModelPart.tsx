@@ -194,7 +194,11 @@ function SecondModel() {
   const choices = options.models.filter((name) => name !== model && !options.modelDefaults?.[name]?.family)
   const mode = request.switch ? 'switch' : request.mix ? 'mix' : 'none'
   const second = request.switch?.model ?? request.mix?.model ?? ''
-  const why = mode !== 'switch' && goOn ? goOn : mode !== 'mix' && mixNo ? mixNo : ''
+  // With no other checkpoint of the same kind there is nothing to choose.
+  const none = choices.length ? '' : 'The host has no other checkpoint of this kind to use as the second.'
+  const goOnWhy = none || goOn
+  const mixWhy = none || mixNo
+  const why = mode !== 'switch' && goOnWhy ? goOnWhy : mode !== 'mix' && mixWhy ? mixWhy : ''
   const segment = (value: 'none' | 'switch' | 'mix', label: string, blocked: string) => (
     <button
       key={value}
@@ -222,8 +226,8 @@ function SecondModel() {
       <span className="text-xs text-muted-foreground">A second model</span>
       <div role="group" aria-label="A second model" className="flex rounded-md border border-input p-0.5">
         {segment('none', 'None', '')}
-        {segment('switch', 'Go on with', goOn)}
-        {segment('mix', 'Mix in', mixNo)}
+        {segment('switch', 'Go on with', goOnWhy)}
+        {segment('mix', 'Mix in', mixWhy)}
       </div>
       {why && <p className="text-xs leading-snug text-muted-foreground">{why}</p>}
       {mode !== 'none' && (
