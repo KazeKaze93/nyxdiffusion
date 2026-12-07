@@ -1,4 +1,4 @@
-"""The page without a host: `python -m nyxxworks [port] [data folder] [folder of card packs]`.
+"""The page without a host: `python -m nyxxworks [port] [data folder] [folder of card packs] [folder of models]`.
 
 Starts a small server with the fake host, which draws pictures instead of generating them.
 For working on the page and for trying the queue and the library with no model loaded. Needs
@@ -21,7 +21,8 @@ def main():
     if len(sys.argv) > 3:
         web.STYLES_DIR = os.path.abspath(sys.argv[3])
     app = FastAPI()
-    web.register(app, FakeHost(delay=0.4))
+    # A folder of models (checkpoints/, loras/, embeddings/) for the model index, where given.
+    web.register(app, FakeHost(delay=0.4, models=os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else None))
 
     print("NyxxWorks with the fake host: http://127.0.0.1:%d%s/ui" % (port, web.PREFIX))
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
