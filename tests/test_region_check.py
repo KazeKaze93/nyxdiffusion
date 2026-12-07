@@ -93,6 +93,19 @@ class FacesTest(unittest.TestCase):
         alone = region_check.check(Picture(), "2girls", GIVEN, read, KNOWN, [faces[0]])
         self.assertEqual([(one["holds"], one["figures"]) for one in alone["regions"]], [(True, 1), (False, 0)])
 
+    def test_two_figures_standing_close_stop_halfway_between_their_faces(self):
+        # As measured on nyx_v2 at 896 x 1152: faces about 150 px wide, their middles 247 px
+        # apart. Each figure reached over the other face, and both were read with both looks.
+        faces = [(243, 114, 395, 263), (495, 126, 638, 272)]
+        self.assertEqual(region_check.figure(faces[0], 896, 1152), (75, 38, 562, 874))
+        self.assertEqual(region_check.figures(faces, 896, 1152), [(75, 38, 442, 874), (442, 54, 795, 841)])
+        # One above the other: the upper figure stops halfway down to the lower face.
+        stacked = [(400, 100, 500, 200), (410, 500, 510, 600)]
+        self.assertEqual(region_check.figures(stacked, 1000, 1200)[0], (290, 50, 610, 350))
+        # Faces apart, each outside the other's figure: nothing is cut.
+        apart = [(100, 100, 150, 150), (800, 100, 850, 150)]
+        self.assertEqual(region_check.figures(apart, 1000, 800), [region_check.figure(face, 1000, 800) for face in apart])
+
 
 class SheetTest(unittest.TestCase):
     def test_a_sheet_with_regions_carries_its_check(self):
