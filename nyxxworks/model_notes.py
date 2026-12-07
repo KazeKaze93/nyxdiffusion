@@ -11,13 +11,16 @@ What a note can hold:
 - triggers: the trigger words chosen to go in with it, a list of short texts;
 - note: the user's own words;
 - defaults: for a checkpoint, the settings a sheet starts with: steps, cfg, sampler,
-  scheduler, width, height; and how its pictures are finished where that is not set by hand:
-  scale, denoise, upscaler.
+  scheduler, width, height; how its pictures are finished where that is not set by hand:
+  scale, denoise, upscaler; and the line of models it belongs to (line: NoobAI, Pony...), for
+  a checkpoint whose file does not say it.
 """
 import json
 import os
 import threading
 from typing import Any, Dict, Optional
+
+from .model_index import LINE_NAMES
 
 KINDS = ("checkpoints", "loras", "embeddings")
 WEIGHT = (-2.0, 2.0)
@@ -59,6 +62,8 @@ def clean_defaults(given):
     for key in ("sampler", "scheduler", "upscaler"):
         if isinstance(given.get(key), str) and given[key].strip():
             made[key] = given[key].strip()[:MOST_NAME]
+    if given.get("line") in LINE_NAMES:
+        made["line"] = given["line"]
     return made
 
 

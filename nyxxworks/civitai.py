@@ -298,7 +298,9 @@ def sidecar(version):
     words = ", ".join(version.get("triggers") or [])
     return {"description": version.get("description") or version.get("modelDescription") or "", "activation text": words,
             "sd version": "Other", "preferred weight": 0, "notes": "", "sha256": "",
-            "modelId": version.get("model"), "modelVersionId": version.get("id")}
+            "modelId": version.get("model"), "modelVersionId": version.get("id"),
+            # Civitai's base model (Pony, Illustrious...): the model index takes the line from it.
+            "baseModel": version.get("baseModel") or ""}
 
 
 class Downloads(object):

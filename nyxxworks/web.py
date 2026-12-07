@@ -272,28 +272,46 @@ class Works(object):
     def checkpoint_defaults(self):
         # type: () -> Dict[str, Dict[str, Any]]
         """The user's own defaults of each checkpoint (model_notes "defaults"), under the name
-        the host gives the checkpoint. The host's name and the index's file are matched by
-        their path without the host's [hash], else by the file's name alone."""
+        the host gives the checkpoint."""
+        return dict((name, dict(mine["defaults"])) for name, (_, mine) in self._checkpoints_by_name().items()
+                    if mine.get("defaults"))
+
+    def checkpoint_lines(self):
+        # type: () -> Dict[str, str]
+        """The line of models each checkpoint belongs to (NoobAI, Pony...), under the name the
+        host gives it: the one set in its own defaults, else what its files say; none where
+        neither says."""
+        made = {}
+        for name, (entry, mine) in self._checkpoints_by_name().items():
+            line = (mine.get("defaults") or {}).get("line") or entry.get("line") or ""
+            if line:
+                made[name] = line
+        return made
+
+    def _checkpoints_by_name(self):
+        # type: () -> Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]
+        """{the host's name of a checkpoint: (its index entry, its note)}. The host's name and
+        the index's file are matched by their path without the host's [hash], else by the
+        file's name alone."""
         try:
             entries = self.model_index.list("checkpoints")
         except Exception:
             return {}
-        noted = {}
+        by_path = {}
         for entry in entries:
             mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
-            if mine.get("defaults"):
-                noted[entry["file"].replace("\\", "/").lower()] = mine["defaults"]
-        if not noted:
+            by_path[entry["file"].replace("\\", "/").lower()] = (entry, mine)
+        if not by_path:
             return {}
         by_name = {}
-        for path, defaults in noted.items():
-            by_name.setdefault(path.rsplit("/", 1)[-1], defaults)
+        for path, found in by_path.items():
+            by_name.setdefault(path.rsplit("/", 1)[-1], found)
         made = {}
         for name in self.host.models():
             path = re.sub(r"\s*\[[0-9a-fA-F]+\]\s*$", "", str(name)).replace("\\", "/").lower()
-            found = noted.get(path) or by_name.get(path.rsplit("/", 1)[-1])
+            found = by_path.get(path) or by_name.get(path.rsplit("/", 1)[-1])
             if found:
-                made[name] = dict(found)
+                made[name] = found
         return made
 
     def finish_for(self, how, model):
@@ -618,6 +636,8 @@ class Works(object):
                      "modelDefaults": host.model_defaults(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
+                     # The line of models each checkpoint belongs to, where its note or its files say it.
+                     "checkpointLines": self.checkpoint_lines(),
                      # The tagger that reads booru tags off a picture (/tags), "" where none is on disk.
                      "tagger": getattr(self._tagger(), "name", ""),
                      # What each setting and each value of these lists means, in plain words.

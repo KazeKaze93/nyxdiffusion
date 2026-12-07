@@ -26,7 +26,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 2   # 2: the base is also told from the tensors' names
+CACHE_VERSION = 3   # 2: the base is also told from the tensors' names; 3: checkpoints have a line
 
 
 def read_safetensors_shapes(path):
@@ -111,6 +111,7 @@ LINES = [
     (r"pony", "Pony"),
     (r"animagine", "Animagine"),
 ]
+LINE_NAMES = tuple(name for _, name in LINES)
 
 
 def base_of(meta):
@@ -128,11 +129,12 @@ def base_of(meta):
     return ""
 
 
-def line_of(meta, file_name=""):
-    # type: (Dict[str, str], str) -> str
-    """The line of models a LoRA was trained on (Illustrious, NoobAI, Pony...), from the name
-    of the model in its header, else from the LoRA's own file name, or ""."""
-    for text in (meta.get("ss_sd_model_name"), meta.get("modelspec.title"), file_name):
+def line_of(meta, file_name="", civitai_base=""):
+    # type: (Dict[str, str], str, str) -> str
+    """The line of models a file belongs to (Illustrious, NoobAI, Pony...): for a LoRA the one
+    it was trained on, from the name of the model in its header; else Civitai's base model as a
+    sidecar gives it ("baseModel"); else the file's own name; or ""."""
+    for text in (meta.get("ss_sd_model_name"), meta.get("modelspec.title"), civitai_base, file_name):
         text = str(text or "").lower()
         for pattern, name in LINES:
             if text and re.search(pattern, text):
@@ -213,7 +215,7 @@ def describe_file(kind, root, path):
         "civitai": {"model": side.get("modelId"), "version": version}
         if isinstance(version, int) or str(version or "").isdigit() else None,
         "base": base_of(meta) or base_by_tensors(tensors),
-        "line": line_of(meta, os.path.basename(stem)) if kind == "loras" else "",
+        "line": line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
         "tags": tags_of(meta) if kind == "loras" else [],
         "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),
     }
