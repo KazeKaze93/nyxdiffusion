@@ -29,25 +29,38 @@ MOST_TAGS = 30
 CACHE_VERSION = 2   # 2: the base is also told from the tensors' names
 
 
-def read_safetensors(path):
+def read_safetensors_shapes(path):
     # type: (str) -> tuple
-    """(metadata, tensor names) of a .safetensors file's header; ({}, []) for another file or a
-    bad header. Only the header is read, not the tensors."""
+    """(metadata, {tensor name: shape}) of a .safetensors file's header; ({}, {}) for another
+    file or a bad header. Only the header is read, not the tensors."""
     if not path.lower().endswith((".safetensors", ".sft")):
-        return {}, []
+        return {}, {}
     try:
         with open(path, "rb") as source:
             length = struct.unpack("<Q", source.read(8))[0]
             if length <= 0 or length > MOST_HEADER:
-                return {}, []
+                return {}, {}
             header = json.loads(source.read(length).decode("utf-8"))
     except Exception:
-        return {}, []
+        return {}, {}
     if not isinstance(header, dict):
-        return {}, []
+        return {}, {}
     found = header.get("__metadata__")
     meta = dict((str(key), str(value)) for key, value in found.items()) if isinstance(found, dict) else {}
-    return meta, [str(key) for key in header if key != "__metadata__"]
+    shapes = {}
+    for key, value in header.items():
+        if key != "__metadata__":
+            shape = value.get("shape") if isinstance(value, dict) else None
+            shapes[str(key)] = tuple(shape) if isinstance(shape, list) else ()
+    return meta, shapes
+
+
+def read_safetensors(path):
+    # type: (str) -> tuple
+    """(metadata, tensor names) of a .safetensors file's header; ({}, []) for another file or a
+    bad header. Only the header is read, not the tensors."""
+    meta, shapes = read_safetensors_shapes(path)
+    return meta, list(shapes)
 
 
 def read_header(path):

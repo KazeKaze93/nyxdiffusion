@@ -415,6 +415,7 @@ try:
                 runner, units, followed = self._reference_runner(references, request.get("_controls"))
                 checks.append((followed, "ControlNet did not take part in the pass; see the host's console."))
             if request.get("mix"):
+                self._check_mix(request.get("model") or self.model(), request["mix"])
                 runner, mixed = self._mix_runner(request["mix"], runner)
                 checks.append((mixed, "The second checkpoint was not mixed in; see the host's console."))
             if given:
@@ -426,6 +427,21 @@ try:
             return runner, units, checks
 
         _mixed_with = None  # (title, the second checkpoint's model) of the last mix: loaded once
+
+        @staticmethod
+        def _check_mix(first, mix):
+            """Refuse a mix of two checkpoints of different kinds (nyxxworks.mixing), before the
+            second is loaded: SD 1.5 into SDXL would mix a few weights only and leave the rest."""
+            from modules import sd_models
+            from nyxxworks import mixing
+
+            def path(title):
+                info = sd_models.get_closet_checkpoint_match(title) if title else None
+                return getattr(info, "filename", "") or str(title or "")
+
+            why = mixing.problem(path(first), path(mix["model"]))
+            if why:
+                raise RuntimeError(why)
 
         def _mix_model(self, title):
             """The model of a second checkpoint, loaded on its own beside the one the host has
