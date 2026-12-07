@@ -24,7 +24,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import sampling, tiled
+from . import mixing, sampling, tiled
 from .host import Host
 from .shared import tensors_of
 
@@ -1465,6 +1465,20 @@ class ComfyHost(Host):
         return {"model": model, "at": float(switch["at"]), "positive": encode(clip, text)[0],
                 "negative": encode(clip, split_loras(negative)[0])[0]}
 
+    def _check_mix(self, model, mix):
+        """Refuse a mix of two models of different kinds (nyxxworks.mixing), before the second
+        is loaded: it would mix nothing, or a few weights only."""
+        if not mix:
+            return
+        import folder_paths
+
+        first = self._checkpoint_for(model)
+        first_path = folder_paths.get_full_path("checkpoints", first) or folder_paths.get_full_path("diffusion_models", first) or ""
+        second_path = folder_paths.get_full_path("checkpoints", mix["model"]) or ""
+        why = mixing.problem(first_path or first, second_path or mix["model"], self.family(first), self.family(mix["model"]))
+        if why:
+            raise RuntimeError(why)
+
     def _mixed(self, model, mix):
         """The model with a second checkpoint mixed in for this pass only (request["mix"]):
         ComfyUI's ModelMergeSimple, mix["ratio"] of the second, the rest the first. The second
@@ -1510,6 +1524,7 @@ class ComfyHost(Host):
             # A character reference works through the same attention the regions take over.
             raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
         self._check_sampling(request)
+        self._check_mix(request.get("model"), request.get("mix"))
         variation = request.get("variation")
         for index in range(count):
             if stopped():
@@ -1570,6 +1585,7 @@ class ComfyHost(Host):
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         self._check_sampling(params)
+        self._check_mix(params.get("model"), params.get("mix"))
 
         def work():
             import numpy as np

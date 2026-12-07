@@ -58,7 +58,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 - `controls`: up to four guides (ControlNet units), each a reference card with a type, reader, model, weight, the steps it acts in, and its own settings and mask (`nyxxworks/controls.py`);
 - `regions`: parts of the frame with words of their own (`nyxxworks/regions.py`);
 - `sampling`: options of the host's own extensions, all off unless named: `deepshrink`, `hypertile`, `freeu`, `sag`, `pag`, `fresca`, `apg`, `tcfg`, `slg`, `perpneg`, each `true` or its settings (`nyxxworks/sampling.py`);
-- `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only;
+- `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only; a model of another kind (SD 1.5 into SDXL, an SDXL checkpoint into Anima) fails the job, checked by the weights' names and shapes in both files' headers (`nyxxworks/mixing.py`);
 - `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps.
 
 `{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture (`nyxxworks/wildcards.py`); `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxxworks/lora_steps.py`).
