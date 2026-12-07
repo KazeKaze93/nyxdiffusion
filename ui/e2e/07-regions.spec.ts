@@ -1,0 +1,206 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { goTo, makeSheet, notice, open, settled, station } from './helpers'
+
+// Handoff 15a: Letter beside the path, regions on Compose, and the check's mark. The fake host
+// has no tagger, so the check is put into the library's answer by the test itself.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.locator('aside')
+const words = (page: Page, part: number) => page.getByRole('textbox', { name: new RegExp(`^Words of part ${part},`) })
+
+test('the top bar has Compose › Pick › Fix, then Compare and Letter beside the path', async ({ page }) => {
+  await open(page)
+  const nav = page.getByRole('navigation', { name: 'Stations' })
+  await expect(nav.getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter'])
+})
+
+test('regions: split, shares, parts, the request sent, and taken off with Undo', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  await expect(panel(page)).toContainText('Regions off')
+  // Between Guides and Your own words.
+  const text = await panel(page).first().innerText()
+  expect(text.indexOf('Guides')).toBeLessThan(text.indexOf('Regions'))
+  expect(text.indexOf('Regions')).toBeLessThan(text.indexOf('Your own words'))
+
+  await panel(page).getByRole('button', { name: 'Split the frame' }).click()
+  await expect(page.getByText('Regions · 2 parts')).toBeVisible()
+  await expect(panel(page)).toContainText('Regions 2 of 4')
+  await expect(panel(page)).toContainText('Side by side · 50 : 50')
+
+  // The grip: whole percents, none under 10.
+  const grip = page.getByRole('separator', { name: 'Between part 1 and part 2' })
+  const box = (await grip.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 2000, box.y + box.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await expect(panel(page)).toContainText('Side by side · 10 : 90')
+  await page.getByRole('button', { name: 'Make them equal' }).click()
+  await expect(panel(page)).toContainText('Side by side · 50 : 50')
+  await expect(page.getByRole('button', { name: 'Make them equal' })).toBeDisabled()
+
+  // An empty part stops the sheet.
+  await panel(page).getByLabel('Your own words').fill('two girls in a garden')
+  await expect(page.getByRole('button', { name: /^Make a sheet of / })).toBeDisabled()
+  await expect(panel(page)).toContainText('Part 1 has no words.')
+
+  // Three parts: a Middle one, equal shares; back to two with Undo, since it had words.
+  await page.getByRole('button', { name: '3 parts' }).click()
+  await expect(panel(page)).toContainText('Side by side · 34 : 33 : 33')
+  await expect(page.getByText('Middle', { exact: true })).toBeVisible()
+  await words(page, 3).fill('a cat')
+  await page.getByRole('button', { name: '2 parts' }).click()
+  await expect(notice(page)).toContainText('Part 3 taken out.')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(words(page, 3)).toHaveValue('a cat')
+  await page.getByRole('button', { name: '2 parts' }).click()
+
+  // One above the other: Top and Bottom, words kept.
+  await words(page, 1).fill('red hair, maid dress')
+  await page.getByRole('button', { name: 'One above the other' }).click()
+  await expect(page.getByText('Top', { exact: true })).toBeVisible()
+  await expect(words(page, 1)).toHaveValue('red hair, maid dress')
+  await page.getByRole('button', { name: 'Side by side' }).click()
+
+  // Keeping apart shows its steps only above 0.
+  await expect(page.getByText('For how much of the steps')).toHaveCount(0)
+  await words(page, 2).fill('blue hair, school uniform')
+  await expect(page.getByRole('button', { name: /^Make a sheet of / })).toBeEnabled()
+
+  // Esc closes the editor (the first one leaves the words); the request carries the regions as on the screen.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Regions · 2 parts')).toHaveCount(0)
+  await expect(panel(page).getByRole('button', { name: /settings of the next sheet/ })).toContainText('· regions 2')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  const body = (await sent).postDataJSON() as { request: { regions: Record<string, unknown> } }
+  expect(body.request.regions).toMatchObject({
+    across: true,
+    ratios: [50, 50],
+    prompts: ['red hair, maid dress', 'blue hair, school uniform'],
+    negatives: ['', ''],
+    strength: 0,
+    bound: 0,
+    until: 0.4,
+  })
+  await settled(request)
+  await expect(page.getByText(/regions 2, side by side/)).toBeVisible()
+
+  // A reload brings them back from the last sheet, the editor closed.
+  await page.reload()
+  await goTo(page, 'Compose')
+  await expect(panel(page)).toContainText('Regions 2 of 4')
+  await expect(page.getByText('Regions · 2 parts')).toHaveCount(0)
+
+  // × takes them off, Undo brings them back; Clear likewise.
+  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await expect(panel(page)).toContainText('Regions off')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(panel(page)).toContainText('Regions 2 of 4')
+  await page.getByRole('button', { name: 'Clear the request' }).click()
+  await expect(panel(page)).toContainText('Regions off')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(panel(page)).toContainText('Regions 2 of 4')
+})
+
+test('with regions a reference is a Pose one; a Character one stops the split', async ({ page, request }) => {
+  const card = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAQUlEQVR4nGM8YaPBQA3ARBVTGEYNGpqBzYIppLHlBDE6b/hY0MRFTKMGEQSjYUQYjIbRiA4jxtEKkiAYfLFGNYMAVq8FmcVXzlIAAAAASUVORK5CYII=',
+    'base64',
+  )
+  expect((await request.post('/nyxxworks/references/add?name=someone.png', { data: card })).ok()).toBe(true)
+  await open(page)
+  await goTo(page, 'Compose')
+  await expect(panel(page)).toContainText('Regions 2 of 4')
+  await page.getByRole('button', { name: /^Reference pictures/ }).click()
+  await page.getByRole('button', { name: 'someone: press to put into the request' }).click()
+  const kind = panel(page).getByRole('combobox', { name: /is followed/ })
+  await expect(kind).toHaveValue('pose')
+  await expect(kind.locator('option', { hasText: 'Character' })).toBeDisabled()
+  await expect(panel(page)).toContainText('Not with regions: a Pose reference only.')
+
+  // Without regions, a Character reference stops `Split the frame`.
+  await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
+  await kind.selectOption('character')
+  await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
+  await expect(panel(page)).toContainText('Regions go with a Pose reference only. Take out the Character or Style reference first.')
+})
+
+/** The library as the server gives it, with a check put on each picture of the newest sheet. */
+async function withChecks(page: Page, checks: Record<string, unknown>[]) {
+  await page.route('**/nyxxworks/library', async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    body.sheets[0].pictures.forEach((picture: { params: Record<string, unknown> }, index: number) => {
+      picture.params.regions = { across: true, ratios: [1, 1], prompts: ['red hair, maid', 'blue hair'], negatives: ['', ''] }
+      if (checks[index]) picture.params.region_check = checks[index]
+    })
+    await route.fulfill({ response: answer, json: body })
+  })
+}
+
+const part = (own: string[], found: string[], others: string[] = [], figures = 1) => ({
+  own,
+  found,
+  others,
+  figures,
+  share: own.length ? found.length / own.length : null,
+  holds: own.length > 0 && found.length / own.length >= 0.5 && !others.length && figures > 0,
+})
+
+test('the check: a chip on each checked tile, shorter on small tiles, and the section in the large view', async ({ page, request }) => {
+  await makeSheet(request, 'two girls', 4)
+  await withChecks(page, [
+    { holds: true, by: 'faces', regions: [part(['red hair', 'maid'], ['red hair', 'maid']), part(['blue hair'], ['blue hair'])] },
+    { holds: false, by: 'faces', regions: [part(['red hair', 'maid'], ['red hair', 'maid']), part(['blue hair'], [], ['maid'])] },
+    { error: 'tagger broke' },
+  ])
+  await open(page)
+  await goTo(page, 'Pick')
+  await page.getByRole('button', { name: 'L', exact: true }).click()
+  const tiles = page.locator('.tile-box')
+  await expect(tiles.nth(0)).toContainText('2 of 2')
+  await expect(tiles.nth(1)).toContainText('Part 2 took part 1’s look')
+  await expect(tiles.nth(2)).toContainText('Not checked')
+  // The fourth was made with regions and has no check: no chip.
+  await expect(tiles.nth(3)).not.toContainText(/ of |Part|Not checked|Cannot tell/)
+
+  await page.getByRole('button', { name: 'S', exact: true }).click()
+  await expect(tiles.nth(0).locator('.chip-short')).toBeVisible()
+  await expect(tiles.nth(0).locator('.chip-short')).toHaveText('2/2')
+  await expect(tiles.nth(1).locator('.chip-short')).toHaveText('Part 2')
+
+  // The large view of the failing one (a click would pick it, and the answer bring the sheets without the test's checks).
+  await tiles.nth(1).hover()
+  await tiles.nth(1).getByRole('button', { name: /view large/ }).click()
+  const section = page.getByRole('region', { name: 'The regions' }).first()
+  await expect(section).toContainText('Part 2 does not hold: it took part 1’s look.')
+  await expect(section).toContainText('does not hold · 0 of 1')
+  await expect(section.locator('b')).toHaveText('maid')
+  await expect(section).toContainText('Read below the 2 faces found.')
+  await page.keyboard.press('Escape')
+})
+
+test('a lettered picture stays in the group it had reached, with the Lettered mark', async ({ page, request }) => {
+  await makeSheet(request, 'a lighthouse', 2)
+  await page.route('**/nyxxworks/library', async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    const [first, second] = body.sheets[0].pictures
+    body.tray = [
+      { ...first, picked: true, final: first.id, last: 'lettered', reached: 'fixed', clean: first.id },
+      { ...second, picked: true, final: second.id, last: 'lettered', reached: 'finished', clean: second.id },
+    ]
+    await route.fulfill({ response: answer, json: body })
+  })
+  await open(page)
+  await goTo(page, 'Pick')
+  const footer = page.locator('footer')
+  await expect(footer.getByRole('group')).toHaveText(['finished', 'fixed'].map((name) => new RegExp(`^${name}`)))
+  await expect(footer.getByRole('group', { name: 'lettered' })).toHaveCount(0)
+  await expect(footer.getByLabel('Lettered', { exact: true })).toHaveCount(2)
+  await expect(station(page, 'Letter')).toBeEnabled()
+})

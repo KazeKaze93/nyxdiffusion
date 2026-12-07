@@ -2,11 +2,13 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { useClosing } from '@/lib/closing'
+import { regionsBlock } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { clearable, useStore, type TileSize } from '@/store'
+import { clearable, familyOf, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
 
 export const FIELD =
@@ -314,6 +316,7 @@ export function RequestStrip() {
   const request = useStore((state) => state.request)
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
+  const blocked = useStore((state) => regionsBlock(state.request, familyOf(state)))
   const { setRequest, makeSheet, cancel, goTo, setTileSize } = useStore.getState()
   const [form, setForm] = useState(false)
   const [keys, setKeys] = useState(false)
@@ -331,6 +334,7 @@ export function RequestStrip() {
     `CFG ${request.cfg}`,
     request.sampler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
+    request.regions ? `regions ${request.regions.prompts.length}, ${request.regions.across ? 'side by side' : 'one above the other'}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -410,7 +414,13 @@ export function RequestStrip() {
               }}
             />
           </label>
-          <Button size="sm" className={DISABLED} onClick={() => void makeSheet()} disabled={!request.prompt.trim() && !request.cards.length} title="Ctrl+Enter in the prompt">
+          <Button
+            size="sm"
+            className={DISABLED}
+            onClick={() => void makeSheet()}
+            disabled={(!request.prompt.trim() && !request.cards.length) || !!blocked}
+            title={blocked || 'Ctrl+Enter in the prompt'}
+          >
             Make a sheet
           </Button>
       <div ref={keysInside} className="flex shrink-0">
@@ -458,11 +468,13 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
     } else return
     event.preventDefault()
   }
+  const checked = checkTitle(picture)
   return (
-    <div className="group relative">
+    <div className="tile-box group relative">
       <button
         type="button"
         data-tile
+        title={checked || undefined}
         data-seed={seed}
         aria-pressed={picture.picked}
         aria-label={`Seed ${seed}: ${picture.picked ? 'picked, press to put back' : picture.rejected ? 'rejected, press to pick' : 'press to pick'}`}
@@ -483,6 +495,8 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>
+      {/* The check of a picture made with regions; the corner buttons are at the top right. */}
+      <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2" />
       {picture.picked && (
         <span className="pointer-events-none absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-background">
           <Check className="size-3" strokeWidth={3} aria-hidden />

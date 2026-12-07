@@ -25,10 +25,13 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   const chosen = useStore((state) => state.request?.refs ?? [])
+  // With regions, a reference is followed for its pose only: where the host has no Pose way, none can be put in.
+  const regions = useStore((state) => !!state.request?.regions)
   const { addReference, toggleRef, deleteReference } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
   const [sure, setSure] = useState<string | null>(null)
   const full = chosen.length >= 3
+  const noWay = regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0
   return (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
       {picking && (
@@ -49,6 +52,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           This host cannot follow reference pictures: it has no ControlNet. Cards can be kept, but not used.
         </p>
       )}
+      {!picking && regions && ways.length > 0 && <p className="mb-3 text-xs text-muted-foreground">Not with regions: a Pose reference only.</p>}
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
         <input
           ref={file}
@@ -81,7 +85,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                     ? `${card.name || 'Reference picture'}: press to choose it`
                     : `${card.name || 'Reference picture'}: ${on ? 'in the request, press to take out' : 'press to put into the request'}`
                 }
-                disabled={!picking && !on && (full || ways.length === 0)}
+                disabled={!picking && !on && (full || noWay)}
                 title={!picking && !on && full ? 'A request follows three reference pictures at most' : card.name}
                 onClick={() => (picking ? picking.onPick(card.id) : toggleRef(card.id))}
                 className={cn(
@@ -140,6 +144,7 @@ export function ChosenReferences() {
   // Where the host has pose guides, a Pose reference is the quick way and a guide the full one.
   // Not with a model of a family of its own (Anima and the other DiT models): those have no guides.
   const poseGuides = useStore((state) => !!state.options?.controls?.types.pose && !familyOf(state))
+  const regions = useStore((state) => !!state.request?.regions)
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
   return (
@@ -162,7 +167,7 @@ export function ChosenReferences() {
                   onChange={(event) => setRef(pick.id, { kind: event.target.value as RefKind })}
                 >
                   {ways.map((entry) => (
-                    <option key={entry.kind} value={entry.kind}>
+                    <option key={entry.kind} value={entry.kind} disabled={regions && entry.kind !== 'pose'}>
                       {WORDS[entry.kind].label}
                     </option>
                   ))}
@@ -190,6 +195,11 @@ export function ChosenReferences() {
                 />
                 <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
               </label>
+              {regions && (
+                <p className={cn('text-[11px] leading-snug', pick.kind === 'pose' ? 'text-muted-foreground' : 'text-destructive')}>
+                  Not with regions: a Pose reference only.
+                </p>
+              )}
               <p className="text-[11px] leading-snug text-muted-foreground" title={way ? `Here: ${way.with}` : undefined}>
                 {pick.kind === 'pose' && poseGuides
                   ? 'The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.'

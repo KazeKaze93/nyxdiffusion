@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ChevronRight, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -13,14 +13,17 @@ import type { DetailStep, Job, Picture } from '@/types'
 
 type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
 
-/** The stations a picture goes through, in their usual order, and the one beside the path. */
+/** The stations a picture goes through, in their usual order, and those beside the path:
+ * lettering is not a step every picture takes. */
 const PATH: { id: Station; label: string; hint: string }[] = [
   { id: 'compose', label: 'Compose', hint: 'What to make: the request put together from cards' },
   { id: 'pick', label: 'Pick', hint: 'Make a sheet and keep the best' },
   { id: 'fix', label: 'Fix', hint: 'Anatomy, the text in the picture, any spot' },
+]
+const BESIDE: { id: Station; label: string; hint: string }[] = [
+  { id: 'compare', label: 'Compare', hint: 'A sheet with named axes: one seed, one thing changed at a time' },
   { id: 'letter', label: 'Letter', hint: 'Bubbles, captions, sound effects' },
 ]
-const BESIDE = { id: 'compare' as Station, label: 'Compare', hint: 'A sheet with named axes: one seed, one thing changed at a time' }
 
 /** The height of the tray with something in work, and with nothing. What is sized by the room
  * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
@@ -234,7 +237,7 @@ export function TopBar() {
             ),
           ])}
           <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
-          {tab(BESIDE)}
+          {BESIDE.map(tab)}
         </nav>
       )}
       {options && (
@@ -527,10 +530,18 @@ function Finishing({ waiting }: { waiting: number }) {
   )
 }
 
-/** What was done to a picture in work last, in the order of the path. */
-const STATES = ['draft', 'finished', 'fixed', 'lettered'] as const
+/** How far along the path a picture in work has come, in the order of the path. Lettering is
+ * beside the path: a lettered picture stays with what was done to it before its lettering. */
+const STATES = ['draft', 'finished', 'fixed'] as const
 type TrayState = (typeof STATES)[number]
-const stateOf = (picture: Picture): TrayState => (picture.final ? picture.last || 'finished' : 'draft')
+const stateOf = (picture: Picture): TrayState => {
+  if (!picture.final) return 'draft'
+  if (picture.last === 'lettered') return picture.reached ?? 'finished'
+  return picture.last || 'finished'
+}
+/** Whether what stands in the tray for a picture has lettering on it: its last version, or a
+ * comic page, which is lettered from the start. */
+const letteredOf = (picture: Picture) => (picture.final ? picture.last === 'lettered' : picture.params.fixed === 'letter')
 
 /** A picture in work: a small button that opens it large, as before. What else can be done
  * with it stands in a small panel above it, which opens when the pointer rests on it or the
@@ -541,6 +552,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
   const timer = useRef<number | null>(null)
   const shown = picture.final || picture.id
   const state = stateOf(picture)
+  const lettered = letteredOf(picture)
   const seed = String(picture.params.seed ?? '')
   /** Open or close a moment later: moving from the picture into the panel must not close it. */
   const soon = (next: boolean) => {
@@ -560,7 +572,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
       <Popover.Anchor asChild>
         <button
           type="button"
-          aria-label={`Seed ${seed}, ${state}`}
+          aria-label={`Seed ${seed}, ${state}${lettered ? ', lettered' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           // A finished picture opens beside the draft it came from.
@@ -573,13 +585,22 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             if (!(event.relatedTarget as HTMLElement | null)?.closest('[data-tray-panel]')) now(false)
           }}
           className={cn(
-            'block shrink-0 overflow-hidden rounded outline-none focus-visible:ring-2 focus-visible:ring-foreground',
+            'relative block shrink-0 overflow-hidden rounded outline-none focus-visible:ring-2 focus-visible:ring-foreground',
             small ? 'h-9 w-7' : 'h-[46px] w-9',
             // The picture the tool on the page is open for.
             inFix && 'ring-2 ring-foreground',
           )}
         >
           <img src={api.imageUrl(shown, 'thumb')} alt="" className="h-full w-full object-cover" />
+          {lettered && (
+            <span
+              title="Lettered"
+              aria-label="Lettered"
+              className="absolute bottom-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-[3px] bg-[hsl(var(--canvas)/0.85)] text-foreground"
+            >
+              <MessageSquare className="size-2.5" aria-hidden />
+            </span>
+          )}
         </button>
       </Popover.Anchor>
       {/* Right after the picture in the page, so that Tab goes from the picture into it. */}
@@ -603,6 +624,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
       >
         <p className="text-xs tabular-nums text-muted-foreground">
           seed {seed} · {state}
+          {lettered ? ' · lettered' : ''}
         </p>
         <div className="flex gap-1.5">
           <button type="button" onClick={act(() => openFix(picture.id))} title="Send to Fix" className={PANEL_BUTTON}>
@@ -624,8 +646,8 @@ const PANEL_BUTTON =
   'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** The pictures taken into work: always in view, whatever the station. With nothing in work
- * it is one line. They stand in groups by what was done to them last, in the order of the
- * path. How pictures are finished is not shown inside the tools of Fix and Letter, and the
+ * it is one line. They stand in groups by how far along the path they have come, in its
+ * order; a lettered picture carries a mark. How pictures are finished is not shown inside the tools of Fix and Letter, and the
  * tray is lower there. */
 export function Tray() {
   const tray = useStore((state) => state.tray)

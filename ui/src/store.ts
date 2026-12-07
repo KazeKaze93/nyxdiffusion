@@ -1,7 +1,25 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import type { AxisForm, CardRef, FinishHow, Guide, Job, Options, Picture, Recipe, ReferenceCard, RefPick, RefWay, Sheet, SheetRequest, Stroke, Viewing } from './types'
+import { regionsBlock, regionsToSend } from './lib/regions'
+import type {
+  AxisForm,
+  CardRef,
+  FinishHow,
+  Guide,
+  Job,
+  Options,
+  Picture,
+  Recipe,
+  ReferenceCard,
+  RefPick,
+  RefWay,
+  Regions,
+  Sheet,
+  SheetRequest,
+  Stroke,
+  Viewing,
+} from './types'
 
 interface State {
   options: Options | null
@@ -32,6 +50,10 @@ interface State {
   addGuide: (guide: Guide) => number
   setGuide: (index: number, changes: Partial<Guide>) => void
   removeGuide: (index: number) => void
+  /** Split the frame, change its parts, or make it one again (null). */
+  setRegions: (regions: Regions | null) => void
+  /** Make the frame one again, with `Undo` in the notice. */
+  takeRegionsOff: () => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
@@ -186,13 +208,18 @@ export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
   return state.options?.modelDefaults?.[model]?.family ?? ''
 }
 
-/** The request as it is sent: a model of a family of its own takes no guides. */
-const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest =>
-  familyOf(state) && request.controls?.length ? { ...request, controls: [] } : request
+/** The request as it is sent: a model of a family of its own takes no guides, and its regions
+ * are not kept apart in the early steps. */
+const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
+  const family = familyOf(state)
+  let sent = family && request.controls?.length ? { ...request, controls: [] } : request
+  if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
+  return sent
+}
 
 /** Whether the request has anything that `Clear` empties. */
 export const clearable = (request: SheetRequest | null) =>
-  !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0 || (request.controls?.length ?? 0) > 0)
+  !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0 || (request.controls?.length ?? 0) > 0 || !!request.regions)
 
 const POLL_MS = 700
 let timer: number | null = null
@@ -308,7 +335,7 @@ export const useStore = create<State>((set, get) => {
     clearRequest: () => {
       const request = get().request
       if (!request || !clearable(request)) return
-      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs, controls: request.controls ?? [] }
+      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs, controls: request.controls ?? [], regions: request.regions }
       const notice = 'The request is cleared.'
       const run = () => {
         const now = get().request
@@ -324,12 +351,14 @@ export const useStore = create<State>((set, get) => {
             refs: refs.slice(0, 3),
             // The guides come back with their settings, before any put in since, as many as there is room for.
             controls: [...cleared.controls.filter((guide) => kept.has(guide.ref)), ...(now.controls ?? [])].slice(0, get().options?.controls?.max ?? 4),
+            // The split comes back as it was, unless the frame was split anew since.
+            regions: now.regions ?? cleared.regions,
           },
           notice: '',
           noticeUndo: null,
         })
       }
-      set({ request: { ...request, cards: [], prompt: '', refs: [], controls: [] }, error: '', notice, noticeUndo: { notice, run } })
+      set({ request: { ...request, cards: [], prompt: '', refs: [], controls: [], regions: undefined }, error: '', notice, noticeUndo: { notice, run } })
     },
 
     tileSize: storedTiles(),
@@ -414,9 +443,10 @@ export const useStore = create<State>((set, get) => {
       const { request, refWays } = get()
       if (!request) return
       if (request.refs.some((pick) => pick.id === id)) return set({ request: { ...request, refs: request.refs.filter((pick) => pick.id !== id) } })
-      // Three at most, and only in a way the host can follow.
-      if (request.refs.length >= 3 || !refWays.length) return
-      set({ request: { ...request, refs: [...request.refs, { id, kind: refWays[0].kind, weight: 1 }] } })
+      // Three at most, and only in a way the host can follow. With regions, a Pose reference only.
+      const ways = request.regions ? refWays.filter((way) => way.kind === 'pose') : refWays
+      if (request.refs.length >= 3 || !ways.length) return
+      set({ request: { ...request, refs: [...request.refs, { id, kind: ways[0].kind, weight: 1 }] } })
     },
 
     setRef: (id, changes) => {
@@ -442,6 +472,23 @@ export const useStore = create<State>((set, get) => {
     removeGuide: (index) => {
       const request = get().request
       if (request?.controls) set({ request: { ...request, controls: request.controls.filter((_, place) => place !== index) } })
+    },
+
+    setRegions: (regions) => {
+      const request = get().request
+      if (request) set({ request: { ...request, regions: regions ?? undefined } })
+    },
+
+    takeRegionsOff: () => {
+      const request = get().request
+      const was = request?.regions
+      if (!request || !was) return
+      const notice = 'Regions taken off.'
+      const run = () => {
+        const now = get().request
+        if (now) set({ request: { ...now, regions: now.regions ?? was }, notice: '', noticeUndo: null })
+      }
+      set({ request: { ...request, regions: undefined }, error: '', notice, noticeUndo: { notice, run } })
     },
 
     recipes: [],
@@ -628,6 +675,9 @@ export const useStore = create<State>((set, get) => {
     makeSheet: async () => {
       const request = get().request
       if (!request) return
+      // A request the server would refuse for its regions is not sent (Ctrl+Enter gets here too).
+      const blocked = regionsBlock(request, familyOf(get()))
+      if (blocked) return set({ error: blocked, notice: '' })
       try {
         started((await api.sheet(sendable(get(), request))).job)
       } catch (error) {
