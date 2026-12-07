@@ -125,6 +125,17 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await expect(panel(page).getByRole('button', { name: /^knight_girl 0\.70: its weight and words/ })).toBeVisible()
   await expect(preview(page)).toContainText('<lora:knight_girl:0.7>, knight girl')
 
+  // A tag under the LoRA's alias (as the host's own LoRA cards write it): the chip of its file.
+  await words.fill('a girl in a field, <lora:training_0042:0.5>')
+  await words.blur()
+  const aliased = panel(page).getByRole('button', { name: /^knight_girl 0\.50: its weight and words/ })
+  await expect(aliased).toBeVisible()
+  await expect(aliased).not.toHaveAttribute('title', /.+/)
+  await expect(panel(page).getByRole('button', { name: /^training_0042/ })).toHaveCount(0)
+  await expect(preview(page)).toContainText('<lora:knight_girl:0.5>, knight girl')
+  await words.fill('a girl in a field, <lora:knight_girl:0.7>')
+  await words.blur()
+
   // Over the steps: a bad schedule stops the sheet with the server's sentence.
   await words.fill('a girl in a field, <lora:pony_look:0@0,x>')
   await words.blur()

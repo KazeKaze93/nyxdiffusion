@@ -59,6 +59,15 @@ export function firstWeight(chip: LoraChip): number | null {
   return Number.isFinite(first) ? first : null
 }
 
+/** The name the host lists a LoRA under, for a name a tag was written with: an alias of the
+ * A1111 family (what its own LoRA cards write with "Alias from file") becomes the file's name,
+ * so the chip finds its LoRA in the index; any other name stays as written. */
+export function loraNameOf(options: Pick<Options, 'loras' | 'loraAliases'> | null | undefined): (name: string) => string {
+  const names = new Map((options?.loras ?? []).map((name) => [name.toLowerCase(), name]))
+  const aliases = new Map(Object.entries(options?.loraAliases ?? {}).map(([alias, name]) => [alias.toLowerCase(), name]))
+  return (name) => names.get(name.toLowerCase()) ?? aliases.get(name.toLowerCase()) ?? name
+}
+
 /** Words split at their commas, except those inside `<…>`: a weight over the steps,
  * `<lora:x:0@0,1@0.5>`, stays one piece. */
 function piecesOf(words: string): string[] {
@@ -86,6 +95,7 @@ export function takeChips(
   words: string,
   chips: LoraChip[],
   triggers: (name: string) => string[],
+  nameOf: (name: string) => string = (name) => name,
 ): { words: string; chips: LoraChip[] } {
   if (!new RegExp(TAG.source, 'i').test(words)) return { words, chips }
   const made = [...chips]
@@ -101,7 +111,7 @@ export function takeChips(
     let found = false
     const rest = piece.replace(new RegExp(TAG.source, 'gi'), (_, name: string, tail: string | undefined) => {
       found = true
-      last = put(chipOfTag(name.trim(), tail))
+      last = put(chipOfTag(nameOf(name.trim()), tail))
       return ''
     })
     if (found) {

@@ -5,6 +5,7 @@ import {
   changesLine,
   chipsBlock,
   entryOfCheckpoint,
+  loraNameOf,
   newChip,
   overSteps,
   ownFormValues,
@@ -339,7 +340,7 @@ export const useStore = create<State>((set, get) => {
     await get()
       .readModels('loras')
       .catch(() => [])
-    const { words, chips } = takeChips(request.prompt, [], triggersByName)
+    const { words, chips } = takeChips(request.prompt, [], triggersByName, loraNameOf(get().options))
     return { ...request, prompt: words, loras: chips }
   }
 
@@ -914,7 +915,7 @@ export const useStore = create<State>((set, get) => {
     takeTags: () => {
       const request = get().request
       if (!request || !/<lora:/i.test(request.prompt)) return
-      const { words, chips } = takeChips(request.prompt, request.loras ?? [], triggersByName)
+      const { words, chips } = takeChips(request.prompt, request.loras ?? [], triggersByName, loraNameOf(get().options))
       // A chip that came from a tag starts with the user's kept words, else the first trigger word.
       const before = new Set((request.loras ?? []).map((chip) => chip.name.toLowerCase()))
       const loras = chips.map((chip) => {

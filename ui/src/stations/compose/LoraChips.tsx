@@ -65,7 +65,10 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   const options = useStore((state) => state.options)
   const model = useStore(modelOf)
   const checkpoints = useStore((state) => state.models.checkpoints)
-  if (options && !options.loras.some((name) => name.toLowerCase() === chip.name.toLowerCase())) return 'Not in the host’s LoRA folders.'
+  // A name the host takes: one of its LoRAs, or one's alias.
+  const known = (name: string) =>
+    options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
+  if (options && !known(chip.name.toLowerCase())) return 'Not in the host’s LoRA folders.'
   const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
   return other ? `It is ${other}, not for the model of the next sheet.` : ''
 }

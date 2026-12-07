@@ -40,6 +40,12 @@ class Host(object):
         """The names a LoRA is called by in a prompt: <lora:NAME:1>."""
         return []
 
+    def lora_aliases(self):
+        # type: () -> Dict[str, str]
+        """Other names the host also takes for a LoRA in a prompt, each to its name in loras():
+        {alias: name}. Only the A1111 family has them (a LoRA's own `ss_output_name`)."""
+        return {}
+
     def refresh_models(self):
         # type: () -> None
         """List the model files on disk again, so that one just added (a download) is offered.
@@ -239,6 +245,24 @@ class FakeHost(Host):
                 found.extend(os.path.splitext(name)[0] for name in names if name.endswith(".safetensors"))
             return sorted(found, key=str.lower)
         return ["example_style", "example_character"]
+
+    def lora_aliases(self):
+        # As the A1111 family: a LoRA's `ss_output_name`, where it differs from its file's name.
+        if not self.models_folder:
+            return {}
+        from .model_index import read_safetensors
+
+        found = {}  # type: Dict[str, str]
+        for folder, _, names in os.walk(os.path.join(self.models_folder, "loras")):
+            for name in names:
+                if name.endswith(".safetensors"):
+                    try:
+                        alias = (read_safetensors(os.path.join(folder, name))[0] or {}).get("ss_output_name")
+                    except Exception:
+                        alias = None
+                    if alias and alias != os.path.splitext(name)[0]:
+                        found[alias] = os.path.splitext(name)[0]
+        return found
 
     def model_folders(self):
         if not self.models_folder:

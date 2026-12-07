@@ -66,7 +66,7 @@ const XL_LORA = ['lora_te2_text_model_encoder_layers_0_mlp_fc1.alpha']
 model('checkpoints', 'fake-a.safetensors', XL)
 model('checkpoints', 'fake-b.safetensors', XL)
 model('loras', 'detail_slider.safetensors', XL_LORA, { ss_sd_model_name: 'noobaiXLNAIXL_epsilonPred11' }, { 'activation text': 'detailed, sharp focus, intricate', 'preferred weight': 0.6, description: 'More or less <b>detail</b>.' })
-model('loras', 'characters/knight_girl.safetensors', XL_LORA, { ss_sd_model_name: 'illustriousXL_v01' }, { 'activation text': 'knight girl, silver armor' })
+model('loras', 'characters/knight_girl.safetensors', XL_LORA, { ss_sd_model_name: 'illustriousXL_v01', ss_output_name: 'training_0042' }, { 'activation text': 'knight girl, silver armor' })
 model('loras', 'styles/pony_look.safetensors', XL_LORA, { ss_sd_model_name: 'ponyDiffusionV6XL' }, { 'activation text': 'pony look' })
 model('loras', 'styles/old_ink.safetensors', ['lora_te_text_model_encoder_layers_0_mlp_fc1.alpha'])
 model('embeddings', 'soft_negative.safetensors', ['clip_g', 'clip_l'])
