@@ -105,6 +105,13 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 The copied tools keep their own routes under their own prefixes: `/nyxxworks/anatomy/...`, `/nyxxworks/text/...` and `/nyxxworks/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
 
+Comic pages of Letter (`/nyxxworks/letter/page/...`) are the tool's own routes too, with these differences:
+
+- `GET /letter/page/recent` lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` and `page/open` take only files of the library.
+- `page/export`, `page/saved` and `page/load` keep pages in `letter/comic-pages/` of the data folder.
+- `page/specs` and `page/import` name a path on the host's machine and are answered only from that machine.
+- `POST /letter/page/keep` (`session`, `name`) is NyxxWorks' own: the page becomes a new picture of its own, a sheet of one, picked and done.
+
 ## Recipes and statistics
 
 | Route | Body | What it does |

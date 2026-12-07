@@ -90,6 +90,8 @@ interface State {
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
+  /** Keep a lettered comic page: a new picture of its own in the library and the tray. */
+  keepPage: (session: string, name: string) => Promise<void>
   goTo: (station: State['station']) => void
   /** Put a card into the request, or take it out. */
   toggleCard: (card: CardRef) => void
@@ -553,6 +555,16 @@ export const useStore = create<State>((set, get) => {
         ? request.cards.filter((entry) => !same(entry))
         : [...request.cards, { source: card.source, name: card.name }]
       set({ request: { ...request, cards } })
+    },
+
+    keepPage: async (session, name) => {
+      try {
+        await api.keepPage(session, name)
+        await loadLibrary()
+        set({ error: '', unkept: '', kept: get().kept + 1, notice: 'Kept: the comic page is a new picture in the tray.' })
+      } catch (error) {
+        fail(error)
+      }
     },
 
     keepFix: async (session) => {

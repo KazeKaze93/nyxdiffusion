@@ -50,20 +50,21 @@ The detector's models are kept where sd-text-fix keeps them, `text_fix` in the h
 
 ## The Letter station
 
-From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), commit `4a2effc` (version 1.10.0).
+From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), commit `43d0d15` (version 1.11.2, with comic pages). The first copy was `4a2effc` (1.10.0).
 
 | Here | Taken from | What was changed |
 |---|---|---|
-| `nyxxworks/tools/lettering/*.py` (9 files) | `comic_lettering/*.py` | nothing: the files are the same byte for byte. The tool's settings file and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_lettering()` |
-| `nyxxworks/web.py`: the routes in `attach_lettering()` | `comic_lettering/web.py`: `register()` | written anew under `/nyxxworks/letter`, each answered by the tool's own function. The tool's `register()` has its address written into it, so it is not called. No `/ui`, `/save`, `/session/last` |
+| `nyxxworks/tools/lettering/*.py` (10 files, `page.py` among them) | `comic_lettering/*.py` | nothing: the files are the same byte for byte. The tool's settings file and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_lettering()` |
+| `nyxxworks/web.py`: the routes in `lettering_routes()` | `comic_lettering/web.py`: `register()` | written anew under `/nyxxworks/letter`, each answered by the tool's own function. The tool's `register()` has its address written into it, so it is not called. No `/ui`, `/save`, `/session/last`. For comic pages: the page's "outputs" are `letter/` of the data folder; its list of recent outputs is answered by NyxxWorks with the tray (`Works.page_pictures()`), and only the library's files are opened from it; `/letter/page/keep` is NyxxWorks' own (`Works.answer_keep_page()`); spec files are read only from the host's machine |
 | `fonts/bundled/` (13 more fonts with their licenses) | `fonts/bundled/` | nothing. The 16 fonts both tools ship are the same files |
-| `ui/src/stations/letter/store.ts`, `types.ts`, `geometry.ts`, `lines.ts`, `regionKinds.ts`, `assetStyles.ts`, `components/*.tsx` (6 files) | `ui/src/` of the same names | nothing: the files are the same byte for byte |
+| `ui/src/stations/letter/types.ts`, `geometry.ts`, `lines.ts`, `regionKinds.ts`, `assetStyles.ts`, `pageLayout.ts`, `components/*.tsx` (7 files but `PageSection.tsx`) | `ui/src/` of the same names | nothing: the files are the same byte for byte |
+| `ui/src/stations/letter/store.ts`, `components/PageSection.tsx` | `ui/src/` of the same names | the names the page is kept under in the browser (`comic-lettering:page` and `comic-lettering:spec-folder` became `nyxxworks.letter:page` and `nyxxworks.letter:spec-folder`), so a page of an installed sd-comic-lettering on the same host is not taken for NyxxWorks' own; in `PageSection.tsx` also the line that says where `Save page` writes |
 | `ui/src/stations/letter/api.ts` | `ui/src/api.ts` | the address: `/comic_lettering` became `/nyxxworks/letter` |
 | `ui/src/stations/letter/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the tools of Fix |
-| `ui/src/stations/letter/LetterStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray; in the top bar the name, no choice of source, no automatic mode, no `Save`, `To gallery` is `Keep`; a dropped file is taken into the library instead of opened |
+| `ui/src/stations/letter/LetterStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray; in the top bar the name, no automatic mode, `To gallery` is `Keep`; the choice of source is `Picture` / `Comic page`; `Save` is `Save page`, on a page only; a dropped file is taken into the library instead of opened |
 | `ui/tailwind.config.js`: the `cl-*` colors; `ui/src/index.css`: `.cl-swatch`, `.cl-checker` | `ui/tailwind.config.js`, `ui/src/index.css` | the editor's color names point at the colors of NyxxWorks instead of its own palette |
 
-Not taken: the host script with the automatic lettering of new images and the saving to the host's folders, the ComfyUI node and its page script, the tests of the tool (they import it by its own name).
+Not taken: the host script with the automatic lettering of new images and the saving to the host's folders, the ComfyUI node and its page script, the tests of the tool (pytest tests that import it by its own name; they are run against the copy when it is updated).
 
 ## The Compose station
 

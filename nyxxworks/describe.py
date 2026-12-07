@@ -181,6 +181,9 @@ TOOLS = {
             "tone": ("A screen tone painted over the area: dots, hatching, cross-hatching or a fade.", "Shading, a mood on a part of the picture."),
             "lines": ("Lines painted in the area: focus lines, speed lines, trembling lines, a halo or dashes.", "Movement, shock, shaking, a glow."),
             "frame": ("The area gets a frame: a border, a double border, darkened, or an x-ray window.", "An inset or an x-ray view."),
+            "voice": ("The text in a box, as large as the area allows, for someone speaking from outside the panel.", "A voice off screen, a phone, a radio."),
+            "narration": ("The narrator's box: pale yellow, in capitals, as large as the area allows.", "Time and place, what the narrator says."),
+            "card": ("A form: the first line is its header, each next line is LABEL: value, the values handwritten.", "An application form, an ID card, a note with fields."),
         },
     },
 }

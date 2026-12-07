@@ -10,6 +10,9 @@ export const KINDS: { value: RegionKind; label: string }[] = [
   { value: 'lines', label: 'Lines' },
   { value: 'frame', label: 'Window' },
   { value: 'keepout', label: 'Keep out' },
+  { value: 'voice', label: 'Voice box' },
+  { value: 'card', label: 'Card (form)' },
+  { value: 'narration', label: 'Narration box' },
 ]
 
 /** The looks of the kinds that have any, the first being the default (the server's order). */

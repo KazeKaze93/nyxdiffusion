@@ -1090,7 +1090,7 @@ class FixTest(Temp):
 
         app = FastAPI()
         lettering = web.attach_lettering(self.folder)
-        web.add_fastapi(app, web.lettering_routes(lettering))
+        web.add_fastapi(app, web.lettering_routes(lettering, Works(FakeHost(), self.folder)))
         self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
         paths = set(route.path for route in app.routes)
         for path in ("/options", "/font", "/settings", "/session", "/image/{id}/{which}", "/render"):
@@ -1113,6 +1113,52 @@ class FixTest(Temp):
         # Its settings are kept in NyxxWorks' folder.
         self.assertEqual(lettering.answer_settings({"settings": {"font_size": 30}})[0], 200)
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "letter-settings.json")))
+
+    def test_a_comic_page_is_made_of_the_tray_and_kept_as_a_new_picture(self):
+        from nyxxworks import web
+
+        works = Works(FakeHost(), self.folder)
+        lettering = web.attach_lettering(self.folder)
+        by_path = dict(((method, path), handler) for method, path, _kind, handler in web.lettering_routes(lettering, works))
+        first, second = self.picked(works), self.picked(works)
+        # The page's list of pictures is the tray, each in its newest version with no lettering.
+        lettered = works.answer_keep({"session": "s", "id": first["id"], "tool": "letter"},
+                                     lambda session: Image.new("RGB", (256, 320), (200, 10, 10)))[1]["picture"]
+        listed = by_path[("GET", "/letter/page/recent")]({})[1]["images"]
+        self.assertEqual(sorted(entry["path"] for entry in listed),
+                         sorted(os.path.normpath(works.library.path(picture["id"])) for picture in (first, second)))
+        self.assertNotIn(os.path.normpath(works.library.path(lettered["id"])), [entry["path"] for entry in listed])
+        self.assertIsNotNone(by_path[("GET", "/letter/page/thumb")]({"path": listed[0]["path"]}))
+        # Only the library's files open: nothing from elsewhere on the disk.
+        outside = os.path.join(self.folder, "outside.png")
+        Image.new("RGB", (64, 64)).save(outside)
+        self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": outside})[0], 404)
+        opened = [by_path[("POST", "/letter/page/open")]({"path": entry["path"]})[1] for entry in listed]
+        layout = {"split": "cols", "sizes": [1, 1], "children": [{"panel": "a"}, {"panel": "b"}]}
+        status, page = by_path[("POST", "/letter/page/compose")]({"page": {"size": [800, 600], "layout": layout, "panels": {
+            "a": {"session": opened[0]["session"]}, "b": {"session": opened[1]["session"]}}}})
+        self.assertEqual(status, 200)
+        self.assertEqual(by_path[("GET", "/letter/thumb/{id}")]({"id": page["session"]})[2], "image/jpeg")
+        # Saved into the data folder, and listed there to be opened again.
+        status, saved = by_path[("POST", "/letter/page/export")]({"session": page["session"], "project": "Book", "number": 2,
+                                                                  "doc": {"size": [800, 600], "layout": layout, "panels": {}}})
+        self.assertEqual(status, 200)
+        self.assertEqual(os.path.dirname(saved["path"]), os.path.join(self.folder, "letter", "comic-pages", "Book"))
+        self.assertEqual(by_path[("GET", "/letter/page/saved")]({})[1]["pages"][0]["number"], 2)
+        # Kept, the page is a new picture of its own in the tray, done; the pictures it was made of stay as they were.
+        status, kept = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "name": "Book page 02"})
+        self.assertEqual(status, 200)
+        self.assertEqual((kept["picture"]["width"], kept["picture"]["height"]), (800, 600))
+        entry = [one for one in kept["tray"] if one["id"] == kept["picture"]["id"]][0]
+        self.assertEqual((entry["station"], entry["params"]["imported"]), ("done", "Book page 02"))
+        self.assertNotIn(kept["picture"]["sheet"], (first["sheet"], second["sheet"]))
+        self.assertEqual(len(kept["tray"]), 3)
+        self.assertEqual(by_path[("POST", "/letter/page/keep")]({"session": "gone"})[0], 404)
+        # Spec files name a path on the host's machine: read only from that machine.
+        specs = by_path[("GET", "/letter/page/specs")]
+        self.assertEqual(specs({"folder": self.folder, web.CLIENT: "192.168.1.20"})[0], 403)
+        self.assertEqual(specs({"folder": self.folder, web.CLIENT: "127.0.0.1"})[0], 200)
+        self.assertEqual(by_path[("POST", "/letter/page/import")]({"path": "x.txt", web.CLIENT: "10.0.0.2"})[0], 403)
 
     def test_a_lettered_picture_is_lettered_anew_from_the_clean_one(self):
         works = Works(FakeHost(), self.folder)
@@ -1890,7 +1936,7 @@ class RouteTableTest(Temp):
 
     def test_every_route_is_of_a_known_kind_and_said_once(self):
         web, works, table = self.table()
-        table += web.lettering_routes(web.attach_lettering(self.folder))
+        table += web.lettering_routes(web.attach_lettering(self.folder), works)
         self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "file", "picture", "download"]))
         seen = [(method, path) for method, path, _kind, _handler in table]
         self.assertEqual(len(seen), len(set(seen)))
