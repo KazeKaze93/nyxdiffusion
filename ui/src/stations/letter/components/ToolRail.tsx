@@ -4,7 +4,20 @@ import type { Tool } from '../types'
 import { Icon } from './controls'
 
 /** The tools as a paint program shows them: an icon each, with the key that picks it. */
-const TOOLS: { value: Tool; name: string; key: string; does: string; icon: ReactNode }[] = [
+const TOOLS: { value: Tool; name: string; key: string; does: string; icon: ReactNode; page?: boolean }[] = [
+  {
+    value: 'panels',
+    name: 'Panels',
+    key: 'G',
+    does: 'pick a panel, drag its image, zoom with the wheel, drag the gutters',
+    page: true,
+    icon: (
+      <>
+        <rect x="2" y="2" width="12" height="12" rx="0.5" />
+        <path d="M2 7.5h12M8.5 7.5V14" />
+      </>
+    ),
+  },
   {
     value: 'off',
     name: 'Arrow',
@@ -18,6 +31,32 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
     key: 'B',
     does: 'put a ready-made bubble on the image',
     icon: <path d="M8 2.2c3.4 0 6 2.1 6 4.7s-2.6 4.700-6 4.700c-.6 0-1.200-.1-1.800-.2L3.300 13.800l.8-2.900C2.800 10 2 8.500 2 6.900c0-2.600 2.600-4.700 6-4.700z" />,
+  },
+  {
+    value: 'voice',
+    name: 'Voice box',
+    key: 'O',
+    does: 'drag out a box for a speaker outside the panel',
+    page: true,
+    icon: (
+      <>
+        <rect x="2" y="4" width="12" height="8" rx="3" />
+        <path d="M5 8h6" />
+      </>
+    ),
+  },
+  {
+    value: 'card',
+    name: 'Card',
+    key: 'K',
+    does: 'drag out a form: a header, then LABEL: value lines',
+    page: true,
+    icon: (
+      <>
+        <rect x="3" y="2" width="10" height="12" />
+        <path d="M5 5h6M5 8h2M8.5 8H11M5 11h2M8.5 11H11" />
+      </>
+    ),
   },
   {
     value: 'brush',
@@ -53,10 +92,11 @@ export function ToolRail() {
   const tool = useStore((state) => state.tool)
   const picked = useStore((state) => state.region)
   const hasImage = useStore((state) => state.slots[state.source] !== null)
+  const onPage = useStore((state) => state.source === 'page')
   const { setTool, pickRegion } = useStore.getState()
   return (
     <nav aria-label="Tools" className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-cl-border bg-cl-surface pt-2.5">
-      {TOOLS.map((entry) => {
+      {TOOLS.filter((entry) => !entry.page || onPage).map((entry) => {
         const label = `${entry.name} (${entry.key}): ${entry.does}`
         return (
           <button

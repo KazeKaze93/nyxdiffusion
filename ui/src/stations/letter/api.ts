@@ -1,4 +1,4 @@
-import type { Options, Pin, Region, RenderResult, Settings } from './types'
+import type { OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxxworks/letter'
 
@@ -35,14 +35,14 @@ export const api = {
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
 
   /** Hand an image file to the server to letter. */
-  upload: (file: Blob, name: string) =>
-    fetch(`${BASE}/session?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+  upload: (file: Blob, name: string, tray = false) =>
+    fetch(`${BASE}/session?name=${encodeURIComponent(name)}${tray ? '&tray=1' : ''}`, { method: 'POST', body: file }).then((response) =>
       unwrap<NewSession>(response),
     ),
 
   /** The clean copy of an image of the last generation, by its place in the host gallery. */
-  lastGeneration: (tab: string, index: number, count: number, known?: string, session?: string) =>
-    post<NewSession | { same: true }>('/session/last', { tab, index, count, known, session }),
+  lastGeneration: (tab: string, index: number, count: number, known?: string, session?: string, tray = false) =>
+    post<NewSession | { same: true }>('/session/last', { tab, index, count, known, session, tray }),
 
   render: (
     session: string,
@@ -57,6 +57,45 @@ export const api = {
   saveSettings: (settings: Settings, auto: Options['auto']) => post<{ ok: boolean }>('/settings', { settings, auto }),
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
+
+  /** Build a comic page from its layout and the images of its panels; the same session again replaces its page. */
+  composePage: (session: string | null, page: PageDoc) =>
+    post<PageResult>('/page/compose', {
+      session,
+      page: { size: page.size, margin: page.margin, gutter: page.gutter, border: page.border, background: page.background, layout: page.layout, panels: page.panels },
+      keep: page.tray.map((image) => image.session),
+    }),
+
+  /** Run the placement engine on panels of the page (all of them without `panels`): new boxes of the areas marked auto. */
+  placePage: (session: string, regions: Region[], panels: string[] | undefined, look: { font?: string; uppercase?: boolean }) =>
+    post<{ placed: Record<string, [number, number, number, number]>; warnings: string[] }>('/page/place', { session, regions, panels, ...look }),
+
+  /** The newest images of the host's outputs folder. */
+  recentOutputs: () => fetch(`${BASE}/page/recent`).then((response) => unwrap<{ images: RecentImage[] }>(response)),
+  outputThumbUrl: (path: string) => `${BASE}/page/thumb?path=${encodeURIComponent(path)}`,
+  /** Open an image of the outputs folder for a comic page. */
+  openOutput: (path: string) => post<NewSession & { path: string }>('/page/open', { path }),
+  thumbUrl: (image: PageImage) => `${BASE}/thumb/${image.session}`,
+
+  /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
+  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[] }) =>
+    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string }>('/page/export', {
+      session,
+      project,
+      number,
+      debug,
+      doc: doc && { ...doc, tray: undefined },
+      lettering,
+    }),
+
+  /** The pages saved to open again, newest first. */
+  savedPages: () => fetch(`${BASE}/page/saved`).then((response) => unwrap<{ pages: { project: string; number: number; mtime: number }[] }>(response)),
+  loadPage: (project: string, number: number) => post<OpenedPage>('/page/load', { project, number }),
+  /** The spec files of a folder on this machine, and their pages. */
+  specs: (folder: string) =>
+    fetch(`${BASE}/page/specs?folder=${encodeURIComponent(folder)}`).then((response) => unwrap<{ folder: string; specs: SpecEntry[] }>(response)),
+  importSpec: (path: string, page: string | null) =>
+    post<OpenedPage & { page: { project: string; number: number; font?: string } }>('/page/import', { path, page }),
 
   imageUrl: (session: string, which: 'original' | 'result', version: number) =>
     `${BASE}/image/${session}/${which}?v=${version}`,

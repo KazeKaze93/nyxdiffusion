@@ -250,6 +250,16 @@ A picked picture is sent to Letter from the tray (`Letter` in the panel above a 
 - What was written and placed is kept for each picture, in the browser, for the last 40 pictures: it is there again when you come back to the picture, also after the page is loaded anew. A picture that has changed its size since (finished after it was lettered) gets the texts back, not the places.
 - `Esc` goes back to Pick; the other keys are the editor's own (`V` `B` `P` `E` for the tools, `F` frames, hold `C` to compare).
 
+### Comic pages
+
+`Comic page`, at the left of Letter's own row, makes one page of several pictures; `Picture` goes back to the picture from the tray. The page is the editor's Comic page mode: a size, margins and gutters, layouts of one to four panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions, a voice from outside the panel, a narrator's box and a form card, with auto-place around what must stay clear (`G` panels, `O` voice, `K` card).
+
+- `Recent outputs` under Images lists the pictures in the tray, each in its newest version with no lettering: click one to put it into a panel, or drag it onto one. `Add files…` takes pictures from the disk for this page only.
+- `Save page` writes the page into `letter/comic-pages/<project>/page_NN.png` of the data folder, with what is needed to open it again under `Saved pages`. Project and number are under Page.
+- `Keep` puts the page into the tray as a new picture of its own; the pictures it was made of stay as they were.
+- `Import spec` builds a page from a text spec in a folder, as sd-comic-lettering describes; only on the machine the host runs on.
+- The page is kept in the browser while you work and is there again after the page is loaded anew.
+
 Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
 
 Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
@@ -333,6 +343,7 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | Your own packs of cards | `styles/` of NyxxWorks, beside the ones the host has |
 | Your own fonts | `fonts/` |
 | What was written on Letter for each picture | The browser, for the last 40 pictures |
+| Comic pages saved with `Save page` | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
 
 Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxxWorks throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXXWORKS_DATA` at another folder.
 

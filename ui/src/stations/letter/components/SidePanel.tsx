@@ -8,6 +8,7 @@ import { MarksBar } from './MarksBar'
 import { firstLook, inked, KINDS, LOOKS, painted, STRENGTH } from '../regionKinds'
 import type { BubbleShape, BubbleTail, Region, RegionKind, RegionLook, SectionId, Tool } from '../types'
 import { Button, ColorField, Icon, IconButton, Section, Segmented, Select, Slider, Toggle } from './controls'
+import { PageSection } from './PageSection'
 
 type FieldName = 'text' | 'caption' | 'sfx'
 
@@ -152,6 +153,9 @@ const TOOL_HINTS: Record<Tool, string> = {
   bubble: 'Drag on the image where the bubble goes, or just click.',
   brush: 'Paint where it goes: the words, a mark, or a cover. A field opens beside it for the text or the mark.',
   eraser: 'Rub out what was painted.',
+  panels: 'The panels tool works on the page: pick the arrow or a drawing tool for areas.',
+  voice: 'Drag out a box for a speaker outside the panel; type what they say.',
+  card: 'Drag out a form; type its header, then one LABEL: value per line.',
 }
 
 /** The areas drawn by hand. The picked one shows its settings (its text is typed on the image);
@@ -419,6 +423,7 @@ export function SidePanel() {
   const open = useStore((state) => state.open)
   const areaCount = useStore((state) => state.slots[state.source]?.regions.length ?? 0)
   const slot = useStore((state) => state.slots[state.source])
+  const onPage = useStore((state) => state.source === 'page')
   const { setField, setSetting, setAuto, setOpen, moveEffects, resetLook, render } = useStore.getState()
 
   const areas = useRef<Record<FieldName, HTMLTextAreaElement | null>>({ text: null, caption: null, sfx: null })
@@ -488,6 +493,7 @@ export function SidePanel() {
 
   return (
     <aside className="relative flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l border-cl-border bg-cl-surface p-3">
+      {onPage && <PageSection />}
       <Section
         id="cl-bubbles"
         title="Bubbles"

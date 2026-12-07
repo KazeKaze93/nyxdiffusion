@@ -14,7 +14,9 @@ import { useStore } from './store'
 import type { Region, Slot, Tool } from './types'
 
 /** The keys that pick a tool, by their place on the keyboard: they work in any layout. */
-const TOOL_KEYS: Record<string, Tool> = { KeyV: 'off', KeyB: 'bubble', KeyP: 'brush', KeyE: 'eraser' }
+const TOOL_KEYS: Record<string, Tool> = { KeyV: 'off', KeyB: 'bubble', KeyP: 'brush', KeyE: 'eraser', KeyG: 'panels', KeyO: 'voice', KeyK: 'card' }
+/** The tools that work only on a comic page. */
+const PAGE_TOOLS: Tool[] = ['panels', 'voice', 'card']
 
 // Text entry keeps Escape for itself: the first Esc leaves the field (its onBlur applies the text), the next one goes back.
 const TEXT_INPUT_TYPES = new Set(['text', 'number', 'search', ''])
@@ -72,33 +74,71 @@ function writeKept(picture: string, kept: Kept) {
 }
 
 /** What is Letter's own of its top row. The name, the seed, undo and redo, Keep and Close are
- * in the top bar of the page. */
+ * in the top bar of the page. A switch takes the editor from the picture of the tray to a comic
+ * page made of the tray's pictures, and back. */
 function TopBar({ seed }: { seed: string }) {
   const slot = useStore((state) => state.slots[state.source])
+  const onPage = useStore((state) => state.source === 'page')
+  const project = useStore((state) => state.page.project)
+  const number = useStore((state) => state.page.number)
   const busy = useStore((state) => state.busy)
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
   const canUndo = useStore((state) => state.canUndo)
   const canRedo = useStore((state) => state.canRedo)
-  const { setShowOriginal, setShowFrames, undo, redo } = useStore.getState()
-  // With nothing lettered the result is the picture as it came: there is nothing to keep.
+  const { setShowOriginal, setShowFrames, setSource, undo, redo } = useStore.getState()
+  // With nothing lettered the result is the picture as it came: there is nothing to keep. A page
+  // is worth keeping as soon as it is there: it is a new picture, lettered or not.
   const lettered = !!slot && !slot.empty && slot.version > 0
+  const keepable = onPage ? !!slot : lettered
+  const pageName = `${project || 'comic'} page ${String(number).padStart(2, '0')}`
   useToolBar({
-    seed,
+    seed: onPage ? '' : seed,
     undo,
     redo,
     canUndo,
     canRedo,
     undoHint: 'Undo (Ctrl+Z)',
     redoHint: 'Redo (Ctrl+Shift+Z)',
-    keep: () => slot && tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session }),
-    canKeep: lettered && !busy,
-    keepHint: lettered ? 'Put the lettered picture into the tray in place of this one' : 'Write something first: there is nothing to keep yet',
+    keep: () => {
+      if (!slot) return
+      if (onPage) void useWorks.getState().keepPage(slot.session, pageName)
+      else tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
+    },
+    canKeep: keepable && !busy,
+    keepHint: onPage
+      ? slot
+        ? 'Put the page into the tray as a new picture'
+        : 'Put pictures into the panels first: there is no page yet'
+      : lettered
+        ? 'Put the lettered picture into the tray in place of this one'
+        : 'Write something first: there is nothing to keep yet',
     close: () => tellHost({ type: 'SDCL_CLOSE' }),
   })
   return (
     <header className="flex h-10 shrink-0 items-center gap-2 border-b border-cl-border bg-cl-surface px-3">
+      <Button variant="quiet" active={!onPage} onClick={() => onPage && setSource('own')} title="Letter the picture from the tray">
+        Picture
+      </Button>
+      <Button
+        variant="quiet"
+        active={onPage}
+        onClick={() => !onPage && setSource('page')}
+        title="Make a comic page of several pictures of the tray: panels, crops and text across the page"
+      >
+        Comic page
+      </Button>
       <span className="flex-1" />
+      {onPage && (
+        <Button
+          variant="quiet"
+          disabled={!slot || busy}
+          onClick={() => void useStore.getState().exportPage()}
+          title="Save the page into letter/comic-pages of the data folder, to open it again later (project and number in Page)"
+        >
+          Save page
+        </Button>
+      )}
       <IconButton label="Frames and areas (F)" active={showFrames} onClick={() => setShowFrames(!showFrames)}>
         <Icon>
           <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
@@ -190,7 +230,9 @@ export function LetterStation() {
     const kept = readKept(fixing)
     if (!held || held.picture !== fixing) {
       // Another picture: what was written for the last one is not for this one. What was kept
-      // for this one earlier comes back.
+      // for this one earlier comes back. A picture sent from the tray is lettered as itself, not
+      // as a page.
+      if (editor.source === 'page') editor.setSource('own')
       for (const field of ['text', 'caption', 'sfx'] as const) {
         const value = kept ? kept[field] : ''
         if (editor[field] !== value) editor.setField(field, value)
@@ -277,6 +319,7 @@ export function LetterStation() {
         const hasImage = state.slots[state.source] !== null
         if (event.code in TOOL_KEYS) {
           if (!hasImage) return
+          if (PAGE_TOOLS.includes(TOOL_KEYS[event.code]) && state.source !== 'page') return
           event.preventDefault()
           state.setTool(TOOL_KEYS[event.code])
           return

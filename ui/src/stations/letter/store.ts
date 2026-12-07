@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { api, type NewSession } from './api'
 import { tellHost, type NodeState } from './bridge'
-import { boxOf, bubbleShapes, turned } from './geometry'
+import { boxOf, bubbleShapes, turned, type Box } from './geometry'
+import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel } from './pageLayout'
 import { firstLook, LOOKS } from './regionKinds'
-import type { BubbleTemplate, HostImage, Options, Pin, Region, RegionKind, RegionLook, SectionId, Settings, Shape, Slot, Source, Tool } from './types'
+import type { BubbleTemplate, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, RecentImage, Pin, Region, RegionKind, RegionLook, SectionId, Settings, Shape, Slot, Source, Tool } from './types'
 
 const FONT_KEYS = ['font', 'caption_font', 'sfx_font']
 
@@ -50,6 +51,12 @@ interface State {
   /** Whether there is a step to take back, and one to do again. */
   canUndo: boolean
   canRedo: boolean
+  /** The comic page being built, what the server made of its panels, and the panel picked on it. */
+  page: PageDoc
+  pageInfo: PanelInfo[]
+  panel: string | null
+  /** The newest images of the host's outputs folder, once asked for. */
+  recent: RecentImage[] | null
 
   start:(embedded: boolean) => Promise<void>
   setSource: (source: Source) => void
@@ -98,6 +105,103 @@ interface State {
   /** Take back the last change of the texts, the look, a place or an area; and do it again. */
   undo: () => void
   redo: () => void
+
+  /** Change the page's paper or layout and build it again. */
+  changePage: (change: Partial<PageDoc>) => void
+  pickPanel: (id: string | null) => void
+  /** Show another part of a panel's image: its middle in source pixels and its zoom. */
+  setPanelView: (id: string, view: Pick<PanelFill, 'cx' | 'cy' | 'zoom'>) => void
+  /** Put an image file into a panel. */
+  fillPanelFile: (id: string, file: Blob, name: string) => Promise<void>
+  /** Put an image into a panel: the one given, else the picked one, else the first empty one. */
+  putImage: (image: PageImage, id?: string | null) => void
+  /** Image files into the tray; the first into a panel (as putImage), the next ones into the empty panels after it. */
+  addFiles: (files: File[], id?: string | null) => Promise<void>
+  /** Every image of the host gallery's last generation into the tray. */
+  addGallery: () => Promise<void>
+  loadRecent: () => Promise<void>
+  /** An image of the outputs folder into the tray, and into a panel as putImage. */
+  openRecent: (path: string, id?: string | null) => Promise<void>
+  removeFromTray: (session: string) => void
+  /** Put the image the editor was opened with (from txt2img or img2img) into a panel. */
+  fillPanelGeneration: (id: string) => void
+  clearPanel: (id: string) => void
+  useTemplate: (layout: LayoutNode) => void
+  splitPanel: (id: string, axis: 'rows' | 'cols') => void
+  mergePanel: (id: string) => void
+  /** Write the lettered page into the host's outputs/comic-pages/<project>/page_NN.png. */
+  exportPage: () => Promise<void>
+  /** Put a voice box or a form into a box drawn on the image and open the field for its text. */
+  addBox: (kind: 'voice' | 'card', box: Box) => void
+  /** A bubble, voice box or form in a panel of the page, for the placement engine to place once it has its text. */
+  addAuto: (kind: 'bubble' | 'voice' | 'card', panel: string) => void
+  /** Point a template bubble's tail at a place (a mouth); null for its side again. */
+  setTip: (id: string, tip: [number, number] | null) => void
+  /** Run the placement engine on panels of the page (every panel without ids): it moves the areas marked auto. */
+  autoPlace: (panels?: string[]) => Promise<void>
+  /** The panel of the page an area is in, by the middle of its box. */
+  panelOf: (region: Region) => string | null
+  /** Open a page saved by the editor (by its project and number). */
+  openSaved: (project: string, number: number) => Promise<void>
+  /** Open a page of a spec file; its texts are placed by the engine. */
+  openSpec: (path: string, page: string | null) => Promise<void>
+}
+
+/** The outline of a box, as the shape of a voice box or a form. */
+function boxShape(box: Box): Shape {
+  const [x0, y0, x1, y1] = box
+  const round = (value: number) => Math.round(value * 10) / 10
+  return { type: 'polygon', points: [[round(x0), round(y0)], [round(x1), round(y0)], [round(x1), round(y1)], [round(x0), round(y1)]] }
+}
+
+/** Placeholder texts of new areas, so the engine has something to size until the real text is typed. */
+const CARD_EXAMPLE = 'APPLICATION FORM\nName: \nRace: '
+
+/** A new page: the size of a printed comic page, two panels one above the other. */
+const NEW_PAGE: PageDoc = {
+  size: [1600, 2100],
+  margin: 40,
+  gutter: 30,
+  border: 6,
+  background: '#ffffff',
+  layout: { split: 'rows', sizes: [1, 1], children: [{ panel: '1' }, { panel: '2' }] },
+  panels: {},
+  project: 'comic',
+  number: 1,
+  debug: false,
+  tray: [],
+}
+
+const PAGE_KEY = 'nyxxworks.letter:page'
+const MAX_TRAY = 32
+
+/** What was lettered on the page when it was left: put back on the page the first time it is built again. */
+let savedLettering: { pins: Slot['pins']; regions: Region[] } | null = null
+
+/** The page as it was left, when the editor's window was opened again (a reload of the browser or of the host's UI). */
+function savedPage(): PageDoc {
+  try {
+    const raw = window.localStorage.getItem(PAGE_KEY)
+    if (!raw) return NEW_PAGE
+    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering }
+    if (!saved || !saved.layout || !Array.isArray(saved.size)) return NEW_PAGE
+    if (saved.lettering && Array.isArray(saved.lettering.regions)) savedLettering = saved.lettering
+    delete saved.lettering
+    return { ...NEW_PAGE, ...saved, tray: Array.isArray(saved.tray) ? saved.tray : [] }
+  } catch {
+    return NEW_PAGE
+  }
+}
+
+/** The same image twice in the tray is one: by its session, its file or its place in a generation. */
+function sameImage(a: PageImage, b: PageImage) {
+  return a.session === b.session || (!!a.path && a.path === b.path) || (!!a.origin && a.origin === b.origin)
+}
+
+/** New images first; what was there stays after them, at most MAX_TRAY in all. */
+function withTray(tray: PageImage[], added: PageImage[]): PageImage[] {
+  const plain = added.map(({ session, width, height, name, path, origin }) => ({ session, width, height, name, path, origin }))
+  return [...plain, ...tray.filter((image) => !plain.some((other) => sameImage(image, other)))].slice(0, MAX_TRAY)
 }
 
 /** What undo goes back to. The texts and the look are the editor's; places and areas are an image's. */
@@ -110,6 +214,8 @@ interface HistoryEntry {
   session: string
   pins: Slot['pins']
   regions: Region[]
+  /** The comic page's paper, layout and panels; its tray, project and number are not taken back. */
+  page?: PageDoc
 }
 
 const HISTORY_LIMIT = 50
@@ -125,6 +231,9 @@ let opened = 0
 let past: HistoryEntry[] = []
 let future: HistoryEntry[] = []
 let replaying = false // a render caused by undo/redo: never recorded
+// Builds of the page take turns too: one at a time, and the latest change last.
+let composing = false
+let composeAgain = false
 let suppressRecord = false // a render caused by setSource / hostOpened / loadFile: never recorded
 
 /** A value as text with its keys in order, to tell whether two hold the same. */
@@ -213,10 +322,20 @@ export const useStore = create<State>((set, get) => {
   const liveEntry = (): HistoryEntry => {
     const { text, caption, sfx, settings, source, slots } = get()
     const slot = slots[source]
-    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [] }
+    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], page: get().page }
   }
 
+  /** What of a page undo brings back: not its tray, project, number or debug switch. */
+  const pageShape = (page: PageDoc) => stable({ ...page, tray: [], project: '', number: 0, debug: false })
+
   const restore = (entry: HistoryEntry) => {
+    const pageBack = entry.page && pageShape(entry.page) !== pageShape(get().page) ? entry.page : null
+    if (pageBack) {
+      set((state) => ({
+        page: { ...pageBack, tray: state.page.tray, project: state.page.project, number: state.page.number, debug: state.page.debug },
+        panel: state.panel && layoutRects({ ...pageBack }).rects[state.panel] ? state.panel : null,
+      }))
+    }
     set((state) => {
       const slot = state.slots[entry.source]
       // Places and areas go back only onto the image they were made on.
@@ -239,8 +358,131 @@ export const useStore = create<State>((set, get) => {
     })
     replaying = true
     syncHistoryFlags()
-    void get().render()
+    // A page taken back is built again first; its lettering is drawn on the new picture.
+    if (pageBack) void compose()
+    else void get().render()
     persist()
+  }
+
+  /** Build the page again from its layout and images; then letter it as any image. */
+  const compose = async () => {
+    if (composing) {
+      composeAgain = true
+      return
+    }
+    composing = true
+    set({ busy: true, error: null })
+    let warnings: string[] = []
+    try {
+      const held = get().slots.page
+      const result = await api.composePage(held?.session ?? null, get().page)
+      warnings = result.warnings
+      // Images the server no longer has (it was restarted): those from the outputs folder are opened again.
+      const lost = [
+        ...result.missing.map((id) => get().page.panels[id]).filter(Boolean),
+        ...get().page.tray.filter((image) => result.gone.includes(image.session)),
+      ] as PageImage[]
+      const fresh: Record<string, PageImage> = {}
+      for (const image of lost) {
+        if (!image.path || fresh[image.session]) continue
+        try {
+          const opened = await api.openOutput(image.path)
+          fresh[image.session] = { ...image, session: opened.session, width: opened.width, height: opened.height }
+        } catch {
+          // gone from the folder too: the panel is left empty below
+        }
+      }
+      const reopened = Object.keys(fresh).length > 0
+      if (reopened) {
+        warnings = warnings.filter((note) => !note.includes('gone from memory'))
+        composeAgain = true
+      }
+      set((state) => {
+        const slot = state.slots.page
+        let base = slot && slot.session === result.session ? slot : slotOf(result)
+        if (base !== slot && savedLettering) {
+          // The page built for the first time since the window opened: what was lettered on it comes back.
+          base = { ...base, pins: savedLettering.pins ?? {}, regions: savedLettering.regions }
+          savedLettering = null
+        }
+        const panels: Record<string, PanelFill> = {}
+        for (const [id, fill] of Object.entries(state.page.panels)) {
+          // An image the server no longer has and that cannot be opened again: the panel is empty now, and says so.
+          if (fresh[fill.session]) panels[id] = { ...fill, ...fresh[fill.session], cx: fill.cx, cy: fill.cy, zoom: fill.zoom }
+          else if (!result.missing.includes(id)) panels[id] = fill
+        }
+        const tray = state.page.tray
+          .map((image) => fresh[image.session] ?? image)
+          .filter((image) => !result.gone.includes(image.session))
+        const changed = result.missing.length > 0 || result.gone.length > 0
+        return {
+          busy: false,
+          pageInfo: result.panels,
+          page: changed ? { ...state.page, panels, tray } : state.page,
+          slots: { ...state.slots, page: { ...base, width: result.width, height: result.height, revision: result.revision, applied: '' } },
+        }
+      })
+      if (get().source === 'page' && !reopened) await get().render({ record: false })
+    } catch (error) {
+      fail(error)
+    } finally {
+      composing = false
+      if (warnings.length)
+        set((state) => ({ status: [state.status, ...warnings].filter(Boolean).join(' · '), warning: true }))
+      if (composeAgain) {
+        composeAgain = false
+        void compose()
+      }
+    }
+  }
+
+  /** A page change: a step undo takes back (unless `record` is false), then the page is built again. */
+  const changePageDoc = (change: Partial<PageDoc>, record = true) => {
+    if (record) {
+      past.push(liveEntry())
+      if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
+      future = []
+      syncHistoryFlags()
+    }
+    set((state) => ({ page: { ...state.page, ...change } }))
+    void compose()
+  }
+
+  /** A page opened from a file replaces the one being built: a new start, with nothing to take back. */
+  const openPage = async (opened: OpenedPage, place: boolean) => {
+    const now = get()
+    const doc: PageDoc = { ...NEW_PAGE, ...opened.page, tray: withTray(now.page.tray, opened.tray), debug: now.page.debug } as PageDoc
+    // A font this editor does not have would draw nothing different: the editor's own is used then.
+    if (!doc.font || !now.options?.fonts.includes(doc.font)) delete doc.font
+    // Areas from a spec come without outlines: a bubble's is its template's.
+    const regions = opened.lettering.regions.map((region) =>
+      region.template && !region.shapes.length ? { ...region, shapes: bubbleShapes(region.template) } : region,
+    )
+    past = []
+    future = []
+    syncHistoryFlags()
+    set((state) => ({
+      page: doc,
+      panel: null,
+      region: null,
+      selected: null,
+      source: 'page',
+      tool: 'panels',
+      slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: opened.lettering.pins ?? {}, regions } } : state.slots,
+    }))
+    if (!get().slots.page) savedLettering = { pins: opened.lettering.pins ?? {}, regions }
+    await compose()
+    if (place) await get().autoPlace()
+    const notes = opened.warnings.length ? ` · ${opened.warnings.join(' · ')}` : ''
+    set((state) => ({ busy: false, status: `Opened ${doc.project} / page ${doc.number}${notes}${state.status ? ` · ${state.status}` : ''}`, warning: state.warning || opened.warnings.length > 0 }))
+  }
+
+  /** Where an image goes when no panel is named: the picked panel, else the first empty one in reading order. */
+  const targetPanel = (id?: string | null): string | null => {
+    const { page, panel } = get()
+    if (id) return id
+    if (panel && layoutRects(page).rects[panel]) return panel
+    return readingOrder(layoutRects(page).rects, page.gutter).find((candidate) => !page.panels[candidate]) ?? null
   }
 
   return {
@@ -248,14 +490,14 @@ export const useStore = create<State>((set, get) => {
     embedded: false,
     comfy: false,
     source: 'own',
-    slots: { generation: null, own: null },
+    slots: { generation: null, own: null, page: null },
     hostImage: null,
     text: '',
     caption: '',
     sfx: '',
     settings: {},
     auto: false,
-    open: { bubbles: true, caption: false, sfx: false, areas: false, all: false, auto: false },
+    open: { page: true, bubbles: true, caption: false, sfx: false, areas: false, all: false, auto: false },
     showOriginal: false,
     showFrames: true,
     selected: null,
@@ -274,6 +516,10 @@ export const useStore = create<State>((set, get) => {
     error: null,
     canUndo: false,
     canRedo: false,
+    page: savedPage(),
+    pageInfo: [],
+    panel: null,
+    recent: null,
 
     start:async (embedded) => {
       try {
@@ -297,7 +543,21 @@ export const useStore = create<State>((set, get) => {
 
     setSource: (source) => {
       const slot = get().slots[source]
-      set({ source, error: null, status: slot?.status ?? '', warning: slot?.warning ?? false })
+      set((state) => ({
+        source,
+        error: null,
+        status: slot?.status ?? '',
+        warning: slot?.warning ?? false,
+        // A page opens on its panels; the panels tool is the page's alone.
+        tool: source === 'page' ? 'panels' : state.tool === 'panels' ? 'off' : state.tool,
+        selected: null,
+        region: null,
+        open: source === 'page' ? { ...state.open, page: true } : state.open,
+      }))
+      if (source === 'page' && !slot) {
+        void compose()
+        return
+      }
       void get().render({ record: false })
     },
 
@@ -447,7 +707,13 @@ export const useStore = create<State>((set, get) => {
 
     // A drawing tool taken up, or an area picked: the part of the panel that goes with them unfolds.
     // A drag of an area under way has no end to wait for once the tool changes: its picture goes with it.
-    setTool: (tool) => set((state) => ({ tool, selected: null, nudge: null, open: tool === 'off' ? state.open : { ...state.open, areas: true } })),
+    setTool: (tool) =>
+      set((state) => ({
+        tool,
+        selected: null,
+        nudge: null,
+        open: tool === 'off' ? state.open : tool === 'panels' ? { ...state.open, page: true } : { ...state.open, areas: true },
+      })),
     setBrush: (brush) => set({ brush }),
     pickRegion: (id) => set((state) => ({ region: id, open: id === null ? state.open : { ...state.open, areas: true } })),
     setNudge: (nudge) => set({ nudge }),
@@ -479,6 +745,8 @@ export const useStore = create<State>((set, get) => {
       const region = slot?.regions.find((candidate) => candidate.id === id)
       if (!region || !region.template) return
       const template = { ...region.template, ...change }
+      // A side picked for the tail: it no longer points at a place.
+      if (change.tail) delete template.tip
       // What was painted or rubbed out on the bubble stays: only its own outline is drawn again.
       get().changeRegion(id, { template, shapes: [...bubbleShapes(template), ...extraShapes(region)] })
     },
@@ -491,9 +759,17 @@ export const useStore = create<State>((set, get) => {
         points.map(([x, y]) => [Math.round((x + dx) * 10) / 10, Math.round((y + dy) * 10) / 10] as [number, number])
       set({ nudge: null })
       const box = region.template?.box
+      const template: BubbleTemplate | undefined =
+        region.template && box ? { ...region.template, box: [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy] } : undefined
+      // Moved by hand: the placement engine leaves it where it is from now on. A tail to a point
+      // keeps pointing there: the bubble's outline is drawn again around its new place.
       get().changeRegion(id, {
-        shapes: region.shapes.map((shape) => ({ ...shape, points: moved(shape.points) })),
-        template: region.template && box ? { ...region.template, box: [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy] } : undefined,
+        auto: false,
+        shapes:
+          template?.tip
+            ? [...bubbleShapes(template), ...extraShapes(region).map((shape) => ({ ...shape, points: moved(shape.points) }))]
+            : region.shapes.map((shape) => ({ ...shape, points: moved(shape.points) })),
+        template,
       })
     },
 
@@ -507,7 +783,7 @@ export const useStore = create<State>((set, get) => {
       let rotation = (region.rotation ?? 0) - turn
       while (rotation > 180) rotation -= 360
       while (rotation < -180) rotation += 360
-      const change: Partial<Region> = turn ? { rotation: Math.round(rotation * 2) / 2 } : {}
+      const change: Partial<Region> = turn ? { rotation: Math.round(rotation * 2) / 2, auto: false } : { auto: false }
       if (region.template) {
         const [x0, y0, x1, y1] = region.template.box
         const cx = (x0 + x1) / 2
@@ -672,7 +948,9 @@ export const useStore = create<State>((set, get) => {
       rendering = true
       set({ busy: true, error: null })
       try {
-        const result = await api.render(slot.session, text, caption, sfx, settings, slot.pins, slot.regions)
+        // A page may bring a font of its own for its bubbles; it is used for that page only and never saved as a setting.
+        const font = source === 'page' ? state.page.font : undefined
+        const result = await api.render(slot.session, text, caption, sfx, font ? { ...settings, font } : settings, slot.pins, slot.regions)
         set((now) => {
           const held = now.slots[source]
           if (!held || held.session !== slot.session) return { busy: false }
@@ -726,6 +1004,10 @@ export const useStore = create<State>((set, get) => {
     },
 
     save: async () => {
+      if (get().source === 'page') {
+        await get().exportPage()
+        return
+      }
       const slot = get().slots[get().source]
       if (!slot) return
       try {
@@ -736,5 +1018,309 @@ export const useStore = create<State>((set, get) => {
         fail(error)
       }
     },
+
+    changePage: (change) => changePageDoc(change),
+
+    pickPanel: (id) => set({ panel: id }),
+
+    setPanelView: (id, view) => {
+      const { page } = get()
+      const fill = page.panels[id]
+      const rect = layoutRects(page).rects[id]
+      if (!fill || !rect) return
+      const settled = settledView([fill.width, fill.height], [rect[2] - rect[0], rect[3] - rect[1]], view)
+      changePageDoc({ panels: { ...page.panels, [id]: { ...fill, ...settled } } })
+    },
+
+    fillPanelFile: async (id, file, name) => {
+      await get().addFiles([new File([file], name, { type: file.type })], id)
+    },
+
+    fillPanelGeneration: (id) => {
+      const slot = get().slots.generation
+      if (!slot) {
+        set({ error: 'There is no image from txt2img or img2img yet: open the editor from a generated image first.' })
+        return
+      }
+      get().putImage({ session: slot.session, width: slot.width, height: slot.height, name: 'generation', origin: slot.origin }, id)
+    },
+
+    putImage: (image, id) => {
+      const target = targetPanel(id)
+      const { page } = get()
+      const tray = withTray(page.tray, [image])
+      if (!target) {
+        changePageDoc({ tray }, false)
+        set({ status: 'Every panel has an image: pick one to put this image in.', warning: true })
+        return
+      }
+      const panels = { ...page.panels, [target]: { ...image } }
+      // Put without naming a panel (a click in Images): the next click fills the next empty panel.
+      const next = id ? null : readingOrder(layoutRects(page).rects, page.gutter).find((candidate) => !panels[candidate])
+      set({ panel: next ?? target })
+      changePageDoc({ tray, panels })
+    },
+
+    addFiles: async (files, id) => {
+      const images = files.filter((file) => file.type.startsWith('image/'))
+      if (!images.length) return
+      set({ busy: true, error: null })
+      try {
+        const added: PageImage[] = []
+        for (const file of images) {
+          const created = await api.upload(file, file.name, true)
+          added.push({ session: created.session, width: created.width, height: created.height, name: file.name })
+        }
+        set({ busy: false })
+        const { page } = get()
+        const first = targetPanel(id)
+        const panels = { ...page.panels }
+        const empty = readingOrder(layoutRects(page).rects, page.gutter).filter((candidate) => !panels[candidate] && candidate !== first)
+        const targets = first ? [first, ...empty] : empty
+        added.forEach((image, index) => {
+          if (targets[index]) panels[targets[index]] = { ...image }
+        })
+        if (first) set({ panel: first })
+        const placed = Math.min(added.length, targets.length)
+        changePageDoc({ tray: withTray(page.tray, added), panels }, placed > 0)
+        if (added.length > placed) set({ status: `${added.length - placed} of the images went to Images only: no empty panel left for them.`, warning: false })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    addGallery: async () => {
+      const host = get().hostImage
+      if (!host || !host.count) {
+        set({ error: 'There is no generation to take images from: open the editor from a generated image first.' })
+        return
+      }
+      set({ busy: true, error: null })
+      const added: PageImage[] = []
+      for (let index = 0; index < host.count; index += 1) {
+        try {
+          const answer = await api.lastGeneration(host.tab, index, host.count, undefined, undefined, true)
+          if ('same' in answer) continue
+          added.push({ session: answer.session, width: answer.width, height: answer.height, name: `generation ${index + 1}`, origin: answer.origin })
+        } catch {
+          // the grid image of a batch, or an image the host no longer keeps
+        }
+      }
+      set({ busy: false, status: added.length ? `${added.length} images of the last generation are in Images.` : 'The host keeps no images of the last generation.' })
+      if (added.length) changePageDoc({ tray: withTray(get().page.tray, added) }, false)
+    },
+
+    loadRecent: async () => {
+      try {
+        const listed = await api.recentOutputs()
+        set({ recent: listed.images })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    openRecent: async (path, id) => {
+      const known = get().page.tray.find((image) => image.path === path)
+      if (known) {
+        get().putImage(known, id)
+        return
+      }
+      set({ busy: true, error: null })
+      try {
+        const opened = await api.openOutput(path)
+        set({ busy: false })
+        get().putImage({ session: opened.session, width: opened.width, height: opened.height, name: path.split(/[\\/]/).pop() ?? path, path }, id)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    removeFromTray: (session) => {
+      changePageDoc({ tray: get().page.tray.filter((image) => image.session !== session) }, false)
+    },
+
+    clearPanel: (id) => {
+      const panels = { ...get().page.panels }
+      delete panels[id]
+      changePageDoc({ panels })
+    },
+
+    useTemplate: (layout) => {
+      const { page } = get()
+      const next = applyTemplate(page.layout, page.panels, layout)
+      set({ panel: null })
+      changePageDoc(next)
+    },
+
+    splitPanel: (id, axis) => {
+      const { page } = get()
+      const done = splitPanel(page.layout, id, axis)
+      if (!done) return
+      // The panel keeps its view (fitted to its new shape); the new half shows the same image from its middle.
+      const panels = { ...page.panels }
+      const fill = panels[id]
+      if (fill) panels[done.added] = { ...fill, cx: undefined, cy: undefined, zoom: undefined }
+      set({ panel: id })
+      changePageDoc({ layout: done.layout, panels })
+    },
+
+    mergePanel: (id) => {
+      const { page } = get()
+      const done = mergePanel(page.layout, id)
+      if ('error' in done) {
+        set({ error: done.error })
+        return
+      }
+      const panels = { ...page.panels }
+      // The joined panel keeps its own image; an empty one takes its neighbour's.
+      const fill = panels[id] ?? done.removed.map((gone) => panels[gone]).find(Boolean)
+      for (const gone of done.removed) delete panels[gone]
+      if (fill) panels[id] = { ...fill, cx: undefined, cy: undefined, zoom: undefined }
+      set({ panel: id })
+      changePageDoc({ layout: done.layout, panels })
+      if (done.removed.length > 1) set({ status: `Joined: ${done.removed.length} panels next to it were taken in. Ctrl+Z brings them back.`, warning: false })
+    },
+
+    addBox: (kind, box) => {
+      const state = get()
+      const slot = state.slots[state.source]
+      if (!slot) return
+      regionCount += 1
+      const id = `a${Date.now().toString(36)}${regionCount}`
+      const region: Region = { id, kind, shapes: [boxShape(box)], text: '', fill: 'none' }
+      set({ region: id, slots: { ...state.slots, [state.source]: { ...slot, regions: [...slot.regions, region] } } })
+      void get().render()
+    },
+
+    addAuto: (kind, panel) => {
+      const state = get()
+      const slot = state.slots.page
+      const rect = layoutRects(state.page).rects[panel]
+      if (!slot || !rect) return
+      regionCount += 1
+      const id = `a${Date.now().toString(36)}${regionCount}`
+      // A box in the middle of the panel until the engine places it: it tells which panel the area is in.
+      const [x0, y0, x1, y1] = rect
+      const w = (x1 - x0) * (kind === 'card' ? 0.42 : 0.36)
+      const h = (y1 - y0) * (kind === 'card' ? 0.4 : 0.2)
+      const box: Box = [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2, (x0 + x1 + w) / 2, (y0 + y1 + h) / 2]
+      let region: Region
+      if (kind === 'bubble') {
+        const template: BubbleTemplate = { shape: state.stamp.shape, tail: state.stamp.tail === 'none' ? 'down' : state.stamp.tail, box }
+        region = { id, kind: 'text', shapes: bubbleShapes(template), text: '', fill: state.stamp.fill, template, auto: true }
+      } else {
+        region = { id, kind, shapes: [boxShape(box)], text: kind === 'card' ? CARD_EXAMPLE : '', fill: 'none', auto: true }
+      }
+      set({ region: id, tool: 'off', slots: { ...state.slots, page: { ...slot, regions: [...slot.regions, region] } } })
+      void get().render()
+    },
+
+    setTip: (id, tip) => {
+      const slot = get().slots[get().source]
+      const region = slot?.regions.find((candidate) => candidate.id === id)
+      if (!region || !region.template) return
+      const template: BubbleTemplate = { ...region.template, tip: tip ?? undefined }
+      if (!tip) delete template.tip
+      get().changeRegion(id, { template, shapes: [...bubbleShapes(template), ...extraShapes(region)] })
+    },
+
+    panelOf: (region) => {
+      // A bubble by its body, not its tail: a tail may reach into the next panel.
+      const box = region.template ? region.template.box : boxOf(region.shapes)
+      const { page } = get()
+      if (!box) return null
+      const x = (box[0] + box[2]) / 2
+      const y = (box[1] + box[3]) / 2
+      const rects = layoutRects(page).rects
+      return Object.keys(rects).find((id) => rects[id][0] <= x && x < rects[id][2] && rects[id][1] <= y && y < rects[id][3]) ?? null
+    },
+
+    autoPlace: async (panels) => {
+      const slot = get().slots.page
+      if (!slot) return
+      set({ busy: true, error: null })
+      try {
+        // The engine sizes the texts with the font they are drawn in: the page's own (a spec's), else the editor's.
+        const { page, settings } = get()
+        const look = { font: page.font ?? (typeof settings.font === 'string' ? settings.font : undefined), uppercase: Boolean(settings.uppercase) }
+        const result = await api.placePage(slot.session, slot.regions, panels, look)
+        const moved = Object.keys(result.placed).length
+        set((state) => {
+          const held = state.slots.page
+          if (!held) return { busy: false }
+          const regions = held.regions.map((region) => {
+            const box = result.placed[region.id]
+            if (!box || !region.auto) return region
+            if (region.template) {
+              const template = { ...region.template, box }
+              return { ...region, template, shapes: [...bubbleShapes(template), ...extraShapes(region)] }
+            }
+            return { ...region, shapes: [boxShape(box)] }
+          })
+          return { busy: false, slots: { ...state.slots, page: { ...held, regions } } }
+        })
+        await get().render()
+        const notes = result.warnings.length ? ` · ${result.warnings.join(' · ')}` : ''
+        set({
+          status: moved ? `Placed ${moved} ${moved === 1 ? 'text' : 'texts'} automatically${notes}` : 'Nothing to place: add a bubble, voice box or card with text first, or one moved by hand stays where it is.',
+          warning: result.warnings.length > 0,
+        })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    openSaved: async (project, number) => {
+      set({ busy: true, error: null })
+      try {
+        await openPage(await api.loadPage(project, number), false)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    openSpec: async (path, page) => {
+      set({ busy: true, error: null })
+      try {
+        // The spec's font comes with the page (see openPage): the editor's own settings stay as they are.
+        await openPage(await api.importSpec(path, page), true)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    exportPage: async () => {
+      const slot = get().slots.page
+      if (!slot) return
+      const { project, number, debug } = get().page
+      try {
+        // The page itself, and what the editor needs to open it again.
+        const saved = await api.exportPage(slot.session, project, number, debug, get().page, { pins: slot.pins, regions: slot.regions })
+        const extra = (saved.files.length > 1 ? `, debug files in _debug` : '') + (saved.edit ? ', and the page to open again' : '')
+        const notes = saved.warnings.length ? ` · ${saved.warnings.join(' · ')}` : ''
+        set({ status: `${saved.replaced ? 'Replaced' : 'Saved'} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null })
+      } catch (error) {
+        fail(error)
+      }
+    },
   }
+})
+
+// The page is kept in the browser a moment after each change: a reload of the browser or of the
+// host's UI opens it again. Images of the outputs folder come back; uploaded ones only while the server keeps them.
+let pageTimer: ReturnType<typeof setTimeout> | undefined
+useStore.subscribe((state, before) => {
+  const lettered = state.slots.page
+  const was = before.slots.page
+  if (state.page === before.page && lettered?.regions === was?.regions && lettered?.pins === was?.pins) return
+  clearTimeout(pageTimer)
+  pageTimer = setTimeout(() => {
+    try {
+      const now = useStore.getState()
+      const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions } : savedLettering
+      window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering }))
+    } catch {
+      // storage full or switched off: the page lives as long as the window
+    }
+  }, 300)
 })

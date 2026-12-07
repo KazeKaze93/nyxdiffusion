@@ -48,7 +48,7 @@ export type Shape =
   /** Rubs out what the shapes before it painted. */
   | { type: 'erase'; points: [number, number][]; width: number }
 
-export type RegionKind = 'text' | 'sfx' | 'keepout' | 'censor' | 'mark' | 'tone' | 'lines' | 'frame'
+export type RegionKind = 'text' | 'sfx' | 'keepout' | 'censor' | 'mark' | 'tone' | 'lines' | 'frame' | 'voice' | 'card' | 'narration'
 
 /** How a censor area covers the art. */
 export type CensorLook = 'bar' | 'white' | 'mosaic' | 'blur' | 'ghost'
@@ -78,9 +78,11 @@ export interface Region {
   look?: RegionLook
   /** Mark, tone, lines and frame areas: '#rrggbb', or none for white (a mark) or black. */
   color?: string
+  /** On a comic page: placed by the placement engine, which may move it again. Moved or sized by hand, it is not. */
+  auto?: boolean
 }
 
-export type Tool = 'off' | 'bubble' | 'brush' | 'eraser'
+export type Tool = 'off' | 'bubble' | 'brush' | 'eraser' | 'panels' | 'voice' | 'card'
 
 export type BubbleShape = 'oval' | 'box' | 'cloud' | 'burst' | 'thought' | 'wavy' | 'jagged' | 'drip' | 'torn' | 'message' | 'soft' | 'label'
 export type BubbleTail = 'none' | 'down-left' | 'down' | 'down-right' | 'left' | 'right' | 'up-left' | 'up' | 'up-right'
@@ -93,6 +95,8 @@ export interface BubbleTemplate {
   box: [number, number, number, number]
   /** How far it is turned about its middle, in degrees, clockwise. */
   angle?: number
+  /** Where the tail points, in image pixels (a mouth): the tail runs there instead of to `tail`'s side. */
+  tip?: [number, number]
 }
 
 /** What was set by hand for one item; the server decides whatever is left out. */
@@ -114,9 +118,98 @@ export interface RenderResult {
   bubbles: [number, number, number, number][]
 }
 
-export type Source = 'generation' | 'own'
+export type Source = 'generation' | 'own' | 'page'
 /** The parts of the side panel that fold. */
-export type SectionId = 'bubbles' | 'caption' | 'sfx' | 'areas' | 'all' | 'auto'
+export type SectionId = 'page' | 'bubbles' | 'caption' | 'sfx' | 'areas' | 'all' | 'auto'
+
+/** How a comic page is cut: a panel, or a split of its room into rows (one above the other) or
+ * columns (side by side), with a weight for each part. The parts always fill the split. */
+export type LayoutNode = { panel: string } | { split: 'rows' | 'cols'; sizes: number[]; children: LayoutNode[] }
+
+/** An image the server holds for a comic page. */
+export interface PageImage {
+  session: string
+  width: number
+  height: number
+  name: string
+  /** A file of the outputs folder, relative to it: it can be opened again after a restart. */
+  path?: string
+  /** Which image of which generation, for one taken from the host's gallery. */
+  origin?: string
+}
+
+/** The image a panel shows, and which part of it: the middle in source pixels and a zoom, 1
+ * being the largest crop of the panel's shape. Left out, the middle of the image at zoom 1. */
+export interface PanelFill extends PageImage {
+  cx?: number
+  cy?: number
+  zoom?: number
+}
+
+/** A comic page being built: its paper, how it is cut, what each panel shows, and where it is exported. */
+export interface PageDoc {
+  size: [number, number]
+  margin: number
+  gutter: number
+  border: number
+  background: string
+  layout: LayoutNode
+  panels: Record<string, PanelFill>
+  project: string
+  number: number
+  /** Export the grid, the crops and report.json too, into a _debug folder. */
+  debug: boolean
+  /** Images put aside for the page, to put into its panels. */
+  tray: PageImage[]
+  /** The bubbles' font on this page only (a spec's font): the editor's own font is left as it is. */
+  font?: string
+}
+
+/** A page opened from a file: saved by the editor, or a page of a spec. */
+export interface OpenedPage {
+  page: Partial<PageDoc> & { panels: Record<string, PanelFill> }
+  lettering: { pins: Record<string, Pin>; regions: Region[] }
+  tray: PageImage[]
+  warnings: string[]
+}
+
+/** A page of a spec file in a folder, or why the file could not be read. */
+export interface SpecEntry {
+  path: string
+  file: string
+  page: string | null
+  error: string | null
+}
+
+/** An image of the host's outputs folder, newest first. */
+export interface RecentImage {
+  path: string
+  name: string
+  folder: string
+  mtime: number
+}
+
+/** What the server made of one panel of the page. */
+export interface PanelInfo {
+  id: string
+  rect: [number, number, number, number]
+  crop: [number, number, number, number] | null
+  upscale: number | null
+  empty: boolean
+  source: string | null
+}
+
+export interface PageResult {
+  session: string
+  width: number
+  height: number
+  revision: number
+  panels: PanelInfo[]
+  missing: string[]
+  /** Images of the tray the server no longer has. */
+  gone: string[]
+  warnings: string[]
+}
 
 /** An image being lettered and what the server last made of it. */
 export interface Slot {
@@ -138,6 +231,8 @@ export interface Slot {
   regions: Region[]
   /** Which image of which generation this is, when the host knows; an image opened again keeps its slot. */
   origin?: string
+  /** A comic page: counts the times the page itself (not its lettering) was built, so its picture is fetched again. */
+  revision?: number
 }
 
 /** What the host page tells the editor about the image in its gallery. */

@@ -1368,6 +1368,33 @@ class Works(object):
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
+    def page_pictures(self):
+        # type: () -> List[Dict[str, Any]]
+        """The picked pictures for the panels of a comic page, newest first, in the shape of the
+        Letter tool's list of recent outputs: each in its newest version with no lettering."""
+        found = []
+        for record in self.library.tray():
+            path = self.library.path(record["clean"])
+            if os.path.isfile(path):
+                params = record["params"]
+                found.append({"path": os.path.normpath(path), "name": params.get("imported") or "seed %s" % params.get("seed", ""),
+                              "folder": "Tray", "mtime": int(os.path.getmtime(path))})
+        return sorted(found, key=lambda entry: -entry["mtime"])[:60]
+
+    def answer_keep_page(self, body, take):
+        """Keep a lettered comic page: body["session"] is the Letter tool's page. A page is a new
+        picture made of others, not a version of one: it is taken in as a sheet of one, picked,
+        and stands in the tray as done."""
+        body = body or {}
+        image = take(str(body.get("session") or ""))
+        if image is None:
+            return 404, {"error": "The tool no longer has that page. Open it again."}
+        name = str(body.get("name") or "comic page")[:200]
+        params = {"width": image.width, "height": image.height, "prompt": "", "imported": name, "fixed": LETTERED}
+        record = self.library.add(image.convert("RGB"), params, uuid.uuid4().hex)
+        self.library.mark(record["id"], {"picked": True, "station": "done"})
+        return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray()}
+
     def answer_repaint(self, body):
         """Repaint a spot of a picked picture by a description: body["id"] the picked picture,
         body["strokes"] the brush strokes over the spot, in the pixels of its newest version,
@@ -1634,7 +1661,8 @@ def routes(works, tools):
       "file"      handler(parts) -> (path, media type) or None; `parts` are the {named} parts
                   of the path and the query. What it serves never changes, so the browser may
                   keep it for good; a third value in the answer is another Cache-Control.
-      "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change.
+      "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change; a
+                  third value in the answer is another media type.
       "download"  handler(parts) -> (file name, bytes) or None.
     tools: the tools' own web modules by name, for keeping what one of them made."""
     def keep(body):
@@ -1693,9 +1721,38 @@ def routes(works, tools):
     return found
 
 
-def lettering_routes(lettering):
+def lettering_routes(lettering, works):
     """The routes of the Letter station, in the same form as routes(), each answered by the
-    tool's own function. No /ui, /save or /session/last: those are the tool's own page."""
+    tool's own function. No /ui, /save or /session/last: those are the tool's own page.
+
+    A comic page takes its pictures from the tray: the tool's list of the host's newest outputs
+    is answered with the picked pictures instead (Works.page_pictures()), and only files of the
+    library may be opened or shown from it. Pages are written into letter/comic-pages of the
+    data folder and opened again from there. Reading spec files names a path on the host's
+    machine, so it is allowed only from that machine."""
+    pages_root = os.path.join(works.folder, "letter")
+
+    def folders():
+        return [works.library.images]
+
+    def thumb(parts):
+        session = lettering.get_session(parts["id"])
+        return None if session is None else ("thumb.jpg", lettering.session_thumb(session), "image/jpeg")
+
+    def picture_thumb(parts):
+        found = lettering.output_thumb(folders(), parts.get("path", ""))
+        return None if found is None else ("thumb.jpg", found, "image/jpeg")
+
+    def here_only(answer):
+        def route(given):
+            if not is_loopback(str(given.get(CLIENT) or "")):
+                return 403, {"error": "Spec files can be read only from the machine the host runs on."}
+            return answer(dict((key, value) for key, value in given.items() if key != CLIENT))
+        return wants_client(route)
+
+    def upload(data, query):
+        return lettering.answer_upload(data, query.get("name", ""), query.get("tray", "") == "1")
+
     def font(parts):  # the font is named in the query: ?name=
         path = lettering.list_fonts().get(parts.get("name", ""))
         # A font file can be swapped for another of the same name: kept for a day, not for good.
@@ -1711,9 +1768,21 @@ def lettering_routes(lettering):
         ("GET", "/letter/options", "json", lambda query: (200, lettering.options_payload())),
         ("GET", "/letter/font", "file", font),
         ("GET", "/letter/image/{id}/{which}", "picture", image),
+        ("GET", "/letter/thumb/{id}", "picture", thumb),
         ("POST", "/letter/settings", "json", lettering.answer_settings),
-        ("POST", "/letter/session", "bytes", lambda data, query: lettering.answer_upload(data, query.get("name", ""))),
+        ("POST", "/letter/session", "bytes", upload),
         ("POST", "/letter/render", "json", lettering.answer_render),
+        ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
+        ("POST", "/letter/page/place", "json", lettering.answer_page_place),
+        ("POST", "/letter/page/export", "json", lambda body: lettering.answer_page_export(body, pages_root)),
+        ("GET", "/letter/page/saved", "json", lambda query: (200, {"pages": lettering.saved_pages(pages_root)})),
+        ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
+        ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
+        ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
+        ("GET", "/letter/page/recent", "json", lambda query: (200, {"images": works.page_pictures()})),
+        ("GET", "/letter/page/thumb", "picture", picture_thumb),
+        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(body, folders())),
+        ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
     ]
 
 
@@ -1755,7 +1824,7 @@ def add_fastapi(app, found):
                 return FileResponse(answer[0], media_type=answer[1],
                                     headers={"Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
             if kind == "picture":
-                return Response(answer[1], media_type="image/png", headers={"Cache-Control": "no-store"})
+                return Response(answer[1], media_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
             # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
             return Response(answer[1], media_type="application/json",
                             headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
@@ -1802,7 +1871,7 @@ def add_aiohttp(table, found):
                 return aio.FileResponse(answer[0], headers={"Content-Type": answer[1],
                                                             "Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
             if kind == "picture":
-                return aio.Response(body=answer[1], content_type="image/png", headers={"Cache-Control": "no-store"})
+                return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
             return aio.Response(body=answer[1], content_type="application/json",
                                 headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
         return route
@@ -1860,7 +1929,7 @@ def register(app, host):
     anatomy.register(app, host.anatomy() or anatomy.Host())
     textfix.register(app, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
-    add_fastapi(app, routes(works, tools) + lettering_routes(lettering))
+    add_fastapi(app, routes(works, tools) + lettering_routes(lettering, works))
     return works
 
 
@@ -1890,7 +1959,7 @@ def register_aiohttp(table, host):
     anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
     textfix.register_aiohttp(table, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
-    add_aiohttp(table, routes(works, tools) + lettering_routes(lettering))
+    add_aiohttp(table, routes(works, tools) + lettering_routes(lettering, works))
     return works
 
 

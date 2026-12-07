@@ -88,8 +88,8 @@ def letter(image, text="", caption="", spill=True, placement="auto", style=None,
 
 
 def arrange(image, text="", caption="", spill=True, placement="auto", style=None, erase=True,
-            white_threshold=120, rtl=False, numbers=False, sfx="", pins=None, regions=None):
-    # type: (Image.Image, str, str, bool, str, Style, bool, int, bool, bool, str, Dict, List) -> Dict
+            white_threshold=120, rtl=False, numbers=False, sfx="", pins=None, regions=None, panels=None):
+    # type: (Image.Image, str, str, bool, str, Style, bool, int, bool, bool, str, Dict, List, List) -> Dict
     """Decide what goes where, without drawing anything. Arguments as for letter().
 
     pins: what was set by hand, by item id ("caption" for the caption or its balloon,
@@ -116,6 +116,14 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
     letters are about as tall as the brush is wide. "flip" turns that direction round.
     A shape {"type": "erase", "points": [...], "width": w} rubs out what the shapes before
     it painted.
+    kind "voice": the text in a box for a speaker outside the panel; kind "narration": the
+    narrator's box (pale yellow, capitals); kind "card": a form,
+    its first line the header and each next line "LABEL: value". Both are drawn as large as
+    the region's box allows.
+
+    panels: the panels of a comic page, [[x0, y0, x1, y1], ...]. Each item is then drawn only
+    inside the panel its middle is in; what is placed automatically keeps inside one panel,
+    off the gutters and margins; bubbles found in the art count only inside one panel.
 
     Returns the scene: a dict of plain values (it survives a trip through JSON) that
     draw() turns into the lettered image. scene["items"] lists what is drawn, in order:
@@ -137,7 +145,7 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
     scene = {"version": 1, "size": [image.width, image.height], "style": dict(vars(style)),
              "white_threshold": int(white_threshold), "rtl": bool(rtl), "erase": bool(erase),
              "people": False, "empty": False, "bubbles": [], "items": items, "info": info,
-             "regions": _regions(regions)}
+             "regions": _regions(regions), "panels": _panels(panels, image.width, image.height)}
     areas = scene["regions"]
     lines = [line.strip() for line in (text or "").replace("\r", "").split("\n")]
     while lines and not lines[-1]:
@@ -152,7 +160,7 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
     scene["style"] = dict(vars(style))
     rgb = np.array(image.convert("RGB"))
     height = rgb.shape[0]
-    bubbles = detect_bubbles(rgb, white_threshold, rtl=rtl)  # also so nothing lands on them
+    bubbles = _in_panels(detect_bubbles(rgb, white_threshold, rtl=rtl), scene["panels"])  # also so nothing lands on them
     info["bubbles_found"] = len(bubbles)
     scene["bubbles"] = [[int(v) for v in bubble.bbox()] for bubble in bubbles]  # x0, y0, x1, y1, in reading order
     strict = bool(spill)
@@ -190,6 +198,8 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
     automatic = bool(effects or (free and (placement == "auto" or style.caption_bubble != "none")))
     scene["people"] = automatic
     static, precious, known = _obstacles(rgb, bubbles, automatic)
+    if scene["panels"]:
+        static |= _gutters(scene["panels"], rgb.shape[1], rgb.shape[0])
     if automatic:
         info["characters"] = known
     energy = _energy(rgb) if (effects or (free and style.caption_bubble != "none")) else None
@@ -219,10 +229,15 @@ def arrange(image, text="", caption="", spill=True, placement="auto", style=None
         elif area["kind"] == "sfx":
             held.append((area, _region_pin(area, mask)))
             info["regions"] = info.get("regions", 0) + 1
+        elif area["kind"] in BOXES:
+            item = _place_box(area, mask, number)
+            items.append(item)
+            info["font_sizes"].append(item["size"])
+            info["regions"] = info.get("regions", 0) + 1
     caption_box = None
     if free:
-        item = _place_free(rgb, "\n".join(free), placement, style, static,
-                           palette(style, "caption", accent), energy, precious, _pin(pins.get("caption")))
+        item = _place_free_in(scene["panels"], rgb, "\n".join(free), placement, style, static,
+                              palette(style, "caption", accent), energy, precious, _pin(pins.get("caption")))
         items.append(item)
         caption_box = item["box"]
         info["free_text"] = True
@@ -301,7 +316,8 @@ def draw(image, scene):
     items = scene["items"]
     rgb = np.array(image.convert("RGB"))
     height, width = rgb.shape[:2]
-    bubbles = detect_bubbles(rgb, scene["white_threshold"], rtl=scene["rtl"])
+    panels = scene.get("panels") or []
+    bubbles = _in_panels(detect_bubbles(rgb, scene["white_threshold"], rtl=scene["rtl"]), panels)
     accent = None
     if "from the art" in (style.bubble_colors, style.caption_colors, style.sfx_colors):
         accent = accent_palette(rgb)
@@ -310,25 +326,28 @@ def draw(image, scene):
         for item in spoken:
             erase_letters(rgb, bubbles[item["bubble"]])
     areas = scene.get("regions") or []
-    out = _paint_areas(Image.fromarray(rgb), areas, style.seed)  # under the lettering
+    out = _paint_areas(Image.fromarray(rgb), areas, style.seed, panels)  # under the lettering
     bubble_look = _fill_look(style)
     for item in spoken:
         ink = _bubble_ink(style, bubbles[item["bubble"]], palette(style, "bubble", accent))
         paint = _fill_paint(style, ink, item["size"], _brightness(bubbles[item["bubble"]].color) > 128,
                             _own_second(style, "bubble", style.text_color2))
-        out = paste_centered(out, render_block(_lines(item), item["size"], bubble_look, paint),
-                             item["cx"], item["cy"])
+        out = _clipped(out, paste_centered(out, render_block(_lines(item), item["size"], bubble_look, paint),
+                                           item["cx"], item["cy"]), panels, (item["cx"], item["cy"]))
     # The marks around a text keep off the same things the placement kept off.
     static, precious, _ = _obstacles(rgb, bubbles, scene["people"])
     masks = _region_masks(areas, width, height, static, precious)
     taken = np.zeros(rgb.shape[:2], dtype=bool)
     for item in items:
+        before = out
         if item["kind"] == "region":
             if item["region"] < len(masks):
                 out = _draw_region(out, item, masks[item["region"]], style, accent)
         elif item["kind"] == "path":
             if item["region"] < len(masks):
                 out = _draw_along(out, item, masks[item["region"]], style, accent)
+        elif item["kind"] == "box":
+            out = _draw_box(out, item)
         elif item["kind"] == "mark":
             out = _draw_mark(out, item)
         elif item["kind"] == "caption":
@@ -340,6 +359,8 @@ def draw(image, scene):
         elif item["kind"] == "sfx":
             out = _draw_sfx(out, item, static, taken, style, palette(style, "sfx", accent), width, height)
             _reserve(taken, item["room"])
+        if panels and out is not before:
+            out = _clipped(before, out, panels, _item_middle(item, masks, areas))
     result = out.convert("RGB")
     if has_alpha(image):
         result.putalpha(image.convert("RGBA").getchannel("A"))  # what was transparent stays so
@@ -354,7 +375,9 @@ BUBBLE_FILLS = ("light", "dark", "black", "gray", "blue", "soft")  # what an are
 SOFT_BODY = (110, 110, 110)           # the color of a soft patch, which is half clear
 SOFT_AREA_ALPHA = 0.55
 SOFT_AREA_BLUR = 0.012                # of the image's height: how far a soft area's edge is smeared
-REGION_KINDS = ("text", "sfx", "keepout", "censor", "mark", "tone", "lines", "frame")
+REGION_KINDS = ("text", "sfx", "keepout", "censor", "mark", "tone", "lines", "frame", "voice", "card", "narration")
+BOXES = ("voice", "card", "narration")  # regions drawn as a box of the page composer: an off-screen speaker, a form, narration
+PANEL_INSET = 0.012        # of the page height: a band inside each panel that automatic placement keeps off
 PAINTED = ("censor", "tone", "lines", "frame")  # regions that are painted on the art, under the lettering
 TEXTLESS = ("keepout",) + PAINTED               # regions that carry no text
 INKED = ("mark", "tone", "lines", "frame")      # regions that may have a color of their own
@@ -456,18 +479,144 @@ def _lay_region(image, area, mask, seed):
     return Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
 
 
-def _paint_areas(image, areas, seed):
-    # type: (Image.Image, List[Dict], int) -> Image.Image
+def _paint_areas(image, areas, seed, panels=None):
+    # type: (Image.Image, List[Dict], int, Optional[List]) -> Image.Image
     """The image with every painted region (censor, tone, lines, frame) laid on it, in the order
-    they were drawn; the image itself when there are none."""
+    they were drawn; the image itself when there are none. With panels, each only inside its panel."""
     shown = [area for area in areas if area["kind"] in PAINTED]
     if not shown:
         return image
     out = image.convert("RGB")
     for number, (area, mask) in enumerate(zip(shown, _region_masks(shown, out.width, out.height))):
         if mask.any():
-            out = _lay_region(out, area, mask, seed + number)
+            laid = _lay_region(out, area, mask, seed + number)
+            out = _clipped(out, laid, panels, _mask_middle(mask)) if panels else laid
     return out
+
+
+# ---------------------------------------------------------------- the panels of a comic page
+
+def _panels(panels, width, height):
+    """The panels of a page as whole-pixel boxes inside the image; [] for anything else."""
+    clean = []
+    for rect in panels if isinstance(panels, list) else []:
+        if isinstance(rect, (list, tuple)) and len(rect) == 4 and all(_is_number(v) for v in rect):
+            x0, y0 = max(0, int(round(rect[0]))), max(0, int(round(rect[1])))
+            x1, y1 = min(width, int(round(rect[2]))), min(height, int(round(rect[3])))
+            if x1 - x0 >= 2 and y1 - y0 >= 2:
+                clean.append([x0, y0, x1, y1])
+    return clean
+
+
+def _panel_at(panels, x, y):
+    """The panel a point is in; the nearest one for a point on a gutter or a margin."""
+    def away(rect):
+        return math.hypot(max(rect[0] - x, 0, x - rect[2]), max(rect[1] - y, 0, y - rect[3]))
+    return min(panels, key=away)
+
+
+def _clipped(before, after, panels, middle):
+    """`after` inside the panel `middle` is in, `before` everywhere else: what was drawn stays in its panel."""
+    if not panels or middle is None:
+        return after
+    x0, y0, x1, y1 = _panel_at(panels, middle[0], middle[1])
+    out = before.convert(after.mode) if before.mode != after.mode else before.copy()
+    out.paste(after.crop((x0, y0, x1, y1)), (x0, y0))
+    return out
+
+
+def _place_free_in(panels, rgb, text, placement, style, static, pal, energy, precious, pin):
+    """The free text on a page: placed inside one panel as if that panel were the image (the
+    one its pin is in, else the first), so a named place such as top-right is that panel's.
+    Its size stays a share of the page's height."""
+    if not panels:
+        return _place_free(rgb, text, placement, style, static, pal, energy, precious, pin)
+    pin = dict(pin or {})
+    x0, y0, x1, y1 = _panel_at(panels, pin["cx"], pin["cy"]) if "cx" in pin and "cy" in pin else panels[0]
+    if "cx" in pin and "cy" in pin:
+        pin["cx"], pin["cy"] = pin["cx"] - x0, pin["cy"] - y0
+
+    def cut(array):
+        return None if array is None else np.ascontiguousarray(array[y0:y1, x0:x1])
+
+    # Its size is still a share of the page's height, as on any image: a small panel keeps it from growing too large.
+    look = copy.copy(style)
+    look.free_size = style.free_size * rgb.shape[0] / float(max(1, y1 - y0))
+    item = _place_free(cut(rgb), text, placement, look, cut(static), pal, cut(energy), cut(precious), pin)
+    for key, shift in (("cx", x0), ("cy", y0), ("x", x0), ("y", y0)):
+        if key in item:
+            item[key] = type(item[key])(item[key] + shift)
+    if item.get("box"):
+        box = item["box"]
+        item["box"] = [type(box[0])(box[0] + x0), type(box[1])(box[1] + y0), type(box[2])(box[2] + x0), type(box[3])(box[3] + y0)]
+    return item
+
+
+def _mask_middle(mask):
+    ys, xs = np.nonzero(mask)
+    if not len(xs):
+        return None
+    return (float(xs.min() + xs.max()) / 2.0, float(ys.min() + ys.max()) / 2.0)
+
+
+def _item_middle(item, masks, areas=()):
+    """Where an item stands, to tell which panel it belongs to: a region's by the middle of its
+    area (of its body, for a bubble made from a template)."""
+    if item["kind"] in ("region", "path", "mark") and item.get("region", -1) < len(masks):
+        area = areas[item["region"]] if item["region"] < len(areas) else {}
+        return tuple(area["middle"]) if area.get("middle") else _mask_middle(masks[item["region"]])
+    if item["kind"] == "sfx" and item.get("room"):
+        room = item["room"]
+        return ((room[0] + room[2]) / 2.0, (room[1] + room[3]) / 2.0)
+    if "cx" in item and "cy" in item:
+        return (item["cx"], item["cy"])
+    if item.get("box"):
+        box = item["box"]
+        return ((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
+    return None
+
+
+def _in_panels(bubbles, panels):
+    """Bubbles found in the art, without those that are not inside one panel (a white gutter is no bubble)."""
+    if not panels:
+        return bubbles
+    kept = []
+    for bubble in bubbles:
+        x0, y0, x1, y1 = bubble.bbox()
+        if any(r[0] <= x0 and r[1] <= y0 and x1 <= r[2] and y1 <= r[3] for r in panels):
+            kept.append(bubble)
+    return kept
+
+
+def _gutters(panels, width, height):
+    """Everything outside the panels, and a band inside each panel's edge: what is placed automatically keeps off it."""
+    outside = np.ones((height, width), dtype=bool)
+    band = max(4, int(round(PANEL_INSET * height)))
+    for x0, y0, x1, y1 in panels:
+        if x1 - x0 > 2 * band and y1 - y0 > 2 * band:
+            outside[y0 + band:y1 - band, x0 + band:x1 - band] = False
+    return outside
+
+
+# ---------------------------------------------------------------- an off-screen voice and a form
+
+def _place_box(area, mask, number):
+    """The scene item for a voice box or a form, as large as the region's box allows."""
+    from . import page as pages  # the page composer draws them; it imports this module
+
+    ys, xs = np.nonzero(mask)
+    box_w, box_h = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+    size = pages.box_size(area["kind"], area["text"], box_w, box_h)
+    return {"kind": "box", "id": "region:%s" % area["id"], "region": number, "text": area["text"], "box_kind": area["kind"],
+            "size": int(size), "width": box_w, "height": box_h,
+            "cx": float(xs.min() + xs.max() + 1) / 2.0, "cy": float(ys.min() + ys.max() + 1) / 2.0}
+
+
+def _draw_box(image, item):
+    from . import page as pages
+
+    sprite = pages.box_sprite(item["box_kind"], item["text"], item["width"], item["height"], item["size"])
+    return paste_centered(image, sprite.image, item["cx"], item["cy"])
 
 
 def _place_mark(area, mask, number):
@@ -557,6 +706,10 @@ def _regions(regions):
                       "flip": region.get("flip") is True,
                       "look": _look_of(kind, region.get("look")),
                       "color": region.get("color") if kind in INKED and HEX_COLOR.match(str(region.get("color"))) else ""})
+        box = (region.get("template") or {}).get("box") if isinstance(region.get("template"), dict) else None
+        if isinstance(box, list) and len(box) == 4 and all(_is_number(v) for v in box):
+            # A bubble made from a template: its body's middle says which panel it is in, not its tail.
+            clean[-1]["middle"] = [(float(box[0]) + float(box[2])) / 2.0, (float(box[1]) + float(box[3])) / 2.0]
         if len(clean) >= 40:
             break
     return clean

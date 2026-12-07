@@ -59,6 +59,8 @@ export function bubbleShapes(template: BubbleTemplate): Shape[] {
   const [x0, y0, x1, y1] = template.box
   const cx = (x0 + x1) / 2
   const cy = (y0 + y1) / 2
+  // A tail to a point is worked out unturned, toward the point turned back: turned with the rest, it ends on the point.
+  const tip = template.tip ? turned([template.tip], cx, cy, -(template.angle ?? 0), 1)[0] : null
   const rx = Math.max(4, (x1 - x0) / 2)
   const ry = Math.max(4, (y1 - y0) / 2)
   const point = (x: number, y: number): [number, number] => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]
@@ -141,7 +143,7 @@ export function bubbleShapes(template: BubbleTemplate): Shape[] {
     })
   } else if (template.shape === 'label' && template.tail !== 'none') {
     // A label points with an arrow: a shaft and a head in one piece, leaving the box's edge.
-    const turn = (TAIL_ANGLES[template.tail] * Math.PI) / 180
+    const turn = tip ? Math.atan2(tip[1] - cy, tip[0] - cx) : (TAIL_ANGLES[template.tail] * Math.PI) / 180
     const dx = Math.cos(turn)
     const dy = Math.sin(turn)
     const size = Math.min(rx, ry)
@@ -150,19 +152,43 @@ export function bubbleShapes(template: BubbleTemplate): Shape[] {
     const head = 0.7 * size
     const headLength = 0.6 * size
     const along = (far: number, side: number): [number, number] => point(cx + dx * far - dy * side, cy + dy * far + dx * side)
-    const neck = reach + 1.8 * size - headLength
+    const end = tip ? Math.max(reach + headLength, Math.hypot(tip[0] - cx, tip[1] - cy)) : reach + 1.8 * size
+    const neck = end - headLength
     shapes.push({
       type: 'polygon',
       points: [
         along(reach - 0.1 * size, shaft / 2),
         along(neck, shaft / 2),
         along(neck, head / 2),
-        along(reach + 1.8 * size, 0),
+        along(end, 0),
         along(neck, -head / 2),
         along(neck, -shaft / 2),
         along(reach - 0.1 * size, -shaft / 2),
       ],
     })
+  } else if (template.tail !== 'none' && template.shape !== 'soft' && tip) {
+    // To a point: the base on the body, on the side that faces the point, and the end on it.
+    const angle = Math.atan2((tip[1] - cy) / ry, (tip[0] - cx) / rx)
+    const at = (far: number, turn: number) => point(cx + rx * far * Math.cos(angle + turn), cy + ry * far * Math.sin(angle + turn))
+    if (template.shape === 'thought') {
+      // Small bubbles along the way, smaller toward the point.
+      const [ex, ey] = at(1, 0)
+      for (const [share, size] of [
+        [0.35, 0.16],
+        [0.7, 0.1],
+      ]) {
+        const px = ex + (tip[0] - ex) * share
+        const py = ey + (tip[1] - ey) * share
+        const r = size * Math.min(rx, ry)
+        const dots: [number, number][] = []
+        for (let step = 0; step < 16; step += 1) {
+          dots.push(point(px + r * Math.cos((Math.PI * step) / 8), py + r * Math.sin((Math.PI * step) / 8)))
+        }
+        shapes.push({ type: 'polygon', points: dots })
+      }
+    } else {
+      shapes.push({ type: 'polygon', points: [at(0.8, -0.24), point(tip[0], tip[1]), at(0.8, 0.24)] })
+    }
   } else if (template.tail !== 'none' && template.shape !== 'soft') {
     const angle = (TAIL_ANGLES[template.tail] * Math.PI) / 180
     const at = (far: number, turn: number) => point(cx + rx * far * Math.cos(angle + turn), cy + ry * far * Math.sin(angle + turn))
@@ -186,6 +212,21 @@ export function bubbleShapes(template: BubbleTemplate): Shape[] {
   }
   const angle = template.angle ?? 0
   return angle ? shapes.map((shape) => ({ ...shape, points: turned(shape.points, cx, cy, angle, 1) })) : shapes
+}
+
+/** Where a template's tail ends, in image pixels, for the handle that drags it; null for a bubble with no tail to drag. */
+export function tailEnd(template: BubbleTemplate): [number, number] | null {
+  if (template.tail === 'none' || template.shape === 'soft' || template.shape === 'message') return null
+  if (template.tip) return template.tip
+  const [x0, y0, x1, y1] = template.box
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const rx = Math.max(4, (x1 - x0) / 2)
+  const ry = Math.max(4, (y1 - y0) / 2)
+  const angle = (TAIL_ANGLES[template.tail] * Math.PI) / 180
+  const far = template.shape === 'label' ? 1 + (1.8 * Math.min(rx, ry)) / Math.max(rx, ry) : 1.5
+  const end: [number, number] = [cx + rx * far * Math.cos(angle), cy + ry * far * Math.sin(angle)]
+  return turned([end], cx, cy, template.angle ?? 0, 1)[0]
 }
 
 /** Points turned clockwise by an angle in degrees about a middle, and moved away from it by a factor. */

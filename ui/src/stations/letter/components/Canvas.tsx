@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../api'
-import { boxOf, bubbleShapes, placeHandles, textless, turned, type Box, type CornerSide, type KnobSide } from '../geometry'
+import { boxOf, bubbleShapes, placeHandles, tailEnd, textless, turned, type Box, type CornerSide, type KnobSide } from '../geometry'
 import { useStore } from '../store'
 import type { Pin, Region, SceneItem, Shape, Slot } from '../types'
 import { Button } from './controls'
 import { MarksBar } from './MarksBar'
+import { PagePanels } from './PagePanels'
 
 /** The least a bubble put on the image is across, in image pixels. */
 const MIN_BUBBLE = 24
@@ -194,6 +195,9 @@ const TINTS: Record<Region['kind'], string> = {
   tone: 'rgb(var(--cl-hand))',
   lines: 'rgb(var(--cl-hand))',
   frame: 'rgb(var(--cl-hand))',
+  voice: 'rgb(var(--cl-hand))',
+  card: 'rgb(var(--cl-hand))',
+  narration: 'rgb(var(--cl-hand))',
 }
 function pathOf(points: [number, number][], closed: boolean) {
   return points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ') + (closed ? ' Z' : '')
@@ -314,12 +318,17 @@ function DrawLayer({ slot, scale, onDraw }: { slot: Slot; scale: number; onDraw:
     }
     return keep([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)])
   }
-  const shapeOf = (list: [number, number][]): Shape =>
-    tool === 'brush'
-      ? { type: 'stroke', points: list, width }
-      : tool === 'eraser'
-        ? { type: 'erase', points: list, width }
-        : bubbleShapes({ shape: stamp.shape, tail: 'none', box: boxOfDrag(list) })[0]
+  // A voice box or a form is dragged out as a box, like a bubble.
+  const boxed = tool === 'bubble' || tool === 'voice' || tool === 'card'
+  const shapeOf = (list: [number, number][]): Shape => {
+    if (tool === 'brush') return { type: 'stroke', points: list, width }
+    if (tool === 'eraser') return { type: 'erase', points: list, width }
+    if (tool === 'voice' || tool === 'card') {
+      const [x0, y0, x1, y1] = boxOfDrag(list)
+      return { type: 'polygon', points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }
+    }
+    return bubbleShapes({ shape: stamp.shape, tail: 'none', box: boxOfDrag(list) })[0]
+  }
 
   return (
     <div
@@ -341,7 +350,7 @@ function DrawLayer({ slot, scale, onDraw }: { slot: Slot; scale: number; onDraw:
         const last = list[list.length - 1]
         // A point every few screen pixels is plenty.
         if (Math.hypot(next[0] - last[0], next[1] - last[1]) * scale < 3) return
-        if (tool === 'bubble') list.splice(1, list.length - 1, next)  // a bubble is its two corners
+        if (boxed) list.splice(1, list.length - 1, next) // a bubble, a voice box or a form is its two corners
         else list.push(next)
         onDraw(shapeOf([...list]))
       }}
@@ -353,6 +362,10 @@ function DrawLayer({ slot, scale, onDraw }: { slot: Slot; scale: number; onDraw:
         if (!list) return
         if (tool === 'bubble') {
           useStore.getState().addBubble(boxOfDrag(list))
+          return
+        }
+        if (tool === 'voice' || tool === 'card') {
+          useStore.getState().addBox(tool, boxOfDrag(list))
           return
         }
         useStore.getState().addShape(shapeOf(list))
@@ -447,7 +460,7 @@ function Ghost({
     top,
     width,
     height,
-    backgroundImage: `url(${api.imageUrl(slot.session, which, which === 'original' ? 0 : slot.version)})`,
+    backgroundImage: `url(${api.imageUrl(slot.session, which, which === 'original' ? (slot.revision ?? 0) : slot.version)})`,
     backgroundSize: `${slot.width * scale}px ${slot.height * scale}px`,
     backgroundPosition: `${-left}px ${-top}px`,
   })
@@ -834,7 +847,11 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
   const under = box[3] * scale + 14
   const top = under + tall <= slot.height * scale ? under : Math.max(0, box[1] * scale - tall - 60)
   const done = () => {
-    void render()
+    const state = useStore.getState()
+    const panel = state.source === 'page' && region.auto && region.text.trim() ? state.panelOf(region) : null
+    // An area the engine places is placed as soon as its text is in: its panel is placed again.
+    if (panel) void state.autoPlace([panel])
+    else void render()
     pickRegion(null)
   }
   // The text is typed without drawing; the draw comes with the field's blur. A browser may not send
@@ -861,7 +878,15 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
             rows={2}
             spellCheck={false}
             placeholder={
-              region.kind === 'sfx' ? 'One effect: BOOM, THUD x3' : region.kind === 'mark' ? 'Pick a mark above' : 'Text for this area'
+              region.kind === 'sfx'
+                ? 'One effect: BOOM, THUD x3'
+                : region.kind === 'mark'
+                  ? 'Pick a mark above'
+                  : region.kind === 'card'
+                    ? 'Header, then one LABEL: value per line'
+                    : region.kind === 'voice'
+                      ? 'What the speaker out of the panel says'
+                      : 'Text for this area'
             }
             onChange={(event) => changeRegion(region.id, { text: event.target.value }, false)}
             onBlur={() => void render()}
@@ -875,7 +900,9 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
         </div>
       )}
       <div className="flex items-center justify-between gap-2 text-[11px] text-cl-muted">
-        <span>{region.kind === 'keepout' ? 'Kept clear' : region.kind === 'censor' ? 'Covered' : 'Ctrl+Enter when done'}</span>
+        <span>
+          {region.kind === 'keepout' ? 'Kept clear' : region.kind === 'censor' ? 'Covered' : region.auto ? 'Done places it automatically' : 'Ctrl+Enter when done'}
+        </span>
         <span className="flex items-center gap-2">
           <button type="button" className="hover:text-cl-danger" onClick={() => removeRegion(region.id)}>
             Delete
@@ -889,11 +916,56 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
   )
 }
 
+/** The end of a bubble's tail: dragged, the tail points there (at a mouth); a double click gives it its side back. */
+function TailGrip({ region, scale }: { region: Region; scale: number }) {
+  const [at, setAt] = useState<[number, number] | null>(null)
+  const dragging = useRef(false)
+  const settled = useStore((state) => state.settled)
+  useEffect(() => setAt(null), [settled])
+  if (!region.template) return null
+  const end = at ?? tailEnd(region.template)
+  if (!end) return null
+  const where = (event: ReactPointerEvent): [number, number] => {
+    const rect = (event.currentTarget.parentElement as HTMLElement).getBoundingClientRect()
+    return [Math.round(((event.clientX - rect.left) / scale) * 10) / 10, Math.round(((event.clientY - rect.top) / scale) * 10) / 10]
+  }
+  return (
+    <div
+      role="button"
+      aria-label="Tail end: drag to the speaker's mouth; double-click to point it to its side again"
+      title="Drag to the speaker's mouth. Double-click: back to the side set in the panel."
+      className="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-cl-bg bg-cl-hand shadow"
+      style={{ left: end[0] * scale, top: end[1] * scale }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.stopPropagation()
+        capture(event)
+        dragging.current = true
+      }}
+      onPointerMove={(event) => {
+        if (dragging.current) setAt(where(event))
+      }}
+      onPointerUp={(event) => {
+        if (!dragging.current) return
+        dragging.current = false
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+        if (at) useStore.getState().setTip(region.id, at)
+      }}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        useStore.getState().setTip(region.id, null)
+      }}
+    />
+  )
+}
+
 function Picture({ slot }: { slot: Slot }) {
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
   const tool = useStore((state) => state.tool)
   const pickedId = useStore((state) => state.region)
+  // A comic page with the panels tool: its panels are worked on, not its lettering.
+  const panels = useStore((state) => state.source === 'page' && state.tool === 'panels')
   const [drawing, setDrawing] = useState<Shape | null>(null)
   // A stroke under way when the tool changes (a key pressed, C held) would never get its pointer-up.
   useEffect(() => setDrawing(null), [tool, showOriginal])
@@ -930,12 +1002,13 @@ function Picture({ slot }: { slot: Slot }) {
       {size.width > 0 && (
         <div className="relative" style={{ width: size.width, height: size.height }}>
           <img
-            src={api.imageUrl(slot.session, which, which === 'original' ? 0 : slot.version)}
+            src={api.imageUrl(slot.session, which, which === 'original' ? (slot.revision ?? 0) : slot.version)}
             alt={which === 'original' ? 'The original image' : 'The lettered image'}
             className="h-full w-full select-none"
             draggable={false}
           />
-          {showFrames && !showOriginal && (
+          {panels && !showOriginal && <PagePanels slot={slot} scale={scale} />}
+          {showFrames && !showOriginal && !panels && (
             <>
               <FoundBubbles slot={slot} scale={scale} />
               <Areas slot={slot} drawing={drawing} />
@@ -947,10 +1020,11 @@ function Picture({ slot }: { slot: Slot }) {
                 handled.map((item) => <Handle key={item.id} item={item} slot={slot} scale={scale} view={view} frames={frames} />)}
             </>
           )}
-          {tool !== 'off' && !showOriginal && <DrawLayer slot={slot} scale={scale} onDraw={setDrawing} />}
+          {tool !== 'off' && !panels && !showOriginal && <DrawLayer slot={slot} scale={scale} onDraw={setDrawing} />}
           {picked && showFrames && !showOriginal && !drawing && (
             <AreaField key={picked.id} region={picked} slot={slot} scale={scale} />
           )}
+          {picked?.template && tool === 'off' && !panels && showFrames && !showOriginal && <TailGrip key={`tail-${picked.id}`} region={picked} scale={scale} />}
         </div>
       )}
     </div>
@@ -1034,6 +1108,8 @@ export function Canvas() {
   let body
   if (slot) body = <Picture slot={slot} />
   else if (source === 'own') body = <DropZone />
+  else if (source === 'page')
+    body = <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-cl-muted">Building the page…</div>
   else if (comfy)
     body = (
       <FirstSteps

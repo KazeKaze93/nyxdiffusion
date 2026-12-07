@@ -64,6 +64,9 @@ export const api = {
   /** Keep what the Fix station made of a picked picture. */
   keep: (session: string, id: string, tool: FixTool) =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool }),
+  /** Keep a lettered comic page of the Letter station: a new picture in the tray. */
+  keepPage: (session: string, name: string) =>
+    post<{ picture: Picture; tray: Picture[] }>('/letter/page/keep', { session, name }),
   /** Variants of a picked picture with a painted spot repainted by a description. */
   repaint: (body: {
     id: string
