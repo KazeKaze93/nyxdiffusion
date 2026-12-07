@@ -132,6 +132,12 @@ class ModelIndexTest(unittest.TestCase):
         self.assertEqual((found["Hero_Illu_v2"]["base"], found["Hero_Illu_v2"]["line"]), ("SDXL", "Illustrious"))
         self.assertEqual(found["anima_lora"]["base"], "Anima")
         self.assertEqual(found["plain"]["line"], "")
+        # A checkpoint's line: Civitai's base model in its sidecar, else its file's name; a plain one has none.
+        with open(os.path.join(self.checkpoints, "xl_check.json"), "w", encoding="utf-8") as target:
+            json.dump({"baseModel": "Pony"}, target)
+        header(os.path.join(self.checkpoints, "noobaiXL_eps.safetensors"), ["conditioner.embedders.1.model.ln_final.weight"])
+        lines = dict((entry["name"], entry["line"]) for entry in self.index.list("checkpoints"))
+        self.assertEqual((lines["xl_check"], lines["noobaiXL_eps"], lines["old_check"]), ("Pony", "NoobAI", ""))
 
     def test_a_bad_header_is_no_metadata(self):
         broken = os.path.join(self.loras, "broken.safetensors")

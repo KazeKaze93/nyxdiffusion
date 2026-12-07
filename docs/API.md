@@ -17,7 +17,7 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 | Route | What it gives |
 |---|---|
-| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `checkpointDefaults` (a checkpoint's own settings from its note), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `axes`, `descriptions` (what every setting means, `nyxxworks/describe.py`) |
+| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `axes`, `descriptions` (what every setting means, `nyxxworks/describe.py`) |
 | `GET /controls/preview` | What the model is shown of a reference card by a guide's reader, before a sheet: query `ref`, `type`, `preprocessor`, `resolution`, `settings`. A picture |
 
 ## Models
@@ -26,7 +26,7 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 |---|---|---|
 | `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The host's model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxxWorks' own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
 | `GET /models/{kind}/picture` | `file` | A model's preview picture, only from inside the host's model folders |
-| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` | Change NyxxWorks' own note on a model; `null` takes one away. The host's files are only read |
+| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxxWorks' own note on a model; `null` takes one away. The host's files are only read |
 
 ## Civitai
 

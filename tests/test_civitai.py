@@ -167,6 +167,7 @@ class CivitaiTest(unittest.TestCase):
         with open(target[:-len(".safetensors")] + ".json", encoding="utf-8") as source:
             side = json.load(source)
         self.assertEqual((side["activation text"], side["modelVersionId"], side["sha256"]), ("look style, soft", 12, SHA.upper()))
+        self.assertIn("baseModel", side)
         self.assertTrue(os.path.exists(target[:-len(".safetensors")] + ".preview.png"))
         # The key went to Civitai's own address, not on after the redirect to the file.
         auth = dict((path, header) for path, header in Stand.seen)
