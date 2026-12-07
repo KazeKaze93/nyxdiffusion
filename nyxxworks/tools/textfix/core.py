@@ -408,6 +408,9 @@ def _selection(rgb, mask, light, color=None):
     return Selection(mask, quad, color, along, down, start, top, bottom)
 
 
+FALLBACK = 0.9  # a pass behind the most striking one is taken only this close to it in contrast
+
+
 def locate(rgb, x, y, reach=0.3, add_to=None):
     # type: (np.ndarray, int, int, float, Optional[Selection]) -> Optional[Selection]
     """Find the line of text at the clicked point. None when nothing text-like is there.
@@ -416,11 +419,24 @@ def locate(rgb, x, y, reach=0.3, add_to=None):
     add_to joins what is found to an earlier selection (a missed letter, a second word).
     """
     height, width = rgb.shape[:2]
-    span = int(max(64, reach * min(height, width)))
+    side = min(height, width)
+    span = int(max(64, reach * side))
     while True:
         x0, y0 = max(0, x - span), max(0, y - span)
         x1, y1 = min(width, x + span + 1), min(height, y + span + 1)
-        best, too_long = _locate_in(rgb, x, y, (x0, y0, x1, y1))
+        answers, too_long = _locate_in(rgb, x, y, (x0, y0, x1, y1))
+        best = answers[0] if answers else None
+        if add_to is None:
+            # The pass that stands out most is not always the letters: in heavy lettering the
+            # gaps inside the letters stand out as much. Take the first that is a line of text.
+            for answer in answers:
+                if answer[0] < FALLBACK * answers[0][0]:
+                    break  # far weaker than the striking one: not the letters either
+                full = np.zeros((height, width), bool)
+                full[y0:y1, x0:x1] = answer[1]
+                if _looks_like_text(_selection(rgb, full, answer[2]), side):
+                    best = answer
+                    break
         if best is None:
             if too_long and span < max(height, width):
                 span *= 2  # the line fills the window from side to side: it needs a larger one
@@ -466,9 +482,10 @@ def _looks_like_text(selection, side):
 
 
 def _locate_in(rgb, x, y, window_box):
-    """The line of text at (x, y), looked for inside the window. Returns (answer, too_long):
-    the answer is (contrast, mask of the window's size, light) or None; too_long says that
-    something at the click ran through the whole window and was passed over for that."""
+    """The line of text at (x, y), looked for inside the window. Returns (answers, too_long):
+    the answers are (contrast, mask of the window's size, light), the most striking first;
+    too_long says that something at the click ran through the whole window and was passed
+    over for that."""
     x0, y0, x1, y1 = window_box
     side = min(rgb.shape[:2])
     window = np.ascontiguousarray(rgb[y0:y1, x0:x1])
@@ -476,6 +493,7 @@ def _locate_in(rgb, x, y, window_box):
     cx, cy = x - x0, y - y0
 
     best = None
+    others = []
     too_long = False
     for kernel, light, mask in _passes(gray, side):
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
@@ -504,9 +522,15 @@ def _locate_in(rgb, x, y, window_box):
         if reach < 0.6 * kernel:
             continue  # a speck: a glint inside a letter is a mark too, but it is not the text
         contrast = _contrast(gray, letters, mine)
-        if contrast >= 25 and (best is None or contrast > best[0] * 1.15):
-            best = (contrast, letters, light)
-    return best, too_long
+        if contrast < 25:
+            continue
+        answer = (contrast, letters, light)
+        others.append(answer)
+        if best is None or contrast > best[0] * 1.15:
+            best = answer
+    # The one that stands out most first (a later pass has to beat it clearly), then the rest.
+    rest = sorted((answer for answer in others if answer is not best), key=lambda answer: -answer[0])
+    return ([best] + rest if best is not None else []), too_long
 
 
 def find_all(rgb, limit=12):

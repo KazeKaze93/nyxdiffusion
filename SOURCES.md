@@ -30,7 +30,7 @@ Not taken: the ComfyUI node and its page script, the tests of the tool (they imp
 
 ## The Fix station: text
 
-From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`.
+From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`; `text_fix/core.py` from `46cc2b8` (the fix of `034c56c`: a click on heavy lettering finds the letters, not the gaps inside them).
 
 | Here | Taken from | What was changed |
 |---|---|---|
