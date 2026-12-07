@@ -4,9 +4,10 @@ The core knows nothing of A1111 or ComfyUI. Each host gives one object of this k
 A1111 family's is in scripts/nyxxworks_script.py.
 """
 import colorsys
+import os
 import random
 import time
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw
 
@@ -216,9 +217,13 @@ class FakeHost(Host):
 
     name = "fake"
 
-    def __init__(self, delay=0.0):
+    def __init__(self, delay=0.0, models=None):
+        # type: (float, Optional[str]) -> None
         self.delay = delay
         self.interrupted = False
+        # A folder with checkpoints/, loras/ and embeddings/ in it, for the model index; its
+        # LoRAs are then the ones offered.
+        self.models_folder = models
 
     def model(self):
         return "fake-a"
@@ -227,7 +232,17 @@ class FakeHost(Host):
         return ["fake-a", "fake-b"]
 
     def loras(self):
+        if self.models_folder:
+            found = []
+            for _, _, names in os.walk(os.path.join(self.models_folder, "loras")):
+                found.extend(os.path.splitext(name)[0] for name in names if name.endswith(".safetensors"))
+            return sorted(found, key=str.lower)
         return ["example_style", "example_character"]
+
+    def model_folders(self):
+        if not self.models_folder:
+            return {}
+        return dict((kind, [os.path.join(self.models_folder, kind)]) for kind in ("checkpoints", "loras", "embeddings"))
 
     def samplers(self):
         return ["Euler a", "Euler"]

@@ -1455,7 +1455,7 @@ class RecipesTest(Temp):
 
     def test_a_recipe_holds_the_way_and_gives_it_back(self):
         works = Works(FakeHost(), self.folder, self.packs())
-        recipe = self.saved(works, axes={"x": {"kind": "cfg", "values": "3\n7"}, "y": {"kind": "none", "values": ""}})
+        recipe = self.saved(works, axes={"x": {"kind": "cfg", "values": "3\n7"}, "y": {"kind": "lora", "values": "0\n0.8", "lora": "example_style"}})
         self.assertEqual((recipe["name"], recipe["note"]), ("Park in a coat", "for autumn"))
         # The cards are in it whole, so it does not need the packs.
         self.assertEqual(recipe["request"]["cards"][0]["prompt"], "park, trees, blue sky")
@@ -1467,6 +1467,8 @@ class RecipesTest(Temp):
                          ("1girl", self.PICKS, 30, 6.5, "Euler", "fake-b"))
         self.assertEqual(use["finish"], dict({"scale": 2.0, "denoise": 0.3, "upscaler": "Nearest", "detail": False}, steps=STEPS, **BY_HAND))
         self.assertEqual(use["axes"]["x"], {"kind": "cfg", "values": "3\n7"})
+        # A LoRA axis comes back with its LoRA.
+        self.assertEqual(use["axes"]["y"], {"kind": "lora", "values": "0\n0.8", "lora": "example_style"})
         # Using a recipe makes nothing and remembers nothing.
         self.assertEqual(works.answer_library()[1]["sheets"], [])
         self.assertEqual(works.settings()["prompt"], "")

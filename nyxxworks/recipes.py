@@ -99,6 +99,9 @@ def clean(given):
             form = axes.get(key)
             if isinstance(form, dict) and isinstance(form.get("kind"), str):
                 forms[key] = {"kind": form["kind"][:MAX_FIELD], "values": _text(form.get("values"), 8000)}
+                # A LoRA axis says whose weight changes.
+                if form["kind"] == "lora" and isinstance(form.get("lora"), str):
+                    forms[key]["lora"] = form["lora"][:MAX_FIELD]
         if forms:
             recipe["axes"] = forms
     return recipe
