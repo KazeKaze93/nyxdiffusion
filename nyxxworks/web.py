@@ -632,6 +632,8 @@ class Works(object):
         samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
         plan = self.detail_plan()
         return 200, {"names": names, "host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
+                     # Other names of LoRAs the host takes in a prompt: {alias: name}.
+                     "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
                      "modelDefaults": host.model_defaults(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.

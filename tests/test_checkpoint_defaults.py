@@ -99,6 +99,20 @@ class CheckpointDefaultsTest(unittest.TestCase):
             json.dump({"baseModel": "Pony"}, target)
         self.assertEqual(self.works.checkpoint_lines()["other.safetensors"], "Pony")
 
+    def test_the_page_gets_the_other_names_a_lora_is_called_by(self):
+        models = os.path.join(self.root, "models")
+        os.makedirs(os.path.join(models, "loras", "styles"))
+        safetensors(os.path.join(models, "loras", "styles", "ink_v2.safetensors"), {"ss_output_name": "training_1234"})
+        safetensors(os.path.join(models, "loras", "plain.safetensors"), {"ss_output_name": "plain"})
+        safetensors(os.path.join(models, "loras", "bare.safetensors"), {})
+        works = Works(FakeHost(models=models), os.path.join(self.root, "data2"))
+        options = works.answer_options()[1]
+        self.assertEqual(options["loras"], ["bare", "ink_v2", "plain"])
+        # Only an alias that differs from the file's name, to that name.
+        self.assertEqual(options["loraAliases"], {"training_1234": "ink_v2"})
+        # Without a folder of models, none.
+        self.assertEqual(Works(FakeHost(), os.path.join(self.root, "data3")).answer_options()[1]["loraAliases"], {})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -121,6 +121,20 @@ try:
             except Exception:
                 return []
 
+        def lora_aliases(self):
+            # A LoRA's alias (its `ss_output_name`) is what the host's own LoRA cards write with
+            # "Alias from file"; the host loads a tag by it unless two LoRAs share it.
+            networks = sys.modules.get("networks")
+            if not networks:
+                return {}
+            try:
+                forbidden = networks.forbidden_network_aliases
+                return dict((alias, entry.name) for alias, entry in networks.available_network_aliases.items()
+                            if alias and alias != entry.name and alias.lower() not in forbidden
+                            and networks.available_networks.get(entry.name) is entry)
+            except Exception:
+                return {}
+
         def refresh_models(self):
             # What the host's own refresh buttons do: its checkpoints and its LoRAs listed anew.
             # Its embeddings are read again before each pass by the host itself.

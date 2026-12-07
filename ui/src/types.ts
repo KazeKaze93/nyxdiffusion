@@ -267,6 +267,8 @@ export interface Options {
   /** The line of models each checkpoint belongs to, where its note or its files say it. */
   checkpointLines?: Record<string, string>
   loras: string[]
+  /** Other names the host takes for a LoRA in a prompt (the A1111 family's aliases), each to its name in `loras`. */
+  loraAliases?: Record<string, string>
   samplers: string[]
   schedulers: string[]
   upscalers: string[]
