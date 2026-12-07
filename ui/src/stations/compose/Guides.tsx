@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronDown, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { Select, SliderField, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
-import { familyOf, useStore } from '@/store'
+import { GOING_ON, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
 
 /* Guides: the request's ControlNet units, by their name on the page (handoff 12). A guide
@@ -85,6 +85,7 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
   // A model of a family of its own (Anima, Z-Image, FLUX.2 Klein) takes no guides, whatever
   // ControlNet files the host has.
   const family = useStore((state) => familyOf(state))
+  const goingOn = useStore((state) => !!state.request?.switch)
   const offered = Object.keys(controls?.types ?? {}).length > 0 && !family
   return (
     <div className="flex flex-col gap-1.5">
@@ -96,12 +97,13 @@ export function GuidesBlock({ open, onOpen, onAdd }: { open: number | null; onOp
           </span>
         </span>
         {offered && (
-          <button type="button" className={cn(QUIET, 'ml-auto text-foreground')} disabled={guides.length >= most} onClick={onAdd}>
+          <button type="button" className={cn(QUIET, 'ml-auto text-foreground')} disabled={guides.length >= most || goingOn} onClick={onAdd}>
             <Plus className="size-3.5" aria-hidden />
             Add a guide
           </button>
         )}
       </div>
+      {offered && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
       {family ? (
         <p className="text-xs leading-snug text-muted-foreground">
           {FAMILY_NAMES[family] ?? family} models take no guides{guides.length ? ': the next sheet is made without these.' : '.'}

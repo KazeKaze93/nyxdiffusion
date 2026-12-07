@@ -6,9 +6,11 @@ import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { useClosing } from '@/lib/closing'
-import { regionsBlock } from '@/lib/regions'
+import { ModelPart } from '@/components/ModelPart'
+import { secondModelWords } from '@/lib/loras'
+import { ChipList } from '@/stations/compose/LoraChips'
 import { cn } from '@/lib/utils'
-import { clearable, familyOf, useStore, type TileSize } from '@/store'
+import { clearable, requestBlock, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
 
 export const FIELD =
@@ -99,64 +101,20 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
-/** The checkpoint to make the next sheet with: the one that is loaded, or another of the host's. */
-function ModelField() {
-  const options = useStore((state) => state.options)
-  const model = useStore((state) => state.request?.model ?? '')
-  const setRequest = useStore((state) => state.setRequest)
-  if (!options || !options.models.length) return null
-  return (
-    <Labeled label="Model" hint="The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.">
-      {(id) => (
-        <select
-          id={id}
-          className={FIELD}
-          value={model}
-          onChange={(event) => {
-            // A model of another kind than the one before it is not made for the same steps,
-            // CFG, sampler and size: the form takes the values it is made for, or goes back to
-            // the usual ones when a checkpoint follows such a model.
-            const next = event.target.value
-            const mine = options.modelDefaults?.[next]
-            const was = options.modelDefaults?.[model]
-            if (mine) {
-              const { family: _family, ...values } = mine
-              setRequest({ model: next, ...values })
-            } else if (was) {
-              const { steps, cfg, sampler, scheduler, width, height } = options.defaults
-              setRequest({ model: next, steps, cfg, sampler, scheduler, width, height })
-            } else setRequest({ model: next })
-          }}
-        >
-          <option value="">Loaded now: {options.model || 'none'}</option>
-          {options.models.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      )}
-    </Labeled>
-  )
-}
-
-/** Type a part of a LoRA's name, pick it, and its tag goes to the end of the prompt. */
+/** Type a part of a LoRA's name, pick it, and it goes into the request as a chip. */
 function LoraField() {
   const loras = useStore((state) => state.options?.loras ?? [])
-  const prompt = useStore((state) => state.request?.prompt ?? '')
-  const setRequest = useStore((state) => state.setRequest)
   const [name, setName] = useState('')
   const listId = useId()
   if (!loras.length) return null
   const known = loras.includes(name)
   const add = () => {
     if (!known) return
-    const tag = `<lora:${name}:1>`
-    if (!prompt.includes(`<lora:${name}:`)) setRequest({ prompt: prompt.trim() ? `${prompt.trimEnd()}, ${tag}` : tag })
+    useStore.getState().addChip(name)
     setName('')
   }
   return (
-    <Labeled label={`LoRA (${loras.length})`} hint="Adds <lora:name:1> to the end of the prompt">
+    <Labeled label={`LoRA (${loras.length})`} hint="Puts the LoRA into the request; its tag goes at the end of the words">
       {(id) => (
         <div className="flex gap-2">
           <input
@@ -229,6 +187,8 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
             spellCheck={false}
             placeholder="What the pictures should show"
             onChange={(event) => setRequest({ prompt: event.target.value })}
+            // A LoRA tag typed or pasted here becomes a chip when the field is left.
+            onBlur={() => useStore.getState().takeTags()}
             onKeyDown={onKey}
           />
         )}
@@ -249,6 +209,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         </p>
       )}
       <LoraField />
+      <ChipList />
       <Labeled label="Negative prompt">
         {(id) => (
           <textarea
@@ -262,7 +223,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
           />
         )}
       </Labeled>
-      <ModelField />
+      <ModelPart />
       <div className="grid grid-cols-2 gap-2">
         <NumberField name="width" label="Width" step={8} />
         <NumberField name="height" label="Height" step={8} />
@@ -297,9 +258,11 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
 
 /** What of Compose a request has beside its words: "7 cards and 1 reference picture". */
 function fromCompose(request: SheetRequest) {
+  const loras = request.loras?.length ?? 0
   return [
     request.cards.length ? `${request.cards.length} ${request.cards.length === 1 ? 'card' : 'cards'}` : '',
     request.refs.length ? `${request.refs.length} reference ${request.refs.length === 1 ? 'picture' : 'pictures'}` : '',
+    loras ? `${loras} ${loras === 1 ? 'LoRA' : 'LoRAs'}` : '',
   ]
     .filter(Boolean)
     .join(' and ')
@@ -316,7 +279,7 @@ export function RequestStrip() {
   const request = useStore((state) => state.request)
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
-  const blocked = useStore((state) => regionsBlock(state.request, familyOf(state)))
+  const blocked = useStore(requestBlock)
   const { setRequest, makeSheet, cancel, goTo, setTileSize } = useStore.getState()
   const [form, setForm] = useState(false)
   const [keys, setKeys] = useState(false)
@@ -335,6 +298,7 @@ export function RequestStrip() {
     request.sampler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
     request.regions ? `regions ${request.regions.prompts.length}, ${request.regions.across ? 'side by side' : 'one above the other'}` : '',
+    secondModelWords(request),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -356,7 +320,7 @@ export function RequestStrip() {
         </button>
         {form && <RequestForm />}
       </div>
-      {request.cards.length + request.refs.length > 0 && (
+      {request.cards.length + request.refs.length + (request.loras?.length ?? 0) > 0 && (
         <button
           type="button"
           title="Chosen on Compose. Press to see them."

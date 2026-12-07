@@ -6,6 +6,9 @@ import type {
   FinishHow,
   Guide,
   Job,
+  ModelEntry,
+  ModelKind,
+  ModelNote,
   Options,
   Pack,
   Picture,
@@ -139,4 +142,16 @@ export const api = {
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
+  /** The host's models of a kind, with what their files say and NyxxWorks' own note. */
+  models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
+    const params = new URLSearchParams({ kind })
+    if (query.q) params.set('q', query.q)
+    if (query.favourites) params.set('favourites', '1')
+    if (query.sort) params.set('sort', query.sort)
+    return get<{ kind: ModelKind; models: ModelEntry[] }>(`/models?${params}`)
+  },
+  modelPictureUrl: (kind: ModelKind, file: string) => `${BASE}/models/${kind}/picture?file=${encodeURIComponent(file)}`,
+  /** Change NyxxWorks' own note on a model; null takes a field away. */
+  modelNote: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) =>
+    post<{ kind: ModelKind; file: string; mine: ModelNote }>('/models/note', { kind, file, ...changes }),
 }

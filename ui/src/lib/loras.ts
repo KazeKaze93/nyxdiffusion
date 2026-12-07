@@ -1,0 +1,284 @@
+import type { CheckpointDefaults, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
+
+/* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
+ * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
+ * server's: nyxxworks/lora_steps.py and nyxxworks/comfy.py `split_loras`. */
+
+/** A LoRA tag of the A1111 family: the name, then everything after its first colon. */
+const TAG = /<lora:([^:>]+)(?::([^>]*))?>/gi
+const POINT = /^\s*(-?\d+(?:\.\d+)?)\s*@\s*(\d+(?:\.\d+)?)\s*$/
+
+/** A weight as the chip and the tag write it: two decimals at most, no trailing zeros in the tag. */
+export const weightText = (weight: number) => weight.toFixed(2)
+const tagNumber = (weight: number) => String(Number(weight.toFixed(2)))
+
+/** Whether a chip's weight changes over the steps (`0@0,1@0.5`). */
+export const overSteps = (chip: LoraChip) => chip.text.includes('@')
+
+/** The trigger words a LoRA's files name: its text split at commas, trimmed, each once. */
+export function triggersOf(entry: Pick<ModelEntry, 'triggers'> | undefined): string[] {
+  const seen = new Set<string>()
+  const made: string[] = []
+  for (const word of (entry?.triggers ?? '').split(',')) {
+    const clean = word.trim()
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase())
+      made.push(clean)
+    }
+  }
+  return made
+}
+
+/** The weight a LoRA starts with: the user's own, else its file's, else 1. */
+export const startWeight = (entry: ModelEntry | undefined) => entry?.mine.weight ?? entry?.weight ?? 1
+
+/** A new chip for a LoRA of the index: its weight as above, and the trigger words the user
+ * kept for it, else only the first one. */
+export function newChip(name: string, entry: ModelEntry | undefined): LoraChip {
+  const words = triggersOf(entry)
+  return { name, weight: startWeight(entry), text: '', triggers: entry?.mine.triggers ?? words.slice(0, 1) }
+}
+
+/** A chip of a tag as written. */
+function chipOfTag(name: string, rest: string | undefined): LoraChip {
+  const text = (rest ?? '').trim()
+  if (text === '') return { name, weight: 1, text: '', triggers: [] }
+  const plain = Number(text)
+  if (!text.includes(':') && !text.includes('@') && Number.isFinite(plain)) return { name, weight: plain, text: '', triggers: [] }
+  // Another form is kept exactly as written; the chip shows its first weight.
+  return { name, weight: null, text, triggers: [] }
+}
+
+/** The tag of a chip, as it goes into the words. */
+export const tagOf = (chip: LoraChip) => `<lora:${chip.name}:${chip.text || tagNumber(chip.weight ?? 1)}>`
+
+/** The first weight a tag of another form says, for the chip. */
+export function firstWeight(chip: LoraChip): number | null {
+  if (!chip.text) return chip.weight
+  const first = Number(chip.text.split(/[:,@]/)[0])
+  return Number.isFinite(first) ? first : null
+}
+
+/** Words split at their commas, except those inside `<…>`: a weight over the steps,
+ * `<lora:x:0@0,1@0.5>`, stays one piece. */
+function piecesOf(words: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let from = 0
+  for (let at = 0; at < words.length; at++) {
+    const letter = words[at]
+    if (letter === '<') depth++
+    else if (letter === '>' && depth > 0) depth--
+    else if (letter === ',' && depth === 0) {
+      pieces.push(words.slice(from, at))
+      from = at + 1
+    }
+  }
+  pieces.push(words.slice(from))
+  return pieces
+}
+
+/** The LoRA tags of some words taken out as chips, with the words without them. The words
+ * right after a tag that are trigger words of its LoRA (`triggers`) go with it as ticked:
+ * so words sent with chips come back as the same chips. Chips that are there already are
+ * kept; a tag of one of them changes it. Words with no tag are given back as they are. */
+export function takeChips(
+  words: string,
+  chips: LoraChip[],
+  triggers: (name: string) => string[],
+): { words: string; chips: LoraChip[] } {
+  if (!new RegExp(TAG.source, 'i').test(words)) return { words, chips }
+  const made = [...chips]
+  const put = (chip: LoraChip) => {
+    const at = made.findIndex((one) => one.name.toLowerCase() === chip.name.toLowerCase())
+    if (at >= 0) made[at] = { ...made[at], weight: chip.weight, text: chip.text, triggers: chip.triggers.length ? chip.triggers : made[at].triggers }
+    else made.push(chip)
+    return at >= 0 ? at : made.length - 1
+  }
+  const kept: string[] = []
+  let last = -1
+  for (const piece of piecesOf(words)) {
+    let found = false
+    const rest = piece.replace(new RegExp(TAG.source, 'gi'), (_, name: string, tail: string | undefined) => {
+      found = true
+      last = put(chipOfTag(name.trim(), tail))
+      return ''
+    })
+    if (found) {
+      if (rest.trim()) {
+        kept.push(rest.trim())
+        last = -1
+      }
+      continue
+    }
+    const word = piece.trim()
+    if (last >= 0 && word) {
+      const chip = made[last]
+      const own = triggers(chip.name).find((entry) => entry.toLowerCase() === word.toLowerCase())
+      if (own) {
+        if (!chip.triggers.some((entry) => entry.toLowerCase() === own.toLowerCase())) made[last] = { ...chip, triggers: [...chip.triggers, own] }
+        continue
+      }
+    }
+    last = -1
+    if (word) kept.push(piece.trim())
+  }
+  return { words: kept.join(', '), chips: made }
+}
+
+/** The words as they are sent: the own words, then each chip's tag with its ticked words. */
+export function wordsWithChips(words: string, chips: LoraChip[] | undefined): string {
+  if (!chips?.length) return words
+  const own = words.replace(/[\s,]+$/, '')
+  return [own, ...chips.map((chip) => [tagOf(chip), ...chip.triggers].join(', '))].filter(Boolean).join(', ')
+}
+
+/** What is wrong with a chip's weight over the steps, in the server's sentence; '' for nothing. */
+export function scheduleProblem(chip: LoraChip): string {
+  if (!overSteps(chip)) return ''
+  for (const part of chip.text.split(',')) {
+    if (!POINT.test(part)) return `A LoRA's weight over the steps is written WEIGHT@WHEN, as 0@0,1@0.5: '${part.trim()}' is not.`
+  }
+  return ''
+}
+
+/** The chips' first problem that stops a sheet, in one line; '' when there is none. */
+export function chipsBlock(request: SheetRequest | null): string {
+  for (const chip of request?.loras ?? []) {
+    const why = scheduleProblem(chip)
+    if (why) return why
+  }
+  return ''
+}
+
+// ------------------------------------------------------------------ names of models
+
+/** The host's name of a checkpoint as a path to match the index's file by: no [hash], forward slashes, lower case. */
+const hostPath = (name: string) =>
+  name
+    .replace(/\s*\[[0-9a-fA-F]+\]\s*$/, '')
+    .replace(/\\/g, '/')
+    .toLowerCase()
+
+/** The index's entry of a checkpoint the host names so, as the server matches them (web.py
+ * `_checkpoints_by_name`): by its path, else by the file's name alone. */
+export function entryOfCheckpoint(name: string, entries: ModelEntry[]): ModelEntry | undefined {
+  const path = hostPath(name)
+  const file = path.replace(/^.*\//, '')
+  return entries.find((entry) => entry.file.toLowerCase() === path) ?? entries.find((entry) => entry.file.toLowerCase().replace(/^.*\//, '') === file)
+}
+
+/** A model as a few words: its file without the folder, the ending and the hash. */
+export const shortName = (name: string) =>
+  name
+    .replace(/^.*[\\/]/, '')
+    .replace(/\s*\[[0-9a-f]+\]$/i, '')
+    .replace(/\.(safetensors|sft|ckpt|gguf|pt|pth|bin)$/i, '')
+
+/** How an embedding is written in the words on this host: ComfyUI reads `embedding:NAME`
+ * (its path in the embeddings folder, the ending left out), the A1111 family the file's name. */
+export const embeddingWord = (entry: ModelEntry, host: string) =>
+  host === 'comfyui' ? `embedding:${entry.file.replace(/\.[^./]+$/, '')}` : entry.name
+
+// ------------------------------------------------------------------ bases and lines
+
+/** The lines a LoRA or a checkpoint can be made for (model_index.LINES). */
+export const LINES = ['NoobAI', 'Illustrious', 'Pony', 'Animagine']
+/** NoobAI is built on Illustrious: their LoRAs work with each other's checkpoints. */
+const lineGroup = (line: string) => (line === 'NoobAI' ? 'Illustrious' : line)
+export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
+
+/** The kind of model a family of ComfyUI's own is, as the index names bases. */
+const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2' }
+
+/** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
+export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
+  const family = options?.modelDefaults?.[model]?.family
+  if (family) return { base: FAMILY_BASES[family] ?? family, line: '' }
+  const entry = entryOfCheckpoint(model, checkpoints)
+  return { base: entry?.base ?? '', line: options?.checkpointLines?.[model] ?? '' }
+}
+
+/** Why a model is for another base than the model of the next sheet, as its line on a tile
+ * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not
+ * known is never one; lines count only when both are known (decisions 8 and 9). */
+export function otherBase(entry: ModelEntry, against: { base: string; line: string }): string {
+  if (entry.base && against.base && entry.base !== against.base) return `made for ${entry.base}`
+  if (entry.kind === 'loras' && entry.line && against.line && !sameLine(entry.line, against.line)) return `made for ${entry.line}`
+  return ''
+}
+
+// ------------------------------------------------------------------ a checkpoint's own settings
+
+/** A checkpoint's own settings as the line under `Model` says them: only what it has, in the
+ * form's order; a sampler or upscaler the host lacks is left out and named in `missing`. */
+export function ownSettingsLine(own: CheckpointDefaults, options: Options): { line: string; missing: string[] } {
+  const parts: string[] = []
+  const missing: string[] = []
+  if (own.steps !== undefined) parts.push(`${own.steps} steps`)
+  if (own.cfg !== undefined) parts.push(`CFG ${own.cfg}`)
+  if (own.sampler) {
+    if (options.samplers.includes(own.sampler)) parts.push(own.sampler)
+    else missing.push(`Its sampler “${own.sampler}” is not on this host; the form keeps its own.`)
+  }
+  if (own.scheduler) {
+    if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)
+    else missing.push(`Its schedule “${own.scheduler}” is not on this host; the form keeps its own.`)
+  }
+  if (own.width !== undefined && own.height !== undefined) parts.push(`${own.width} × ${own.height}`)
+  const finishing: string[] = []
+  if (own.scale !== undefined) finishing.push(`× ${own.scale}`)
+  if (own.denoise !== undefined) finishing.push(`at ${own.denoise}`)
+  if (own.upscaler) {
+    if (options.upscalers.includes(own.upscaler)) finishing.push(`with ${own.upscaler}`)
+    else missing.push(`Its upscaler “${own.upscaler}” is not on this host; finishing keeps its own.`)
+  }
+  if (finishing.length) parts.push(`finishes ${finishing.join(' ')}`)
+  return { line: parts.join(' · '), missing }
+}
+
+/** The form's values a checkpoint's own settings set, those the host has. */
+export function ownFormValues(own: CheckpointDefaults, options: Options): Partial<SheetRequest> {
+  const made: Partial<SheetRequest> = {}
+  if (own.steps !== undefined) made.steps = own.steps
+  if (own.cfg !== undefined) made.cfg = own.cfg
+  if (own.sampler && options.samplers.includes(own.sampler)) made.sampler = own.sampler
+  if (own.scheduler && options.schedulers.includes(own.scheduler)) made.scheduler = own.scheduler
+  if (own.width !== undefined) made.width = own.width
+  if (own.height !== undefined) made.height = own.height
+  return made
+}
+
+/** What changed between two forms, as the notice says it: `30 steps, CFG 6`. */
+export function changesLine(before: SheetRequest, after: SheetRequest): string {
+  const parts: string[] = []
+  if (before.steps !== after.steps) parts.push(`${after.steps} steps`)
+  if (before.cfg !== after.cfg) parts.push(`CFG ${after.cfg}`)
+  if (before.sampler !== after.sampler) parts.push(after.sampler)
+  if (before.scheduler !== after.scheduler) parts.push(after.scheduler)
+  if (before.width !== after.width || before.height !== after.height) parts.push(`${after.width} × ${after.height}`)
+  return parts.join(', ')
+}
+
+/** The settings of the next sheet as a sentence, ending with the second model (§5.4). */
+export function settingsSentence(request: SheetRequest, loaded: string, regionCount: number) {
+  return [
+    shortName(request.model || loaded),
+    `${request.width} × ${request.height}`,
+    `${request.steps} steps`,
+    `CFG ${request.cfg}`,
+    request.sampler,
+    regionCount ? `regions ${regionCount}` : '',
+    secondModelWords(request),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** The second model as the settings sentence ends with it: `then nyx_v1 from 50%`, `mixed with nyx_v1 at 50%`. */
+export const secondModelWords = (request: SheetRequest) =>
+  request.switch
+    ? `then ${shortName(request.switch.model)} from ${Math.round(request.switch.at * 100)}%`
+    : request.mix
+      ? `mixed with ${shortName(request.mix.model)} at ${Math.round(request.mix.ratio * 100)}%`
+      : ''

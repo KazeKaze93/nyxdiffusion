@@ -226,10 +226,11 @@ class FakeHost(Host):
         self.models_folder = models
 
     def model(self):
-        return "fake-a"
+        return "fake-a.safetensors" if self.models_folder else "fake-a"
 
     def models(self):
-        return ["fake-a", "fake-b"]
+        # With a folder of models, named by their files as the A1111 family names them.
+        return ["fake-a.safetensors", "fake-b.safetensors"] if self.models_folder else ["fake-a", "fake-b"]
 
     def loras(self):
         if self.models_folder:

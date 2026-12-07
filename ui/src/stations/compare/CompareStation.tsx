@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,7 @@ import { FIELD, Labeled, Tile } from '@/components/Sheet'
 import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
-import { useStore, type MatrixAsked } from '@/store'
+import { sendable, useStore, type MatrixAsked } from '@/store'
 import type { AxisForm, Composed, Sheet } from '@/types'
 
 const AREA =
@@ -17,11 +17,60 @@ const HINTS: Record<string, string> = {
   cfg: 'One CFG value on each line.',
   steps: 'One number of steps on each line.',
   sampler: 'One sampler on each line, by its name.',
+  lora: 'From −2 to 3. 0 is the picture without it. 12 at most.',
 }
 const SAMPLES: Record<string, string> = {
   text: 'from above\nfrom below\nfrom side\n-',
   cfg: '3\n5\n7',
   steps: '15\n25\n40',
+  lora: '0\n0.4\n0.8\n1.2',
+}
+
+/** No names: one array, so a selector gives the same thing each time. */
+const NO_NAMES: string[] = []
+
+/** `Which LoRA` of a LoRA axis: the host's LoRAs, found by typing (the list is long). */
+function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
+  const form = useStore((state) => state[which])
+  const loras = useStore((state) => state.options?.loras) ?? NO_NAMES
+  // The words as they are sent, the chips' tags in them.
+  const words = useStore((state) => (state.request ? sendable(state, state.request).prompt : ''))
+  const setAxis = useStore((state) => state.setAxis)
+  const [typed, setTyped] = useState(form.lora ?? '')
+  useEffect(() => setTyped(form.lora ?? ''), [form.lora])
+  const listId = useId()
+  const name = form.lora ?? ''
+  const inWords = !!name && words.toLowerCase().includes(`<lora:${name.toLowerCase()}:`)
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs text-muted-foreground" htmlFor={`${listId}-field`}>
+        Which LoRA
+      </label>
+      <input
+        id={`${listId}-field`}
+        className={FIELD}
+        list={listId}
+        value={typed}
+        placeholder="Type to find one"
+        spellCheck={false}
+        onChange={(event) => {
+          setTyped(event.target.value)
+          const found = loras.find((entry) => entry.toLowerCase() === event.target.value.trim().toLowerCase())
+          setAxis(which, { lora: found ?? '' })
+        }}
+      />
+      <datalist id={listId}>
+        {loras.map((entry) => (
+          <option key={entry} value={entry} />
+        ))}
+      </datalist>
+      {name && (
+        <p className="text-xs leading-snug text-muted-foreground">
+          {inWords ? 'In the words already: its weight there is changed on each picture.' : 'Not in the words: it is added at the end, at each weight.'}
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** How many values the form of an axis holds, as far as the page can tell. */
@@ -63,7 +112,9 @@ function AxisField({
             <option value="cfg">CFG</option>
             <option value="steps">Steps</option>
             <option value="sampler">Sampler</option>
+            <option value="lora">LoRA weight</option>
           </select>
+          {form.kind === 'lora' && <WhichLora which={which} />}
           {category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {cardTitles(category).join(' · ') || 'No chosen card is of this category any more.'}
@@ -71,8 +122,9 @@ function AxisField({
           ) : (
             form.kind !== 'none' && (
               <>
+                {form.kind === 'lora' && <span className="text-xs text-muted-foreground">Weights, one per line</span>}
                 <textarea
-                  aria-label={`${label}: values`}
+                  aria-label={form.kind === 'lora' ? `${label}: weights, one per line` : `${label}: values`}
                   rows={4}
                   className={AREA}
                   value={form.values}
@@ -305,10 +357,13 @@ export function CompareStation() {
   const across = countOf(axisX, inCategory)
   const down = countOf(axisY, inCategory)
   const total = across * (axisY.kind === 'none' ? 1 : down)
-  const same = axisX.kind === axisY.kind
+  const same = axisX.kind === axisY.kind && (axisX.kind !== 'lora' || (axisX.lora ?? '') === (axisY.lora ?? ''))
+  const noLora = [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
   const problem = !composed?.prompt.trim()
     ? 'The request is empty: write a prompt on Pick or choose cards on Compose.'
-    : across === 0
+    : noLora
+      ? 'Choose which LoRA’s weight changes.'
+      : across === 0
       ? 'Give the first axis at least one value.'
       : axisY.kind !== 'none' && down === 0
         ? 'Give the second axis a value, or set it to None.'
@@ -340,7 +395,8 @@ export function CompareStation() {
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line && !seen.has(line.toLowerCase()) && !!seen.add(line.toLowerCase()))
-      return { name: { text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '', values }
+      const name = form.kind === 'lora' ? `LoRA ${form.lora ?? ''}` : ({ text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
+      return { name, values }
     }
     const x = of(axisX)
     const y = of(axisY)

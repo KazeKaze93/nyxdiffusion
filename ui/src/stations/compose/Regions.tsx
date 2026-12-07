@@ -18,7 +18,7 @@ import {
   splitLine,
 } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { familyOf, useStore } from '@/store'
+import { GOING_ON, familyOf, useStore } from '@/store'
 import type { Regions } from '@/types'
 
 /* Regions on Compose (handoff 15a §4): the `Regions` block of the request panel, and the
@@ -74,9 +74,10 @@ const otherRefs = (refs: { kind: string }[]) => refs.some((pick) => pick.kind !=
 export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const regions = useStore((state) => state.request?.regions)
   const refs = useStore((state) => state.request?.refs ?? [])
+  const goingOn = useStore((state) => !!state.request?.switch)
   const { setRegions, takeRegionsOff } = useStore.getState()
   if (!regions) {
-    const blocked = otherRefs(refs)
+    const blocked = otherRefs(refs) || goingOn
     return (
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -97,7 +98,9 @@ export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => vo
           </button>
         </div>
         <p className="text-xs leading-snug text-muted-foreground">
-          {blocked
+          {goingOn
+            ? GOING_ON
+            : blocked
             ? 'Regions go with a Pose reference only. Take out the Character or Style reference first.'
             : 'One set of words for the whole frame. Split it to give two to four characters words of their own.'}
         </p>

@@ -1,13 +1,29 @@
 import { create } from 'zustand'
 
 import { api } from './api'
-import { regionsBlock, regionsToSend } from './lib/regions'
+import {
+  changesLine,
+  chipsBlock,
+  entryOfCheckpoint,
+  newChip,
+  overSteps,
+  ownFormValues,
+  shortName,
+  takeChips,
+  triggersOf,
+  wordsWithChips,
+} from './lib/loras'
+import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import type {
   AxisForm,
   CardRef,
   FinishHow,
   Guide,
   Job,
+  LoraChip,
+  ModelEntry,
+  ModelKind,
+  ModelNote,
   Options,
   Picture,
   Recipe,
@@ -129,6 +145,22 @@ interface State {
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
+  /** The host's models of each kind as the index has them, read once a kind is wanted. */
+  models: Partial<Record<ModelKind, ModelEntry[]>>
+  /** Read the models of a kind (again, with `fresh`). */
+  readModels: (kind: ModelKind, fresh?: boolean) => Promise<ModelEntry[]>
+  /** Change NyxxWorks' own note on a model; gives the note as kept, or null when that failed. */
+  noteModel: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) => Promise<ModelNote | null>
+  /** Put a LoRA into the request as a chip, at the end; nothing when it is in already. */
+  addChip: (name: string) => void
+  setChip: (index: number, changes: Partial<LoraChip>) => void
+  removeChip: (index: number) => void
+  /** Move the LoRA tags of the own words into chips (when the field is left). */
+  takeTags: () => void
+  /** Choose the checkpoint of the next sheet: its own settings, or its family's, are taken over the form's, with `Undo`. */
+  pickModel: (model: string) => void
+  /** Keep the form's settings as a checkpoint's own (null forgets them), then read the options again. */
+  keepOwnSettings: (model: string, defaults: ModelNote['defaults'] | null, notice: string) => Promise<boolean>
 }
 
 export type TileSize = 'S' | 'M' | 'L'
@@ -209,17 +241,59 @@ export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
 }
 
 /** The request as it is sent: a model of a family of its own takes no guides, and its regions
- * are not kept apart in the early steps. */
-const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
+ * are not kept apart in the early steps. The LoRA chips go back into the words, at their end. */
+export const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
   const family = familyOf(state)
-  let sent = family && request.controls?.length ? { ...request, controls: [] } : request
+  const { loras, ...rest } = request
+  let sent: SheetRequest = { ...rest, prompt: wordsWithChips(request.prompt, loras) }
+  if (family && sent.controls?.length) sent = { ...sent, controls: [] }
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
 }
 
 /** Whether the request has anything that `Clear` empties. */
 export const clearable = (request: SheetRequest | null) =>
-  !!request && (request.cards.length > 0 || request.prompt !== '' || request.refs.length > 0 || (request.controls?.length ?? 0) > 0 || !!request.regions)
+  !!request &&
+  (request.cards.length > 0 ||
+    request.prompt !== '' ||
+    request.refs.length > 0 ||
+    (request.controls?.length ?? 0) > 0 ||
+    !!request.regions ||
+    (request.loras?.length ?? 0) > 0)
+
+/** While the pass goes on with a second model: what cannot be put into the request (handoff 15b §5.5). */
+export const GOING_ON = 'Not with a second model going on. Set it to None first.'
+
+/** The first thing that stops `Go on with` (handoff 15b §5.5), or ''. */
+export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
+  const { request, options } = state
+  if (!request) return ''
+  if (request.regions) return 'Not with regions: take them off first.'
+  if (request.refs.length) return 'Not with reference pictures: take them out first.'
+  if (request.controls?.length) return 'Not with guides: take them out first.'
+  if (request.loras?.some(overSteps)) return 'Not with a LoRA’s weight over the steps.'
+  if (options?.host === 'comfyui' && familyOf(state)) return 'Works with SDXL-kind checkpoints only.'
+  if (options?.host === 'comfyui' && /align.?your.?steps|gits/i.test(request.scheduler)) return 'Not with the Align Your Steps or GITS schedule.'
+  return ''
+}
+
+/** The first thing that stops `Mix in`, or ''. */
+export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
+  state.options?.host === 'comfyui' && familyOf(state) ? 'Works with SDXL-kind checkpoints only.' : ''
+
+/** Why the request cannot be made as it is, in one line; '' when it can. */
+export function requestBlock(state: Pick<State, 'request' | 'options'>): string {
+  const request = state.request
+  const regions = regionsBlock(request, familyOf(state))
+  if (regions) return regions
+  const chips = chipsBlock(request)
+  if (chips) return chips
+  if (request?.switch && goOnBlock(state)) return `Going on with ${shortName(request.switch.model)}: ${goOnBlock(state)}`
+  return ''
+}
+
+/** The model the next sheet is made with, by the host's name. */
+export const modelOf = (state: Pick<State, 'request' | 'options'>) => state.request?.model || state.options?.model || ''
 
 const POLL_MS = 700
 let timer: number | null = null
@@ -254,6 +328,19 @@ export const useStore = create<State>((set, get) => {
       }
     }
     timer = window.setTimeout(() => void tick(), POLL_MS)
+  }
+
+  /** The trigger words of a LoRA, by its name, from the index as far as it is read. */
+  const triggersByName = (name: string) => triggersOf(get().models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase()))
+
+  /** A request that came with LoRA tags in its words (a recipe, a picture taken in): the tags as chips. */
+  const withChips = async (request: SheetRequest): Promise<SheetRequest> => {
+    if (!/<lora:/i.test(request.prompt)) return request
+    await get()
+      .readModels('loras')
+      .catch(() => [])
+    const { words, chips } = takeChips(request.prompt, [], triggersByName)
+    return { ...request, prompt: words, loras: chips }
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -335,7 +422,14 @@ export const useStore = create<State>((set, get) => {
     clearRequest: () => {
       const request = get().request
       if (!request || !clearable(request)) return
-      const cleared = { cards: request.cards, prompt: request.prompt, refs: request.refs, controls: request.controls ?? [], regions: request.regions }
+      const cleared = {
+        cards: request.cards,
+        prompt: request.prompt,
+        refs: request.refs,
+        controls: request.controls ?? [],
+        regions: request.regions,
+        loras: request.loras ?? [],
+      }
       const notice = 'The request is cleared.'
       const run = () => {
         const now = get().request
@@ -353,12 +447,19 @@ export const useStore = create<State>((set, get) => {
             controls: [...cleared.controls.filter((guide) => kept.has(guide.ref)), ...(now.controls ?? [])].slice(0, get().options?.controls?.max ?? 4),
             // The split comes back as it was, unless the frame was split anew since.
             regions: now.regions ?? cleared.regions,
+            // The chips come back before any put in since; a LoRA once.
+            loras: [...cleared.loras, ...(now.loras ?? []).filter((chip) => !cleared.loras.some((old) => old.name === chip.name))],
           },
           notice: '',
           noticeUndo: null,
         })
       }
-      set({ request: { ...request, cards: [], prompt: '', refs: [], controls: [], regions: undefined }, error: '', notice, noticeUndo: { notice, run } })
+      set({
+        request: { ...request, cards: [], prompt: '', refs: [], controls: [], regions: undefined, loras: [] },
+        error: '',
+        notice,
+        noticeUndo: { notice, run },
+      })
     },
 
     tileSize: storedTiles(),
@@ -444,8 +545,9 @@ export const useStore = create<State>((set, get) => {
       if (!request) return
       if (request.refs.some((pick) => pick.id === id)) return set({ request: { ...request, refs: request.refs.filter((pick) => pick.id !== id) } })
       // Three at most, and only in a way the host can follow. With regions, a Pose reference only.
+      // None while the pass goes on with a second model.
       const ways = request.regions ? refWays.filter((way) => way.kind === 'pose') : refWays
-      if (request.refs.length >= 3 || !ways.length) return
+      if (request.refs.length >= 3 || !ways.length || request.switch) return
       set({ request: { ...request, refs: [...request.refs, { id, kind: ways[0].kind, weight: 1 }] } })
     },
 
@@ -458,7 +560,7 @@ export const useStore = create<State>((set, get) => {
       const request = get().request
       const most = get().options?.controls?.max ?? 4
       const now = request?.controls ?? []
-      if (!request || now.length >= most) return -1
+      if (!request || now.length >= most || request.switch) return -1
       set({ request: { ...request, controls: [...now, guide] } })
       return now.length
     },
@@ -528,7 +630,7 @@ export const useStore = create<State>((set, get) => {
         const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
         const now = get()
         set({
-          request,
+          request: await withChips(request),
           finish: finish ?? now.finish,
           axisX: axes?.x ?? now.axisX,
           axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
@@ -584,7 +686,9 @@ export const useStore = create<State>((set, get) => {
           ? null
           : form.kind.startsWith('cards:')
             ? { kind: 'cards', category: form.kind.slice('cards:'.length) }
-            : { kind: form.kind, values: form.values }
+            : form.kind === 'lora'
+              ? { kind: 'lora', lora: form.lora ?? '', values: form.values }
+              : { kind: form.kind, values: form.values }
       try {
         const { job } = await api.matrix(sendable(get(), request), axis(axisX), axis(axisY))
         if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: shape } })
@@ -675,8 +779,8 @@ export const useStore = create<State>((set, get) => {
     makeSheet: async () => {
       const request = get().request
       if (!request) return
-      // A request the server would refuse for its regions is not sent (Ctrl+Enter gets here too).
-      const blocked = regionsBlock(request, familyOf(get()))
+      // A request the server would refuse for its regions or its chips is not sent (Ctrl+Enter gets here too).
+      const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
         started((await api.sheet(sendable(get(), request))).job)
@@ -712,9 +816,10 @@ export const useStore = create<State>((set, get) => {
         const { request, read } = await api.takeIn(file, file.name)
         const current = get().request
         // The picture's settings fill the form; how many to make stays as it was.
+        const filled = await withChips(request)
         set({
           error: '',
-          request: current ? { ...request, count: current.count } : request,
+          request: current ? { ...filled, count: current.count } : filled,
           notice: read ? `Took in ${file.name}: its settings are in the form.` : `Took in ${file.name}. It does not say how it was made.`,
         })
         await loadLibrary()
@@ -765,6 +870,138 @@ export const useStore = create<State>((set, get) => {
     },
 
     view: (viewing) => set({ viewing }),
+
+    models: {},
+
+    readModels: async (kind, fresh = false) => {
+      const kept = get().models[kind]
+      if (kept && !fresh) return kept
+      const { models } = await api.models(kind)
+      set({ models: { ...get().models, [kind]: models } })
+      return models
+    },
+
+    noteModel: async (kind, file, changes) => {
+      try {
+        const { mine } = await api.modelNote(kind, file, changes)
+        const list = get().models[kind]
+        if (list) set({ models: { ...get().models, [kind]: list.map((entry) => (entry.file === file ? { ...entry, mine } : entry)) } })
+        return mine
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
+    addChip: (name) => {
+      const request = get().request
+      if (!request || request.loras?.some((chip) => chip.name.toLowerCase() === name.toLowerCase())) return
+      const entry = get().models.loras?.find((one) => one.name.toLowerCase() === name.toLowerCase())
+      set({ request: { ...request, loras: [...(request.loras ?? []), newChip(entry?.name ?? name, entry)] } })
+    },
+
+    setChip: (index, changes) => {
+      const request = get().request
+      if (!request?.loras?.[index]) return
+      set({ request: { ...request, loras: request.loras.map((chip, place) => (place === index ? { ...chip, ...changes } : chip)) } })
+    },
+
+    removeChip: (index) => {
+      const request = get().request
+      if (request?.loras) set({ request: { ...request, loras: request.loras.filter((_, place) => place !== index) } })
+    },
+
+    takeTags: () => {
+      const request = get().request
+      if (!request || !/<lora:/i.test(request.prompt)) return
+      const { words, chips } = takeChips(request.prompt, request.loras ?? [], triggersByName)
+      // A chip that came from a tag starts with the user's kept words, else the first trigger word.
+      const before = new Set((request.loras ?? []).map((chip) => chip.name.toLowerCase()))
+      const loras = chips.map((chip) => {
+        if (before.has(chip.name.toLowerCase()) || chip.triggers.length) return chip
+        const entry = get().models.loras?.find((one) => one.name.toLowerCase() === chip.name.toLowerCase())
+        return { ...chip, triggers: entry?.mine.triggers ?? triggersOf(entry).slice(0, 1) }
+      })
+      set({ request: { ...request, prompt: words, loras } })
+    },
+
+    pickModel: (model) => {
+      const { request, options } = get()
+      if (!request || !options || model === request.model) return
+      const next = model || options.model
+      const was = request.model || options.model
+      const family = options.modelDefaults?.[next]
+      const before = options.modelDefaults?.[was]
+      let values: Partial<SheetRequest> = {}
+      let source = ''
+      // From weakest to strongest (§5.2): the usual settings, the family's, the checkpoint's own.
+      // The first two only where the kind of model changes, as before.
+      if (family) {
+        const { family: name, ...rest } = family
+        values = rest
+        source = `${familyName(name)}’s settings`
+      } else if (before) {
+        const { steps, cfg, sampler, scheduler, width, height } = options.defaults
+        values = { steps, cfg, sampler, scheduler, width, height }
+        source = 'The usual settings'
+      }
+      const own = options.checkpointDefaults?.[next]
+      const mine = own ? ownFormValues(own, options) : {}
+      if (Object.keys(mine).length) {
+        values = { ...values, ...mine }
+        source = `${shortName(next)}’s own settings`
+      }
+      let after: SheetRequest = { ...request, ...values, model }
+      const notices: string[] = []
+      const changed = changesLine(request, after)
+      if (changed) notices.push(`${source} taken: ${changed}.`)
+      // The model set as the second one is the model now: the second one is off.
+      const second = request.switch?.model ?? request.mix?.model
+      if (second && second === next) {
+        after = { ...after, switch: undefined, mix: undefined }
+        notices.push(`${shortName(second)} is the model now, so the second model is off.`)
+      }
+      if (!notices.length) return get().setRequest({ model })
+      const notice = notices.join(' ')
+      const run = () => {
+        const now = get().request
+        if (!now) return
+        get().setRequest({
+          model: request.model,
+          steps: request.steps,
+          cfg: request.cfg,
+          sampler: request.sampler,
+          scheduler: request.scheduler,
+          width: request.width,
+          height: request.height,
+          switch: request.switch,
+          mix: request.mix,
+        })
+        set({ notice: '', noticeUndo: null })
+      }
+      set({ request: after, error: '', notice, noticeUndo: { notice, run } })
+      if (model !== request.model) void get().loadReferences()
+    },
+
+    keepOwnSettings: async (model, defaults, notice) => {
+      try {
+        const checkpoints = await get().readModels('checkpoints')
+        const entry = entryOfCheckpoint(model, checkpoints)
+        if (!entry) {
+          set({ error: 'That checkpoint is not in the index of the host’s folders, so it has no note.' })
+          return false
+        }
+        const mine = await get().noteModel('checkpoints', entry.file, { defaults })
+        if (!mine) return false
+        const options = await api.options()
+        // The model loaded now is the one the jobs said last; the rest is read anew.
+        set({ options: { ...options, model: get().options?.model ?? options.model }, error: '', notice })
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    },
 
     find: (id) => {
       for (const sheet of get().sheets) {
