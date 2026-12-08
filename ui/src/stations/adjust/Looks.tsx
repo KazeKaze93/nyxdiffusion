@@ -6,15 +6,15 @@ import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { namedFew, useStore } from '@/store'
 import type { Look } from '@/types'
 
 import { LINK } from './controls'
 import { changes, empty, fromWire, MAX_PARTS, same, wire, type Stack } from './stack'
 import { useAdjust } from './store'
 
-/* Looks (handoff 18 §4.6): a grade saved under a name, put on another picture or on every
- * picture in work. Brush parts are never in a look: their mask is of one picture. */
+/* Looks (handoff 18 §4.6): a grade saved under a name, put on another picture, on every
+ * picture in work or on a folder (handoff 24). Brush parts are never in a look: their mask is of one picture. */
 
 const MENU_ITEM =
   'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50'
@@ -33,19 +33,21 @@ function choose(look: Look | null) {
   state.setLook(look ? { name: look.name, stack: next } : null)
 }
 
-/** Watch a job of putting a look on every picture; when it ends, say so with Undo. */
-function watchEvery(jobId: string, name: string) {
+const countOf = (count: number) => `${count} ${count === 1 ? 'picture' : 'pictures'}`
+
+/** Watch a job of putting a look on many pictures; when it ends, say so (`done`, by how many
+ * got it) with Undo, whose sentence ends with `after`. */
+function watchEvery(jobId: string, done: (count: number) => string, after = '') {
   const stop = useStore.subscribe((state) => {
     const job = state.jobs.find((entry) => entry.id === jobId)
     if (!job || job.state === 'waiting' || job.state === 'running') return
     stop()
     if (job.state !== 'done') return
-    const count = job.pictures.length
-    const notice = `The look ${name} is on ${count} ${count === 1 ? 'picture' : 'pictures'}.`
+    const notice = done(job.pictures.length)
     const run = async () => {
       try {
         const { taken, left, tray } = await api.adjustTakeBack(jobId)
-        const back = `Taken back from ${taken} ${taken === 1 ? 'picture' : 'pictures'}.${left ? ` ${left} were changed since and are left.` : ''}`
+        const back = `Taken back from ${countOf(taken)}.${after}${left ? ` ${left} were changed since and are left.` : ''}`
         useStore.setState({ tray, error: '', notice: back, noticeUndo: null })
       } catch (error) {
         useStore.setState({ error: said(error) })
@@ -192,7 +194,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
     try {
       const { job } = await api.adjustEvery({ name: look.name, stack: look.stack })
       useStore.getState().track(job)
-      watchEvery(job.id, look.name)
+      watchEvery(job.id, (count) => `The look ${look.name} is on ${countOf(count)}.`)
       onClose()
     } catch (error) {
       useStore.setState({ error: said(error) })
@@ -233,6 +235,99 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
   )
 }
 
+/** Shared with Finish a folder (Shell.tsx): usually the same output folder. */
+const LAST_FOLDER = 'nyxxworks.finishFolder'
+
+/** A look on every picture of a folder on the host's machine (handoff 24): taken in as one
+ * new sheet on Pick, each with a new version. The path is typed: a browser cannot hand a
+ * folder over. */
+function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => void }) {
+  const [folder, setFolder] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState('')
+  useEffect(() => {
+    if (!look) return
+    setRefused('')
+    try {
+      setFolder(window.localStorage.getItem(LAST_FOLDER) ?? '')
+    } catch {
+      setFolder('')
+    }
+  }, [look])
+  const go = async () => {
+    const path = folder.trim()
+    if (!look || !path || busy) return
+    setBusy(true)
+    setRefused('')
+    try {
+      const { job, pictures: count, skipped } = await api.adjustFolder(path, { name: look.name, stack: look.stack })
+      try {
+        window.localStorage.setItem(LAST_FOLDER, path)
+      } catch {
+        // no storage: the folder is typed again next time
+      }
+      useStore.getState().track(job)
+      // The new sheet is on Pick at once, before its first picture is graded.
+      void api
+        .library()
+        .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
+        .catch((error) => useStore.setState({ error: said(error) }))
+      const left = skipped.length ? ` · ${skipped.length} skipped: ${namedFew(skipped)}.` : ''
+      useStore.setState({ error: '', notice: `${countOf(count)} went in as one sheet on Pick; the look goes on each.${left}`, noticeUndo: null })
+      watchEvery(
+        job.id,
+        (done) => `The look ${look.name} is on ${countOf(done)} of the folder: a new sheet on Pick. A picture picked from it comes into work with the look.${left}`,
+        ' The sheet stays on Pick.',
+      )
+      onClose()
+    } catch (error) {
+      const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
+      setRefused(skipped.length ? `${said(error)} ${namedFew(skipped)}.` : said(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog.Root open={look !== null} onOpenChange={(next) => !next && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.6)]" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
+        >
+          <Dialog.Title className="text-[15px] font-bold">Put “{look?.name}” on a folder</Dialog.Title>
+          <p className="text-xs leading-snug text-muted-foreground">
+            Every picture of a folder on the host’s machine is taken in as one new sheet on Pick, and gets a new version with this look. The files in the folder are only read.
+          </p>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Folder on the host’s machine
+            <input
+              autoFocus
+              className={cn(FIELD, 'text-foreground')}
+              placeholder="D:\SD\Output\2026-12-07"
+              value={folder}
+              onChange={(event) => setFolder(event.target.value)}
+              onKeyDown={(event) => event.key === 'Enter' && void go()}
+            />
+            <span className="text-[11px]">Type or paste its path: a browser cannot hand it over.</span>
+          </label>
+          <p className="text-[11px] leading-snug text-muted-foreground">Up to 64 pictures, in name order.</p>
+          {refused && <p className="text-xs text-destructive">{refused}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button size="sm" className={DISABLED} disabled={!folder.trim() || busy} onClick={() => void go()}>
+              Put it on the folder
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
 /** The Look row at the top of the panel. */
 export function LookRow() {
   const looks = useAdjust((state) => state.looks)
@@ -242,6 +337,7 @@ export function LookRow() {
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [every, setEvery] = useState<Look | null>(null)
+  const [folderLook, setFolderLook] = useState<Look | null>(null)
 
   useEffect(() => {
     api
@@ -326,6 +422,9 @@ export function LookRow() {
                 <button type="button" className={MENU_ITEM} onClick={act(() => setEvery(inUse))}>
                   <span className="truncate">Put “{inUse.name}” on every picture in work…</span>
                 </button>
+                <button type="button" className={MENU_ITEM} onClick={act(() => setFolderLook(inUse))}>
+                  <span className="truncate">Put “{inUse.name}” on a folder…</span>
+                </button>
               </>
             )}
           </Popover.Content>
@@ -337,6 +436,7 @@ export function LookRow() {
       <SaveDialog open={saving} onClose={() => setSaving(false)} />
       <RenameDialog name={renaming} onClose={() => setRenaming(null)} />
       <EveryDialog look={every} onClose={() => setEvery(null)} />
+      <FolderDialog look={folderLook} onClose={() => setFolderLook(null)} />
     </div>
   )
 }

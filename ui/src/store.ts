@@ -382,7 +382,7 @@ export function withTags(words: string, tags: string) {
 }
 
 /** At most three names, then how many more. */
-const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
+export const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
 
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
