@@ -772,12 +772,12 @@ class Works(object):
                     # The finished picture is not lost to a detector that failed: it is kept
                     # as it is, and the job says what went wrong.
                     self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
-                                     parent=picture_id, kind="final")
+                                     parent=picture_id, kind="final", made_from=picture_id)
                     self.library.mark(picture_id, {"station": "fix"})
                     raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
                 if job.stop:
                     return
-            final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final")
+            final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
             # A finished picture goes on to the next station.
             self.library.mark(picture_id, {"station": "fix"})
             job.pictures.append(final["id"])
@@ -1611,8 +1611,9 @@ class Works(object):
         info = image.info if isinstance(getattr(image, "info", None), dict) else {}
         text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
         tool = str(body.get("tool") or "tool")[:40]
+        # What the tool was opened on, as the page says; the library checks it (Library.add).
         final = self.library.add(image, dict(carried(record["params"]), fixed=tool), record["sheet"], text,
-                                 parent=record["id"], kind="final")
+                                 parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
@@ -1743,7 +1744,7 @@ class Works(object):
                 return  # given up half-way: not kept
             done = dict(how, colours=len(colours)) if colours else how
             variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
-                                       parent=request["picture"], kind="variant")
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
 
@@ -1806,7 +1807,8 @@ class Works(object):
                 out = out.resize(image.size, Image.LANCZOS)
             variant = self.library.add(out, dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
                                                                  "seed": params["seed"]}),
-                                       record["sheet"], infotext, parent=request["picture"], kind="variant")
+                                       record["sheet"], infotext, parent=request["picture"], kind="variant",
+                                       made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
 
@@ -1878,9 +1880,17 @@ class Works(object):
                     return  # given up half-way: not kept
             variant = self.library.add(out, dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
                                        record["sheet"], infotext,
-                                       parent=request["picture"], kind="variant")
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
+
+    def answer_versions(self, query):
+        """The versions of a picture, query["id"] its draft or any version of it, in the order
+        they were made (Library.versions): {"draft", "versions"}."""
+        found = self.library.versions(str((query or {}).get("id") or ""))
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"draft": found[0], "versions": found[1]}
 
     def answer_promote(self, body):
         """A variant of a tool chosen: body["variant"] becomes the newest version of the
@@ -1979,8 +1989,8 @@ class Works(object):
             return (400, {"error": "That version is not of this picture."}), None, ""
         return None, record, source
 
-    def _graded(self, record, source, stack):
-        # type: (Dict[str, Any], str, Dict[str, Any]) -> Optional[Dict[str, Any]]
+    def _graded(self, record, source, stack, look=""):
+        # type: (Dict[str, Any], str, Dict[str, Any], str) -> Optional[Dict[str, Any]]
         """A new version of a tray picture: its version `source` with a checked stack on it at
         full size. None when the version is gone."""
         version = self.library.get(source)
@@ -1991,8 +2001,11 @@ class Works(object):
             text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
             image = found.convert("RGB")
         made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
-        params = dict(carried(version["params"]), fixed=ADJUSTED, adjust={"from": source, "stack": stack})
-        return self.library.add(made, params, record["sheet"], text, parent=record["id"], kind="final")
+        graded = {"from": source, "stack": stack}
+        if look:
+            graded["look"] = look  # the look's name, for the list of versions
+        params = dict(carried(version["params"]), fixed=ADJUSTED, adjust=graded)
+        return self.library.add(made, params, record["sheet"], text, parent=record["id"], kind="final", made_from=source)
 
     def answer_adjust_keep(self, body):
         """Keep a grade: body["stack"] on body["source"], a version of the tray picture
@@ -2010,7 +2023,8 @@ class Works(object):
         missing = adjust.lut_missing(stack)
         if missing:
             return 400, {"error": missing}
-        final = self._graded(record, source, stack)
+        look = body.get("look") if isinstance(body.get("look"), str) else ""
+        final = self._graded(record, source, stack, look[:40])
         if final is None:
             return 404, {"error": "That picture is not in the library."}
         self.library.mark(record["id"], {"station": "letter"})
@@ -2176,7 +2190,7 @@ class Works(object):
             if job.stop:
                 return
             record = self.library.get(picture_id)
-            final = self._graded(record, source, job.request["stack"]) if record else None
+            final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
             if final is not None:
                 self.library.mark(picture_id, {"station": "letter"})
                 job.pictures.append(final["id"])
@@ -2264,6 +2278,7 @@ def routes(works, tools):
         ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
         ("GET", "/recipes", "json", works.answer_recipes),
+        ("GET", "/picture/versions", "json", works.answer_versions),
         ("GET", "/stats", "json", wants_client(works.answer_stats)),
         ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
