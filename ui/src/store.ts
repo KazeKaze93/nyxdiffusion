@@ -245,6 +245,10 @@ const storedTiles = (): TileSize => {
 /** The next reading of Civitai's downloads, while one waits or runs. */
 let downloadTimer: number | null = null
 
+/** The finishing settings are sent this long after their last change (POST /finish/settings). */
+const FINISH_SAVE_MS = 500
+let finishSaving: number | undefined
+
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxxworks.station'
 const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai']
@@ -934,6 +938,12 @@ export const useStore = create<State>((set, get) => {
       const touched = (['upscaler', 'scale', 'denoise'] as const).filter((key) => key in changes)
       const own = [...new Set([...(finish.own ?? []), ...touched])]
       set({ finish: { ...finish, ...changes, own: 'own' in changes ? (changes.own ?? []) : own } })
+      // Kept on the server half a second after the last change, so a reload keeps it too.
+      window.clearTimeout(finishSaving)
+      finishSaving = window.setTimeout(() => {
+        const now = get().finish
+        if (now) api.finishSettings(now).catch(fail)
+      }, FINISH_SAVE_MS)
     },
 
     setLikeness: (value) => {
