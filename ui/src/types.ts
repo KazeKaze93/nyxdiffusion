@@ -297,6 +297,8 @@ export interface FinishHow {
   pass?: { steps?: number; cfg?: number; sampler?: string; scheduler?: string }
   /** A picture made with a Pose reference is gone over with that pose followed again. */
   pose?: boolean
+  /** The upscaler alone, no pass of the model; details, when on, still run. */
+  enlarge_only?: boolean
 }
 
 /** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronRight, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronRight, Folder, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -347,6 +347,9 @@ const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13
 /** The size a picture is enlarged to: as the hosts work it out, to whole eights. */
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
 
+const ENLARGE_ONLY = 'The upscaler alone, no pass of the model: seconds, and nothing of the picture changes. Details still run.'
+const IDLE_LINE = 'Strength and Keep the pose do nothing with Enlarge only.'
+
 /** How the picked pictures are finished, as one sentence that opens the settings, and the button that does it. */
 function Finishing({ waiting }: { waiting: number }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
@@ -372,13 +375,17 @@ function Finishing({ waiting }: { waiting: number }) {
     return { on: mine.on ?? true, confidence: mine.confidence ?? start?.confidence ?? 0.5, strength: mine.strength ?? start?.strength ?? 0.3 }
   }
   const setStep = (name: string, change: Partial<DetailStep>) => setFinish({ steps: { ...finish.steps, [name]: { ...stepOf(name), ...change } } })
-  const number = (key: 'scale' | 'denoise', label: string, min: number, max: number, step: number) => (
-    <Hinted className="min-w-0 flex-1" hint={{ name: label, value: String(finish[key]), entry: fields?.[key] }}>
+  // Enlarging only: the model makes no pass, so what sets that pass does nothing. Its values are
+  // kept, and still sent; the server leaves them aside.
+  const only = !!finish.enlarge_only
+  const number = (key: 'scale' | 'denoise', label: string, min: number, max: number, step: number, idle = false) => (
+    <Hinted className={cn('min-w-0 flex-1', idle && 'opacity-45')} hint={{ name: label, value: String(finish[key]), entry: fields?.[key] }}>
     <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       {label}
       <input
         type="number"
         className={cn(FIELD, 'h-8 tabular-nums text-foreground')}
+        disabled={idle}
         min={min}
         max={max}
         step={step}
@@ -394,9 +401,9 @@ function Finishing({ waiting }: { waiting: number }) {
   const on = detail.filter((step) => stepOf(step.name).on).map((step) => step.name)
   const sentence = [
     `${finish.upscaler || 'the host’s own'} × ${finish.scale}`,
-    `strength ${finish.denoise}`,
+    only ? 'enlarge only' : `strength ${finish.denoise}`,
     detail.length ? (finish.detail && on.length ? `details: ${on.join(', ')}` : 'details off') : '',
-    posable && finish.pose ? 'pose kept' : '',
+    posable && finish.pose && !only ? 'pose kept' : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -459,13 +466,23 @@ function Finishing({ waiting }: { waiting: number }) {
           )}
           <div className="flex gap-3">
             {number('scale', 'How much larger', 1, 4, 0.25)}
-            {number('denoise', 'Strength', 0.05, 1, 0.05)}
+            {number('denoise', 'Strength', 0.05, 1, 0.05, only)}
           </div>
           {width > 0 && height > 0 && (
             <p className="text-xs tabular-nums text-muted-foreground">
               {width} × {height} becomes {enlarged(width, finish.scale)} × {enlarged(height, finish.scale)}.
             </p>
           )}
+          <Hinted hint={{ name: 'Enlarge only', value: only ? 'on' : 'off', entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
+            <div className="flex items-start justify-between gap-3">
+              <label htmlFor="finish-enlarge-only" className="min-w-0 text-[13px]">
+                <span className="font-medium">Enlarge only</span>
+                <span className="block text-[11px] leading-snug text-muted-foreground">{ENLARGE_ONLY}</span>
+              </label>
+              <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
+            </div>
+          </Hinted>
+          {only && !posable && <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>}
           {detail.length > 0 && (
             <>
               <hr className="border-border" />
@@ -522,15 +539,16 @@ function Finishing({ waiting }: { waiting: number }) {
           {posable && (
             <>
               <hr className="border-border" />
-              <div className="flex items-start justify-between gap-3">
+              <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
                 <label htmlFor="finish-pose" className="min-w-0 text-[13px]">
                   <span className="font-medium">Keep the pose</span>
                   <span className="block text-xs leading-snug text-muted-foreground">
                     A picture made with a Pose reference or a pose guide is gone over with that pose followed again. Slower.
                   </span>
                 </label>
-                <Switch id="finish-pose" className="mt-0.5" checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
+                <Switch id="finish-pose" className="mt-0.5" disabled={only} checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
               </div>
+              {only && <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>}
             </>
           )}
           {/* What was not set by hand follows the host's own settings (its hires fix and ADetailer tabs). */}
@@ -547,11 +565,111 @@ function Finishing({ waiting }: { waiting: number }) {
               As at first
             </Button>
           </div>
+          <FolderFinish />
           </div>
           <HintStrip className="mx-4 mb-3" />
         </div>
         </HintScope>
       )}
+    </div>
+  )
+}
+
+const LAST_FOLDER = 'nyxxworks.finishFolder'
+
+/** `Finish a folder…`: every picture of a folder on the host's machine, finished with the
+ * panel's settings as one new sheet. The path is typed: a browser cannot hand a folder over. */
+function FolderFinish() {
+  const { finishFolder } = useStore.getState()
+  const [open, setOpen] = useState(false)
+  const [folder, setFolder] = useState(() => {
+    try {
+      return window.localStorage.getItem(LAST_FOLDER) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [words, setWords] = useState('')
+  const [sending, setSending] = useState(false)
+  const [refused, setRefused] = useState('')
+  const go = async () => {
+    const path = folder.trim()
+    if (!path || sending) return
+    setSending(true)
+    setRefused('')
+    try {
+      window.localStorage.setItem(LAST_FOLDER, path)
+    } catch {
+      // no storage: the folder is typed again next time
+    }
+    const said = await finishFolder(path, words)
+    setSending(false)
+    if (said) setRefused(said)
+    else setOpen(false)
+  }
+  return (
+    <div className="-mx-4 -mb-4 border-t px-4 py-2.5">
+      <Popover.Root
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (next) setRefused('')
+        }}
+      >
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <Folder className="size-3" aria-hidden />
+            Finish a folder…
+          </button>
+        </Popover.Trigger>
+        {/* Not in a portal: the finishing panel stays open while this is used. */}
+        <Popover.Content
+          side="top"
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          aria-label="Finish a folder"
+          // Esc closes this alone, not the finishing panel under it.
+          onEscapeKeyDown={(event) => event.stopPropagation()}
+          className="z-40 flex w-[400px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-lg border bg-card p-3.5 shadow-lg outline-none"
+        >
+          <div>
+            <h3 className="text-[13px] font-bold">Finish a folder</h3>
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+              Every picture of a folder on the host’s machine, with the settings above. Each keeps the words its file says it was made with.
+            </p>
+          </div>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Folder on the host’s machine
+            <input
+              className={cn(FIELD, 'h-8 text-foreground')}
+              placeholder="D:\SD\Output\2026-12-07"
+              value={folder}
+              onChange={(event) => setFolder(event.target.value)}
+              onKeyDown={(event) => event.key === 'Enter' && void go()}
+            />
+            <span className="text-[11px]">Type or paste its path: a browser cannot hand it over.</span>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Words for pictures that say none
+            <input className={cn(FIELD, 'h-8 text-foreground')} placeholder="optional" value={words} onChange={(event) => setWords(event.target.value)} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Popover.Close asChild>
+              <Button variant="ghost" size="sm">
+                Cancel
+              </Button>
+            </Popover.Close>
+            <Button variant="outline" size="sm" disabled={!folder.trim() || sending} onClick={() => void go()}>
+              Finish the folder
+            </Button>
+          </div>
+          {refused && <p className="text-xs text-destructive">{refused}</p>}
+        </Popover.Content>
+      </Popover.Root>
     </div>
   )
 }

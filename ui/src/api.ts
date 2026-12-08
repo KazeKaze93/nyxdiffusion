@@ -62,6 +62,34 @@ export const api = {
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number) => post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count } }),
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
+  /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
+   * refusal throws an error whose `skipped` holds the files it named. */
+  finishFolder: async (folder: string, how: FinishHow, prompt: string) => {
+    const response = await fetch(`${BASE}/finish/folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, how, prompt }),
+    })
+    let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
+    try {
+      body = await response.json()
+    } catch {
+      // not JSON: the status text has to do
+    }
+    if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
+    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+  },
+  /** Booru tags read off a dropped file, or off a picture of the library. */
+  tagsOf: (from: Blob | { id: string }) =>
+    fetch(from instanceof Blob ? `${BASE}/tags` : `${BASE}/tags?id=${encodeURIComponent(from.id)}`, {
+      method: 'POST',
+      body: from instanceof Blob ? from : '',
+    }).then((response) => unwrap<{ rating: string; words: string }>(response)),
+  /** The whole picture drawn again with new words, as variants. */
+  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
+  /** Mark a card a favourite, or take the mark off. */
+  favouriteCard: (source: string, name: string, favourite: boolean) =>
+    post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
@@ -141,9 +169,9 @@ export const api = {
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
-  findCards: (source: string, category: string, query: string, offset: number) =>
+  findCards: (source: string, category: string, query: string, offset: number, favourites = false) =>
     get<{ total: number; offset: number; cards: Card[]; groups?: { source: string; category: string; count: number }[] }>(
-      `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}`,
+      `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}`,
     ),
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
