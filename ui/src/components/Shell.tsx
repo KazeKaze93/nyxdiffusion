@@ -42,6 +42,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   finish: 'Finishing',
   repaint: 'Repainting',
   extend: 'Extending',
+  redraw: 'Redrawing',
   matrix: 'Picture',
 }
 
@@ -101,8 +102,8 @@ function LeaveButton() {
       const doing =
         job.state === 'waiting'
           ? 'A job is waiting its turn.'
-          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : 'made'}.`.replace(
-              /^(Finishing|Repainting)/,
+          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : job.kind === 'redraw' ? 'redrawn' : 'made'}.`.replace(
+              /^(Finishing|Repainting|Redrawing)/,
               'Picture',
             )
       setAsking({
@@ -199,11 +200,12 @@ export function TopBar() {
       {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
     </button>
   )
-  const tools: { id: 'anatomy' | 'text' | 'repaint' | 'extend'; label: string; hint: string }[] = [
+  const tools: { id: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw'; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
     { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
     { id: 'repaint', label: 'Repaint', hint: 'Any spot: paint over it and say what should be there' },
     { id: 'extend', label: 'Extend', hint: 'Grow the picture on any side: the model draws the new margins' },
+    { id: 'redraw', label: 'Redraw', hint: 'The whole picture again, with new words: new light and colours, or a new scene' },
   ]
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">

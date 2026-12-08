@@ -27,7 +27,7 @@ import type {
   Stroke,
 } from './types'
 
-type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'letter'
+type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
 const BASE = '/nyxxworks'
 
