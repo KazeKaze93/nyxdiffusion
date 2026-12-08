@@ -101,6 +101,8 @@ def clean(given):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
         if isinstance(finish.get("detail"), bool):
             how["detail"] = finish["detail"]
+        if finish.get("tiles") is True:
+            how["tiles"] = True  # only when on: a recipe without it finishes the plain way
         if isinstance(finish.get("steps"), dict):
             how["steps"] = detail.clean_steps(finish["steps"])
         recipe["finish"] = how

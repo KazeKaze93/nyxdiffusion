@@ -770,7 +770,13 @@ class Works(object):
                 if how.get("tiles"):
                     why = tiled.conflict(given)
                     if why:
-                        raise RuntimeError(why)
+                        # Never refused, never skipped: this one is finished the plain way, the
+                        # others of the run go on in tiles, and its record says why.
+                        how = dict(how, tiles=False, tiles_not=why)
+                        job.notes["plain"] = int(job.notes.get("plain", 0)) + 1
+                        reasons = job.notes.setdefault("why", [])
+                        if why not in reasons:
+                            reasons.append(why)
                 out, infotext = self.host.finish(image, given, how)
             if job.stop:
                 return  # given up half-way: not kept

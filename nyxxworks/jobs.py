@@ -30,6 +30,9 @@ class Job(object):
         self.created = time.time()
         self.pictures = []       # type: List[str]  # ids of the pictures made so far
         self.stop = False
+        # What the job has to say when it is done, besides its pictures: for a finish in tiles,
+        # {"plain": n, "why": [...]}, the pictures finished the plain way and why.
+        self.notes = {}  # type: Dict[str, Any]
 
     def describe(self, part=0.0):
         # type: (float) -> Dict[str, Any]
@@ -38,7 +41,9 @@ class Job(object):
                 "progress": round(min(1.0, progress), 4), "error": self.error, "pictures": list(self.pictures),
                 "sheet": self.request.get("sheet", ""), "label": self.request.get("label", ""),
                 "current": self.request.get("current", ""), "currentCategory": self.request.get("current_category", ""),
-                "each": self.request.get("each", 0),
+                "each": self.request.get("each", 0), "notes": dict(self.notes),
+                # A finish says whether it goes over the pictures in tiles, for the page's job line.
+                "tiles": self.kind == "finish" and bool((self.request.get("how") or {}).get("tiles")),
                 # A run of card pictures names its cards, for the tiles to say which are waiting.
                 "cards": list(self.request.get("cards") or []) if self.kind == "card_pictures" else []}
 

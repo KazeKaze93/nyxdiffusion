@@ -226,8 +226,12 @@ class Library(object):
                 else:
                     finish = params.get("finish") if isinstance(params.get("finish"), dict) else {}
                     made, tool = "finished", "enlarge" if finish.get("enlarge_only") else ""
-            listed.append({"id": entry["id"], "kind": "draft" if not index else "final", "made": made, "tool": tool,
-                           "look": look, "width": entry.get("width"), "height": entry.get("height"), "from": source})
+            version = {"id": entry["id"], "kind": "draft" if not index else "final", "made": made, "tool": tool,
+                       "look": look, "width": entry.get("width"), "height": entry.get("height"), "from": source}
+            if made == "finished":
+                # How it was finished, for the large view's line: in tiles, or why not.
+                version["finish"] = dict(finish)
+            listed.append(version)
         return draft_id, listed
 
     def records(self):
