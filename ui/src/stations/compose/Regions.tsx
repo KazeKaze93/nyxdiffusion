@@ -320,6 +320,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   const [showPose, setShowPose] = useState(false)
   const [poseBusy, setPoseBusy] = useState(false)
   const [poseError, setPoseError] = useState('')
+  // A refusal is of the Pose reference it was read from: another one, or none, clears it.
+  useEffect(() => setPoseError(''), [pose?.id])
 
   const layout = regions ? layoutOf(regions) : 'bands'
   const count = regions?.prompts.length ?? 0
@@ -722,7 +724,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
           </div>
           {poseError && <p className="shrink-0 text-xs text-destructive">{poseError}</p>}
           {layout === 'paint' && (
-            <div role="toolbar" aria-label="Paint" className="flex h-[30px] shrink-0 items-center gap-2">
+            <div role="toolbar" aria-label="Paint" className="flex min-h-[30px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-xs text-muted-foreground">Paint</span>
               {regions.prompts.map((_, index) => {
                 const on = !erasing && current === index
@@ -748,7 +750,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 Erase
               </button>
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
                 Brush
                 <input
                   type="range"
@@ -763,7 +765,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
               </label>
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
               {skeleton && (
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
                   Show the pose
                   <Switch checked={showPose} onCheckedChange={setShowPose} aria-label="Show the pose" />
                 </label>
