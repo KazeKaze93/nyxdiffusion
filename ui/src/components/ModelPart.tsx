@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 
+import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
 import { entryOfCheckpoint, LINES, ownSettingsLine, shortName } from '@/lib/loras'
@@ -18,10 +19,12 @@ const FIELD =
 function ModelSelect() {
   const options = useStore((state) => state.options)
   const model = useStore((state) => state.request?.model ?? '')
+  const strip = useInHintScope()
+  const target = useHintTarget({ name: 'Model', value: shortName(model || options?.model || ''), entry: options?.descriptions?.fields.model })
   if (!options || !options.models.length) return null
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs text-muted-foreground" title="The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.">
+    <label className="flex min-w-0 flex-col gap-1" {...target}>
+      <span className="text-xs text-muted-foreground" title={strip ? undefined : 'The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.'}>
         Model
       </span>
       <select className={FIELD} value={model} onChange={(event) => useStore.getState().pickModel(event.target.value)}>
@@ -72,11 +75,13 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
   const request = useStore((state) => state.request)
   const finish = useStore((state) => state.finish)
   const fileLine = useStore((state) => entryOfCheckpoint(model, state.models.checkpoints ?? [])?.line ?? '')
+  const lineEntry = useStore((state) => state.options?.descriptions?.fields.checkpoint_line)
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [line, setLine] = useState('')
+  const lineTarget = useHintTarget({ name: 'Line', value: line || fileLine || 'not set', entry: lineEntry })
   if (!request) return null
   const name = shortName(model)
   const boxes = boxesOf(request, finish)
@@ -128,7 +133,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               </span>
             </label>
           ))}
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
             <span className="shrink-0">Line</span>
             <select
               aria-label={`The line ${name} belongs to`}
@@ -189,6 +194,12 @@ function SecondModel() {
   const goOn = useStore(goOnBlock)
   const mixNo = useStore(mixBlock)
   const setRequest = useStore((state) => state.setRequest)
+  const fields = options?.descriptions?.fields
+  const target = useHintTarget({
+    name: 'A second model',
+    value: request?.switch ? `Go on with ${shortName(request.switch.model)}` : request?.mix ? `Mix in ${shortName(request.mix.model)}` : 'None',
+    entry: request?.mix ? fields?.second_mix : fields?.second_switch,
+  })
   if (!options || !request) return null
   // Not the model of the sheet itself, and on ComfyUI no diffusion transformer.
   const choices = options.models.filter((name) => name !== model && !options.modelDefaults?.[name]?.family)
@@ -222,7 +233,7 @@ function SecondModel() {
     </button>
   )
   return (
-    <div className="mt-[10px] flex flex-col gap-1.5">
+    <div className="mt-[10px] flex flex-col gap-1.5" {...target}>
       <span className="text-xs text-muted-foreground">A second model</span>
       <div role="group" aria-label="A second model" className="flex rounded-md border border-input p-0.5">
         {segment('none', 'None', '')}
@@ -262,9 +273,7 @@ function SecondModel() {
                 format={(value) => `${value}%`}
                 onChange={(value) => setRequest({ switch: { model: second, at: value / 100 } })}
               />
-              <p className="text-xs leading-snug text-muted-foreground">
-                Keeps the first one’s layout and clothes; from about half, takes the second one’s face. Finishing uses the first.
-              </p>
+              <p className="text-xs leading-snug text-muted-foreground">{fields?.second_switch?.use}</p>
             </>
           ) : (
             request.mix && (
@@ -278,9 +287,7 @@ function SecondModel() {
                   format={(value) => `${value}%`}
                   onChange={(value) => setRequest({ mix: { model: second, ratio: value / 100 } })}
                 />
-                <p className="text-xs leading-snug text-muted-foreground">
-                  At 95% the picture is nearly the second one’s. Only for this pass, nothing is saved to disk. About 5 s more a pass.
-                </p>
+                <p className="text-xs leading-snug text-muted-foreground">{fields?.second_mix?.use}</p>
               </>
             )
           )}
