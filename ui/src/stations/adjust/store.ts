@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-import type { Look } from '@/types'
+import type { Look, Lut } from '@/types'
 
 import { empty, same, type Channel, type HslField, type HslRange, type Stack } from './stack'
 
@@ -82,6 +82,9 @@ interface AdjustState {
 
   looks: Look[]
   setLooks: (looks: Look[]) => void
+  /** The LUTs taken in (.cube files). */
+  luts: Lut[]
+  setLuts: (luts: Lut[]) => void
   /** The look in use and the stack it set, to say `· changed` once a slider moves. */
   look: { name: string; stack: Stack } | null
   setLook: (look: { name: string; stack: Stack } | null) => void
@@ -164,6 +167,8 @@ export const useAdjust = create<AdjustState>((set, get) => ({
 
   looks: [],
   setLooks: (looks) => set({ looks }),
+  luts: [],
+  setLuts: (luts) => set({ luts }),
   look: null,
   setLook: (look) => set({ look }),
 }))
