@@ -23,7 +23,7 @@ export const SECTIONS: Section[] = [
   { id: 'colour', title: 'Colour', ops: ['white_balance', 'saturation', 'hsl', 'split_toning'], Body: Colour },
   { id: 'detail', title: 'Detail', ops: ['sharpen', 'clarity'], Body: Detail },
   { id: 'light', title: 'Light', ops: ['vignette', 'bloom'], Body: Light },
-  { id: 'texture', title: 'Texture', ops: ['grain'], Body: Texture },
+  { id: 'texture', title: 'Texture', ops: ['aberration', 'grain'], Body: Texture },
 ]
 
 /** Which section holds an op, for the large view's lines. */
