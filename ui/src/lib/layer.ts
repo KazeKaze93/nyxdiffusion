@@ -50,7 +50,7 @@ export function reportToHost() {
   let last = ''
   const tell = () => {
     const { unkept, jobs } = useStore.getState()
-    const state = { unkept: unkept !== '', busy: jobs.some((job) => job.state === 'waiting' || job.state === 'running') }
+    const state = { unkept: unkept !== '', busy: jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused') }
     const key = JSON.stringify(state)
     if (key === last) return
     last = key

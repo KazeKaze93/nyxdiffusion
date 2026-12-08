@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Copy } from 'lucide-react'
 
 import { api } from '@/api'
+import { CardName, useCardMarks } from '@/components/CardMark'
 import { useStore } from '@/store'
 import type { Disk, Stats, Tally } from '@/types'
 
@@ -91,12 +92,12 @@ const SETTINGS: [string, string][] = [
 ]
 
 /** One line of a table: what it is, how often it was made, and how much of that was picked. */
-function Row({ label, hint, tally }: { label: string; hint?: string; tally: Tally }) {
+function Row({ label, hint, tally, name }: { label: string; hint?: string; tally: Tally; name?: ReactNode }) {
   const share = Math.round((tally.made ? tally.picked / tally.made : 0) * 100)
   return (
     <tr className="h-[30px] border-t border-border/50">
       <td className="max-w-0 truncate pr-3" title={hint ? `${label} · ${hint}` : label}>
-        {label}
+        {name ?? label}
         {hint && <span className="ml-2 text-xs text-muted-foreground">{hint}</span>}
       </td>
       <td className="text-right tabular-nums text-muted-foreground">{tally.made}</td>
@@ -154,6 +155,8 @@ export function StatsView() {
       .then(setStats)
       .catch((error: Error) => setFailed(error.message))
   }, [])
+  // The cards' pictures: a name with one is underlined with dots and shows it on resting.
+  const markOf = useCardMarks(stats?.cards ?? [])
 
   if (failed) return <p className="m-auto text-sm text-destructive">{failed}</p>
   if (!stats) return <p className="m-auto text-sm text-muted-foreground">Counting…</p>
@@ -189,7 +192,14 @@ export function StatsView() {
         </div>
         {never.length > 0 && (
           <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-            Made four times or more and never picked: {never.map((card) => card.title).join(' · ')}
+            Made four times or more and never picked:{' '}
+            {never.map((card, index) => (
+              <span key={`${card.source}
+${card.name}`}>
+                {index > 0 && ' · '}
+                <CardName card={markOf(card)}>{card.title}</CardName>
+              </span>
+            ))}
           </p>
         )}
         {/* Two columns of equal width from a window of 1200 pixels on; one column under that. */}
@@ -200,6 +210,7 @@ export function StatsView() {
                 <Row
                   key={`${card.source}\n${card.name}`}
                   label={card.title}
+                  name={<CardName card={markOf(card)}>{card.title}</CardName>}
                   hint={`${card.category}${card.category ? ' · ' : ''}${card.source.replace(/\.csv$/i, '').replace(/^styles[_-]?/i, '')}`}
                   tally={card}
                 />

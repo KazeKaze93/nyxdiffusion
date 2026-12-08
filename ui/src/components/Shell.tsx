@@ -36,7 +36,26 @@ export const TRAY_EMPTY = 28
 /** The tray under the tools of Fix and Letter, where the picture needs the height more. */
 const TRAY_TOOL = 44
 
-export const active = (jobs: Job[]) => jobs.filter((job) => job.state === 'waiting' || job.state === 'running')
+/** The jobs not finished, the one being made first: a run of card pictures that lets a sheet go
+ * first is paused behind it. */
+export const active = (jobs: Job[]) => {
+  const open = jobs.filter((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
+  return [...open.filter((job) => job.state === 'running'), ...open.filter((job) => job.state !== 'running')]
+}
+
+/** A time in seconds, said roughly: `40 s`, `12 min`, `1 h 43 min`. */
+export const roughly = (seconds: number) => {
+  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 90) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+/** A category as a word in a line: `STYLE` → `Style`. */
+const cardCategoryWord = (category: string) => category.charAt(0).toUpperCase() + category.slice(1).toLowerCase()
+
+/** A count with a thin space in the thousands: `1 504`. */
+export const counted = (n: number) => n.toLocaleString('en-US').replace(/,/g, ' ')
 
 const JOB_WORDS: Record<Job['kind'], string> = {
   sheet: 'Picture',
@@ -50,12 +69,22 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   card_pictures: 'Card picture',
 }
 
-/** How far a job has got, in a few words: "Picture 5 of 8". */
-export function jobLine(job: Job) {
+/** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
+ * run of card pictures waits for it says so. */
+export function jobLine(job: Job, jobs?: Job[]) {
   if (job.state === 'waiting') return 'Waiting'
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
-  // A run of card pictures says which card it is on.
-  if (job.kind === 'card_pictures' && job.current) return `${job.label || 'Card pictures'}: ${Math.min(job.done + 1, job.total)} of ${job.total} · ${job.current}`
+  // A run of card pictures says which card it is on, and how long is left once 3 are made.
+  if (job.kind === 'card_pictures') {
+    if (job.state === 'paused') return `paused at ${job.done} of ${job.total} · goes on after the sheet`
+    if (job.current) {
+      const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
+      const left = job.done >= 3 && job.each ? ` · about ${roughly(job.each * (job.total - job.done))} left` : ''
+      return `${job.label || 'Card pictures'}: ${Math.min(job.done + 1, job.total)} of ${job.total} · ${card}${left}`
+    }
+  }
+  const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? ' · the card pictures wait' : ''
+  if (waits) return `${job.label || JOB_WORDS[job.kind] || 'Picture'}${job.label ? ':' : ''} ${Math.min(job.done + 1, job.total)} of ${job.total}${waits}`
   if (job.label) return `${job.label}: ${Math.min(job.done + 1, job.total)} of ${job.total}`
   return `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}`
 }

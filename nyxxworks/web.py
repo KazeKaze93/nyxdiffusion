@@ -57,6 +57,7 @@ FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 CARD_PICTURE_SIZE = (768, 1024)
 CARD_PICTURE_SMALL = (512, 704)
 MAX_CARD_PICTURES = 5000   # cards in one run
+MAX_CARDS_ABOUT = 500      # cards asked about at once
 # The share of a second checkpoint mixed into the model for one pass (request["mix"]).
 MIX_LIMITS = (0.05, 0.95)
 # The share of the steps after which a sheet's pass goes on with a second checkpoint (request["switch"]).
@@ -1535,6 +1536,46 @@ class Works(object):
         removed = self.card_pictures.use_stylegrid(card[0], card[1])
         return 200, {"removed": removed, "card": self._card_shows(*card)}
 
+    def answer_card_pictures_about(self, body):
+        """The pictures of many cards at once, for the places that know a card only by its
+        source and name (chips, the large view, Compare, Recipes, Statistics): body["cards"],
+        at most MAX_CARDS_ABOUT. Answers them in the same order, each {source, name, title,
+        category, picture, pv}; a card no longer in any pack has no picture and its name as
+        its title."""
+        body = body or {}
+        asked = []
+        for pick in body.get("cards") if isinstance(body.get("cards"), list) else []:
+            if isinstance(pick, dict):
+                asked.append((str(pick.get("source") or ""), str(pick.get("name") or "")))
+            if len(asked) >= MAX_CARDS_ABOUT:
+                break
+        found = [self.cards.get(source, name) for source, name in asked]
+        here = [card for card, one in zip(asked, found) if one is not None]
+        pictures = iter(self.card_pictures.about_all(here, self._pack_paths()))
+        answer = []
+        for (source, name), one in zip(asked, found):
+            if one is None:
+                answer.append({"source": source, "name": name, "title": name, "category": "", "picture": "", "pv": 0})
+                continue
+            about = next(pictures)
+            answer.append({"source": source, "name": name, "title": one.get("title") or name,
+                           "category": one.get("category") or "", "picture": about["picture"], "pv": about["pv"]})
+        return 200, {"cards": answer}
+
+    def answer_card_picture_hide(self, body, hidden=True):
+        """Hide Style Grid's picture of a card (body {source, name}), or show it again: the
+        card is a name tile meanwhile. Undo takes it back. Style Grid's folder is not touched."""
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        if hidden and not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
+            return 400, {"error": "Style Grid has no picture of this card."}
+        self.card_pictures.hide(card[0], card[1], hidden)
+        return 200, {"card": self._card_shows(*card)}
+
+    def answer_card_picture_show(self, body):
+        return self.answer_card_picture_hide(body, False)
+
     def answer_card_picture_remove(self, body):
         card = self._card_of(body)
         if card is None:
@@ -1556,11 +1597,23 @@ class Works(object):
         found = self._checkpoints_by_name().get(model or self.host.model())
         return CARD_PICTURE_SMALL if found and found[0].get("base") == "SD 1.5" else CARD_PICTURE_SIZE
 
+    def _host_checkpoint(self, name):
+        # type: (str) -> Optional[str]
+        """The host's own name of a checkpoint kept by name: the same name, else the same file
+        (an A1111-family host writes the hash after a checkpoint once it has loaded it). None
+        when the host has no such file."""
+        models = self.host.models()
+        short = recipes.model_file
+        return next((found for found in models if found == name), None) or             next((found for found in models if name and short(found) == short(name)), None)
+
     def answer_card_pictures_settings(self, query=None):
         """{base, negative, seconds}, and with query["model"] the size pictures would be made at
         and the seconds last measured for one picture of that size (0: not yet)."""
         settings = self.card_pictures.settings()
-        width, height = self._card_picture_size(str((query or {}).get("model") or ""))
+        kept = settings["model"]
+        # The size follows the model asked about (the dialog's choice), else the kept one.
+        width, height = self._card_picture_size(str((query or {}).get("model") or "") or (kept["checkpoint"] if kept else ""))
+        settings["missing"] = bool(kept) and self._host_checkpoint(kept["checkpoint"]) is None
         settings.update(width=width, height=height, each=settings["seconds"].get("%dx%d" % (width, height), 0))
         return 200, settings
 
@@ -1582,9 +1635,22 @@ class Works(object):
                 break
         if not cards:
             return 400, {"error": "There are no cards to make pictures for."}
-        given = body.get("request") if isinstance(body.get("request"), dict) else {}
-        # The model and sampling of the request only: none of its cards, regions or references.
-        request = self.clean(dict((key, given[key]) for key in ("model", "sampler", "scheduler", "steps", "cfg") if key in given))
+        # The model and sampling card pictures are made with: body["model"], kept for the next
+        # runs; else the kept one; else the request's (a run before any was kept).
+        model = body.get("model") if isinstance(body.get("model"), dict) else self.card_pictures.settings()["model"]
+        if model is None:
+            given = body.get("request") if isinstance(body.get("request"), dict) else {}
+            model = {"checkpoint": given.get("model"), "sampler": given.get("sampler"), "scheduler": given.get("scheduler"),
+                     "steps": given.get("steps"), "cfg": given.get("cfg")}
+        wanted = str(model.get("checkpoint") or "") or self.host.model()
+        checkpoint = self._host_checkpoint(wanted)
+        if checkpoint is None:
+            return 409, {"error": "%s is not here any more: choose another model for card pictures." % recipes.model_file(wanted)}
+        # Only the model and sampling: none of the request's cards, regions or references.
+        request = self.clean({"model": checkpoint, "sampler": model.get("sampler"), "scheduler": model.get("scheduler"),
+                              "steps": model.get("steps"), "cfg": model.get("cfg")})
+        self.card_pictures.set_model({"checkpoint": request["model"] or checkpoint, "sampler": request["sampler"],
+                                      "scheduler": request["scheduler"], "steps": request["steps"], "cfg": request["cfg"]})
         base = str(body.get("base") if isinstance(body.get("base"), str) else self.card_pictures.settings()["base"])[:MAX_TEXT]
         negative = str(body.get("negative") if isinstance(body.get("negative"), str) else self.card_pictures.settings()["negative"])[:MAX_TEXT]
         self.card_pictures.set_defaults(base, negative)
@@ -1593,7 +1659,8 @@ class Works(object):
             seed = random.randrange(0, 2 ** 31)
         request["width"], request["height"] = self._card_picture_size(request.get("model") or "")
         request.update(seed=int(min(seed, LIMITS["seed"][1])), base=base, negative=negative, cards=cards, count=1,
-                       label="Card pictures · %s" % str(body.get("category") or "")[:80] if body.get("category") else "Card pictures",
+                       label="Card pictures · %s" % str(body.get("label") or body.get("category") or "")[:80]
+                       if (body.get("label") or body.get("category")) else "Card pictures",
                        current="")
         request.pop("refs", None)
         return 200, {"job": self.queue.submit("card_pictures", request, len(cards))}
@@ -1604,7 +1671,10 @@ class Works(object):
         as the card's "made" picture; nothing goes into the library."""
         request = job.request
         size = "%dx%d" % (request["width"], request["height"])
-        for card in request["cards"]:
+        for index, card in enumerate(request["cards"]):
+            if index:
+                # Sheets asked meanwhile are made between two cards.
+                self.queue.let_others_go(job)
             if job.stop:
                 return
             found = self.cards.get(card["source"], card["name"])
@@ -1612,9 +1682,10 @@ class Works(object):
                 job.done += 1
                 continue
             request["current"] = found["title"]
+            request["current_category"] = found.get("category") or ""
             composed = self.cards.compose(request["base"], request["negative"], [card])
             one = dict(request, prompt=composed["prompt"][:MAX_TEXT], negative=composed["negative"][:MAX_TEXT], cards=[])
-            for key in ("base", "label", "current", "count"):
+            for key in ("base", "label", "current", "current_category", "count", "each"):
                 one.pop(key, None)
             made = []
             started = time.time()
@@ -1623,9 +1694,13 @@ class Works(object):
                 self.card_pictures.put(card["source"], card["name"], "made", made[0],
                                        {"model": one.get("model") or self.host.model(), "seed": one["seed"], "base": request["base"],
                                         "negative": request["negative"], "width": one["width"], "height": one["height"]})
-                self.card_pictures.measured(size, time.time() - started)
+                took = time.time() - started
+                self.card_pictures.measured(size, took)
+                # The run's own mean time per picture, for the page to say how long is left.
+                request["each"] = round((request.get("each", 0) * job.done + took) / (job.done + 1), 2)
                 job.done += 1
         request["current"] = ""
+        request["current_category"] = ""
 
     def _card_favourites(self):
         """The favourite cards, as a set of (source, name): a card is its file and its name."""
@@ -2496,6 +2571,9 @@ def routes(works, tools):
                            ("/cards/picture/remove", works.answer_card_picture_remove),
                            ("/cards/picture/undo", works.answer_card_picture_undo),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
+                           ("/cards/pictures/about", works.answer_card_pictures_about),
+                           ("/cards/picture/hide", works.answer_card_picture_hide),
+                           ("/cards/picture/show", works.answer_card_picture_show),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),

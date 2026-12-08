@@ -292,6 +292,8 @@ export interface Card extends CardRef {
   stylegrid?: boolean
   /** It has a picture made for it, on show or under a chosen one. */
   made?: boolean
+  /** Style Grid's picture of it is hidden: it is a name tile unless it has one of its own. */
+  hidden?: boolean
 }
 
 export type CardPictureKind = '' | 'chosen' | 'made' | 'stylegrid'
@@ -316,6 +318,26 @@ export interface CardPictureSettings {
   height: number
   /** Seconds one picture of that size took last; 0: not measured yet. */
   each: number
+  /** The model card pictures are made with, kept apart from the request; null until a run keeps one. */
+  model: CardPictureModel | null
+  /** The kept checkpoint is not on the host any more. */
+  missing: boolean
+}
+
+export interface CardPictureModel {
+  checkpoint: string
+  sampler: string
+  scheduler: string
+  steps: number
+  cfg: number
+}
+
+/** What the places that know a card by its pack and name show of it (`/cards/pictures/about`). */
+export interface CardMarkInfo extends CardRef {
+  title: string
+  category: string
+  picture: CardPictureKind
+  pv: number
 }
 
 export interface Pack {
@@ -422,6 +444,9 @@ export interface Matrix {
   /** '' and []: the sheet has one axis. */
   yname: string
   ys: string[]
+  /** A card axis's cards, value by value (null: the value that adds nothing). Older sheets have none. */
+  xcards?: (CardRef | null)[]
+  ycards?: (CardRef | null)[]
 }
 
 /** An axis as the form holds it. kind: 'none', 'text', 'cfg', 'steps', 'sampler', or
@@ -544,7 +569,8 @@ export interface Job {
   kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures'
   /** What the job does, in words, when it says so itself. */
   label?: string
-  state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+  /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
+  state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number
   /** 0 to 1, the picture being made included. */
@@ -554,6 +580,10 @@ export interface Job {
   sheet: string
   /** A card-pictures run: the title of the card being made, and its cards in order. */
   current?: string
+  /** The category of that card. */
+  currentCategory?: string
+  /** A card-pictures run's mean seconds per picture so far; 0 before the first. */
+  each?: number
   cards?: CardRef[]
 }
 

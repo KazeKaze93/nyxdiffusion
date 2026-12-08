@@ -23,6 +23,7 @@ from PIL import Image
 from .shared import Guard
 
 KINDS = ("chosen", "made")
+MODEL_FIELDS = ("checkpoint", "sampler", "scheduler", "steps", "cfg")
 SIZE = (384, 512)           # 3 : 4, as Style Grid's thumbnails
 QUALITY = 85
 BASE = "1girl, solo, upper body, looking at viewer, simple background"
@@ -201,7 +202,9 @@ class CardPictures(object):
 
     @staticmethod
     def _empty():
-        return {"v": 1, "base": BASE, "negative": NEGATIVE, "kept": False, "seconds": {}, "cards": {}}
+        # model: the model and sampling card pictures are made with, kept apart from the request
+        # ({checkpoint, sampler, scheduler, steps, cfg}); None until a run sets it.
+        return {"v": 1, "base": BASE, "negative": NEGATIVE, "kept": False, "model": None, "seconds": {}, "cards": {}}
 
     def _load(self):
         data = self._empty()
@@ -213,6 +216,8 @@ class CardPictures(object):
                     if isinstance(saved.get(field), str):
                         data[field] = saved[field]
                 data["kept"] = saved.get("kept") is True
+                if isinstance(saved.get("model"), dict) and isinstance(saved["model"].get("checkpoint"), str):
+                    data["model"] = dict((field, saved["model"].get(field)) for field in MODEL_FIELDS)
                 if isinstance(saved.get("seconds"), dict):
                     data["seconds"] = dict((str(size), float(value)) for size, value in saved["seconds"].items()
                                            if isinstance(value, (int, float)))
@@ -248,6 +253,7 @@ class CardPictures(object):
         with self._lock:
             # kept: the base words were set by a run once; before that they are the defaults.
             return {"base": self._data["base"], "negative": self._data["negative"], "kept": self._data["kept"],
+                    "model": dict(self._data["model"]) if self._data["model"] else None,
                     "seconds": dict(self._data["seconds"])}
 
     def shown(self, source, name, path=""):
@@ -265,7 +271,10 @@ class CardPictures(object):
         for kind in KINDS:
             if entry.get(kind) and os.path.isfile(self._file(key, kind)):
                 return kind, self._file(key, kind), entry[kind], stylegrid
-        return ("stylegrid", stylegrid, {}, stylegrid) if stylegrid else ("", None, {}, None)
+        # A hidden card does not show Style Grid's picture: it is a name tile.
+        if stylegrid and not entry.get("hidden"):
+            return "stylegrid", stylegrid, {}, stylegrid
+        return "", None, {}, stylegrid
 
     def _about(self, entry, source, name, path):
         kind, found, record, stylegrid = self._shown(entry, source, name, path)
@@ -277,7 +286,7 @@ class CardPictures(object):
                 stamp = 0
         made = kind == "made" or (bool(entry.get("made")) and os.path.isfile(self._file(key_of(source, name), "made")))
         about = {"picture": kind, "pv": stamp, "pictureAt": record.get("made") or record.get("at") or "",
-                 "stylegrid": bool(stylegrid), "made": made}
+                 "stylegrid": bool(stylegrid), "made": made, "hidden": bool(entry.get("hidden"))}
         if kind == "made":
             about.update(pictureModel=str(record.get("model") or ""), pictureSeed=record.get("seed"))
         return about
@@ -339,6 +348,14 @@ class CardPictures(object):
             self._data["kept"] = True
             self._save()
 
+    def set_model(self, model):
+        # type: (Dict[str, Any]) -> None
+        """Keep the model and sampling card pictures are made with: {checkpoint, sampler,
+        scheduler, steps, cfg}."""
+        with self._lock:
+            self._data["model"] = dict((field, model.get(field)) for field in MODEL_FIELDS)
+            self._save()
+
     def measured(self, size, seconds):
         # type: (str, float) -> None
         with self._lock:
@@ -390,6 +407,24 @@ class CardPictures(object):
                 self._save()
             return kinds
 
+    def hide(self, source, name, hidden=True):
+        # type: (str, str, bool) -> bool
+        """Hide Style Grid's picture of a card, or show it again. It is the step Undo takes
+        back. Nothing is written into Style Grid's folder. Returns whether anything changed."""
+        with self._lock:
+            key, entry = self._entry(source, name)
+            was = bool(entry.get("hidden"))
+            if was == bool(hidden):
+                return False
+            shutil.rmtree(self.removed_folder, ignore_errors=True)
+            self._note_step([{"key": key, "source": source, "name": name, "hidden": was}])
+            if hidden:
+                entry["hidden"] = True
+            else:
+                entry.pop("hidden", None)
+            self._save()
+            return True
+
     def undo(self):
         # type: () -> Optional[Dict[str, Any]]
         """Put back the last removal. Returns {source, name, kinds}, or None."""
@@ -404,6 +439,16 @@ class CardPictures(object):
             card = None
             for item in step if isinstance(step, list) else []:
                 key, kind = item.get("key"), item.get("kind")
+                if "hidden" in item and kind is None:
+                    # Hiding or showing Style Grid's picture: Undo puts the mark back as it was.
+                    _, entry = self._entry(item["source"], item["name"])
+                    if item["hidden"]:
+                        entry["hidden"] = True
+                    else:
+                        entry.pop("hidden", None)
+                    put.append("hidden" if item["hidden"] else "shown")
+                    card = {"source": item["source"], "name": item["name"]}
+                    continue
                 if kind in KINDS and item.get("new"):
                     # A picture put where there was none: Undo takes it off.
                     _, entry = self._entry(item["source"], item["name"])

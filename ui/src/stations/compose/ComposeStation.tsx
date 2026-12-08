@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { Popover } from 'radix-ui'
 import { Braces, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
-import { DISABLED, jobLine } from '@/components/Shell'
+import { counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
@@ -16,7 +17,8 @@ import { cn } from '@/lib/utils'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
-import { CardMenu, HoverPicture, MakeChip, MakeDialog, pictureFrom, runPlace, useCardRun, type MakeAsk } from './CardPictures'
+import { CardMark, HoverPicture, pictureFrom, useCardMarks } from '@/components/CardMark'
+import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
@@ -62,6 +64,55 @@ const usePointed = () =>
     () => pointed,
   )
 
+/** A row of the left list with a `···` at its end (on hover or focus) and the same menu on a
+ * right-click: one item, `item`. */
+function RowMore({ label, item, onPick, className, children }: { label: string; item: string; onPick: () => void; className?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div
+      className={cn('group flex items-stretch rounded', className)}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setOpen(true)
+      }}
+    >
+      {children}
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          aria-label={`More for ${label}`}
+          className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100 data-[state=open]:opacity-100"
+        >
+          <MoreHorizontal className="size-3.5" aria-hidden />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            side="right"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            onKeyDown={(event) => event.stopPropagation()}
+            className="z-50 flex w-[240px] flex-col rounded-lg border bg-card p-1.5 shadow-lg outline-none"
+          >
+            <div role="menu" aria-label={label}>
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent"
+                onClick={() => {
+                  setOpen(false)
+                  onPick()
+                }}
+              >
+                {item}
+              </button>
+            </div>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  )
+}
+
 /** Which packs and categories there are. A pack row has two targets, each with one job:
  * - its chevron folds or unfolds the pack's categories, and changes nothing else;
  * - its name chooses the pack: a pack not chosen is chosen and unfolded; the chosen pack with
@@ -75,6 +126,7 @@ function PackList({
   source,
   category,
   choose,
+  make,
 }: {
   packs: Pack[]
   total: number
@@ -83,6 +135,8 @@ function PackList({
   source: string
   category: string
   choose: (source: string, category: string) => void
+  /** Make pictures for a pack or for the favourites. */
+  make: (ask: MakeAsk) => void
 }) {
   /** The packs whose categories are shown. */
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set(source && source !== REFERENCES && !shelfKind(source) ? [source] : []))
@@ -124,16 +178,23 @@ function PackList({
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
       {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
-      <button
-        type="button"
-        aria-pressed={source === FAVOURITES}
-        onClick={() => choose(FAVOURITES, '')}
-        className={cn(ROW, 'items-center', source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      <RowMore
+        label="Favourites"
+        item="Make pictures for your favourites…"
+        onPick={() => make({ kind: 'favourites' })}
+        className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
       >
-        <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">Favourites</span>
-        {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
-      </button>
+        <button
+          type="button"
+          aria-pressed={source === FAVOURITES}
+          onClick={() => choose(FAVOURITES, '')}
+          className={cn(ROW, 'min-w-0 flex-1 items-center', source !== FAVOURITES && 'hover:bg-accent hover:text-foreground')}
+        >
+          <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">Favourites</span>
+          {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
+        </button>
+      </RowMore>
       <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
       {packs.map((pack) => {
@@ -144,7 +205,12 @@ function PackList({
         const on = chosen && (category === '' || !open)
         return (
           <div key={pack.source} className="flex flex-col gap-0.5">
-            <div className={cn('flex items-stretch rounded', on ? 'bg-secondary text-foreground' : 'text-muted-foreground')}>
+            <RowMore
+              label={name}
+              item="Make pictures for this pack…"
+              onPick={() => make({ kind: 'pack', source: pack.source, name })}
+              className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
+            >
               <button
                 type="button"
                 aria-expanded={open}
@@ -173,7 +239,7 @@ function PackList({
                 </span>
                 <span className="shrink-0 tabular-nums opacity-70">{pack.count}</span>
               </button>
-            </div>
+            </RowMore>
             {open &&
               pack.categories.map((entry) =>
                 row(entry.name, entry.count, chosen && category === entry.name, () => choose(pack.source, entry.name), true),
@@ -639,6 +705,8 @@ export function ComposeStation() {
   const restTimer = useRef(0)
   const [makeAsk, setMakeAsk] = useState<MakeAsk | null>(null)
   const run = useCardRun()
+  // A search with results offers to make their pictures, in a chip after the count.
+  const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && !shelfKind(source)
   const stamp = useStore((state) => state.cardPictureStamp)
   const events = useMemo<TileEvents>(
     () => ({
@@ -746,7 +814,7 @@ export function ComposeStation() {
           const cards = now.cards.map((card) => {
             const read = fresh.get(keyOf(card))
             return read
-              ? { ...card, picture: read.picture, pv: read.pv, pictureAt: read.pictureAt, pictureModel: read.pictureModel, pictureSeed: read.pictureSeed, stylegrid: read.stylegrid, made: read.made }
+              ? { ...card, picture: read.picture, pv: read.pv, pictureAt: read.pictureAt, pictureModel: read.pictureModel, pictureSeed: read.pictureSeed, stylegrid: read.stylegrid, made: read.made, hidden: read.hidden }
               : card
           })
           return { ...now, cards, groups: liked ? groupsOf(cards) : (answers[0].groups ?? now.groups) }
@@ -831,6 +899,9 @@ export function ComposeStation() {
     }
   }, [tokens, categories, named])
 
+  // The chips' marks: the pictures of the chosen cards and of the cards in parts.
+  const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
+
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   const ready = !!composed?.prompt.trim()
@@ -903,7 +974,7 @@ export function ComposeStation() {
           <MakeChip
             without={withoutOf.get(group) ?? 0}
             making={!!run && run.label === `Card pictures · ${card.category}`}
-            onClick={() => setMakeAsk({ source: card.source, category: card.category })}
+            onClick={() => setMakeAsk({ kind: 'category', source: card.source, category: card.category })}
           />
         </h3>,
       )
@@ -937,6 +1008,7 @@ export function ComposeStation() {
           favourites={favourites}
           source={source}
           category={category}
+          make={setMakeAsk}
           choose={(nextSource, nextCategory) => {
             setSource(nextSource)
             setCategory(nextCategory)
@@ -1004,13 +1076,39 @@ export function ComposeStation() {
                 onChange={(event) => setQuery(event.target.value)}
               />
               {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
-              <span className={cn('text-xs tabular-nums text-muted-foreground', run ? 'shrink-0 whitespace-nowrap' : 'min-w-0 flex-1 truncate')}>
+              <span
+                className={cn(
+                  'text-xs tabular-nums text-muted-foreground',
+                  run ? 'shrink-0 whitespace-nowrap' : searching ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
+                )}
+              >
                 {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen
                 {run ? '' : ' · the number on a chosen card is its place in the prompt'}
               </span>
+              {searching && !run && (
+                <>
+                  <MakeChip
+                    without={0}
+                    making={false}
+                    label={`Make pictures for these ${counted(found.total)}`}
+                    onClick={() =>
+                      setMakeAsk({
+                        kind: 'search',
+                        words: query.trim(),
+                        source: source === FAVOURITES ? '' : source,
+                        category,
+                        favourites: source === FAVOURITES,
+                      })
+                    }
+                  />
+                  <span className="flex-1" />
+                </>
+              )}
               {run && (
                 <span className="ml-auto flex min-w-0 items-center gap-2 text-xs tabular-nums">
-                  <span className="min-w-0 truncate" title={jobLine(run)}>{jobLine(run)}</span>
+                  <span className={cn('min-w-0 truncate', run.state === 'paused' && 'text-muted-foreground')} title={jobLine(run)}>
+                    {jobLine(run)}
+                  </span>
                   <Button variant="outline" size="sm" className="shrink-0" onClick={() => void useStore.getState().cancel(run.id)}>
                     Stop
                   </Button>
@@ -1092,7 +1190,7 @@ export function ComposeStation() {
               )}
             </div>
             <InfoLine />
-            <CardMenu card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ source: card.source, category: card.category, card })} />
+            <CardMenu card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ kind: 'card', card })} />
             <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
             {tiles === 'S' && <HoverPicture card={rest?.card ?? null} anchor={rest?.rect ?? null} />}
           </>
@@ -1132,6 +1230,7 @@ export function ComposeStation() {
                         className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
                         <Place place={index + 1} />
+                        <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
                         <span className="truncate">{known?.title ?? card.name}</span>
                         <span aria-hidden className="text-muted-foreground">
                           ×
@@ -1162,9 +1261,10 @@ export function ComposeStation() {
                           const cards = regions.cards.map((own, place) => (place === index ? own.filter((entry) => !same(entry, card)) : own))
                           setRequest({ regions: { ...regions, cards: cards.some((own) => own.length) ? cards : undefined } })
                         }}
-                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border pl-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
                         style={{ borderColor: regionColor(index, 0.55) }}
                       >
+                        <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} />
                         <span className="truncate">{cardTitle(card.name)}</span>
                         <span aria-hidden className="text-muted-foreground">
                           ×

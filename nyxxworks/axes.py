@@ -256,5 +256,11 @@ def cells(request, x, y, card_of, compose):
             cell["matrix"] = {"x": column, "y": row, "xname": x["name"], "xs": [value["label"] for value in x["values"]],
                               "yname": y["name"] if y is not None else "",
                               "ys": [value["label"] for value in y["values"]] if y is not None else []}
+            # A card axis names its cards too, for the page to show their pictures in the headings
+            # (None for the value that adds nothing). Sheets made before this have none.
+            for which, axis in (("xcards", x), ("ycards", y)):
+                if axis is not None and axis["kind"] == "cards":
+                    cell["matrix"][which] = [{"source": value["card"]["source"], "name": value["card"]["name"]}
+                                             if "card" in value else None for value in axis["values"]]
             made.append(cell)
     return made
