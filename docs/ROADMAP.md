@@ -131,7 +131,7 @@ A picture made better the way a photo editor does it, with no pass of the model:
 | Item | Status | Layers |
 |---|---|---|
 | Tone: levels and curves (all channels and each one), auto levels, a lift of the blacks (haze) | done: 18; haze 20 | core |
-| Colour: white balance, hue, saturation and vibrance, colour balance apart for shadows, midtones and highlights, HSL by colour range, a LUT taken in (`.cube`) | done: 18 (colour balance as split toning); built: LUT 22 | core |
+| Colour: white balance, hue, saturation and vibrance, colour balance apart for shadows, midtones and highlights, HSL by colour range, a LUT taken in (`.cube`) | done: 18 (colour balance as split toning); done: LUT 22 | core |
 | Detail: unsharp mask, high-pass, clarity (local contrast), noise and JPEG-artefact reduction (OpenCV, already a dependency in `pyproject.toml`) | done: unsharp mask and clarity 18; done: noise and JPEG 21; high-pass later | core |
 | Light and atmosphere: bloom, a gradient of light, a vignette | done: bloom and vignette 18; gradient of light (glow from a point) 20 | core |
 | A starting point outside this repository: the proposal author's `grade.py` (read 2026-12-02), a pure function on numpy, scipy and Pillow (all already dependencies). One fixed cinematic grade, float32 in sRGB gamma space as Photoshop works by default, settings in one dict, in a fixed order: an S-curve (blended by strength), split toning (a tint added to shadows and to highlights by luma squared), a directional light glow (a Gaussian falloff from a point, screen-blended in a colour), bloom (pixels over a luma threshold blurred at a quarter size, screen-blended), a vignette (radial, power 2.2), chromatic aberration (R and B scaled from the centre with an affine transform), grain (stronger in the midtones, with a little colour, from a fixed seed). As a script it keeps the PNG's `parameters` text. To take over: each step as an operation of the registry with its own settings and limits, the order from the stack and not fixed, the seed of the grain the picture's own or the stack's, the result to 8 bits with dithering (today it is rounded, which leaves bands on flat backgrounds). It has none of levels, white balance, HSL, LUT, sharpening, noise reduction or masks | done: 18, 19, 20 | core |
@@ -148,7 +148,7 @@ Designed in handoff 18 (2026-12-08). Decided: Adjust is the sixth tool of Fix an
 | 19 | Dithering to 8 bits (always last; checked on flat backgrounds after a strong grade); chromatic aberration | done |
 | 20 | Haze: lift of the blacks and haze removal; glow from a point (a gradient of light, dragged on the picture) | done |
 | 21 | Noise reduction and JPEG artefact clean-up (OpenCV), tuned on live pictures before any default | done |
-| 22 | A LUT taken in (`.cube`): reading, storing, refusals of the format, strength | built |
+| 22 | A LUT taken in (`.cube`): reading, storing, refusals of the format, strength | done |
 | later | A folder at a time (after `/finish/folder`); before and after in Compare; high-pass; more as asked | later |
 
 ## 6b. Letter: comic pages from sd-comic-lettering
