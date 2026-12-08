@@ -491,6 +491,10 @@ export const useStore = create<State>((set, get) => {
     if (undoable) {
       past.push(liveEntry())
       if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
+      // A page opened from the tray (NyxxWorks) has its text in its areas: the words of the page
+      // Letter held stay with that page, for Undo.
+      set({ text: '', caption: '', sfx: '' })
+      persist()
     } else past = []
     future = []
     syncHistoryFlags()
