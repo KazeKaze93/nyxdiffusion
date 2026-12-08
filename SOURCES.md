@@ -19,12 +19,12 @@ From [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix), commit `13a
 | `nyxxworks/tools/anatomy/*.py` (15 files) | `anatomy_fix/*.py` | nothing: the files are the same byte for byte. The tool's address and settings file are set from outside, in `nyxxworks/web.py`, `attach_anatomy()` |
 | `scripts/nyxxworks_script.py`: `AnatomyHost` | `scripts/anatomy_fix_script.py`: `WebUIHost` | the imports; `save()` and the Gradio parts of the script are left out |
 | `nyxxworks/comfy.py`: `_masked()`, `_control()`, `_differential()`, `UNION_TYPES` | `comfy_nodes.py`: `Pass`, `_union()`, `_differential()` | one pass for all three tools of Fix: it loads the checkpoint and the ControlNet itself instead of taking them from a workflow, tells a union ControlNet by the model instead of by a switch, takes the blur from the caller, can make the guide from the edges of the square (the text tool), and runs the share of the steps its strength is |
-| `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only: `@/store` became `@/stations/fix/store`, and so on |
+| `ui/src/stations/fix/store.ts`, `types.ts`, `eyes.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths: `@/store` became `@/stations/fix/store`, and so on; `components/SidePanel.tsx` also takes the page's wording, spelling and run button (see [The page's words and look](#the-pages-words-and-look)) |
 | `ui/src/stations/fix/api.ts` | `ui/src/api.ts` | the address: `/anatomy_fix` became `/nyxxworks/anatomy` |
 | `ui/src/stations/fix/components/Bars.tsx` | `ui/src/components/Bars.tsx` | the import paths; the top row holds only the tool's own controls (the view switch, clearing the marks, undoing the image): its name, the seed, undo and redo, `Keep` and closing are in the top bar of NyxxWorks |
 | `ui/src/stations/fix/bridge.ts` | `ui/src/bridge.ts` | rewritten: the same messages, sent by a call inside the page instead of to a page around an iframe |
 | `ui/src/stations/fix/FixStation.tsx` | `ui/src/App.tsx` | the editor as a part of NyxxWorks: opened from the tray, no file chooser, no drop of its own |
-| `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | nothing |
+| `ui/src/components/ui/controls.tsx` | `ui/src/components/ui/controls.tsx` | `Section` draws the page's section heading, `SectionHead`, which Adjust and Letter use too (see [The page's words and look](#the-pages-words-and-look)) |
 
 Not taken: the ComfyUI node and its page script, the tests of the tool (they import it by its own name), `dev/`.
 
@@ -37,7 +37,7 @@ From [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix), commit `f14bbaf`;
 | `nyxxworks/tools/textfix/*.py` (5 files) | `text_fix/*.py` | nothing: the files are the same byte for byte. The tool's address, its settings and presets files and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_textfix()` |
 | `fonts/` (the bundled fonts with their licenses, and `README.txt`) | `fonts/` | nothing |
 | `scripts/nyxxworks_script.py`: `TextHost` | `scripts/text_fix_script.py`: `WebUIHost` | the imports; `save()`, the folder mode and the Gradio parts of the script are left out |
-| `ui/src/stations/text/store.ts`, `types.ts`, `fonts.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths only |
+| `ui/src/stations/text/store.ts`, `types.ts`, `fonts.ts`, `components/Canvas.tsx`, `components/SidePanel.tsx` | `ui/src/` of the same names | the import paths; `components/Canvas.tsx` and `components/SidePanel.tsx` also take the page's wording, spelling and run button (see [The page's words and look](#the-pages-words-and-look)) |
 | `ui/src/stations/text/api.ts` | `ui/src/api.ts` | the address: `/text_fix` became `/nyxxworks/text` |
 | `ui/src/stations/text/components/TopBar.tsx` | `ui/src/components/TopBar.tsx` | the import paths; no opening of a file or a folder, no `Save`, no sending to img2img or inpaint; the row holds only the tool's own controls: its name, the step back, `Keep` and closing are in the top bar of NyxxWorks, on every host |
 | `ui/src/stations/text/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the anatomy tool |
@@ -57,7 +57,7 @@ From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), com
 | `nyxxworks/tools/lettering/*.py` (10 files, `page.py` among them) | `comic_lettering/*.py` | nothing: the files are the same byte for byte. The tool's settings file and its fonts folder are set from outside, in `nyxxworks/web.py`, `attach_lettering()` |
 | `nyxxworks/web.py`: the routes in `lettering_routes()` | `comic_lettering/web.py`: `register()` | written anew under `/nyxxworks/letter`, each answered by the tool's own function. The tool's `register()` has its address written into it, so it is not called. No `/ui`, `/save`, `/session/last`. For comic pages: the page's "outputs" are `letter/` of the data folder; its list of recent outputs is answered by NyxxWorks with the tray (`Works.page_pictures()`), and only the library's files are opened from it; `/letter/page/keep` is NyxxWorks' own (`Works.answer_keep_page()`); spec files are read only from the host's machine |
 | `fonts/bundled/` (13 more fonts with their licenses) | `fonts/bundled/` | nothing. The 16 fonts both tools ship are the same files |
-| `ui/src/stations/letter/geometry.ts`, `lines.ts`, `regionKinds.ts`, `assetStyles.ts`, `pageLayout.ts`, `components/*.tsx` (7 files but `PageSection.tsx`) | `ui/src/` of the same names | nothing: the files are the same byte for byte |
+| `ui/src/stations/letter/geometry.ts`, `lines.ts`, `regionKinds.ts`, `assetStyles.ts`, `pageLayout.ts`, `components/*.tsx` (7 files but `PageSection.tsx`) | `ui/src/` of the same names | nothing, but for `components/controls.tsx`, `components/SidePanel.tsx` and `components/PagePanels.tsx`, which take the page's spelling and section look (see [The page's words and look](#the-pages-words-and-look)) |
 | `ui/src/stations/letter/store.ts`, `components/PageSection.tsx`, `types.ts` | `ui/src/` of the same names | the names the page is kept under in the browser (`comic-lettering:page` and `comic-lettering:spec-folder` became `nyxxworks.letter:page` and `nyxxworks.letter:spec-folder`), so a page of an installed sd-comic-lettering on the same host is not taken for NyxxWorks' own; in `PageSection.tsx` also the line that says where a page is saved. For a comic page made from the tray (handoff 16): in `store.ts` the actions `requestPage`, `startPage` (the dialog's pictures into a layout, one recorded change), `freeNumber` (Keep takes the next free number of the project) and the `savedAs` and `pending` state; `openSaved` and `openPage` can keep the page history (`undoable`); `exportPage` answers whether it saved; a step of the history keeps `savedAs`, and taking back a page opened or started over another gives back that one's place (project and number). A page started or opened from the tray starts with empty Bubbles, Caption and Sound effects fields; the words Letter held go into that step, for Undo. In `PageSection.tsx`: `TemplateIcon` is exported (the dialog draws the layouts with it); `Recent outputs` is `In work`, open from the start, its pictures titled by their name and numbered with the panel they are in (by path, or by name for a saved page opened again, whose panels hold copies); `Saved pages` speaks of Keep instead of Save. In `types.ts`: `RecentImage` has the picture's `id` in the tray |
 | `ui/src/stations/letter/api.ts` | `ui/src/api.ts` | the address: `/comic_lettering` became `/nyxxworks/letter` |
 | `ui/src/stations/letter/bridge.ts` | `ui/src/bridge.ts` | rewritten, as for the tools of Fix |
@@ -65,6 +65,25 @@ From [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering), com
 | `ui/tailwind.config.js`: the `cl-*` colors; `ui/src/index.css`: `.cl-swatch`, `.cl-checker` | `ui/tailwind.config.js`, `ui/src/index.css` | the editor's color names point at the colors of NyxxWorks instead of its own palette |
 
 Not taken: the host script with the automatic lettering of new images and the saving to the host's folders, the ComfyUI node and its page script, the tests of the tool (pytest tests that import it by its own name; they are run against the copy when it is updated).
+
+## The page's words and look
+
+Since handoff 29 the editors of Anatomy, Text and Letter are no longer copies of their sources in what they show. They take the page's words, its British spelling and its section look, so a fix carried over from a source repository has to be merged by hand in these files:
+
+| File | What differs from the source |
+|---|---|
+| `ui/src/components/ui/controls.tsx` | `Section` is drawn with the page's `SectionHead` (sentence case, 13 px semibold, the chevron on the left), the heading Adjust uses; the `Collapsible` look is gone |
+| `ui/src/stations/fix/components/SidePanel.tsx` | `Model pass` is `Pass of the model`, `Guide (ControlNet)` is `Guide`, the `Prompt` field is `Words`; colour and centre spelt the British way; a space before every unit (`22 px`); the run button (`Fix · <n> variants`) moved out of the section to the bottom of the panel, with its reason under it |
+| `ui/src/stations/fix/FixStation.tsx` | the top bar is told the picture's size too |
+| `ui/src/stations/text/components/SidePanel.tsx` | `Model pass` is `Pass of the model`; the `Prompt` field is `Words`, `Negative prompt` is `Negative`; British spelling; the run button reads `Blend in · <n> variants`, 36 px high, with its reason under it |
+| `ui/src/stations/text/components/Canvas.tsx` | the view `Compare` is `Side by side` (Compare is a station of the page) |
+| `ui/src/stations/text/TextStation.tsx` | the status bar no longer shows the name and size: the picture's seed and size are in the top bar |
+| `ui/src/stations/letter/components/controls.tsx` | `Section` is drawn with the page's `SectionHead`; a value such as `gray` is shown as `grey`, while the value itself stays |
+| `ui/src/stations/letter/components/SidePanel.tsx`, `components/PageSection.tsx` | British spelling in labels and hints (`Outline colour`, `Grey message`, `Page background colour`) |
+| `ui/src/stations/letter/components/PagePanels.tsx`, `components/PageSection.tsx` | scale is written `×1.05` |
+| `ui/src/stations/letter/LetterStation.tsx` | the top bar is told the picture's size, or the page's on a comic page |
+
+Identifiers, settings keys and the values the cores take (`bubble_colors`, `gray`, `center`) are unchanged.
 
 ## The Compose station
 

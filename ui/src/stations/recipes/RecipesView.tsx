@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { CardName, useCardMarks } from '@/components/CardMark'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
+import { detailsOn, finishingSentence } from '@/lib/loras'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -24,8 +25,10 @@ const shortModel = (name: string) =>
 const axisWords = (form?: AxisForm) =>
   !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? `cards of ${form.kind.slice(6)}` : form.kind
 
+const NO_STEPS: { name: string }[] = []
+
 /** What a recipe holds, in a few lines. */
-function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>) {
+function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { name: string }[]) {
   const request = recipe.request
   const found = []
   if (request.prompt) found.push(['Words', request.prompt])
@@ -33,7 +36,7 @@ function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>) {
   if (request.negative) found.push(['Negative', request.negative])
   const settings = [
     request.model && shortModel(request.model),
-    request.width && request.height && `${request.width}×${request.height}`,
+    request.width && request.height && `${request.width} × ${request.height}`,
     request.steps && `${request.steps} steps`,
     request.cfg && `CFG ${request.cfg}`,
     request.sampler,
@@ -42,7 +45,17 @@ function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>) {
   ].filter(Boolean)
   if (settings.length) found.push(['Settings', settings.join(' · ')])
   if (recipe.finish?.scale)
-    found.push(['Finishing', `×${recipe.finish.scale} with ${recipe.finish.upscaler || 'the host’s upscaler'}, strength ${recipe.finish.denoise ?? ''}`])
+    found.push([
+      'Finishing',
+      finishingSentence({
+        upscaler: recipe.finish.upscaler,
+        scale: recipe.finish.scale,
+        denoise: recipe.finish.denoise,
+        enlargeOnly: recipe.finish.enlarge_only,
+        details: detailsOn(recipe.finish, detail),
+        poseKept: recipe.finish.pose,
+      }),
+    ])
   const across = axisWords(recipe.axes?.x)
   if (across) found.push(['Axes', [across, axisWords(recipe.axes?.y)].filter(Boolean).join(' × ')])
   return found
@@ -54,6 +67,7 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
   const [sure, setSure] = useState(false)
   // Its cards' pictures: a name with one is underlined with dots and shows it on resting.
   const markOf = useCardMarks(recipe.request.cards)
+  const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
   const rename = () => {
     const next = name.trim()
     if (next && next !== recipe.name) void renameRecipe(recipe.id, next, recipe.note)
@@ -77,7 +91,7 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
       </div>
       {recipe.note && <p className="text-xs text-muted-foreground">{recipe.note}</p>}
       <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 text-xs">
-        {lines(recipe).map(([label, text]) => (
+        {lines(recipe, detail).map(([label, text]) => (
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="line-clamp-2 min-w-0 break-words" title={text}>
@@ -143,6 +157,7 @@ export function RecipesView() {
   const finish = useStore((state) => state.finish)
   const axisX = useStore((state) => state.axisX)
   const axisY = useStore((state) => state.axisY)
+  const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
   const { saveRecipe, importRecipe } = useStore.getState()
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
@@ -161,7 +176,7 @@ export function RecipesView() {
     request: { ...request, cards: request.cards.map((card) => ({ ...card, title: cardTitle(card.name), category: '', description: '', prompt: '', negative: '' })) },
     finish: finish ?? undefined,
     axes: withAxes && hasAxes ? { x: axisX, y: axisY } : undefined,
-  })
+  }, detail)
   const save = async () => {
     if (await saveRecipe(name.trim() || 'Recipe', note, withAxes && hasAxes)) {
       setName('')

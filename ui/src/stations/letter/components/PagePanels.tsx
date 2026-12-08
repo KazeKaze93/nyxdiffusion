@@ -178,7 +178,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
         title={soft ? `Each source pixel becomes ${upscale?.toFixed(2)} panel pixels: the panel will look soft. Zoom out or use a larger image.` : undefined}
       >
         {number}
-        {upscale !== null && ` · ${upscale.toFixed(2)}x${soft ? ' soft' : ''}`}
+        {upscale !== null && ` · ×${upscale.toFixed(2)}${soft ? ' soft' : ''}`}
       </span>
     </div>
   )

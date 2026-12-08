@@ -544,7 +544,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </div>
                 {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} is not here any more: choose another model for card pictures.</p>}
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Steps {model.steps} · CFG {model.cfg} · at {settings.width} × {settings.height} · one seed for all (
+                  {settings.width} × {settings.height} · {model.steps} steps · CFG {model.cfg} · one seed for all (
                   <input
                     type="number"
                     aria-label="Seed"

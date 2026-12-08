@@ -141,7 +141,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
   await page.getByText('Soft edges', { exact: true }).click()
   const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/fix/repaint'))
-  await page.getByRole('button', { name: /^Repaint, \d+ variants?$/ }).click()
+  await page.getByRole('button', { name: /^Repaint · \d+ variants?$/ }).click()
   const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; inpaint?: boolean }
   expect(body.strokes).toHaveLength(0)
   expect(body.colours.map((entry) => entry.colour)).toEqual(['#2266cc'])

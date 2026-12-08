@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
-import { entryOfCheckpoint, LINES, ownSettingsLine, shortName } from '@/lib/loras'
+import { entryOfCheckpoint, finishingSentence, LINES, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
 import type { CheckpointDefaults, SheetRequest } from '@/types'
@@ -62,7 +62,7 @@ function boxesOf(request: SheetRequest, finish: { scale: number; denoise: number
   if (finish) {
     boxes.push({
       key: 'finish',
-      label: `Finishing × ${finish.scale} at ${finish.denoise}${finish.upscaler ? ` with ${finish.upscaler}` : ''}`,
+      label: `Finishing ${finishingSentence({ upscaler: finish.upscaler, scale: finish.scale, denoise: finish.denoise })}`,
       problem: within(finish.scale, 1, 4) && within(finish.denoise, 0.05, 1) ? '' : 'Enlarging goes from 1 to 4, strength from 0.05 to 1.',
       values: { scale: finish.scale, denoise: finish.denoise, ...(finish.upscaler ? { upscaler: finish.upscaler } : {}) },
     })

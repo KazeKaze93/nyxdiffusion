@@ -250,6 +250,8 @@ export interface Sides {
 export interface ToolBar {
   /** The seed of the picture the tool is open for. */
   seed: string
+  /** Its size, as `768 × 1024`. */
+  size?: string
   undo?: () => void
   redo?: () => void
   canUndo?: boolean

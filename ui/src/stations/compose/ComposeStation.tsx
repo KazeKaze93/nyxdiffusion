@@ -1077,13 +1077,13 @@ export function ComposeStation() {
               />
               {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
               <span
+                title="The number on a chosen card is its place in the prompt."
                 className={cn(
                   'text-xs tabular-nums text-muted-foreground',
                   run ? 'shrink-0 whitespace-nowrap' : searching ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
                 )}
               >
                 {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen
-                {run ? '' : ' · the number on a chosen card is its place in the prompt'}
               </span>
               {searching && !run && (
                 <>
@@ -1324,7 +1324,7 @@ export function ComposeStation() {
               {tokenLines.length > 3 && <li>and {tokenLines.length - 3} more</li>}
             </ul>
           )}
-          <Labeled label="Negative prompt">
+          <Labeled label="Negative">
             {(id) => (
               <textarea
                 id={id}

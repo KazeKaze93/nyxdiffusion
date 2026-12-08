@@ -6,7 +6,7 @@ import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { Switch, ToggleGroup } from '@/components/ui/controls'
-import { useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -215,6 +215,7 @@ export function RepaintStation() {
   useUnkept('Repaint has strokes you have not kept', strokes.length || shown ? `${strokes.length}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
+    size: sizeOf(picture),
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: 'Keep the variant on show: it takes the place of this picture in the tray',
@@ -517,10 +518,6 @@ export function RepaintStation() {
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch('inpaint', value)} />
           </label>
         )}
-        {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
-        <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-          Repaint, {count} {count === 1 ? 'variant' : 'variants'}
-        </Button>
         <div className="flex shrink-0 gap-2">
           <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes((list) => list.slice(0, -1))} title="Ctrl+Z" className={cn(QUIET, 'flex-1')}>
             Undo stroke
@@ -529,27 +526,33 @@ export function RepaintStation() {
             Clear
           </button>
         </div>
-        {running && job && (
-          <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
-            <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
-            <button
-              type="button"
-              onClick={() => void useStore.getState().cancel(job.id)}
-              className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
-        <p className="text-xs leading-snug text-muted-foreground">
-          {strokes.length === 0
-            ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
-            : !prompt.trim()
-              ? 'Say what should be in the painted spot.'
-              : strokes.some((stroke) => stroke.colour)
-                ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
-                : 'Describe only what is in the spot, not the whole picture. The negative prompt and the settings are those of the picture.'}
-        </p>
+        <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
+          {running && job && (
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
+              <button
+                type="button"
+                onClick={() => void useStore.getState().cancel(job.id)}
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+          {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
+          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+            Repaint · {count} {count === 1 ? 'variant' : 'variants'}
+          </Button>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {strokes.length === 0
+              ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
+              : !prompt.trim()
+                ? 'Say what should be in the painted spot.'
+                : strokes.some((stroke) => stroke.colour)
+                  ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
+                  : 'Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.'}
+          </p>
+        </div>
       </aside>
     </div>
   )

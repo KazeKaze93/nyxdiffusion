@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { SectionHead } from '@/components/ui/controls'
 
 export function Label({ children }: { children: ReactNode }) {
   return <span className="text-xs text-cl-muted">{children}</span>
@@ -34,23 +35,21 @@ export function Section({
   children: ReactNode
 }) {
   return (
-    <section className="flex flex-col gap-2 border-t border-cl-border pt-3 first:border-t-0 first:pt-0">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={`${id}-body`}
-          onClick={() => onToggle(!open)}
-          className="flex h-7 min-w-0 flex-1 items-center gap-1.5 text-left text-cl-text"
-        >
-          <span className="shrink-0 text-cl-muted">
-            <Icon size={12}>{open ? <path d="M3.5 6l4.500 4.500L12.500 6" /> : <path d="M6 3.500l4.500 4.500L6 12.500" />}</Icon>
-          </span>
-          <span className="shrink-0 text-xs font-semibold">{title}</span>
-          {!open && summary && <span className="min-w-0 flex-1 truncate text-right text-[11px] text-cl-muted">{summary}</span>}
-        </button>
-        {open && actions && <span className="flex shrink-0 items-center gap-1">{actions}</span>}
-      </div>
+    <section className="flex flex-col gap-2 border-t border-cl-border pb-0.5 pt-2 first:border-t-0 first:pt-0">
+      {/* The heading of every tool's panel (handoff 29): Adjust's. */}
+      <SectionHead
+        title={title}
+        open={open}
+        onToggle={() => onToggle(!open)}
+        controls={`${id}-body`}
+        aside={
+          open ? (
+            actions && <span className="flex shrink-0 items-center gap-1">{actions}</span>
+          ) : (
+            summary && <span className="min-w-0 truncate text-[11px] text-cl-muted">{summary}</span>
+          )
+        }
+      />
       {open && (
         <div id={`${id}-body`} className="flex flex-col gap-2">
           {children}
@@ -190,6 +189,10 @@ export function Toggle({
   )
 }
 
+/** An entry of a list as shown: the core's names stay as they are, the page spells them its way (handoff 29). */
+const SPELT: Record<string, string> = { gray: 'grey', center: 'centre' }
+export const shown = (option: string) => SPELT[option] ?? option
+
 /** A list that can draw each entry in its own font. Closes on a second click, Escape or a click outside. */
 export function Select({
   label,
@@ -244,7 +247,7 @@ export function Select({
         className={`${label === undefined ? '' : 'mt-0.5 '}flex h-7 w-full items-center justify-between gap-1 rounded border border-cl-border bg-cl-raised px-2 text-left text-xs hover:border-cl-muted`}
       >
         <span className="truncate" style={{ fontFamily: fontOf?.(value) }}>
-          {value}
+          {shown(value)}
         </span>
         <span className="text-cl-muted" aria-hidden="true">
           ▾
@@ -269,7 +272,7 @@ export function Select({
                 option === value ? 'bg-cl-accent/20 text-cl-accent-text' : 'hover:bg-cl-border/60'
               }`}
             >
-              {detail ? <span className="truncate font-semibold">{option}</span> : option}
+              {detail ? <span className="truncate font-semibold">{shown(option)}</span> : shown(option)}
               {detail?.(option)}
             </li>
           ))}
@@ -396,7 +399,7 @@ export function ColorField({
             ref={input}
             type="color"
             value={picked ? value.toLowerCase() : last.current}
-            aria-label={`${label}: pick a color`}
+            aria-label={`${label}: pick a colour`}
             onChange={(event) => onDraft(event.target.value)}
             className="cl-swatch h-[22px] w-[22px] cursor-pointer rounded border border-cl-border bg-transparent p-0"
           />
