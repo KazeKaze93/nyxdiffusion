@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
-import { Braces, ChevronDown, ChevronRight, Star } from 'lucide-react'
+import { Braces, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
-import { DISABLED } from '@/components/Shell'
+import { DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
+import { CardMenu, HoverPicture, MakeChip, MakeDialog, pictureFrom, runPlace, useCardRun, type MakeAsk } from './CardPictures'
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
@@ -184,6 +185,27 @@ function PackList({
   )
 }
 
+/** The size of the card tiles: S a line with the name, M and L a picture at 3 : 4. Kept in the
+ * browser, apart from Pick's. */
+type CardTiles = 'S' | 'M' | 'L'
+const CARD_TILES_KEY = 'nyxxworks.cardTiles'
+const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 170 }
+const storedCardTiles = (): CardTiles => {
+  try {
+    const value = window.localStorage.getItem(CARD_TILES_KEY)
+    return value === 'S' || value === 'L' ? value : 'M'
+  } catch {
+    return 'M'
+  }
+}
+
+/** What a tile tells the station besides a click: the pointer rests on it (for S's picture), or
+ * its menu is asked for. The rectangle is the tile's, to put things beside it. */
+type TileEvents = {
+  rest?: (card: Card | null, rect?: DOMRect) => void
+  menu: (card: Card, rect: DOMRect) => void
+}
+
 /** The round number of a chosen card: its place in the prompt. */
 function Place({ place }: { place: number }) {
   return (
@@ -203,9 +225,11 @@ const CardTile = memo(function CardTile({
   star,
   faded = false,
   parts = '',
+  events,
 }: {
   card: Card
   place: number
+  events: TileEvents
   /** The parts of the regions it is in, as their numbers from 1 joined: '13' is parts 1 and 3. */
   parts?: string
   toggle: (card: Card) => void
@@ -218,15 +242,23 @@ const CardTile = memo(function CardTile({
   const liked = !!card.favourite
   const enter = (event: PointerEvent<HTMLButtonElement> | FocusEvent<HTMLButtonElement>) => {
     point(card)
-    const label = name.current
     const cell = event.currentTarget.closest('[data-cell]')
+    if (cell) events.rest?.(card, cell.getBoundingClientRect())
+    const label = name.current
     const grid = cell?.parentElement
     if (!label || !cell || !grid || label.scrollWidth <= label.clientWidth) return
     const more = label.scrollWidth - label.clientWidth
     setWide(cell.getBoundingClientRect().right + more > grid.getBoundingClientRect().right ? 'left' : 'right')
   }
   return (
-    <div data-cell className={cn('group relative h-11', faded && 'opacity-45')}>
+    <div
+      data-cell
+      className={cn('group relative h-11', faded && 'opacity-45')}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        events.menu(card, event.currentTarget.getBoundingClientRect())
+      }}
+    >
       {/* The tile and its star grow together when a cut name is shown whole. */}
       <div className={cn('absolute inset-y-0', wide ? 'z-10 w-max min-w-full' : 'w-full', wide === 'left' ? 'right-0' : 'left-0')}>
       <button
@@ -235,11 +267,15 @@ const CardTile = memo(function CardTile({
         title={[card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
         onClick={() => toggle(card)}
         onPointerEnter={enter}
-        onPointerLeave={() => setWide('')}
+        onPointerLeave={() => {
+          setWide('')
+          events.rest?.(null)
+        }}
         onFocus={enter}
         onBlur={() => {
           setWide('')
           point(null)
+          events.rest?.(null)
         }}
         className={cn(
           'flex h-full w-full items-center gap-2 rounded-[6px] pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
@@ -298,6 +334,166 @@ const CardTile = memo(function CardTile({
   )
 })
 
+/** A card as a tile at 3 : 4 (M and L): its picture with the name along the foot, or, with no
+ * picture, its name on a ground of its category's colour. Chosen, it is framed and numbered. */
+const PictureTile = memo(function PictureTile({
+  card,
+  place,
+  toggle,
+  star,
+  faded = false,
+  parts = '',
+  events,
+  making = false,
+  waiting = '',
+}: {
+  card: Card
+  place: number
+  parts?: string
+  toggle: (card: Card) => void
+  star: (card: Card) => void
+  faded?: boolean
+  events: TileEvents
+  /** A run of card pictures is making this one now, or will (`Waiting · 2nd`). */
+  making?: boolean
+  waiting?: string
+}) {
+  const liked = !!card.favourite
+  const shown = !!card.picture
+  const holds = !card.prompt && !!card.negative
+  const menu = (event: { currentTarget: Element }) => {
+    const cell = event.currentTarget.closest('[data-cell]')
+    if (cell) events.menu(card, cell.getBoundingClientRect())
+  }
+  const stripe = categoryColor(card.category)
+  return (
+    <div
+      data-cell
+      className={cn('group relative aspect-[3/4] min-w-0', faded && 'opacity-45')}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        menu(event)
+      }}
+    >
+      <button
+        type="button"
+        aria-pressed={place > 0}
+        aria-label={card.title}
+        title={[card.title, card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
+        onClick={() => toggle(card)}
+        onPointerEnter={() => point(card)}
+        onFocus={() => point(card)}
+        onBlur={() => point(null)}
+        className="relative block h-full w-full overflow-hidden rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        style={shown ? undefined : { background: `color-mix(in srgb, ${stripe} 10%, hsl(var(--card)))` }}
+      >
+        {shown ? (
+          <>
+            <img
+              src={api.cardPictureUrl(card, card.pv)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              className="absolute inset-0 h-full w-full bg-card object-cover"
+            />
+            <span
+              className="absolute inset-x-0 bottom-0 flex items-end gap-1.5 px-2 pb-1.5 pt-7"
+              style={{ background: 'linear-gradient(to top, hsl(var(--canvas) / 0.88), hsl(var(--canvas) / 0))' }}
+            >
+              {place === 0 && <span aria-hidden className="mb-[3px] h-[14px] w-[3px] shrink-0 rounded-[2px]" style={{ background: stripe }} />}
+              {holds && (
+                <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[12px] font-semibold text-muted-foreground">
+                  −
+                </span>
+              )}
+              <span className="line-clamp-2 min-w-0 flex-1 break-words text-[12px] font-semibold leading-tight">{card.title}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            {place === 0 && <span aria-hidden className="absolute bottom-3 left-[7px] top-3 w-[3px] rounded-[2px]" style={{ background: stripe }} />}
+            <span className="flex h-full items-center gap-1.5 pl-[18px] pr-3">
+              {holds && (
+                <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+                  −
+                </span>
+              )}
+              <span className="line-clamp-4 min-w-0 break-words text-[13px] font-semibold leading-snug">{card.title}</span>
+            </span>
+          </>
+        )}
+        {/* The frame is drawn over the picture. */}
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute inset-0 rounded-[6px]',
+            place > 0 ? 'shadow-[inset_0_0_0_2px_hsl(var(--chosen))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))] group-hover:shadow-[inset_0_0_0_1px_hsl(var(--ring))]',
+          )}
+        />
+        {(place > 0 || parts) && (
+          <span className="absolute left-1.5 top-1.5 flex flex-col items-start gap-1">
+            {place > 0 && <Place place={place} />}
+            {parts && (
+              <span aria-label={`In part ${parts.split('').join(' and ')}`} className="flex gap-[2px]">
+                {parts.split('').map((number) => (
+                  <span
+                    key={number}
+                    className="flex size-4 items-center justify-center rounded-full text-[10px] font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
+                    style={{ background: regionColor(Number(number) - 1) }}
+                  >
+                    {number}
+                  </span>
+                ))}
+              </span>
+            )}
+          </span>
+        )}
+        {making && (
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[hsl(var(--canvas)/0.6)] text-xs font-semibold">
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+            Making…
+          </span>
+        )}
+        {!making && waiting && (
+          <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
+        )}
+      </button>
+      {/* Beside the tile's button, not in it: a click on them does not choose the card. */}
+      <span className="absolute right-1.5 top-1.5 flex gap-1">
+        <button
+          type="button"
+          aria-label={`The picture of ${card.title}`}
+          title="Its picture"
+          onClick={(event) => {
+            event.stopPropagation()
+            menu(event)
+          }}
+          className="pointer-events-none flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+        >
+          <MoreHorizontal className="size-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+          aria-pressed={liked}
+          title={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+          onClick={(event) => {
+            event.stopPropagation()
+            star(card)
+          }}
+          className={cn(
+            'flex size-6 items-center justify-center rounded-[5px] bg-[hsl(var(--canvas)/0.8)] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+            liked ? 'text-foreground' : 'pointer-events-none text-muted-foreground opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+          )}
+        >
+          <Star className="size-3.5" fill={liked ? 'currentColor' : 'none'} aria-hidden />
+        </button>
+      </span>
+    </div>
+  )
+})
+
 /** What the card pointed at adds, in one line that never changes its height. */
 function InfoLine() {
   const card = usePointed()
@@ -310,7 +506,8 @@ function InfoLine() {
             {card.category} · {packName(card.source)}
             {!card.prompt && card.negative ? ' · only holds back' : ''}
           </span>
-          <span className="min-w-0 truncate">{card.description || card.prompt}</span>
+          <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
+          <span className="shrink-0 text-muted-foreground">{pictureFrom(card)}</span>
         </>
       ) : (
         <span className="text-muted-foreground">Point at a card to read what it adds.</span>
@@ -328,7 +525,7 @@ const heldOpen = () => {
   }
 }
 
-type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number }[] }
+type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number; without?: number }[] }
 
 /** The names of every card of a category (as a pack writes it), page by page. */
 async function allCardNames(category: string): Promise<string[]> {
@@ -383,11 +580,12 @@ function Marked({ text }: { text: string }) {
 
 /** How many of the cards stand under each heading (pack and category). */
 const groupsOf = (cards: Card[]): Found['groups'] => {
-  const counts = new Map<string, { source: string; category: string; count: number }>()
+  const counts = new Map<string, Found['groups'][number]>()
   for (const card of cards) {
     const key = `${card.source}\n${card.category}`
-    const group = counts.get(key) ?? { source: card.source, category: card.category, count: 0 }
+    const group = counts.get(key) ?? { source: card.source, category: card.category, count: 0, without: 0 }
     group.count += 1
+    if (!card.picture) group.without = (group.without ?? 0) + 1
     counts.set(key, group)
   }
   return [...counts.values()]
@@ -426,6 +624,39 @@ export function ComposeStation() {
   const blocked = useStore(requestBlock)
   /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
   const [shelfSelect, setShelfSelect] = useState('')
+  const [tiles, setTilesState] = useState<CardTiles>(storedCardTiles)
+  const setTiles = (size: CardTiles) => {
+    setTilesState(size)
+    try {
+      window.localStorage.setItem(CARD_TILES_KEY, size)
+    } catch {
+      // A browser that keeps nothing: the size holds until the page is left.
+    }
+  }
+  // The card whose menu is open, and the card rested on at S, each with its tile's rectangle.
+  const [menu, setMenu] = useState<{ card: Card; rect: DOMRect } | null>(null)
+  const [rest, setRest] = useState<{ card: Card; rect: DOMRect } | null>(null)
+  const restTimer = useRef(0)
+  const [makeAsk, setMakeAsk] = useState<MakeAsk | null>(null)
+  const run = useCardRun()
+  const stamp = useStore((state) => state.cardPictureStamp)
+  const events = useMemo<TileEvents>(
+    () => ({
+      menu: (card, rect) => {
+        window.clearTimeout(restTimer.current)
+        setRest(null)
+        setMenu({ card, rect })
+      },
+      // At S the picture shows after the pointer has rested half a second.
+      rest: (card, rect) => {
+        window.clearTimeout(restTimer.current)
+        if (!card || !rect || !card.picture) return setRest(null)
+        restTimer.current = window.setTimeout(() => setRest({ card, rect }), 500)
+      },
+    }),
+    [],
+  )
+  useEffect(() => () => window.clearTimeout(restTimer.current), [])
   // A finished download asks for its model on the shelf (the Civitai station).
   useEffect(() => {
     const asked = useStore.getState().shelfAsk
@@ -494,6 +725,36 @@ export function ComposeStation() {
     }, 180)
     return () => window.clearTimeout(timer)
   }, [source, category, query])
+
+  // A card's picture changed (here, in the large view, or a run made one): the tiles shown read
+  // theirs again, and the headings their counts.
+  const runStep = run ? `${run.id}:${run.state}:${run.done}` : ''
+  const seen = useRef({ stamp, runStep })
+  useEffect(() => {
+    if (seen.current.stamp === stamp && seen.current.runStep === runStep) return
+    seen.current = { stamp, runStep }
+    if (source === REFERENCES || shelfKind(source)) return
+    const mine = asked.current
+    const liked = source === FAVOURITES
+    // /cards/find gives 200 cards a page: as many pages as are shown.
+    const pages = liked ? [0] : Array.from({ length: Math.max(1, Math.ceil(found.cards.length / 200)) }, (_, index) => index * 200)
+    void Promise.all(pages.map((offset) => api.findCards(liked ? '' : source, liked ? '' : category, query, offset, liked)))
+      .then((answers) => {
+        if (mine !== asked.current) return
+        const fresh = new Map(answers.flatMap((answer) => answer.cards).map((card) => [keyOf(card), card]))
+        setFound((now) => {
+          const cards = now.cards.map((card) => {
+            const read = fresh.get(keyOf(card))
+            return read
+              ? { ...card, picture: read.picture, pv: read.pv, pictureAt: read.pictureAt, pictureModel: read.pictureModel, pictureSeed: read.pictureSeed, stylegrid: read.stylegrid, made: read.made }
+              : card
+          })
+          return { ...now, cards, groups: liked ? groupsOf(cards) : (answers[0].groups ?? now.groups) }
+        })
+      })
+      .catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stamp, runStep])
 
   /** Mark a card a favourite or take the mark off: at once on the page, then on the server. */
   const star = useCallback((card: Card) => {
@@ -576,6 +837,7 @@ export function ComposeStation() {
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
+  const withoutOf = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.without ?? 0]))
   // The parts each card is in, by pack and name: its badges on the tile.
   const inParts = new Map<string, string>()
   request.regions?.cards?.forEach((list, index) => {
@@ -638,19 +900,30 @@ export function ComposeStation() {
           {card.category} · {sizes.get(group) ?? ''}
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
           <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
+          <MakeChip
+            without={withoutOf.get(group) ?? 0}
+            making={!!run && run.label === `Card pictures · ${card.category}`}
+            onClick={() => setMakeAsk({ source: card.source, category: card.category })}
+          />
         </h3>,
       )
     }
+    const shared = {
+      card,
+      place: places.get(keyOf(card)) ?? 0,
+      parts: inParts.get(keyOf(card)) ?? '',
+      toggle: toggleCard,
+      star,
+      faded: source === FAVOURITES && unstarred.has(keyOf(card)),
+      events,
+    }
+    const runs = runPlace(run, card)
     cells.push(
-      <CardTile
-        key={keyOf(card)}
-        card={card}
-        place={places.get(keyOf(card)) ?? 0}
-        parts={inParts.get(keyOf(card)) ?? ''}
-        toggle={toggleCard}
-        star={star}
-        faded={source === FAVOURITES && unstarred.has(keyOf(card))}
-      />,
+      tiles === 'S' ? (
+        <CardTile key={keyOf(card)} {...shared} />
+      ) : (
+        <PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />
+      ),
     )
   }
 
@@ -730,9 +1003,35 @@ export function ComposeStation() {
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
                 {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen · the number on a chosen card is its place in the prompt
               </span>
+              {run && (
+                <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                  <span>{jobLine(run)}</span>
+                  <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancel(run.id)}>
+                    Stop
+                  </Button>
+                </span>
+              )}
+              <div role="group" aria-label="Size of the tiles" className="flex shrink-0 items-center gap-1">
+                <span className="mr-1 text-xs text-muted-foreground">Tiles</span>
+                {(['S', 'M', 'L'] as CardTiles[]).map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={tiles === size}
+                    title={`Tiles at least ${CARD_TILE_WIDTH[size]} pixels wide`}
+                    onClick={() => setTiles(size)}
+                    className={cn(
+                      'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      tiles === size ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {size}
+                  </button>
+                ))}
+              </div>
             </div>
             {request.regions && (
               <div role="toolbar" aria-label="Cards go to" className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
@@ -778,7 +1077,7 @@ export function ComposeStation() {
                     : 'No card matches. Try fewer words or another pack.'}
                 </p>
               ) : (
-                <div className="grid gap-[6px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+                <div className="grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_TILE_WIDTH[tiles]}px, 1fr))` }}>
                   {cells}
                 </div>
               )}
@@ -791,6 +1090,9 @@ export function ComposeStation() {
               )}
             </div>
             <InfoLine />
+            <CardMenu card={menu?.card ?? null} anchor={menu?.rect ?? null} onClose={() => setMenu(null)} onMake={(card) => setMakeAsk({ source: card.source, category: card.category, card })} />
+            <MakeDialog ask={makeAsk} onClose={() => setMakeAsk(null)} />
+            {tiles === 'S' && <HoverPicture card={rest?.card ?? null} anchor={rest?.rect ?? null} />}
           </>
         )}
       </main>

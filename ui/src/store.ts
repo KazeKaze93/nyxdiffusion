@@ -147,6 +147,10 @@ interface State {
   notice: string
   /** What `Undo` in the notice does, while that notice is on the page. */
   noticeUndo: { notice: string; run: () => void; label?: string } | null
+  /** Goes up whenever a card's picture changes, for the tiles to read theirs again. */
+  cardPictureStamp: number
+  /** Start asking how the jobs are getting on (a job was asked for elsewhere). */
+  watchJobs: () => void
   /** A job a station asked for itself: shown at once and watched. */
   track: (job: Job) => void
   /** Empty the request of its cards, its own words and its references; the rest stays. */
@@ -413,6 +417,21 @@ export const useStore = create<State>((set, get) => {
         const options = get().options
         set(options && typeof model === 'string' && model !== options.model ? { jobs, options: { ...options, model } } : { jobs })
         if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) await loadLibrary()
+        // A run of card pictures that has ended says so: the tiles show what it made.
+        for (const job of jobs) {
+          const was = before.find((entry) => entry.id === job.id)
+          if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting')) continue
+          if (job.state !== 'done' && job.state !== 'cancelled') continue
+          const what = (job.label ?? '').replace(/^Card pictures( · )?/, '')
+          const tail = what ? ` for ${what}` : ''
+          set({
+            notice:
+              job.state === 'done'
+                ? `Made ${job.done} card ${job.done === 1 ? 'picture' : 'pictures'}${tail}.`
+                : `Stopped: made ${job.done} of ${job.total} card pictures${tail}.`,
+            noticeUndo: null,
+          })
+        }
         if (busy(jobs)) timer = window.setTimeout(() => void tick(), POLL_MS)
       } catch (error) {
         fail(error)
@@ -451,6 +470,8 @@ export const useStore = create<State>((set, get) => {
     keep: 0, // the server's number arrives with the library before the page is shown
     tray: [],
     jobs: [],
+    cardPictureStamp: 0,
+    watchJobs: () => watch(),
     viewing: null,
     versions: {},
     station: 'pick',

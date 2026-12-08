@@ -93,6 +93,7 @@ class Cards(object):
         self._stamp = None  # type: Any
         self._packs = OrderedDict()  # type: OrderedDict
         self._index = {}  # type: Dict[Tuple[str, str], Dict[str, str]]
+        self._paths = {}  # type: Dict[str, str]
 
     def _load(self):
         paths = []
@@ -108,6 +109,7 @@ class Cards(object):
                 return
             packs = OrderedDict()  # type: OrderedDict
             index = {}  # type: Dict[Tuple[str, str], Dict[str, str]]
+            where = {}  # type: Dict[str, str]
             for path in paths:
                 source = os.path.basename(path)
                 if source in packs:
@@ -120,7 +122,8 @@ class Cards(object):
                         cards.append(card)
                 if cards:
                     packs[source] = cards
-            self._packs, self._index, self._stamp = packs, index, stamp
+                    where[source] = os.path.abspath(path)
+            self._packs, self._index, self._paths, self._stamp = packs, index, where, stamp
 
     def packs(self):
         # type: () -> List[Dict[str, Any]]
@@ -147,6 +150,12 @@ class Cards(object):
                 made.setdefault(card["category"].lower(), []).append(
                     {"name": card["name"], "prompt": card["prompt"], "negative_prompt": card["negative"], "source": source})
         return dict(made)
+
+    def path(self, source):
+        # type: (str) -> str
+        """The full path of a pack, by its file name; "" for one not found."""
+        self._load()
+        return self._paths.get(source, "")
 
     def get(self, source, name):
         # type: (str, str) -> Optional[Dict[str, str]]

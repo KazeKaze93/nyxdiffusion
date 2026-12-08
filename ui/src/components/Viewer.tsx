@@ -10,7 +10,8 @@ import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
-import type { Picture, Regions, Sheet, Version } from '@/types'
+import { chooseCardPicture } from '@/stations/compose/CardPictures'
+import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 
 interface Lens {
   zoom: number
@@ -374,6 +375,52 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
 }
 
 const ROW = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+
+/** `Use as a card's picture`: a picture made with cards shown on a card's tile in Compose. With
+ * one card it acts at once; with several, the user says which one. */
+function CardPictureAction({ id, cards, menu = false, onDone }: { id: string; cards: CardRef[]; menu?: boolean; onDone?: () => void }) {
+  const [open, setOpen] = useState(false)
+  if (!cards.length) return null
+  const use = (card: CardRef) => {
+    setOpen(false)
+    onDone?.()
+    void chooseCardPicture(card, id, cardTitle(card.name))
+  }
+  return (
+    <>
+      <button
+        type="button"
+        role={menu ? 'menuitem' : undefined}
+        aria-expanded={cards.length > 1 ? open : undefined}
+        onClick={() => (cards.length === 1 ? use(cards[0]) : setOpen(!open))}
+        title="Show this picture on the card's tile in Compose"
+        className={ROW}
+      >
+        Use as a card’s picture
+        {cards.length > 1 && <ChevronDown className={cn('ml-auto size-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />}
+      </button>
+      {open && (
+        <div role="group" aria-label="Which card" className="ml-2 flex flex-col gap-0.5 border-l pl-2">
+          <p className="px-2 py-1 text-xs text-muted-foreground">It was made with {cards.length} cards: which one</p>
+          {cards.map((card) => (
+            <button
+              key={`${card.source}\n${card.name}`}
+              type="button"
+              role={menu ? 'menuitem' : undefined}
+              onClick={() => use(card)}
+              className={cn(ROW, 'h-auto flex-col items-start gap-0 py-1.5')}
+            >
+              <span>{cardTitle(card.name)}</span>
+              <span className="text-xs text-muted-foreground">
+                {[card.name.includes('_') ? card.name.split('_')[0].toUpperCase() : '', card.source.replace(/\.csv$/i, '')].filter(Boolean).join(' · ')}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
 const CHIP = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** A picture large, over the whole page. The wheel zooms, a drag moves, the arrows step through
@@ -701,6 +748,7 @@ export function Viewer() {
                 >
                   Use as a reference
                 </button>
+                <CardPictureAction id={id} cards={draft?.params.cards ?? []} />
                 {tagger && (
                   <button type="button" onClick={() => void putTags({ id })} title="Read its booru tags and put them at the end of Compose's own words" className={ROW}>
                     <Tag className="size-3 shrink-0" aria-hidden />
@@ -825,6 +873,7 @@ export function Viewer() {
                   >
                     Use as a reference
                   </button>
+                  <CardPictureAction id={id} cards={draft?.params.cards ?? []} menu onDone={() => setMenu(false)} />
                   {tagger && (
                     <button
                       type="button"

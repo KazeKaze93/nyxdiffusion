@@ -32,7 +32,10 @@ class Job(object):
         progress = 1.0 if self.state == "done" else (self.done + max(0.0, min(1.0, part))) / max(1, self.total)
         return {"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": self.done,
                 "progress": round(min(1.0, progress), 4), "error": self.error, "pictures": list(self.pictures),
-                "sheet": self.request.get("sheet", ""), "label": self.request.get("label", "")}
+                "sheet": self.request.get("sheet", ""), "label": self.request.get("label", ""),
+                "current": self.request.get("current", ""),
+                # A run of card pictures names its cards, for the tiles to say which are waiting.
+                "cards": list(self.request.get("cards") or []) if self.kind == "card_pictures" else []}
 
 
 class Queue(object):

@@ -47,12 +47,15 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   redraw: 'Redrawing',
   matrix: 'Picture',
   adjust: 'Adjusting',
+  card_pictures: 'Card picture',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". */
 export function jobLine(job: Job) {
   if (job.state === 'waiting') return 'Waiting'
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
+  // A run of card pictures says which card it is on.
+  if (job.kind === 'card_pictures' && job.current) return `${job.label || 'Card pictures'}: ${Math.min(job.done + 1, job.total)} of ${job.total} · ${job.current}`
   if (job.label) return `${job.label}: ${Math.min(job.done + 1, job.total)} of ${job.total}`
   return `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}`
 }
@@ -291,7 +294,8 @@ export function TopBar() {
   )
 }
 
-/** An error or a notice, floating over the bottom of the work area: it moves nothing. */
+/** An error or a notice, floating over the bottom of the work area: it moves nothing. It lies
+ * over the large view too, so that a notice of something done there can be undone there. */
 export function Message() {
   const error = useStore((state) => state.error)
   const notice = useStore((state) => state.notice)
@@ -315,7 +319,7 @@ export function Message() {
     <div
       role={wrong ? 'alert' : 'status'}
       className={cn(
-        'absolute bottom-2 left-1/2 z-30 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-[13px] leading-snug shadow-lg',
+        'absolute bottom-2 left-1/2 z-40 flex max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-[13px] leading-snug shadow-lg',
         wrong ? 'border-destructive' : 'border-input',
       )}
     >
