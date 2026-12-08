@@ -51,6 +51,7 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 | `POST /sheet` | `request`; or `like`: `{id, strength, count}` | Ask for a sheet. A seed of -1 is settled here. With `like`, a sheet of pictures like that one |
 | `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out. An axis is `{kind, values}` with `kind` one of `text`, `cards` (with `category`), `cfg`, `steps`, `sampler`, `lora` (with `lora`, values the weights), `sampling` (with `option` and `setting`, values numbers, `off` and `on`; or without `option`, values naming options) |
 | `POST /finish` | `ids`, `how` | Finish picked pictures: enlarge, go over, then the details. `how` may say `enlarge_only` (the upscaler alone) and `pose` (keep the pose references and pose guides) |
+| `POST /finish/settings` | `how` | Keep how pictures are finished with no finish, cleaned as `/finish` cleans it; `options.finish` gives it back after a reload or a new start. Answers `{finish}` |
 | `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the host runs on |
 
 A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`), and may have:

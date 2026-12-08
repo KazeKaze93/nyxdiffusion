@@ -62,6 +62,8 @@ export const api = {
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number) => post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count } }),
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
+  /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
+  finishSettings: (how: FinishHow) => post<{ finish: FinishHow }>('/finish/settings', { how }),
   /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
    * refusal throws an error whose `skipped` holds the files it named. */
   finishFolder: async (folder: string, how: FinishHow, prompt: string) => {
