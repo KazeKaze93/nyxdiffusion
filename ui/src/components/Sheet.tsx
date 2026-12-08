@@ -14,6 +14,7 @@ import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type H
 import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
+import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { clearable, requestBlock, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
@@ -489,12 +490,14 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
     event.preventDefault()
   }
   const checked = checkTitle(picture)
+  // The cards its {sg:...} tokens drew, on one line.
+  const drawn = picture.params.drawn?.length ? `Drawn: ${picture.params.drawn.map((card) => cardTitle(card.name)).join(', ')}` : ''
   return (
     <div className="tile-box group relative">
       <button
         type="button"
         data-tile
-        title={checked || undefined}
+        title={[checked, drawn].filter(Boolean).join('\n') || undefined}
         data-seed={seed}
         aria-pressed={picture.picked}
         aria-label={`Seed ${seed}: ${picture.picked ? 'picked, press to put back' : picture.rejected ? 'rejected, press to pick' : 'press to pick'}`}

@@ -432,6 +432,8 @@ export interface Picture {
     matrix?: Matrix
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
+    /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
+    drawn?: { category: string; name: string; source: string }[]
     /** The tool that made this version ('letter' for the Letter station). */
     fixed?: string
     /** For a picture made with regions: what the check after the sheet found; none where no tagger was on disk. */

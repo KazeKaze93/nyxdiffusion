@@ -118,6 +118,7 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
   }
   const words = (params.own?.prompt ?? params.prompt ?? '').trim()
   const cards = params.cards ?? []
+  const drawn = params.drawn ?? []
   const settings = [
     params.model ? modelName(params.model) : '',
     params.steps ? `${params.steps} steps` : '',
@@ -147,6 +148,20 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
               </li>
             ))}
           </ul>,
+        )}
+      {drawn.length > 0 &&
+        block(
+          'Drawn for this picture',
+          <>
+            <ul className="flex flex-wrap gap-1">
+              {drawn.map((card, index) => (
+                <li key={`${index}:${card.source}\n${card.name}`} title={card.source} className="flex h-6 items-center rounded-md border border-input px-2 text-xs">
+                  {card.category} → {cardTitle(card.name)}
+                </li>
+              ))}
+            </ul>
+            {params.own?.prompt && <p className="break-words text-[11px] text-muted-foreground">Its words as written: {params.own.prompt}</p>}
+          </>,
         )}
       {settings && block('Settings', <p className="tabular-nums">{settings}</p>)}
       {sheet &&
