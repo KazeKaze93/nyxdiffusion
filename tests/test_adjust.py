@@ -5,6 +5,7 @@ import os
 import sys
 import unittest
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -44,6 +45,8 @@ def png(plane):
 
 
 NEUTRAL = [
+    {"op": "denoise"},
+    {"op": "jpeg"},
     {"op": "white_balance"},
     {"op": "levels", "channels": {"all": dict(adjust.LEVELS_NEUTRAL), "r": {}}},
     {"op": "haze"},
@@ -61,6 +64,8 @@ NEUTRAL = [
 ]
 
 EVERY = [
+    {"op": "denoise", "luminance": 30, "colour": 40},
+    {"op": "jpeg", "amount": 40},
     {"op": "white_balance", "temperature": 30, "tint": -10},
     {"op": "levels", "channels": {"all": {"black": 10, "gamma": 1.1, "white": 240}, "g": {"out_black": 5}}},
     {"op": "haze", "amount": -40},
@@ -115,6 +120,123 @@ def misty(width=96, height=128, seed=5):
     clean[-8:, :8] = 0.0
     mist = np.array([0.80, 0.82, 0.85], np.float32)
     return clean, clean * 0.55 + mist * 0.45
+
+
+def drawn(width=192, height=256, seed=9):
+    """A clean 8-bit picture: a soft gradient with dark lines 2 px wide and a few flat patches."""
+    rng = np.random.default_rng(seed)
+    t = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
+    plane = np.broadcast_to(np.array([0.85, 0.75, 0.70], np.float32) * (1 - t) + np.array([0.45, 0.55, 0.80], np.float32) * t,
+                            (height, width, 3)).copy()
+    for _ in range(6):
+        y0, x0 = int(rng.integers(0, height - 40)), int(rng.integers(0, width - 40))
+        plane[y0:y0 + 36, x0:x0 + 36] = rng.uniform(0.2, 0.9, 3)
+    for x in range(20, width, 37):
+        plane[:, x:x + 2] = 0.08
+    for y in range(30, height, 53):
+        plane[y:y + 2, :] = 0.08
+    return np.round(plane * 255).astype(np.uint8)
+
+
+def field(width=256, height=256, seed=4):
+    """A clean, smooth 8-bit picture with soft colour shapes and no drawn lines, as a painted
+    background is: what the JPEG grid and colour noise are measured on."""
+    rng = np.random.default_rng(seed)
+    plane = cv2.GaussianBlur(rng.random((height, width, 3)).astype(np.float32), (0, 0), 10)
+    plane = (plane - plane.min()) / (plane.max() - plane.min()) * 0.8 + 0.1
+    return np.round(plane * 255).astype(np.uint8)
+
+
+def psnr(a, b):
+    return 10 * np.log10(255.0 ** 2 / np.mean((np.asarray(a, np.float32) - np.asarray(b, np.float32)) ** 2))
+
+
+def edge_strength(u8, where):
+    level = np.asarray(u8, np.float32) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    return float(np.hypot(*np.gradient(level))[where].mean())
+
+
+def as_jpeg(u8, quality=40):
+    buffer = io.BytesIO()
+    Image.fromarray(u8).save(buffer, "JPEG", quality=quality)
+    return np.asarray(Image.open(buffer).convert("RGB"))
+
+
+def blockiness(u8):
+    level = np.asarray(u8, np.float32).mean(axis=2)
+    steps = np.abs(np.diff(level, axis=1)).mean(axis=0)
+    strength = np.array([steps[phase::8].mean() for phase in range(8)])
+    return float(strength.max() / np.median(strength))
+
+
+def clean_with(u8, steps):
+    return np.asarray(adjust.cleaned(Image.fromarray(u8), {"v": 1, "steps": steps, "parts": []}))
+
+
+class DenoiseAndJpegTest(unittest.TestCase):
+    def test_denoise_takes_noise_away_and_keeps_the_lines(self):
+        clean = drawn()
+        noisy = np.clip(clean + np.random.default_rng(1).normal(0, 6, clean.shape), 0, 255).astype(np.uint8)
+        out = clean_with(noisy, [{"op": "denoise", "luminance": 50, "colour": 50}])
+        self.assertGreater(psnr(out, clean), psnr(noisy, clean) + 3)
+        level = clean.astype(np.float32).mean(axis=2)
+        lines = np.hypot(*np.gradient(level)) > 20
+        self.assertGreater(edge_strength(out, lines), 0.85 * edge_strength(clean, lines))
+        np.testing.assert_array_equal(clean_with(noisy, [{"op": "denoise"}]), noisy)
+
+    def test_denoise_colour_leaves_the_light_alone(self):
+        clean = field()
+        ycc = cv2.cvtColor(clean, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        blot = cv2.GaussianBlur(np.random.default_rng(2).normal(0, 12, ycc.shape[:2] + (2,)).astype(np.float32), (0, 0), 1.5)
+        ycc[..., 1:] += blot
+        noisy = cv2.cvtColor(np.clip(ycc + 0.5, 0, 255).astype(np.uint8), cv2.COLOR_YCrCb2RGB)
+        out = clean_with(noisy, [{"op": "denoise", "colour": 60}])
+        before = cv2.cvtColor(noisy, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        after = cv2.cvtColor(out, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        truth = cv2.cvtColor(clean, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        # Blotches of 1.5 px are wider than the bilateral reaches at 3 px: about a third goes.
+        self.assertLess(float((after - truth)[..., 1:].std()), 0.75 * float((before - truth)[..., 1:].std()))
+        self.assertLess(float(np.abs(after[..., 0] - before[..., 0]).mean()), 1.0)
+
+    def test_the_jpeg_grid_is_found_where_there_is_one(self):
+        clean = field()
+        found = lambda u8: adjust.jpeg_grid(u8.astype(np.float32) / 255)
+        self.assertEqual(found(as_jpeg(clean)), (7, 7))
+        self.assertEqual(found(as_jpeg(clean)[5:, 3:]), (4, 2))
+        enlarged = np.asarray(Image.fromarray(as_jpeg(clean)).resize((384, 384), Image.LANCZOS))
+        self.assertIsNone(found(enlarged))
+        self.assertIsNone(found(clean))
+
+    def test_jpeg_clean_up_smooths_the_blocks(self):
+        clean = field()
+        seen = as_jpeg(clean)
+        out = clean_with(seen, [{"op": "jpeg", "amount": 50}])
+        self.assertGreater(blockiness(seen), 1.3)
+        self.assertLess(blockiness(out), 1.2)
+        self.assertGreater(psnr(out, clean), psnr(seen, clean))
+        # No grid: the bilateral alone.
+        plane = clean.astype(np.float32) / 255
+        alone = cv2.bilateralFilter(plane, 0, 0.12 * 50 / 255.0, 3.0)
+        np.testing.assert_array_equal(clean_with(clean, [{"op": "jpeg", "amount": 50}]),
+                                      np.asarray(adjust.to_image(np.clip(alone, 0, 1))))
+
+    def test_cleaning_is_done_before_render_and_only_there(self):
+        clean = drawn()
+        noisy = Image.fromarray(np.clip(clean + np.random.default_rng(3).normal(0, 6, clean.shape), 0, 255).astype(np.uint8))
+        with_it = {"v": 1, "steps": [{"op": "denoise", "luminance": 60}, {"op": "white_balance", "temperature": 20}], "parts": []}
+        without = {"v": 1, "steps": [{"op": "white_balance", "temperature": 20}], "parts": []}
+        np.testing.assert_array_equal(np.asarray(adjust.render(noisy, with_it, 4)), np.asarray(adjust.render(noisy, without, 4)))
+        self.assertGreater(float(np.abs(np.asarray(adjust.cleaned(noisy, with_it), np.float32) - np.asarray(noisy, np.float32)).mean()), 1.0)
+        self.assertIs(adjust.cleaned(noisy, without), noisy)
+
+    def test_denoise_and_jpeg_refuse_what_is_out_of_range(self):
+        for step, sentence in (({"op": "denoise", "luminance": 101}, "Luminance noise is 0 to 100."),
+                               ({"op": "denoise", "colour": -1}, "Colour noise is 0 to 100."),
+                               ({"op": "jpeg", "amount": 101}, "JPEG clean-up is 0 to 100."),
+                               ({"op": "jpeg", "grid": 8}, 'JPEG clean-up has no setting "grid".')):
+            with self.assertRaises(Refused) as caught:
+                adjust.clean_stack({"v": 1, "steps": [step], "parts": []})
+            self.assertEqual(str(caught.exception), sentence)
 
 
 class HazeAndGlowTest(unittest.TestCase):
@@ -252,9 +374,9 @@ class StackTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
 
-    def test_the_registry_has_the_ops_of_iterations_18_to_20_in_their_slots(self):
+    def test_the_registry_has_the_ops_of_iterations_18_to_21_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
-                         [(20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
+                         [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
                           (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
 

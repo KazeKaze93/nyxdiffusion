@@ -23,6 +23,8 @@ The canonical order (slot, step, the iteration that builds it):
 
     10  denoise        noise reduction                         21
     11  jpeg           JPEG artefact clean-up                  21
+                       (these two work on the full picture before the
+                       preview's copy is made: CLEAN_END, cleaned())
     20  white_balance                                          18
     30  levels                                                 18
     31  haze           lift or remove haze                     20
@@ -286,6 +288,98 @@ def wb_neutral(rgb):
     temperature = int(round(max(-100.0, min(100.0, warm / WB_TEMPERATURE * 100.0))))
     tint = int(round(max(-100.0, min(100.0, green / WB_TINT * 100.0))))
     return temperature, tint
+
+
+# ------------------------------------------------------------ noise reduction (10)
+
+CLEAN_END = 20         # slots below this clean the source: applied at full size, before the copy
+DENOISE_RANGE = 40.0   # at 100, the bilateral's range in levels (about 3 x a noise sigma of 13)
+
+
+def _clean_denoise(given):
+    _only(given, ("luminance", "colour"), "Noise reduction")
+    return {"luminance": _number(given, "luminance", "Luminance noise", 0, 100, 0, whole=True),
+            "colour": _number(given, "colour", "Colour noise", 0, 100, 0, whole=True)}
+
+
+def _apply_denoise(image, settings, ctx):
+    # Bilateral in YCrCb: luma with a small spatial reach (1.5 px), colour noise, which is
+    # blotchy, with a wider one (3 px). It runs on the full picture (CLEAN_END), so the reach is
+    # in its own pixels; the range is in 0..1 units.
+    ycc = cv2.cvtColor(np.ascontiguousarray(image, dtype=np.float32), cv2.COLOR_RGB2YCrCb)
+    for channels, share, reach in (((0,), settings["luminance"], 1.5), ((1, 2), settings["colour"], 3.0)):
+        if share:
+            for channel in channels:
+                ycc[..., channel] = cv2.bilateralFilter(np.ascontiguousarray(ycc[..., channel]), 0,
+                                                        share / 100.0 * DENOISE_RANGE / 255.0, reach)
+    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
+
+
+register("denoise", 10, "Noise reduction", ("luminance", "colour"), _clean_denoise, _apply_denoise,
+         lambda s: s["luminance"] == 0 and s["colour"] == 0)
+
+
+# ------------------------------------------------------------ JPEG clean-up (11)
+
+JPEG_FOUND = 1.10   # the grid's phase must beat the next one by this on both axes
+
+
+def jpeg_grid(image):
+    # type: (np.ndarray) -> Optional[Tuple[int, int]]
+    """The column and row phase (0..7) after which JPEG's 8 x 8 blocks end, or None when the
+    picture shows no such grid on both axes (never a JPEG, or resized since)."""
+    level = luma(image)
+    found = []
+    for steps in (np.abs(np.diff(level, axis=1)).mean(axis=0), np.abs(np.diff(level, axis=0)).mean(axis=1)):
+        if steps.size < 16:
+            return None
+        strength = np.array([steps[phase::8].mean() for phase in range(8)])
+        first, second = np.sort(strength)[::-1][:2]
+        if first < JPEG_FOUND * max(float(second), 1e-6):
+            return None
+        found.append(int(np.argmax(strength)))
+    return found[0], found[1]
+
+
+def _deblock(image, threshold, phases):
+    # type: (np.ndarray, float, Tuple[int, int]) -> np.ndarray
+    """Across each block edge, a step smaller than threshold (0..1), with both sides flat, is a
+    block, not a drawn edge: it is spread over the 4 pixels around the edge (1/8, 3/8 | -3/8,
+    -1/8). Columns first, then rows; the edges of one pass never share a pixel."""
+    out = image.copy()
+    for axis, phase in ((1, phases[0]), (0, phases[1])):
+        view = out if axis == 1 else out.transpose(1, 0, 2)
+        size = view.shape[1]
+        edges = np.arange(phase, size - 2, 8)
+        edges = edges[edges >= 1]
+        if not edges.size:
+            continue
+        before, a0, a1, after = (view[:, edges + shift] for shift in (-1, 0, 1, 2))
+        step = a1 - a0
+        block = (np.abs(step) < threshold) & (np.abs(a0 - before) < threshold / 2) & (np.abs(after - a1) < threshold / 2)
+        step = np.where(block, step, np.float32(0.0))
+        for shift, weight in ((-1, 0.125), (0, 0.375), (1, -0.375), (2, -0.125)):
+            view[:, edges + shift] += step * np.float32(weight)
+    return out
+
+
+def _clean_jpeg(given):
+    _only(given, ("amount",), "JPEG clean-up")
+    return {"amount": _number(given, "amount", "JPEG clean-up", 0, 100, 0, whole=True)}
+
+
+def _apply_jpeg(image, settings, ctx):
+    # Blocks smoothed where an 8 px grid is found, then a light bilateral over the halos around
+    # edges. On the full picture (CLEAN_END): a copy has no 8 px grid.
+    amount = settings["amount"]
+    out = np.ascontiguousarray(image, dtype=np.float32)
+    grid = jpeg_grid(out)
+    if grid is not None:
+        out = _deblock(out, (4.0 + 0.25 * amount) / 255.0, grid)
+    return cv2.bilateralFilter(np.ascontiguousarray(out), 0, 0.12 * amount / 255.0, 3.0)
+
+
+register("jpeg", 11, "JPEG clean-up", ("amount",), _clean_jpeg, _apply_jpeg, lambda s: s["amount"] == 0)
 
 
 # ------------------------------------------------------------ white balance (20)
@@ -1043,16 +1137,18 @@ def without_brushes(stack):
     return dict(stack, parts=[part for part in stack.get("parts", []) if part.get("mask", {}).get("kind") != "brush"])
 
 
-def apply(image, stack, ctx, before_slot=None):
-    # type: (np.ndarray, Dict[str, Any], Dict[str, Any], Optional[int]) -> np.ndarray
+def apply(image, stack, ctx, before_slot=None, from_slot=None):
+    # type: (np.ndarray, Dict[str, Any], Dict[str, Any], Optional[int], Optional[int]) -> np.ndarray
     """A checked stack on a float picture, unclipped. before_slot: only the steps whose slot is
-    below it (the parts too when it is above theirs)."""
+    below it (the parts too when it is above theirs). from_slot: the steps below it skipped."""
     out = image
     parts_done = False
     for step in stack["steps"]:
         op = OPS[step["op"]]
         if before_slot is not None and op.slot >= before_slot:
             break
+        if from_slot is not None and op.slot < from_slot:
+            continue
         if not parts_done and op.slot > PARTS_SLOT:
             out = _apply_parts(out, stack["parts"], ctx)
             parts_done = True
@@ -1102,15 +1198,28 @@ def context(seed, full_size, size):
             "scale": float(max(size)) / float(max(1, max(full_size)))}
 
 
+def cleaned(image, stack):
+    # type: (Image.Image, Dict[str, Any]) -> Image.Image
+    """The picture with the stack's cleaning steps (slots below CLEAN_END) on it, at its own
+    size, rounded to 8 bits; the picture itself when the stack has none that change anything.
+    Given the full-size picture: noise and JPEG blocks are properties of its own pixels."""
+    stack = clean_stack(stack)
+    if not any(OPS[step["op"]].slot < CLEAN_END and step["on"] and not step_neutral(step) for step in stack["steps"]):
+        return image
+    plane = apply(to_float(image), dict(stack, parts=[]), context(0, image.size, image.size), before_slot=CLEAN_END)
+    return to_image(np.clip(plane, 0.0, 1.0))
+
+
 def render(image, stack, seed, full_size=None):
     # type: (Image.Image, Dict[str, Any], Any, Optional[Tuple[int, int]]) -> Image.Image
     """The one way a stack is put on a picture, for the preview, Keep and every picture in work.
-    image may be a smaller copy of a picture of full_size (its own size when None). Alpha is
-    dropped; the result is clipped once and dithered to 8 bits from the picture's seed."""
+    image went through cleaned() (the cleaning steps are skipped here), and may be a smaller
+    copy of a picture of full_size (its own size when None). Alpha is dropped; the result is
+    clipped once and dithered to 8 bits from the picture's seed."""
     stack = clean_stack(stack)
     full = tuple(full_size or image.size)
     ctx = context(seed, full, image.size)
-    return to_image(apply(to_float(image), stack, ctx), ctx["seed"])
+    return to_image(apply(to_float(image), stack, ctx, from_slot=CLEAN_END), ctx["seed"])
 
 
 def auto_levels(image):
@@ -1136,7 +1245,8 @@ def neutral_at(image, stack, seed, x, y, full_size=None):
     stack's steps that come before white balance."""
     stack = clean_stack(stack)
     full = tuple(full_size or image.size)
-    plane = apply(to_float(image), stack, context(seed, full, image.size), before_slot=OPS["white_balance"].slot)
+    plane = apply(to_float(image), stack, context(seed, full, image.size), before_slot=OPS["white_balance"].slot,
+                  from_slot=CLEAN_END)
     height, width = plane.shape[:2]
     cx = int(min(width - 1, max(0, round(x * (width - 1)))))
     cy = int(min(height - 1, max(0, round(y * (height - 1)))))
@@ -1151,6 +1261,8 @@ def neutral_at(image, stack, seed, x, y, full_size=None):
 
 # Every slider and handle of the panel by the step it sets, as describe.py has a line for each.
 SLIDERS = {
+    "denoise": ("luminance", "colour"),
+    "jpeg": ("amount",),
     "white_balance": ("temperature", "tint", "pick"),
     "levels": ("black", "gamma", "white", "out_black", "out_white", "auto"),
     "haze": ("amount",),
