@@ -140,6 +140,10 @@ class DescribeTest(unittest.TestCase):
             ("textfix", "search"): textfix_web.SEARCHES, ("textfix", "material"): textfix.EFFECTS,
             ("lettering", "mood"): render.MOODS, ("lettering", "fill"): lettering.BUBBLE_FILLS, ("lettering", "area"): lettering.REGION_KINDS,
         }
+        # Adjust's sliders, held to its registry: every step has its group.
+        from nyxxworks import adjust
+        self.assertTrue(set(adjust.OPS) <= set(adjust.SLIDERS))
+        expected.update((("adjust", group), sliders) for group, sliders in adjust.SLIDERS.items())
         found = describe.catalog()["tools"]
         self.assertEqual(sorted((tool, group) for tool in found for group in found[tool]), sorted(expected))
         for (tool, group), values in expected.items():

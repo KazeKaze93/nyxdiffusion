@@ -235,12 +235,15 @@ class Library(object):
         ("finished", "fixed" or "lettered"; "" for none yet), in "clean" the newest version
         with no lettering on it, the picture itself when there is none: what is lettered anew,
         and in "reached" what was done to make that clean version ("draft" for the picture
-        itself): how far along the path a lettered picture had come before its lettering."""
+        itself): how far along the path a lettered picture had come before its lettering.
+        "relettering" is true when the picture has a lettered version older than its newest
+        one, and that newest one is not lettered: its lettering is still to be put back."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
             lasts = {}   # type: Dict[str, str]
             cleans = {}  # type: Dict[str, str]
             reached = {}  # type: Dict[str, str]
+            lettered = set()  # type: set
             for record in self._records.values():
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
@@ -252,8 +255,11 @@ class Library(object):
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
                         reached[record["parent"]] = lasts[record["parent"]]
+                    else:
+                        lettered.add(record["parent"])
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
-                         clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"))
+                         clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"),
+                         relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered")
                     for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft"]
 
@@ -285,6 +291,23 @@ class Library(object):
                         if other.get("kind") == "variant" and other.get("parent") == parent])
             self._save()
             return dict(record)
+
+    def take_back(self, version_id, parent):
+        # type: (str, str) -> bool
+        """Delete a version of a picture while it is still its newest one; says whether it did."""
+        with self._lock:
+            record = self._live(version_id)
+            if record is None or record.get("kind") != "final" or record.get("parent") != parent:
+                return False
+            newest = None
+            for other in self._records.values():
+                if other.get("kind") == "final" and other.get("parent") == parent and not other.get("gone"):
+                    newest = other["id"]
+            if newest != version_id:
+                return False
+            self._drop([version_id])
+            self._save()
+            return True
 
     def drop_variants(self, parent):
         # type: (str) -> int

@@ -202,6 +202,85 @@ TOOLS = {
     },
 }
 
+# Adjust's sliders and handles, by the step they set (adjust.SLIDERS holds this to the registry).
+TOOLS["adjust"] = {
+    "white_balance": {
+        "temperature": ("Cooler to the left, warmer to the right.", "Fix a blue or orange cast, or set a mood."),
+        "tint": ("Greener to the left, more magenta to the right.", "Fix a green or pink cast."),
+        "pick": ("Click something that should be grey: the white balance is set to make it grey.", "A wall, paper, a cloud."),
+    },
+    "levels": {
+        "black": ("What is this dark or darker becomes black.", "Deepen washed-out shadows."),
+        "gamma": ("Moves the midtones: above 1 lighter, below 1 darker.", ""),
+        "white": ("What is this light or lighter becomes white.", "Brighten a dull picture."),
+        "out_black": ("How dark black may be: raised, the shadows turn grey and soft.", "A faded, matte look."),
+        "out_white": ("How light white may be: lowered, the highlights turn grey.", ""),
+        "auto": ("Sets black and white to the picture's own darkest and lightest, for each colour.", "A flat or tinted picture."),
+    },
+    "curve": {
+        "points": ("Raise a point to lighten those tones, lower it to darken them.", "An S shape adds contrast."),
+    },
+    "hsl": {
+        "hue": ("Turns one family of colours towards its neighbours.", "A blue sky towards teal."),
+        "saturation": ("Makes one family of colours more vivid or greyer.", "Calm loud skin, deepen a sky."),
+        "lightness": ("Makes one family of colours lighter or darker; greys stay.", ""),
+        "pick": ("Click a colour in the picture to find its slider.", ""),
+    },
+    "saturation": {
+        "saturation": ("Every colour more vivid or greyer by the same share.", ""),
+        "vibrance": ("Dull colours change more than vivid ones.", "More colour without loud skin."),
+    },
+    "split_toning": {
+        "shadows_hue": ("The colour the dark tones take.", "Blue or teal shadows."),
+        "shadows_amount": ("How much of that colour the dark tones take.", ""),
+        "highlights_hue": ("The colour the light tones take.", "Warm, golden light."),
+        "highlights_amount": ("How much of that colour the light tones take.", ""),
+        "balance": ("Where the two meet: to the left more of the picture counts as light, to the right as dark.", ""),
+    },
+    "clarity": {
+        "amount": ("Contrast between nearby areas in the midtones: crisper to the right, softer to the left.", "Texture and depth; less for skin."),
+    },
+    "sharpen": {
+        "amount": ("How strongly edges are sharpened.", "After enlarging."),
+        "radius": ("How wide the sharpened edges are, in pixels of the full picture.", "Small for fine detail."),
+        "edges": ("Keeps flat areas, skin and sky, from being sharpened.", "Keeps noise from growing."),
+    },
+    "bloom": {
+        "amount": ("A soft glow around the brightest parts.", "Lamps, sun, shine."),
+        "threshold": ("How bright a part must be to glow.", ""),
+        "spread": ("How far the glow reaches.", ""),
+    },
+    "vignette": {
+        "amount": ("Darkens the edges to the left, lightens them to the right.", "Draw the eye to the middle."),
+        "midpoint": ("How far from the middle it starts.", ""),
+        "roundness": ("From the picture's own shape to a circle.", ""),
+        "feather": ("How soft its edge is.", ""),
+    },
+    "grain": {
+        "amount": ("Film-like noise, strongest in the midtones.", "Hide banding, give a filmic texture."),
+        "size": ("How large the grains are.", ""),
+        "colour": ("From grey grain to grain of every colour.", ""),
+    },
+    "part": {
+        "brightness": ("Lighter or darker, like the exposure of a photo.", ""),
+        "contrast": ("More or less difference between light and dark.", ""),
+        "temperature": ("Cooler or warmer.", ""),
+        "tint": ("Greener or more magenta.", ""),
+        "saturation": ("More vivid or greyer.", ""),
+        "clarity": ("Crisper or softer.", ""),
+        "sharpen": ("Sharper edges.", ""),
+    },
+    "mask": {
+        "brush": ("A part painted by hand.", "A face, an object."),
+        "gradient": ("A part that fades from full where the drag starts to nothing where it ends.", "A sky, the ground."),
+        "luminance": ("The part of the picture in a range of brightness.", "Only the shadows, only the highlights."),
+        "invert": ("Changes everything outside the part instead.", ""),
+        "luminance_from": ("The darkest tone in the part.", ""),
+        "luminance_to": ("The lightest tone in the part.", ""),
+        "luminance_soft": ("How gently the part fades out beyond its range.", ""),
+    },
+}
+
 # ------------------------------------------------------------ samplers
 
 # Keys are normalised names (see _key()).

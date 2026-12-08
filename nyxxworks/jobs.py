@@ -32,7 +32,7 @@ class Job(object):
         progress = 1.0 if self.state == "done" else (self.done + max(0.0, min(1.0, part))) / max(1, self.total)
         return {"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": self.done,
                 "progress": round(min(1.0, progress), 4), "error": self.error, "pictures": list(self.pictures),
-                "sheet": self.request.get("sheet", "")}
+                "sheet": self.request.get("sheet", ""), "label": self.request.get("label", "")}
 
 
 class Queue(object):
@@ -77,6 +77,12 @@ class Queue(object):
         if running:
             self._interrupt()
         return job.describe()
+
+    def get(self, job_id):
+        # type: (str) -> Optional[Job]
+        """A remembered job by its id, or None."""
+        with self._lock:
+            return next((entry for entry in self._jobs if entry.id == job_id), None)
 
     def state(self):
         # type: () -> List[Dict[str, Any]]

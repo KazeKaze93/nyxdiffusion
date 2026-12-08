@@ -46,7 +46,11 @@ numpy, scipy, OpenCV and Pillow only. Nothing of a host.
 import base64
 import binascii
 import io
+import json
 import math
+import os
+import threading
+import time
 from collections import namedtuple
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -1000,3 +1004,165 @@ def neutral_at(image, stack, seed, x, y, full_size=None):
     if level < 0.05 or level > 0.95:
         raise Refused("Pick something grey, not black or white.")
     return wb_neutral(tuple(patch))
+
+
+# ------------------------------------------------------------ what the page shows
+
+# Every slider and handle of the panel by the step it sets, as describe.py has a line for each.
+SLIDERS = {
+    "white_balance": ("temperature", "tint", "pick"),
+    "levels": ("black", "gamma", "white", "out_black", "out_white", "auto"),
+    "curve": ("points",),
+    "hsl": ("hue", "saturation", "lightness", "pick"),
+    "saturation": ("saturation", "vibrance"),
+    "split_toning": ("shadows_hue", "shadows_amount", "highlights_hue", "highlights_amount", "balance"),
+    "clarity": ("amount",),
+    "sharpen": ("amount", "radius", "edges"),
+    "bloom": ("amount", "threshold", "spread"),
+    "vignette": ("amount", "midpoint", "roundness", "feather"),
+    "grain": ("amount", "size", "colour"),
+    "part": PART_FIELDS,
+    "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft"),
+}
+
+
+# ------------------------------------------------------------ looks of their own
+
+MAX_LOOKS = 100
+
+
+def _same_name(a, b):
+    # type: (str, str) -> bool
+    return a.strip().casefold() == b.strip().casefold()
+
+
+class Looks(object):
+    """Looks kept by name in one JSON file: a stack without brush parts (their masks are of one
+    picture), with the time it was made."""
+
+    def __init__(self, path):
+        # type: (str) -> None
+        self.path = path
+        self._lock = threading.Lock()
+
+    def _read(self):
+        # type: () -> List[Dict[str, Any]]
+        try:
+            with io.open(self.path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+        except (IOError, OSError, ValueError):
+            return []
+        found = []
+        for look in saved.get("looks", []) if isinstance(saved, dict) else []:
+            try:
+                found.append(self._clean(look))
+            except Refused:
+                continue
+        return found
+
+    def _write(self, looks):
+        # type: (List[Dict[str, Any]]) -> None
+        folder = os.path.dirname(self.path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        temp = self.path + ".tmp"
+        with io.open(temp, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"version": 1, "looks": looks}, ensure_ascii=False))
+        os.replace(temp, self.path)
+
+    @staticmethod
+    def name(given):
+        # type: (Any) -> str
+        if not isinstance(given, str) or not 1 <= len(given.strip()) <= MAX_NAME:
+            raise Refused("A look's name is 1 to %d characters." % MAX_NAME)
+        return given.strip()
+
+    def _clean(self, given):
+        # type: (Any) -> Dict[str, Any]
+        look = _dict(given, "The look")
+        created = look.get("created")
+        usable = isinstance(created, (int, float)) and not isinstance(created, bool)
+        return {"name": self.name(look.get("name")), "stack": without_brushes(clean_stack(look.get("stack"))),
+                "created": float(created) if usable else time.time()}
+
+    def list(self):
+        # type: () -> List[Dict[str, Any]]
+        with self._lock:
+            looks = self._read()
+        return sorted(looks, key=lambda look: look["name"].casefold())
+
+    def find(self, name):
+        # type: (str) -> Optional[Dict[str, Any]]
+        return next((look for look in self.list() if _same_name(look["name"], name)), None)
+
+    def save(self, name, stack):
+        # type: (Any, Any) -> Dict[str, Any]
+        """Keep a look; one of the same name (case aside) is replaced. Returns it."""
+        look = {"name": self.name(name), "stack": without_brushes(clean_stack(stack)), "created": time.time()}
+        with self._lock:
+            looks = self._read()
+            kept = [other for other in looks if not _same_name(other["name"], look["name"])]
+            if len(kept) >= MAX_LOOKS:
+                raise Refused("There are %d looks: delete one first." % MAX_LOOKS)
+            self._write(kept + [look])
+        return look
+
+    def rename(self, name, to):
+        # type: (Any, Any) -> None
+        to = self.name(to)
+        with self._lock:
+            looks = self._read()
+            look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
+            if look is None:
+                raise Refused("There is no such look.")
+            if any(other is not look and _same_name(other["name"], to) for other in looks):
+                raise Refused("There is a look called “%s” already." % to)
+            look["name"] = to
+            self._write(looks)
+
+    def delete(self, name):
+        # type: (Any) -> Dict[str, Any]
+        """Delete a look; returns it, for restore()."""
+        with self._lock:
+            looks = self._read()
+            look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
+            if look is None:
+                raise Refused("There is no such look.")
+            self._write([other for other in looks if other is not look])
+        return look
+
+    def restore(self, given):
+        # type: (Any) -> None
+        """Put a deleted look back as it was, its time of making kept."""
+        look = self._clean(given)
+        with self._lock:
+            looks = [other for other in self._read() if not _same_name(other["name"], look["name"])]
+            if len(looks) >= MAX_LOOKS:
+                raise Refused("There are %d looks: delete one first." % MAX_LOOKS)
+            self._write(looks + [look])
+
+    def take_in(self, name, stack):
+        # type: (str, Dict[str, Any]) -> Optional[str]
+        """A look carried by a recipe: kept under the recipe's name, unless an equal look is
+        there already. A name that is taken gets " 2", " 3" and so on. Returns the name it is
+        under, or None for a stack that cannot be read."""
+        try:
+            stack = without_brushes(clean_stack(stack))
+            base = self.name(name[:MAX_NAME])
+        except Refused:
+            return None
+        with self._lock:
+            looks = self._read()
+            same = next((look for look in looks if look["stack"] == stack), None)
+            if same is not None:
+                return same["name"]
+            taken = set(look["name"].casefold() for look in looks)
+            chosen, number = base, 1
+            while chosen.casefold() in taken:
+                number += 1
+                suffix = " %d" % number
+                chosen = base[:MAX_NAME - len(suffix)].rstrip() + suffix
+            if len(looks) >= MAX_LOOKS:
+                return None
+            self._write(looks + [{"name": chosen, "stack": stack, "created": time.time()}])
+        return chosen
