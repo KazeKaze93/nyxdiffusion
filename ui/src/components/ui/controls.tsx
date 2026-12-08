@@ -100,6 +100,9 @@ export function Select({
   renderOption,
   disabled,
   placeholder,
+  detail,
+  id,
+  label,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -108,10 +111,16 @@ export function Select({
   renderOption?: (option: string) => React.ReactNode
   disabled?: boolean
   placeholder?: string
+  /** Lines under an option's name in the open list (what it means); the closed field shows the name alone. */
+  detail?: (option: string) => React.ReactNode
+  id?: string
+  label?: string
 }) {
   return (
     <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectPrimitive.Trigger
+        id={id}
+        aria-label={label}
         className={cn(
           'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 [&>span]:truncate',
           className,
@@ -126,21 +135,32 @@ export function Select({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={4}
-          className="z-50 max-h-[min(26rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg"
+          // A press in the open list is not a press outside the panel the field is in.
+          data-keeps-panels
+          className={cn(
+            'z-50 max-h-[min(26rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg',
+            detail && 'max-w-[min(26rem,calc(100vw-32px))]',
+          )}
         >
           <SelectPrimitive.Viewport className="scroll-thin p-1">
             {options.map((option) => (
               <SelectPrimitive.Item
                 key={option}
                 value={option}
-                className="relative flex cursor-default items-center rounded-sm py-1.5 pr-2 pl-7 text-sm outline-none select-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                className={cn(
+                  'relative flex cursor-default items-center rounded-sm py-1.5 pr-2 pl-7 text-sm outline-none select-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
+                  detail && 'flex-col items-start gap-0.5 data-[state=checked]:bg-accent',
+                )}
               >
-                <span className="absolute left-2 flex size-3.5 items-center justify-center">
+                <span className={cn('absolute left-2 flex size-3.5 items-center justify-center', detail && 'top-2')}>
                   <SelectPrimitive.ItemIndicator>
                     <Check className="size-3.5" />
                   </SelectPrimitive.ItemIndicator>
                 </span>
-                <SelectPrimitive.ItemText>{renderOption ? renderOption(option) : option}</SelectPrimitive.ItemText>
+                <span className={cn(detail && 'text-xs font-semibold')}>
+                  <SelectPrimitive.ItemText>{renderOption ? renderOption(option) : option}</SelectPrimitive.ItemText>
+                </span>
+                {detail?.(option)}
               </SelectPrimitive.Item>
             ))}
           </SelectPrimitive.Viewport>

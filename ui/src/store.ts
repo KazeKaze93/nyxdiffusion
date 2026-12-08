@@ -15,6 +15,7 @@ import {
   wordsWithChips,
 } from './lib/loras'
 import { familyName, regionsBlock, regionsToSend } from './lib/regions'
+import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type {
   AxisForm,
   CardRef,
@@ -71,6 +72,11 @@ interface State {
   setRegions: (regions: Regions | null) => void
   /** Make the frame one again, with `Undo` in the notice. */
   takeRegionsOff: () => void
+  /** Turn a sampling option on with these settings (`true`: its defaults), or off (null). */
+  setSampling: (name: string, value: true | Record<string, number | boolean | string> | null) => void
+  /** Whether the request form's sampling options are open: for this page's life only. */
+  samplingOpen: boolean
+  setSamplingOpen: (open: boolean) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
@@ -275,6 +281,7 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   if (request.loras?.some(overSteps)) return 'Not with a LoRA’s weight over the steps.'
   if (options?.host === 'comfyui' && familyOf(state)) return 'Works with SDXL-kind checkpoints only.'
   if (options?.host === 'comfyui' && /align.?your.?steps|gits/i.test(request.scheduler)) return 'Not with the Align Your Steps or GITS schedule.'
+  if (Object.keys(request.sampling ?? {}).length) return 'Not with sampling options: turn them off first.'
   return ''
 }
 
@@ -290,7 +297,7 @@ export function requestBlock(state: Pick<State, 'request' | 'options'>): string 
   const chips = chipsBlock(request)
   if (chips) return chips
   if (request?.switch && goOnBlock(state)) return `Going on with ${shortName(request.switch.model)}: ${goOnBlock(state)}`
-  return ''
+  return samplingBlock(state.options, request)
 }
 
 /** The model the next sheet is made with, by the host's name. */
@@ -579,8 +586,34 @@ export const useStore = create<State>((set, get) => {
 
     setRegions: (regions) => {
       const request = get().request
-      if (request) set({ request: { ...request, regions: regions ?? undefined } })
+      if (!request) return
+      const after: SheetRequest = { ...request, regions: regions ?? undefined }
+      // Regions win over sampling options (handoff 15c §3): an option the action makes
+      // impossible goes off at once, and `Undo` takes the action back with it.
+      const clashing = clashingOn(get().options, after)
+      if (!clashing.length) return set({ request: after })
+      const notice = clashing.map(clashNotice).join(' ')
+      const run = () => {
+        const now = get().request
+        if (now) set({ request: { ...now, regions: request.regions, sampling: request.sampling }, notice: '', noticeUndo: null })
+      }
+      set({
+        request: { ...after, sampling: without(after.sampling, clashing.map((option) => option.name)) },
+        error: '',
+        notice,
+        noticeUndo: { notice, run },
+      })
     },
+
+    setSampling: (name, value) => {
+      const request = get().request
+      if (!request) return
+      const sampling = value === null ? without(request.sampling, [name]) : { ...(request.sampling ?? {}), [name]: value }
+      set({ request: { ...request, sampling } })
+    },
+
+    samplingOpen: false,
+    setSamplingOpen: (samplingOpen) => set({ samplingOpen }),
 
     takeRegionsOff: () => {
       const request = get().request
@@ -681,6 +714,12 @@ export const useStore = create<State>((set, get) => {
     makeMatrix: async (shape) => {
       const { request, axisX, axisY } = get()
       if (!request) return
+      // A sampling axis of one option names it and its setting; of several, only the values.
+      const samplingAxis = (form: AxisForm) => {
+        if (form.which === 'several') return { kind: 'sampling', values: form.values }
+        const { option, setting } = axisChoice(listedOptions(get().options, familyOf(get())), form.option, form.setting)
+        return { kind: 'sampling', option: option?.name ?? '', ...(setting ? { setting: setting.key } : {}), values: form.values }
+      }
       // What the form holds, as the server takes it.
       const axis = (form: AxisForm) =>
         form.kind === 'none'
@@ -689,7 +728,9 @@ export const useStore = create<State>((set, get) => {
             ? { kind: 'cards', category: form.kind.slice('cards:'.length) }
             : form.kind === 'lora'
               ? { kind: 'lora', lora: form.lora ?? '', values: form.values }
-              : { kind: form.kind, values: form.values }
+              : form.kind === 'sampling'
+                ? samplingAxis(form)
+                : { kind: form.kind, values: form.values }
       try {
         const { job } = await api.matrix(sendable(get(), request), axis(axisX), axis(axisY))
         if (job.sheet) set({ matrixAsked: { ...get().matrixAsked, [job.sheet]: shape } })
@@ -962,6 +1003,12 @@ export const useStore = create<State>((set, get) => {
         after = { ...after, switch: undefined, mix: undefined }
         notices.push(`${shortName(second)} is the model now, so the second model is off.`)
       }
+      // Sampling options this model cannot take go off (handoff 15c §3).
+      const dropped = droppedFor(options, after, next)
+      if (dropped.length) {
+        after = { ...after, sampling: without(after.sampling, dropped.map((option) => option.name)) }
+        notices.push(droppedNotice(dropped, options, next))
+      }
       if (!notices.length) return get().setRequest({ model })
       const notice = notices.join(' ')
       const run = () => {
@@ -977,6 +1024,7 @@ export const useStore = create<State>((set, get) => {
           height: request.height,
           switch: request.switch,
           mix: request.mix,
+          sampling: request.sampling,
         })
         set({ notice: '', noticeUndo: null })
       }

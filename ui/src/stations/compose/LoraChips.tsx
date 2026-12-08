@@ -121,9 +121,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
             <p className="text-xs leading-snug text-destructive">{why}</p>
           ) : (
             schedule && (
-              <p className="text-xs leading-snug text-muted-foreground">
-                WEIGHT@WHEN, as 0@0,1@0.5: from no weight at the start to full weight from half the steps.
-              </p>
+              <p className="text-xs leading-snug text-muted-foreground">{useStore.getState().options?.descriptions?.fields.lora_steps?.use}</p>
             )
           )}
         </div>

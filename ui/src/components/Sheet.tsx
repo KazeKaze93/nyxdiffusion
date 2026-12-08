@@ -9,6 +9,10 @@ import { useClosing } from '@/lib/closing'
 import { ModelPart } from '@/components/ModelPart'
 import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
+import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
+import { SamplingOptions } from '@/components/SamplingOptions'
+import { Select } from '@/components/ui/controls'
+import { onLabels } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { clearable, requestBlock, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
@@ -18,15 +22,31 @@ export const FIELD =
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 
-export function Labeled({ label, hint, aside, children }: { label: string; hint?: string; aside?: ReactNode; children: (id: string) => ReactNode }) {
+/** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
+ * what the strip says of it; elsewhere `hint` is the name's `title`. */
+export function Labeled({
+  label,
+  hint,
+  aside,
+  describe,
+  children,
+}: {
+  label: string
+  hint?: string
+  aside?: ReactNode
+  describe?: Hint
+  children: (id: string) => ReactNode
+}) {
   const id = useId()
+  const strip = useInHintScope()
+  const target = useHintTarget(describe ?? (hint ? { name: label, entry: { summary: hint, source: 'named' } } : null))
   const name = (
-    <label htmlFor={id} className="truncate text-xs text-muted-foreground" title={hint ?? label}>
+    <label htmlFor={id} className="truncate text-xs text-muted-foreground" title={strip ? undefined : (hint ?? label)}>
       {label}
     </label>
   )
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1" {...target}>
       {aside ? (
         <div className="flex min-w-0 items-center gap-2">
           {name}
@@ -57,12 +77,16 @@ export function ClearButton() {
   )
 }
 
-function NumberField({ name, label, step = 1 }: { name: keyof SheetRequest; label: string; step?: number }) {
+/** What the catalog says of a field of the form. */
+const useField = (key: string) => useStore((state) => state.options?.descriptions?.fields[key])
+
+function NumberField({ name, label, step = 1, field }: { name: keyof SheetRequest; label: string; step?: number; field: string }) {
   const value = useStore((state) => state.request?.[name] as number | undefined)
   const limits = useStore((state) => state.options?.limits[name])
   const setRequest = useStore((state) => state.setRequest)
+  const entry = useField(field)
   return (
-    <Labeled label={label}>
+    <Labeled label={label} describe={{ name: label.replace(/ \(.*\)$/, ''), value: value === undefined ? '' : String(value), entry }}>
       {(id) => (
         <input
           id={id}
@@ -85,17 +109,23 @@ function NumberField({ name, label, step = 1 }: { name: keyof SheetRequest; labe
 function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; label: string; choices: string[] }) {
   const value = useStore((state) => state.request?.[name])
   const setRequest = useStore((state) => state.setRequest)
+  const list = useStore((state) => state.options?.descriptions?.[name === 'sampler' ? 'samplers' : 'schedulers'])
+  const entry = useField(name)
   if (!choices.length) return null
+  const now = list?.[value ?? '']
+  // The field says what the list is; the value chosen says the rest.
+  const said = now ? { ...now, summary: [entry?.summary, now.summary].filter(Boolean).join(' ') } : entry
   return (
-    <Labeled label={label}>
+    <Labeled label={label} describe={{ name: label, value: value ?? '', entry: said }}>
       {(id) => (
-        <select id={id} className={FIELD} value={value ?? ''} onChange={(event) => setRequest({ [name]: event.target.value })}>
-          {choices.map((choice) => (
-            <option key={choice} value={choice}>
-              {choice}
-            </option>
-          ))}
-        </select>
+        <Select
+          id={id}
+          className="h-8 bg-background px-2"
+          value={value ?? ''}
+          options={choices}
+          onValueChange={(choice) => setRequest({ [name]: choice })}
+          detail={(choice) => <ListDetail entry={list?.[choice]} />}
+        />
       )}
     </Labeled>
   )
@@ -114,7 +144,7 @@ function LoraField() {
     setName('')
   }
   return (
-    <Labeled label={`LoRA (${loras.length})`} hint="Puts the LoRA into the request; its tag goes at the end of the words">
+    <Labeled label={`LoRA (${loras.length})`} describe={{ name: 'LoRA', entry: useStore.getState().options?.descriptions?.fields.lora }}>
       {(id) => (
         <div className="flex gap-2">
           <input
@@ -168,14 +198,16 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     }
   }
   return (
+    <HintScope>
     <div
       role="dialog"
       aria-label="The request"
       className={cn(
-        'scroll-thin absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-3 text-left shadow-lg',
+        'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
         place,
       )}
     >
+      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <Labeled label="Prompt" aside={<ClearButton />}>
         {(id) => (
           <textarea
@@ -225,16 +257,19 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       </Labeled>
       <ModelPart />
       <div className="grid grid-cols-2 gap-2">
-        <NumberField name="width" label="Width" step={8} />
-        <NumberField name="height" label="Height" step={8} />
-        <NumberField name="steps" label="Steps" />
-        <NumberField name="cfg" label="CFG" step={0.5} />
+        <NumberField name="width" label="Width" step={8} field="size" />
+        <NumberField name="height" label="Height" step={8} field="size" />
+        <NumberField name="steps" label="Steps" field="steps" />
+        <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />
         <ListField name="sampler" label="Sampler" choices={options.samplers} />
         <ListField name="scheduler" label="Schedule" choices={options.schedulers} />
-        <NumberField name="seed" label="Seed (-1: new)" />
-        <NumberField name="count" label="Pictures" />
+        <NumberField name="seed" label="Seed (-1: new)" field="seed" />
+        <NumberField name="count" label="Pictures" field="count" />
       </div>
-      <Labeled label="More like this: how different" hint="How far the pictures of “More like this” may go from the one they are like">
+      <Labeled
+        label="More like this: how different"
+        describe={{ name: 'More like this', value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
+      >
         {(id) => (
           <div className="flex items-center gap-2">
             <input
@@ -251,8 +286,12 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
           </div>
         )}
       </Labeled>
+      <SamplingOptions />
       <p className="text-xs leading-snug text-muted-foreground">Drop a PNG on the page to take it in: its settings fill this form.</p>
+      </div>
+      <HintStrip className="mx-3 mb-2" />
     </div>
+    </HintScope>
   )
 }
 
@@ -280,7 +319,7 @@ export function RequestStrip() {
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
   const blocked = useStore(requestBlock)
-  const { setRequest, makeSheet, cancel, goTo, setTileSize } = useStore.getState()
+  const { setRequest, makeSheet, cancel, goTo, setTileSize, setSamplingOpen } = useStore.getState()
   const [form, setForm] = useState(false)
   const [keys, setKeys] = useState(false)
   const formInside = useRef<HTMLDivElement>(null)
@@ -302,6 +341,7 @@ export function RequestStrip() {
   ]
     .filter(Boolean)
     .join(' · ')
+  const labels = onLabels(options, request)
   return (
     <div className="relative flex h-10 shrink-0 items-center gap-3 border-b px-4">
       <div ref={formInside} className="flex min-w-0 shrink items-center">
@@ -332,6 +372,19 @@ export function RequestStrip() {
       )}
       <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground" title={settings}>
         {settings}
+        {labels && (
+          <button
+            type="button"
+            className="outline-none hover:text-foreground hover:underline focus-visible:underline"
+            onClick={() => {
+              setSamplingOpen(true)
+              setForm(true)
+            }}
+          >
+            {' '}
+            · {labels}
+          </button>
+        )}
       </span>
       <div role="group" aria-label="Size of the tiles" className="flex shrink-0 items-center gap-1">
         <span className="mr-1 text-xs text-muted-foreground">Tiles</span>

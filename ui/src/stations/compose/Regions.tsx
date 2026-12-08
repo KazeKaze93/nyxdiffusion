@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, ChevronDown, Columns2, Plus, Rows2 } from 'lucide-react'
 
+import { HintScope, HintStrip, Hinted } from '@/components/Hint'
 import { SliderField } from '@/components/ui/controls'
 import {
   DIT,
@@ -179,6 +180,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   const width = useStore((state) => state.request?.width ?? 1)
   const height = useStore((state) => state.request?.height ?? 1)
   const family = useStore((state) => familyOf(state))
+  const sampling = useStore((state) => state.request?.sampling)
+  const fields = useStore((state) => state.options?.descriptions?.fields)
   const { setRegions } = useStore.getState()
   const [area, box] = useBox<HTMLDivElement>()
   const frame = useRef<HTMLDivElement>(null)
@@ -411,9 +414,11 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
             Drag the line between the parts to change their shares. The frame has the request’s shape, {width} × {height}.
           </p>
         </div>
-        <div className="scroll-thin flex w-[300px] shrink-0 flex-col gap-3 overflow-y-auto pr-1">
+        <HintScope>
+        <div className="flex w-[300px] shrink-0 flex-col">
+        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
           {regions.prompts.map((text, index) => {
-            const problem = partProblem(regions, index, family)
+            const problem = partProblem(regions, index, family, sampling)
             const against = regions.negatives[index] ?? ''
             const showAgainst = againstOpen[index] || !!against
             return (
@@ -427,6 +432,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                   <span className="text-[13px] font-bold">{names[index]}</span>
                   <span className="text-xs tabular-nums text-muted-foreground">{shares[index]}%</span>
                 </div>
+                <Hinted hint={{ name: `${names[index]}: its words`, entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
                 <textarea
                   ref={(element) => {
                     words.current[index] = element
@@ -440,8 +446,10 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                   placeholder="Who is here: hair, eyes, clothes"
                   onChange={(event) => setPart(index, 'prompts', event.target.value)}
                 />
+                </Hinted>
                 {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
                 {showAgainst ? (
+                  <Hinted hint={{ name: 'Not in this part', entry: fields?.region_negative }}>
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     Not in this part
                     <textarea
@@ -453,6 +461,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       onChange={(event) => setPart(index, 'negatives', event.target.value)}
                     />
                   </label>
+                  </Hinted>
                 ) : (
                   <button
                     type="button"
@@ -467,7 +476,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
             )
           })}
           <hr className="border-border" />
-          <div className="flex flex-col gap-1">
+          <Hinted className="flex flex-col gap-1" hint={{ name: 'How firmly each part holds', value: strength.toFixed(2), entry: fields?.region_strength }}>
             <SliderField
               label="How firmly each part holds"
               value={strength}
@@ -478,12 +487,12 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
               onChange={(value) => change({ strength: value })}
             />
             <p className="text-xs leading-snug text-muted-foreground">Against the whole frame’s words inside it. 0 is usually right.</p>
-          </div>
+          </Hinted>
           {dit ? (
             <p className="text-xs leading-snug text-muted-foreground">Keeping the parts apart is not used with {familyName(family)} models.</p>
           ) : (
             <>
-              <div className="flex flex-col gap-1">
+              <Hinted className="flex flex-col gap-1" hint={{ name: 'Keep the parts apart', value: bound.toFixed(1), entry: fields?.region_bound }}>
                 <SliderField
                   label="Keep the parts apart"
                   value={bound}
@@ -496,8 +505,9 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 <p className="text-xs leading-snug text-muted-foreground">
                   {bound > 0 ? 'Above about 2 it can make panels and extra people.' : 'Off. Strong values made panels and extra people.'}
                 </p>
-              </div>
+              </Hinted>
               {bound > 0 && (
+                <Hinted hint={{ name: 'For how much of the steps', value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
                 <SliderField
                   label="For how much of the steps"
                   value={until}
@@ -507,10 +517,14 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                   format={(value) => `${Math.round(value * 100)}%`}
                   onChange={(value) => change({ until: value })}
                 />
+                </Hinted>
               )}
             </>
           )}
         </div>
+        <HintStrip />
+        </div>
+        </HintScope>
       </div>
     </div>
   )

@@ -27,6 +27,58 @@ export interface SheetRequest {
   switch?: { model: string; at: number }
   /** A second checkpoint mixed in for this pass only: its share (0.05 to 0.95). */
   mix?: { model: string; ratio: number }
+  /** Sampling options that are on: `true` with every setting its default, else only the changed settings. */
+  sampling?: SamplingRequest
+}
+
+/** The sampling options of a request, by name (nyxxworks/sampling.py `clean()`). */
+export type SamplingRequest = Record<string, true | Record<string, number | boolean | string>>
+
+/** One setting of a sampling option, with the limits the server holds it to. */
+export interface SamplingSetting {
+  key: string
+  label: string
+  kind: 'number' | 'bool' | 'choice'
+  default: number | boolean | string
+  min?: number
+  max?: number
+  whole?: boolean
+  choices?: string[]
+}
+
+/** A sampling option as `GET /options` lists it. */
+export interface SamplingOption {
+  name: string
+  label: string
+  /** What models it works on: UNet ones, diffusion transformers, or any. */
+  models: 'unet' | 'dit' | 'any'
+  hosts: 'both' | 'comfy'
+  /** What it cannot go with: bounded regions, or any regions. */
+  clash?: 'bound' | 'regions'
+  /** It cannot go with a LoRA in a part's words. */
+  regionLora?: boolean
+  settings: SamplingSetting[]
+}
+
+/** What a setting or a value means (nyxxworks/describe.py). */
+export interface Description {
+  summary: string
+  use?: string
+  measured?: string
+  source: 'named' | 'parts' | 'unknown'
+}
+
+export interface Descriptions {
+  fields: Record<string, Description>
+  references: Record<string, Description>
+  sampling: Record<string, Description>
+  axes: Record<string, Description>
+  samplers: Record<string, Description>
+  schedulers: Record<string, Description>
+  upscalers: Record<string, Description>
+  detectors: Record<string, Description>
+  measuredOn?: string
+  tools: Record<string, Record<string, Record<string, Description>>>
 }
 
 /** A LoRA of the own words, as a chip. */
@@ -297,6 +349,10 @@ export interface Options {
   }
   /** A sheet with axes: how many values an axis may have, and how many pictures the sheet. */
   axes: { values: number; cells: number }
+  /** The sampling options, in the order they go on the model. */
+  sampling?: SamplingOption[]
+  /** What every setting and every value of the lists means. */
+  descriptions?: Descriptions
 }
 
 /** Where a picture of a sheet with axes stands, and what the axes are called. */
@@ -317,6 +373,11 @@ export interface AxisForm {
   values: string
   /** For 'lora': which LoRA's weight changes. */
   lora?: string
+  /** For 'sampling': one option ('one') or several side by side ('several'). */
+  which?: 'one' | 'several'
+  /** For 'sampling', one option: which option, and which of its number settings. */
+  option?: string
+  setting?: string
 }
 
 /** A way of working kept as one file: the request with its cards whole, how pictures are

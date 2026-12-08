@@ -8,6 +8,7 @@ import { DISABLED } from '@/components/Shell'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
+import { onLabels } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
@@ -375,6 +376,7 @@ export function ComposeStation() {
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
   const heldTags = composed?.negative ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
   const settings = settingsSentence(request, loaded, regionCount)
+  const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
@@ -634,13 +636,27 @@ export function ComposeStation() {
               aria-expanded={form}
               aria-label={`The settings of the next sheet: ${settings}. Press to change them.`}
               title="The model, the size and the rest of the next sheet"
-              onClick={() => setForm(!form)}
+              onClick={(event) => {
+                // The sampling options' part of the sentence opens the form at them.
+                if ((event.target as Element).closest('[data-sampling-part]')) {
+                  useStore.getState().setSamplingOpen(true)
+                  setForm(true)
+                } else setForm(!form)
+              }}
               className={cn(
                 'flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-2 text-left text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
                 form && 'bg-accent text-foreground',
               )}
             >
-              <span className="min-w-0 flex-1 truncate tabular-nums">{settings}</span>
+              <span className="min-w-0 flex-1 truncate tabular-nums">
+                {settings}
+                {samplingLabels && (
+                  <span data-sampling-part className="hover:underline">
+                    {' '}
+                    · {samplingLabels}
+                  </span>
+                )}
+              </span>
               <ChevronDown className="size-3.5 shrink-0" aria-hidden />
             </button>
             {form && <RequestForm place="bottom-full right-0 mb-1" />}

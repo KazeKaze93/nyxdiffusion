@@ -62,12 +62,14 @@ export const splitLine = (regions: Regions) =>
 const LORA = /<lora:[^>]*>/i
 const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
 
-/** What stops a part from being made, under its words: '' for nothing. */
-export function partProblem(regions: Regions, index: number, family: string): string {
+/** What stops a part from being made, under its words: '' for nothing. `sampling`: the
+ * request's sampling options (HyperTile cannot go with a LoRA in a part, handoff 15c §3). */
+export function partProblem(regions: Regions, index: number, family: string, sampling?: SheetRequest['sampling']): string {
   const words = regions.prompts[index] ?? ''
   const against = regions.negatives[index] ?? ''
   if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return 'A LoRA’s weight over the steps works in the base words, not in a part’s.'
   if (DIT.has(family) && LORA.test(words)) return `A LoRA for one region works on SDXL models for now, not on ${familyName(family)}.`
+  if (sampling?.hypertile && LORA.test(words)) return 'HyperTile can’t go with a LoRA in a part: turn it off under Sampling options.'
   return ''
 }
 
@@ -77,7 +79,7 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   if (!regions) return ''
   const empty = regions.prompts.findIndex((words) => !words.trim())
   if (empty >= 0) return `Part ${empty + 1} has no words.`
-  const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family))
+  const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family, request.sampling))
   if (wrong >= 0) return `Part ${wrong + 1} cannot be made: see under its words.`
   if (request.refs.some((pick) => pick.kind !== 'pose')) return 'Regions go with a Pose reference only.'
   return ''
