@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
+import { SplitView } from '@/components/SplitView'
 import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -234,6 +235,27 @@ type Drag =
 const GLOW_GRAB = 12 // px from the glow's point that take it
 const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
+/** Whole or Split under the picture, and where Split's line stands: kept for the next time,
+ * apart from the large view's own setting (handoff 25 §4.2). */
+const SPLIT_KEY = 'nyxxworks.adjustSplit'
+type Splitting = { on: boolean; at: number }
+function storedSplit(): Splitting {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SPLIT_KEY) || '{}') as Partial<Splitting>
+    const at = typeof kept.at === 'number' && kept.at >= 0.02 && kept.at <= 0.98 ? kept.at : 0.5
+    return { on: kept.on === true, at }
+  } catch {
+    return { on: false, at: 0.5 }
+  }
+}
+function keepSplit(splitting: Splitting) {
+  try {
+    localStorage.setItem(SPLIT_KEY, JSON.stringify(splitting))
+  } catch {
+    // Kept for this opening only.
+  }
+}
+
 function Adjusting({ picture }: { picture: Picture }) {
   const clean = picture.clean || picture.id
   const graded = picture.adjusted
@@ -301,6 +323,13 @@ function Adjusting({ picture }: { picture: Picture }) {
 
   const { url, working } = usePreview(source, wired, long, ready)
   const [holding, setHolding] = useState(false)
+  const [splitting, setSplitting] = useState<Splitting>(storedSplit)
+  const changeSplit = (change: (now: Splitting) => Splitting) =>
+    setSplitting((now) => {
+      const next = change(now)
+      keepSplit(next)
+      return next
+    })
 
   // ---- the mask over the picture
   const overlay = useRef<HTMLCanvasElement | null>(null)
@@ -533,6 +562,9 @@ function Adjusting({ picture }: { picture: Picture }) {
       } else if (event.key === '\\') {
         event.preventDefault()
         if (!event.repeat) setHolding(true)
+      } else if (key === 's') {
+        event.preventDefault()
+        changeSplit((now) => ({ ...now, on: !now.on }))
       } else if (event.key === 'Escape') {
         if (state.picking) state.setPicking(null)
       } else if (key === 'm' && state.chosen) {
@@ -565,7 +597,9 @@ function Adjusting({ picture }: { picture: Picture }) {
     if (!canKeep) return
     const state = useAdjust.getState()
     try {
-      const { tray } = await api.adjustKeep(picture.id, state.source, wire(state.stack))
+      // The look's name goes with it only while the look is unchanged (handoff 25).
+      const look = state.look && same(state.look.stack, state.stack) ? state.look.name : ''
+      const { tray } = await api.adjustKeep(picture.id, state.source, wire(state.stack), look)
       const notice = lettered ? 'Kept. Its lettering is not on the new version yet.' : 'Kept.'
       useStore.setState({
         tray,
@@ -596,6 +630,8 @@ function Adjusting({ picture }: { picture: Picture }) {
   })
 
   const shownUrl = holding || !url ? api.imageUrl(source, 'full') : url
+  // Holding shows the picture whole, Split or not.
+  const showSplit = splitting.on && !holding
   const gradientLines = gradient && gradient.mask.kind === 'gradient' && shownSize.width ? lines(gradient.mask, shownSize) : null
   // The reach as the core spreads it (adjust.glow_sigma), on the picture as shown.
   const glowReach =
@@ -616,7 +652,21 @@ function Adjusting({ picture }: { picture: Picture }) {
               onPointerCancel={up}
               onPointerLeave={() => setPointer(null)}
             >
-              <img src={shownUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+              {showSplit && url ? (
+                // Only the line takes the pointer: every tool still works over the whole frame.
+                <div className="pointer-events-none absolute inset-0 flex">
+                  <SplitView
+                    before={api.imageUrl(source, 'full')}
+                    after={url}
+                    at={splitting.at}
+                    onAt={(at) => changeSplit((now) => ({ ...now, at }))}
+                    leftTag={graded?.from ? 'Before · as it was kept' : 'Before · the picture'}
+                    rightTag="After · your changes"
+                  />
+                </div>
+              ) : (
+                <img src={shownUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+              )}
               <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.42]" />
               {gradientLines && (
                 <svg className="pointer-events-none absolute inset-0 overflow-hidden" width={shownSize.width} height={shownSize.height}>
@@ -653,7 +703,9 @@ function Adjusting({ picture }: { picture: Picture }) {
                   }}
                 />
               )}
-              {working && <span className="absolute right-2 top-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-[11px] text-muted-foreground">Working…</span>}
+              {working && (
+                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-[11px] text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>Working…</span>
+              )}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Opening the picture…</p>
@@ -671,6 +723,25 @@ function Adjusting({ picture }: { picture: Picture }) {
             >
               Hold to see the picture
             </button>
+            <span role="group" aria-label="How the picture is shown" className="flex items-center gap-1">
+              <span className="flex rounded-md border border-input p-0.5">
+                {[false, true].map((on) => (
+                  <button
+                    key={String(on)}
+                    type="button"
+                    aria-pressed={splitting.on === on}
+                    onClick={() => splitting.on !== on && changeSplit((now) => ({ ...now, on }))}
+                    className={cn(
+                      'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      splitting.on === on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {on ? 'Split' : 'Whole'}
+                  </button>
+                ))}
+              </span>
+              <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">S</kbd>
+            </span>
             <span className="text-[11px] text-muted-foreground">
               or hold \ · the preview is worked out on a smaller copy; Keep makes it at full size{size ? `, ${size.width} × ${size.height}` : ''}
             </span>

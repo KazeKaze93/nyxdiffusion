@@ -27,6 +27,7 @@ import type {
   SheetRequest,
   Stats,
   Stroke,
+  Version,
 } from './types'
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
@@ -103,8 +104,10 @@ export const api = {
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */
-  keep: (session: string, id: string, tool: FixTool) =>
-    post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool }),
+  /** `from`: the version the tool was opened on (handoff 25). */
+  keep: (session: string, id: string, tool: FixTool, from: string) =>
+    post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from }),
+  versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
   /** Keep a lettered comic page of the Letter station: a new picture in the tray. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) =>
     post<{ picture: Picture; tray: Picture[] }>('/letter/page/keep', { session, name, page }),
@@ -155,7 +158,8 @@ export const api = {
     if (!response.ok) await unwrap(response)
     return response.blob()
   },
-  adjustKeep: (id: string, source: string, stack: unknown) => post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack }),
+  adjustKeep: (id: string, source: string, stack: unknown, look = '') =>
+    post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack, look }),
   adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),
   adjustNeutral: (source: string, stack: unknown, x: number, y: number) => post<{ temperature: number; tint: number }>('/adjust/neutral', { source, stack, x, y }),
   looks: () => get<{ looks: Look[] }>('/adjust/looks'),

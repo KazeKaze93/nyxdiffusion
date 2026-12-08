@@ -39,6 +39,7 @@ import type {
   Sheet,
   SheetRequest,
   Stroke,
+  Version,
   Viewing,
 } from './types'
 
@@ -58,6 +59,10 @@ interface State {
   tray: Picture[]
   jobs: Job[]
   viewing: Viewing | null
+  /** The versions of the pictures the large view has shown, by each listed id; kept only while
+   * it is open (handoff 25). An empty list: the picture has none, or the library did not say. */
+  versions: Record<string, Version[]>
+  loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
   station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai'
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
@@ -447,6 +452,7 @@ export const useStore = create<State>((set, get) => {
     tray: [],
     jobs: [],
     viewing: null,
+    versions: {},
     station: 'pick',
     fixing: null,
     fixTool: 'anatomy',
@@ -928,7 +934,11 @@ export const useStore = create<State>((set, get) => {
       const lettered = get().station === 'letter'
       try {
         // Only the editors of Fix keep through here; Adjust and the variant tools have their own.
-        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2])
+        // What the editor was opened on: Letter the newest version without lettering, the
+        // others the newest one (LetterStation, FixStation).
+        const picture = get().tray.find((entry) => entry.id === id)
+        const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
+        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
         set({
           tray,
           error: '',
@@ -1131,7 +1141,22 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    view: (viewing) => set({ viewing }),
+    view: (viewing) => set(viewing ? { viewing } : { viewing: null, versions: {} }),
+
+    loadVersions: async (id) => {
+      if (get().versions[id]) return
+      let list: Version[] = []
+      try {
+        list = (await api.versions(id)).versions
+      } catch {
+        // Not in the library (a picture of another session, say): nothing is before it.
+      }
+      // The answer may come after the viewer closed; then it is not kept.
+      if (!get().viewing) return
+      const known = { ...get().versions, [id]: list }
+      for (const entry of list) known[entry.id] = list
+      set({ versions: known })
+    },
 
     models: {},
 

@@ -728,8 +728,9 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           aria-label={`Seed ${seed}, ${state}${lettered ? ', lettered' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
-          // A finished picture opens beside the draft it came from.
-          onClick={() => view({ ids: [shown], index: 0, beside: picture.final ? picture.id : null })}
+          // A finished picture opens beside the version it was made from, found once its
+          // versions are known (handoff 25).
+          onClick={() => view({ ids: [shown], index: 0, beside: null, before: picture.final ? '' : null })}
           onPointerEnter={() => soon(true)}
           onPointerLeave={() => soon(false)}
           onFocus={(event) => event.currentTarget.matches(':focus-visible') && now(true)}

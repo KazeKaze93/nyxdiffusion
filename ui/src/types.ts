@@ -523,6 +523,24 @@ export interface Viewing {
   index: number
   /** A picture kept on the left to compare with, or null. */
   beside: string | null
+  /** A version of the picture on show put beside it as "before" (handoff 25), or null; '' while
+   * the one it was made from is being looked up. B and C exclude each other. */
+  before?: string | null
+}
+
+/** One version of a picture, as GET /picture/versions lists them (handoff 25). */
+export interface Version {
+  id: string
+  kind: 'draft' | 'final'
+  made: 'draft' | 'finished' | 'fixed' | 'adjusted' | 'lettered'
+  /** The tool of Fix, or 'enlarge' for a picture only enlarged; '' for none. */
+  tool: string
+  /** The look an adjusted version was given, '' for none. */
+  look: string
+  width: number
+  height: number
+  /** The version it was made from; '' for the draft. */
+  from: string
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints
