@@ -39,7 +39,8 @@ The canonical order (slot, step, the iteration that builds it):
     72  vignette                                               18
     80  aberration     chromatic aberration                    19
     81  grain                                                  18
-    90  dither         always last, set by the core            19
+    90  dither         not a step: render's last stage, from   19
+                       the picture's seed
 
 numpy, scipy, OpenCV and Pillow only. Nothing of a host.
 """
@@ -646,6 +647,35 @@ register("vignette", 72, "Vignette", ("amount", "midpoint", "roundness", "feathe
          lambda s: s["amount"] == 0)
 
 
+# ------------------------------------------------------------ chromatic aberration (80)
+
+ABERRATION_SHIFT = 0.005  # at 100, the corners' red and blue move this share of the shorter side
+
+
+def _clean_aberration(given):
+    _only(given, ("amount",), "Chromatic aberration")
+    return {"amount": _signed(given, "amount", "Chromatic aberration")}
+
+
+def _apply_aberration(image, settings, ctx):
+    # At 100 the corners' red moves out, and their blue in, by 0.5 % of the full picture's
+    # shorter side; the centre stays. Negative amounts swap red and blue.
+    height, width = image.shape[:2]
+    shift = settings["amount"] / 100.0 * ABERRATION_SHIFT * min(ctx["full"]) * ctx["scale"]  # px on this copy
+    corner = math.hypot(width / 2.0, height / 2.0)
+    out = image.copy()
+    for channel, sign in ((0, 1.0), (2, -1.0)):
+        s = 1.0 + sign * shift / corner
+        matrix = np.float32([[s, 0, (1 - s) * (width - 1) / 2.0], [0, s, (1 - s) * (height - 1) / 2.0]])
+        out[..., channel] = cv2.warpAffine(np.ascontiguousarray(image[..., channel]), matrix, (width, height),
+                                           flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return out
+
+
+register("aberration", 80, "Chromatic aberration", ("amount",), _clean_aberration, _apply_aberration,
+         lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ grain (81)
 
 def _clean_grain(given):
@@ -948,12 +978,26 @@ def to_float(image):
     return plane
 
 
-def to_image(plane):
-    # type: (np.ndarray) -> Image.Image
+DITHER_SALT = 0x5D17  # the dither's noise differs from the grain's at the same seed
+
+
+def to_image(plane, seed=None):
+    # type: (np.ndarray, Optional[int]) -> Image.Image
+    """Float RGB 0..1 to 8 bits. With a seed: random rounding from one noise plane for all
+    channels, so smooth gradients do not band; a value already on a level stays that level.
+    Without one: rounded."""
     scaled = cv2.multiply(np.ascontiguousarray(plane, dtype=np.float32), 255.0)
     np.clip(scaled, 0.0, 255.0, out=scaled)
-    scaled += 0.5  # rounded, as every value is now at least 0
-    return Image.fromarray(scaled.astype(np.uint8).reshape(plane.shape), "RGB")
+    if seed is None:
+        scaled += 0.5  # rounded, as every value is now at least 0
+        return Image.fromarray(scaled.astype(np.uint8).reshape(plane.shape), "RGB")
+    near = np.round(scaled)
+    on_level = np.abs(scaled - near) < 1e-3
+    rng = np.random.default_rng((int(seed) ^ DITHER_SALT) & (2 ** 63 - 1))
+    noise = rng.random(scaled.shape[:2], dtype=np.float32)[..., None]  # 0..1: floor(x + u) rounds at random
+    out = np.where(on_level, near, np.floor(scaled + noise))
+    np.clip(out, 0.0, 255.0, out=out)
+    return Image.fromarray(out.astype(np.uint8).reshape(plane.shape), "RGB")
 
 
 def context(seed, full_size, size):
@@ -969,11 +1013,11 @@ def render(image, stack, seed, full_size=None):
     # type: (Image.Image, Dict[str, Any], Any, Optional[Tuple[int, int]]) -> Image.Image
     """The one way a stack is put on a picture, for the preview, Keep and every picture in work.
     image may be a smaller copy of a picture of full_size (its own size when None). Alpha is
-    dropped; the result is clipped once and rounded to 8 bits."""
+    dropped; the result is clipped once and dithered to 8 bits from the picture's seed."""
     stack = clean_stack(stack)
     full = tuple(full_size or image.size)
     ctx = context(seed, full, image.size)
-    return to_image(apply(to_float(image), stack, ctx))
+    return to_image(apply(to_float(image), stack, ctx), ctx["seed"])
 
 
 def auto_levels(image):
@@ -1024,6 +1068,7 @@ SLIDERS = {
     "sharpen": ("amount", "radius", "edges"),
     "bloom": ("amount", "threshold", "spread"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),
+    "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
     "part": PART_FIELDS,
     "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft"),
