@@ -1,0 +1,166 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+import { expect, test, type Page } from '@playwright/test'
+
+import { current, goTo, notice, open, settled, sheets } from './helpers'
+
+// Handoff 15e: Redraw in Fix, Enlarge only and finishing a folder, tags from a picture (the fake
+// host has no tagger), favourite cards and tokens on Compose.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.locator('aside')
+const sentence = (page: Page) => page.getByRole('button', { name: /^How pictures are finished/ })
+const words = (page: Page) => page.getByLabel('Your own words')
+
+/** Make a sheet of one through the server and give back its picture's id. */
+async function onePicture(page: Page, prompt: string) {
+  const { request } = page
+  const { settings } = await (await request.get('/nyxxworks/options')).json()
+  const answer = await request.post('/nyxxworks/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  return (await sheets(request))[0].pictures[0].id
+}
+
+test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ page, request }) => {
+  const id = await onePicture(page, 'a lighthouse on a cliff')
+  expect((await request.post('/nyxxworks/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await expect(current(page)).toHaveText('Fix')
+
+  // 1. The fifth tool, opened with the picture's own words.
+  for (const tool of ['Anatomy', 'Text', 'Repaint', 'Extend', 'Redraw']) await expect(page.getByRole('button', { name: tool, exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
+  const field = page.getByLabel('What the picture should show')
+  await expect(field).toHaveValue('a lighthouse on a cliff')
+  const main = panel(page).getByRole('button', { name: /^Redraw: \d+ variants?$/ })
+  await expect(main).toHaveText('Redraw: 4 variants')
+
+  // 3. Empty words: disabled, with its line.
+  await field.fill('')
+  await expect(main).toBeDisabled()
+  await expect(panel(page)).toContainText('Write what the picture should show.')
+  await field.fill('a lighthouse on a cliff, night, moonlight')
+  await expect(panel(page).getByText('Back to its own words')).toBeVisible()
+
+  // 2. What is sent: the defaults of options.redraw and a new seed.
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxxworks/fix/redraw'))
+  await main.click()
+  expect((await sent).postDataJSON()).toEqual({ id, prompt: 'a lighthouse on a cliff, night, moonlight', strength: 0.5, count: 4, seed: -1 })
+  await settled(request)
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeEnabled()
+  await keep.click()
+  await expect(notice(page)).toContainText('Kept')
+})
+
+test('Enlarge only: greyed fields and the sentence', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Pick')
+  await sentence(page).click()
+  const dialog = page.getByRole('dialog')
+  const toggle = dialog.locator('#finish-enlarge-only')
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog).toContainText('Strength and Keep the pose do nothing with Enlarge only.')
+  await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
+  await expect(sentence(page)).not.toHaveAccessibleName(/strength/)
+})
+
+test('Finishing a folder: a missing path, then a folder of two pictures and a text file', async ({ page, request }) => {
+  // Two pictures made by NyxxWorks and a text file, in a folder of the run.
+  const folder = resolve('e2e', '.run', 'folder')
+  mkdirSync(folder, { recursive: true })
+  const ids = [await onePicture(page, 'a red boat'), await onePicture(page, 'a green field')]
+  for (const [index, id] of ids.entries()) writeFileSync(join(folder, `p${index}.png`), await (await request.get(`/nyxxworks/image/${id}/full`)).body())
+  writeFileSync(join(folder, 'notes.webp'), 'not a picture')
+  // The library is past what is kept by now (10-civitai): old sheets go as new ones come, so the
+  // new sheet is told by its id, not by the count.
+  const before = (await sheets(request)).map((sheet) => sheet.id)
+
+  await open(page)
+  await goTo(page, 'Pick')
+  await sentence(page).click()
+  await page.getByRole('button', { name: 'Finish a folder…' }).click()
+  const popover = page.getByRole('dialog', { name: 'Finish a folder' })
+  const path = popover.getByLabel('Folder on the host’s machine')
+  const go = popover.getByRole('button', { name: 'Finish the folder' })
+  await expect(go).toBeDisabled()
+
+  // 9. A path that is not there: the popover stays open with the refusal.
+  await path.fill(join(folder, 'nowhere'))
+  await go.click()
+  await expect(popover).toContainText('There is no such folder.')
+
+  // 7. The folder: one sheet of two, the text file named as skipped.
+  await path.fill(folder)
+  await go.click()
+  await expect(notice(page)).toContainText('2 pictures went in as one sheet on Pick.')
+  await expect(notice(page)).toContainText('1 skipped: notes.webp.')
+  await settled(request)
+  const made = (await sheets(request)).filter((sheet) => !before.includes(sheet.id))
+  expect(made.map((sheet) => sheet.pictures.length)).toEqual([2])
+})
+
+test('No tagger: no words target, the line under the words, the drop adds a sheet', async ({ page, request }) => {
+  const id = (await sheets(request))[0].pictures[0].id
+  const before = (await sheets(request)).map((sheet) => sheet.id)
+  await open(page)
+  await goTo(page, 'Compose')
+  // As a file dragged in from the desktop: the page script is a string (no DOM types here).
+  await page.evaluate(`(async () => {
+    const blob = await (await fetch('/nyxxworks/image/${id}/full')).blob()
+    const moved = new DataTransfer()
+    moved.items.add(new File([blob], 'drop.png', { type: 'image/png' }))
+    window.moved = moved
+    window.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: moved }))
+  })()`)
+  await expect(page.getByText(/^No tagger on disk: a picture dropped here is added as a sheet/)).toBeVisible()
+  await expect(page.locator('[data-tag-target]')).toHaveCount(0)
+  await page.evaluate(`(() => {
+    const field = document.querySelector('textarea[placeholder^="What the cards do not say"]')
+    field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.moved }))
+  })()`)
+  await expect.poll(async () => (await sheets(request)).filter((sheet) => !before.includes(sheet.id)).length).toBe(1)
+})
+
+test('Favourite cards: the star on hover, not chosen, kept, listed under Favourites', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  const nav = page.getByRole('navigation', { name: 'Packs of cards' })
+  await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
+  const tile = page.locator('main [data-cell]').filter({ hasText: /^Dragon$/ })
+  await tile.hover()
+  await tile.getByRole('button', { name: 'Mark as favourite' }).click()
+  await expect(tile.getByRole('button', { name: 'Favourite: take the mark off' })).toBeVisible()
+  await expect(page.getByText('None yet. Click a card to put it into the request')).toBeVisible()
+
+  await page.reload()
+  await expect(current(page)).toHaveText('Compose')
+  await nav.getByRole('button', { name: /^Favourites 1$/ }).click()
+  await expect(page.locator('main [data-cell]')).toHaveCount(1)
+  await expect(page.locator('main [data-cell]').first()).toContainText('Dragon')
+})
+
+test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an unknown category', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  const nav = page.getByRole('navigation', { name: 'Packs of cards' })
+  await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
+  await words(page).fill('a knight')
+  const chip = page.getByRole('button', { name: 'One of these per picture' }).and(page.getByTitle('Each picture of the sheet draws one card of LIGHT'))
+  await chip.click()
+  await expect(words(page)).toHaveValue('a knight, {sg:light}')
+  const lines = page.getByRole('list', { name: 'The tokens in your words' })
+  await expect(lines).toContainText('{sg:light} one of 1 card per picture, drawn anew for each.')
+  await expect(page.getByTitle('Each picture of the sheet draws one card of LIGHT')).toHaveText('In the words')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(words(page)).toHaveValue('a knight')
+
+  await words(page).fill('a knight, {sg:lightin}')
+  await expect(lines).toContainText('No pack has the category lightin: it is left out.')
+  await words(page).fill('')
+})
