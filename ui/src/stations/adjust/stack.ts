@@ -101,10 +101,11 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   sharpen: { amount: 0, radius: 1, edges: 0 },
   bloom: { amount: 0, threshold: 80, spread: 40 },
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50 },
+  aberration: { amount: 0 },
   grain: { amount: 0, size: 1, colour: 0 },
 }
 /** The setting whose 0 makes the whole step change nothing, by op (the others shape it only). */
-const MAIN: Record<string, string> = { sharpen: 'amount', bloom: 'amount', vignette: 'amount', grain: 'amount' }
+const MAIN: Record<string, string> = { sharpen: 'amount', bloom: 'amount', vignette: 'amount', aberration: 'amount', grain: 'amount' }
 
 export const stepOf = (stack: Stack, op: string): Step | undefined => stack.steps.find((step) => step.op === op)
 
