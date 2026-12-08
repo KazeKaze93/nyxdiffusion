@@ -1,6 +1,6 @@
 import { Check, CircleAlert, CircleHelp } from 'lucide-react'
 
-import { checkMark, leaksOf, partNames, regionColor, regionsOf } from '@/lib/regions'
+import { checkMark, leaksOf, namesOf, regionColor, regionsOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import type { Picture } from '@/types'
 
@@ -49,7 +49,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
   const regions = regionsOf(picture)
   if (!picture || !regions) return null
   const check = picture.params.region_check
-  const names = partNames(regions.prompts.length, regions.across !== false)
+  const names = namesOf(regions)
   const mark = checkMark(check)
   const faces = (check?.regions ?? []).reduce((sum, part) => sum + (part.figures || 0), 0)
   return (
