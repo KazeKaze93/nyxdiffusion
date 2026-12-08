@@ -772,8 +772,15 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
         className="z-40 flex flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-lg outline-none"
       >
         <p className="text-xs tabular-nums text-muted-foreground">
-          seed {seed} · {state}
-          {lettered ? ' · lettered' : ''}
+          {saved ? (
+            // A kept comic page has no seed: its name, and what it is.
+            `${picture.params.imported || 'comic page'} · comic page`
+          ) : (
+            <>
+              seed {seed} · {state}
+              {lettered ? ' · lettered' : ''}
+            </>
+          )}
         </p>
         <div className="flex gap-1.5">
           {saved ? (
