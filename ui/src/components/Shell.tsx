@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronRight, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -740,6 +740,16 @@ export function Tray() {
             {cut.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />}
             {cut.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent" />}
           </div>
+          {!inTool && (
+            <button
+              type="button"
+              onClick={() => useStore.getState().setDraftOpen(true)}
+              className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <ArrowUp className="size-3" aria-hidden />
+              Post a draft to Civitai…
+            </button>
+          )}
           {!inTool && <Finishing waiting={waiting} />}
         </>
       )}
