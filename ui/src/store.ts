@@ -1027,9 +1027,13 @@ export const useStore = create<State>((set, get) => {
         const current = get().request
         // The picture's settings fill the form; how many to make stays as it was.
         const filled = await withChips(request)
+        // The server's request of a picture has no guides: the form has none then, said as an
+        // empty list (a missing one is made anew by every reading of it, and Compose's readers
+        // would render without end).
+        const whole = { ...filled, controls: filled.controls ?? [], refs: filled.refs ?? [] }
         set({
           error: '',
-          request: current ? { ...filled, count: current.count } : filled,
+          request: current ? { ...whole, count: current.count } : whole,
           notice: read ? `Took in ${file.name}: its settings are in the form.` : `Took in ${file.name}. It does not say how it was made.`,
         })
         await loadLibrary()
