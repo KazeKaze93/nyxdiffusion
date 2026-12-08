@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { api } from '@/api'
 import { useStore } from '@/store'
 
-import { Segmented } from '../controls'
+import { Muted, Segmented, StepSlider, Sub } from '../controls'
 import { Curve } from '../Curve'
 import { Histogram, OutRow } from '../Histogram'
 import { LEVEL_NEUTRAL, withStep, type Channel, type Level } from '../stack'
@@ -16,7 +16,7 @@ const CHANNEL_NAMES: [Channel, string][] = [
   ['b', 'Blue'],
 ]
 
-/** Tone: levels and the curve, over one channel at a time. */
+/** Tone: levels and the curve, over one channel at a time; haze over the whole picture. */
 export function Tone() {
   const channel = useAdjust((state) => state.channel)
   const [busy, setBusy] = useState(false)
@@ -47,6 +47,9 @@ export function Tone() {
       <OutRow onAuto={() => void auto()} autoBusy={busy} />
       <p className="pt-1 text-xs text-muted-foreground">Curve · {CHANNEL_NAMES.find(([key]) => key === channel)?.[1]}</p>
       <Curve />
+      <Sub>Haze</Sub>
+      <StepSlider op="haze" field="amount" label="Amount" min={-100} max={100} />
+      <Muted>Below 0 takes the mist away; above 0 adds it, in the picture’s own light.</Muted>
     </>
   )
 }
