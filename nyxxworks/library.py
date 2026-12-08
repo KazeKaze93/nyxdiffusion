@@ -29,6 +29,7 @@ THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
 KINDS = ("draft", "final", "variant")
 LETTERED = "letter"        # params["fixed"] of a picture the Letter station made
+FIX_MARKS = frozenset(("repaint", "redraw", "extend"))  # params of a version a tool of Fix made
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
@@ -244,9 +245,9 @@ class Library(object):
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
                     fixed = record["params"].get("fixed")
-                    # A repainted picture carries the marks of the version it was repainted from,
-                    # so its own mark is looked at first.
-                    lasts[record["parent"]] = ("fixed" if "repaint" in record["params"] else
+                    # A repainted, redrawn or extended picture carries the marks of the version it
+                    # was made from, so its own mark is looked at first: all three are tools of Fix.
+                    lasts[record["parent"]] = ("fixed" if FIX_MARKS.intersection(record["params"]) else
                                                "lettered" if fixed == LETTERED else "fixed" if fixed else "finished")
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
