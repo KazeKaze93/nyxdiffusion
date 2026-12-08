@@ -151,13 +151,13 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
         active={showOriginal}
         disabled={!slot}
         onHold={setShowOriginal}
-        title="Hold to compare (C): shows the picture without the lettering while it is held"
+        title="Hold to see the picture (C): it shows without the lettering while it is held"
       >
         <Icon>
           <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
           <circle cx="8" cy="8" r="2" />
         </Icon>
-        Hold to compare
+        Hold to see the picture
       </Button>
     </header>
   )
