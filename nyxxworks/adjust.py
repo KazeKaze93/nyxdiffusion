@@ -32,7 +32,7 @@ The canonical order (slot, step, the iteration that builds it):
     40  hsl            colour ranges                           18
     41  saturation     saturation and vibrance                 18
     42  split_toning                                           18
-    43  lut                                                    22
+    43  lut            a LUT taken in (.cube), by id: luts.py  22
     50  clarity                                                18
     51  sharpen                                                18
     60  the parts, in their order                              18
@@ -61,6 +61,8 @@ import cv2
 import numpy as np
 from PIL import Image
 from scipy.interpolate import PchipInterpolator
+
+from . import luts
 
 VERSION = 1
 MAX_STEPS = 32
@@ -677,6 +679,58 @@ register("split_toning", 42, "Split toning", ("shadows", "highlights", "balance"
          lambda s: s["shadows"]["amount"] == 0 and s["highlights"]["amount"] == 0)
 
 
+# ------------------------------------------------------------ lut (43)
+
+# The LUTs taken in are kept by luts.Luts in NyxxWorks' data; a step names one by id, with its
+# name so that a missing one can be named. The store of this process is set by use_luts().
+LUTS = None  # type: Optional[Any]
+
+
+def use_luts(store):
+    # type: (Any) -> None
+    """The store LUT steps are looked up in (web.Works sets it)."""
+    global LUTS
+    LUTS = store
+
+
+def _clean_lut(given):
+    _only(given, ("lut", "name", "strength"), "LUT")
+    lut = given.get("lut", "")
+    name = given.get("name", "")
+    if not (lut == "" or luts.is_id(lut)) or not isinstance(name, str) or len(name) > luts.MAX_NAME:
+        raise Refused("The LUT could not be read.")
+    return {"lut": lut, "name": name, "strength": _number(given, "strength", "LUT strength", 0, 100, 100, whole=True)}
+
+
+def _missing(settings):
+    # type: (Dict[str, Any]) -> str
+    if settings["name"]:
+        return "The LUT “%s” is not here: take its .cube file in again, or turn it off." % settings["name"]
+    return "The LUT is not here: take its .cube file in again, or turn it off."
+
+
+def lut_missing(stack):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """For a checked stack: the sentence for the first LUT step that is on, changes something,
+    and whose LUT is not here; None when every one is."""
+    for step in stack["steps"]:
+        if step["op"] == "lut" and step["on"] and not step_neutral(step):
+            if LUTS is None or LUTS.find(step["lut"]) is None:
+                return _missing(step)
+    return None
+
+
+def _apply_lut(image, settings, ctx):
+    prepared = LUTS.get(settings["lut"]) if LUTS is not None else None
+    if prepared is None:
+        raise Refused(_missing(settings))
+    return luts.apply_lut(image, prepared, settings["strength"] / 100.0)
+
+
+register("lut", 43, "LUT", ("lut", "name", "strength"), _clean_lut, _apply_lut,
+         lambda s: s["lut"] == "" or s["strength"] == 0)
+
+
 # ------------------------------------------------------------ clarity (50)
 
 def _clean_clarity(given):
@@ -1270,6 +1324,7 @@ SLIDERS = {
     "hsl": ("hue", "saturation", "lightness", "pick"),
     "saturation": ("saturation", "vibrance"),
     "split_toning": ("shadows_hue", "shadows_amount", "highlights_hue", "highlights_amount", "balance"),
+    "lut": ("strength", "pick"),
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
     "bloom": ("amount", "threshold", "spread"),
