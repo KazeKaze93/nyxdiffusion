@@ -364,6 +364,63 @@ register("levels", 30, "Levels", ("channels",), _clean_levels, _apply_levels,
          lambda s: all(level == LEVELS_NEUTRAL for level in s["channels"].values()))
 
 
+# ------------------------------------------------------------ haze (31)
+
+HAZE_ADD = 0.5       # at +100, the mist's share
+HAZE_SAMPLE = 256    # the longer side of the copy the mist and its veil are read on
+
+
+def _small(image):
+    # type: (np.ndarray) -> np.ndarray
+    height, width = image.shape[:2]
+    share = float(HAZE_SAMPLE) / max(height, width)
+    if share >= 1.0:
+        return image
+    return cv2.resize(np.ascontiguousarray(image), (max(1, int(width * share)), max(1, int(height * share))),
+                      interpolation=cv2.INTER_AREA)
+
+
+def mist_colour(image):
+    # type: (np.ndarray) -> np.ndarray
+    """The colour of the picture's mist: the mean of its pixels with the highest dark channel
+    (the 0.1 % brightest of a 7 px minimum over the three channels), read on a small copy, so the
+    preview and the full size find the same."""
+    small = _small(image)
+    dark = cv2.erode(np.ascontiguousarray(small.min(axis=2)), np.ones((7, 7), np.uint8))
+    count = max(1, dark.size // 1000)
+    brightest = np.argpartition(dark.ravel(), -count)[-count:]
+    return np.clip(small.reshape(-1, 3)[brightest].mean(axis=0), 0.05, 1.0).astype(np.float32)
+
+
+def veil(image, mist):
+    # type: (np.ndarray, np.ndarray) -> float
+    """How much mist lies over the picture's darkest parts: the 0.5th percentile of its dark
+    channel against the mist's colour, 0 to 0.95."""
+    dark = (_small(image) / mist).min(axis=2)
+    return float(np.clip(np.percentile(dark, 0.5), 0.0, 0.95))
+
+
+def _clean_haze(given):
+    _only(given, ("amount",), "Haze")
+    return {"amount": _signed(given, "amount", "Haze")}
+
+
+def _apply_haze(image, settings, ctx):
+    # One model both ways: a picture seen through mist is J (1 - s) + A s. Above 0 the mist is
+    # added; below 0 the picture's own veil is taken away. Global, not local: the dark channel
+    # per area reads anime's flat bright areas (sky, white clothes) as mist.
+    mist = mist_colour(image)
+    share = settings["amount"] / 100.0
+    if share > 0:
+        s = HAZE_ADD * share
+        return image * np.float32(1.0 - s) + mist * np.float32(s)
+    s = -share * veil(image, mist)
+    return (image - mist * np.float32(s)) / np.float32(1.0 - s)
+
+
+register("haze", 31, "Haze", ("amount",), _clean_haze, _apply_haze, lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ curve (32)
 
 def _clean_curve(given):
@@ -604,6 +661,42 @@ def _apply_bloom(image, settings, ctx):
 
 
 register("bloom", 70, "Bloom", ("amount", "threshold", "spread"), _clean_bloom, _apply_bloom, lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ glow from a point (71)
+
+def _clean_glow(given):
+    _only(given, ("strength", "reach", "hue", "colour", "x", "y"), "Glow from a point")
+    found = {"strength": _number(given, "strength", "Glow strength", 0, 100, 0, whole=True),
+             "reach": _number(given, "reach", "Reach", 1, 100, 50, whole=True),
+             "hue": _number(given, "hue", "The glow's hue", 0, 359, 36, whole=True),
+             "colour": _number(given, "colour", "The glow's colour", 0, 100, 60, whole=True)}
+    for key, start in (("x", 0.5), ("y", 0.25)):
+        found[key] = round(_number(given, key, "The glow's point", 0, 1, start, span="0 to 1 across and down"), 4)
+    return found
+
+
+def glow_sigma(reach, full, scale):
+    # type: (float, Tuple[int, int], float) -> float
+    """The glow's spread in pixels of the copy: a share of the full picture's diagonal."""
+    return (0.05 + reach / 100.0 * 0.6) * math.hypot(full[0], full[1]) * scale / 2.0
+
+
+def _apply_glow(image, settings, ctx):
+    # A Gaussian falloff of light from the point, screen-blended in white mixed with the hue.
+    height, width = image.shape[:2]
+    sigma = glow_sigma(settings["reach"], ctx["full"], ctx["scale"])
+    xs = (np.arange(width, dtype=np.float32) + 0.5 - settings["x"] * width) ** 2
+    ys = (np.arange(height, dtype=np.float32) + 0.5 - settings["y"] * height) ** 2
+    falloff = np.exp(-(ys[:, None] + xs[None, :]) / np.float32(2.0 * sigma * sigma))
+    share = settings["colour"] / 100.0
+    tint = ((1.0 - share) + share * hue_colour(settings["hue"])).astype(np.float32)
+    light = _spread(falloff * np.float32(settings["strength"] / 100.0)) * tint
+    return 1.0 - (1.0 - image) * (1.0 - light)
+
+
+register("glow", 71, "Glow from a point", ("strength", "reach", "hue", "colour", "x", "y"), _clean_glow, _apply_glow,
+         lambda s: s["strength"] == 0)
 
 
 # ------------------------------------------------------------ vignette (72)
@@ -1060,6 +1153,7 @@ def neutral_at(image, stack, seed, x, y, full_size=None):
 SLIDERS = {
     "white_balance": ("temperature", "tint", "pick"),
     "levels": ("black", "gamma", "white", "out_black", "out_white", "auto"),
+    "haze": ("amount",),
     "curve": ("points",),
     "hsl": ("hue", "saturation", "lightness", "pick"),
     "saturation": ("saturation", "vibrance"),
@@ -1067,6 +1161,7 @@ SLIDERS = {
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
     "bloom": ("amount", "threshold", "spread"),
+    "glow": ("strength", "reach", "hue", "colour", "point"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),
     "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
