@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -250,6 +250,9 @@ class Works(object):
         self.queue =Queue(self._run, host.progress, host.interrupt)
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"))
+        # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
+        self.luts = luts.Luts(os.path.join(self.folder, "luts"))
+        adjust.use_luts(self.luts)
         self._copies = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
@@ -1280,6 +1283,7 @@ class Works(object):
             name = self.looks.take_in(recipe.get("name") or "Recipe", recipe["look"])
             if name:
                 notes.append("Its look is in Adjust’s Looks: %s." % name)
+                notes.extend(self._missing_luts(recipe["look"]))
         finish = None
         if "finish" in recipe:
             finish = self.clean_finish(recipe["finish"])
@@ -1993,6 +1997,9 @@ class Works(object):
             return 400, {"error": str(error)}
         if adjust.changes_nothing(stack):
             return 400, {"error": "Nothing is changed yet."}
+        missing = adjust.lut_missing(stack)
+        if missing:
+            return 400, {"error": missing}
         final = self._graded(record, source, stack)
         if final is None:
             return 404, {"error": "That picture is not in the library."}
@@ -2054,6 +2061,53 @@ class Works(object):
     def answer_look_restore(self, body):
         return self._looks_answer(lambda: self.looks.restore((body or {}).get("look")))
 
+    # ------------------------------------------------------------ LUTs
+
+    def _missing_luts(self, stack):
+        # type: (Any) -> List[str]
+        """A note for each LUT a look uses that is not here."""
+        try:
+            stack = adjust.clean_stack(stack)
+        except adjust.Refused:
+            return []
+        notes = []
+        for step in stack["steps"]:
+            if step["op"] == "lut" and step["lut"] and self.luts.find(step["lut"]) is None:
+                notes.append("Its look uses the LUT “%s”, which is not here: take its .cube file in under Colour."
+                             % (step["name"] or step["lut"]))
+        return notes
+
+    def answer_luts(self, _query=None):
+        return 200, {"luts": self.luts.list()}
+
+    def answer_lut_add(self, data, name=""):
+        """Take a .cube file in: its bytes; name is the file's name."""
+        try:
+            entry, already = self.luts.add(data or b"", os.path.basename(str(name or "")))
+        except luts.Refused as error:
+            return 400, {"error": str(error)}
+        return 200, {"lut": entry, "already": already, "luts": self.luts.list()}
+
+    def answer_lut_delete(self, body):
+        lut_id = str((body or {}).get("id") or "")
+        if self.luts.find(lut_id) is None:
+            return 404, {"error": "There is no such LUT."}
+        for look in self.looks.list():
+            if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
+                return 400, {"error": "The look “%s” uses this LUT: change or delete the look first." % look["name"]}
+        try:
+            entry = self.luts.delete(lut_id)
+        except luts.Refused as error:
+            return 404, {"error": str(error)}
+        return 200, {"deleted": entry, "luts": self.luts.list()}
+
+    def answer_lut_restore(self, body):
+        try:
+            entry = self.luts.restore(str((body or {}).get("id") or ""))
+        except luts.Refused as error:
+            return 404, {"error": str(error)}
+        return 200, {"lut": entry, "luts": self.luts.list()}
+
     def answer_adjust_every(self, body):
         """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic
         pages, as a job of kind "adjust": each picture gets a new version graded from its newest
@@ -2068,6 +2122,9 @@ class Works(object):
             return 400, {"error": str(error)}
         if adjust.changes_nothing(stack):
             return 400, {"error": "Nothing is changed yet."}
+        missing = adjust.lut_missing(stack)
+        if missing:
+            return 400, {"error": missing}
         pictures = [[record["id"], self.adjust_source(record["clean"])[0]]
                     for record in self.library.tray() if not record["params"].get("page")]
         if not pictures:
@@ -2180,6 +2237,8 @@ def routes(works, tools):
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
         ("GET", "/adjust/looks", "json", works.answer_looks),
+        ("GET", "/adjust/luts", "json", works.answer_luts),
+        ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
@@ -2197,6 +2256,7 @@ def routes(works, tools):
                            ("/adjust/looks/rename", works.answer_look_rename), ("/adjust/looks/delete", works.answer_look_delete),
                            ("/adjust/looks/restore", works.answer_look_restore), ("/adjust/every", works.answer_adjust_every),
                            ("/adjust/take-back", works.answer_adjust_take_back),
+                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),
