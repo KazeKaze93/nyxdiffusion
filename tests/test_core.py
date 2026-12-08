@@ -947,6 +947,20 @@ class FixTest(Temp):
         self.assertEqual(works.library.open(final["id"]).size, (512, 640))
         self.assertIs(works.clean_finish({"enlarge_only": "yes"})["enlarge_only"], False)
 
+    def test_the_finishing_settings_are_kept_with_no_finish(self):
+        works = Works(FakeHost(), self.folder)
+        status, body = works.answer_finish_settings({"how": {"enlarge_only": True, "denoise": 0.3, "upscaler": "Nearest",
+                                                             "own": ["denoise", "upscaler"]}})
+        self.assertEqual(status, 200)
+        self.assertEqual((body["finish"]["enlarge_only"], body["finish"]["denoise"]), (True, 0.3))
+        self.assertEqual(works.answer_jobs()[1]["jobs"], [])                       # no job
+        # A new start of the host reads them back.
+        finish = Works(FakeHost(), self.folder).answer_options()[1]["finish"]
+        self.assertEqual((finish["enlarge_only"], finish["denoise"], finish["upscaler"]), (True, 0.3, "Nearest"))
+        # Cleaned as a finish cleans them.
+        self.assertIs(works.answer_finish_settings({"how": {"enlarge_only": "yes"}})[1]["finish"]["enlarge_only"], False)
+        self.assertEqual(works.answer_finish_settings(None)[0], 200)
+
     def test_redrawing_a_whole_picture_with_new_words_gives_variants(self):
         asked = []
 
