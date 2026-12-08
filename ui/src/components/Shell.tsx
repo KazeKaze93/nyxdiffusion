@@ -76,7 +76,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
   // A run of card pictures says which card it is on, and how long is left once 3 are made.
   if (job.kind === 'card_pictures') {
-    if (job.state === 'paused') return `paused at ${job.done} of ${job.total} · goes on after the sheet`
+    if (job.state === 'paused') return `${job.label || 'Card pictures'}: paused at ${job.done} of ${job.total} · goes on after the sheet`
     if (job.current) {
       const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
       const left = job.done >= 3 && job.each ? ` · about ${roughly(job.each * (job.total - job.done))} left` : ''

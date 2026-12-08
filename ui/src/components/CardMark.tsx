@@ -18,6 +18,9 @@ export type Pictured = CardRef & {
 
 const REST_MS = 500
 
+/** The side of what was rested on that the picture shows on. */
+type Side = 'right' | 'bottom' | 'left' | 'top'
+
 /** A day as `8 Dec`. */
 const day = (iso?: string) => {
   const date = iso ? new Date(iso) : null
@@ -49,14 +52,14 @@ export function pictureFrom(card: Pictured | Card, full = false) {
 }
 
 /** The picture of the card rested on, beside what was rested on, with where it is from under it. */
-export function HoverPicture({ card, anchor }: { card: Pictured | null; anchor: DOMRect | null }) {
+export function HoverPicture({ card, anchor, side = 'right' }: { card: Pictured | null; anchor: DOMRect | null; side?: Side }) {
   const open = !!card?.picture && !!anchor
   return (
     <Popover.Root open={open}>
       {anchor && <Popover.Anchor virtualRef={{ current: { getBoundingClientRect: () => anchor } }} />}
       <Popover.Portal>
         <Popover.Content
-          side="right"
+          side={side}
           align="start"
           sideOffset={8}
           collisionPadding={8}
@@ -77,7 +80,7 @@ export function HoverPicture({ card, anchor }: { card: Pictured | null; anchor: 
 }
 
 /** Rest the pointer (or the keyboard focus) on an element for half a second: the picture shows. */
-function useRest(card: Pictured | null) {
+function useRest(card: Pictured | null, side: Side = 'right') {
   const [anchor, setAnchor] = useState<DOMRect | null>(null)
   const timer = useRef<number | null>(null)
   const stop = () => {
@@ -97,13 +100,26 @@ function useRest(card: Pictured | null) {
     onFocus: (event: FocusEvent) => start(event.currentTarget),
     onBlur: stop,
   }
-  return { events, hover: <HoverPicture card={anchor ? card : null} anchor={anchor} /> }
+  return { events, hover: <HoverPicture card={anchor ? card : null} anchor={anchor} side={side} /> }
 }
 
 /** A card's mark outside the grid: its picture in a 20 px circle, or a 10 px dot in the colour
  * of its category when it has none. Resting on a picture shows it larger. */
-export function CardMark({ card, category, focusable = false, className }: { card: Pictured; category: string; focusable?: boolean; className?: string }) {
-  const { events, hover } = useRest(card)
+export function CardMark({
+  card,
+  category,
+  focusable = false,
+  side = 'right',
+  className,
+}: {
+  card: Pictured
+  category: string
+  focusable?: boolean
+  /** Where the larger picture shows: away from the words beside the mark. */
+  side?: Side
+  className?: string
+}) {
+  const { events, hover } = useRest(card, side)
   return (
     <>
       <span
