@@ -451,6 +451,8 @@ export interface Picture {
     page?: { project: string; number: number }
     /** The tool that made this version ('letter' for the Letter station). */
     fixed?: string
+    /** A version Adjust made: the version it was graded from and the grade. */
+    adjust?: { from: string; stack: unknown }
     /** For a picture made with regions: what the check after the sheet found; none where no tagger was on disk. */
     region_check?: RegionCheck
   }
@@ -468,6 +470,10 @@ export interface Picture {
   clean?: string
   /** In the tray: what was done to make that version, 'draft' for the picture itself. */
   reached?: 'draft' | 'finished' | 'fixed'
+  /** In the tray: a lettered version is older than the newest, which is not lettered. */
+  relettering?: boolean
+  /** In the tray: when Adjust made the clean version, what it was graded from ('' when gone) and the grade. */
+  adjusted?: { from: string; stack: unknown }
 }
 
 export interface Sheet {
@@ -498,7 +504,9 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust'
+  /** What the job does, in words, when it says so itself. */
+  label?: string
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number
@@ -626,4 +634,11 @@ export interface DraftPreview {
   tags: string[]
   words: boolean
   token: string
+}
+
+/** A look of Adjust: a grade saved under a name, with no brush parts. */
+export interface Look {
+  name: string
+  stack: unknown
+  created: number
 }

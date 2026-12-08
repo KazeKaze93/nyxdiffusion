@@ -10,7 +10,7 @@ import { useClosing } from '@/lib/closing'
 import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { useStore, type FixTool } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 
@@ -46,11 +46,14 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   extend: 'Extending',
   redraw: 'Redrawing',
   matrix: 'Picture',
+  adjust: 'Adjusting',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". */
 export function jobLine(job: Job) {
   if (job.state === 'waiting') return 'Waiting'
+  // A job that says what it does in words (Adjust's look on every picture) is named by them.
+  if (job.label) return `${job.label}: ${Math.min(job.done + 1, job.total)} of ${job.total}`
   return `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}`
 }
 
@@ -104,7 +107,7 @@ function LeaveButton() {
       const doing =
         job.state === 'waiting'
           ? 'A job is waiting its turn.'
-          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : job.kind === 'redraw' ? 'redrawn' : 'made'}.`.replace(
+          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : job.kind === 'redraw' ? 'redrawn' : job.kind === 'adjust' ? 'adjusted' : 'made'}.`.replace(
               /^(Finishing|Repainting|Redrawing)/,
               'Picture',
             )
@@ -202,12 +205,13 @@ export function TopBar() {
       {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
     </button>
   )
-  const tools: { id: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw'; label: string; hint: string }[] = [
+  const tools: { id: FixTool; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
     { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
     { id: 'repaint', label: 'Repaint', hint: 'Any spot: paint over it and say what should be there' },
     { id: 'extend', label: 'Extend', hint: 'Grow the picture on any side: the model draws the new margins' },
     { id: 'redraw', label: 'Redraw', hint: 'The whole picture again, with new words: new light and colours, or a new scene' },
+    { id: 'adjust', label: 'Adjust', hint: 'Tone, colour and sharpness, the way a photo editor does it: no model' },
   ]
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
@@ -331,7 +335,7 @@ export function Message() {
           onClick={undo.run}
           className="-my-0.5 h-6 shrink-0 rounded border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          Undo
+          {undo.label ?? 'Undo'}
         </button>
       )}
       <button
@@ -777,8 +781,8 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             `${picture.params.imported || 'comic page'} · comic page`
           ) : (
             <>
-              seed {seed} · {state}
-              {lettered ? ' · lettered' : ''}
+              seed {seed} · {picture.relettering ? `${picture.adjusted ? 'adjusted' : state} · lettering to put back` : state}
+              {lettered && !picture.relettering ? ' · lettered' : ''}
             </>
           )}
         </p>

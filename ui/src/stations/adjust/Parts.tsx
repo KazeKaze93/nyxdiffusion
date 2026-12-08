@@ -1,0 +1,495 @@
+import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, SunMedium, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+
+import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
+
+import { LINK, Muted, useBound, useWords } from './controls'
+import { BrushMap, mapSize, meanOf, plane, lumaOf } from './masks'
+import { GREY_RAMP, Slider } from './Slider'
+import { MAX_PARTS, PART_SLIDERS, partId, type LuminanceMask, type Mask, type MaskKind, type Part, type PartSlider, type Stack } from './stack'
+import { useAdjust } from './store'
+
+/* Parts (handoff 18 §4.5): local changes, each with its own mask and its own seven sliders. */
+
+export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium } as const
+export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: 'by brightness' }
+
+const SLIDER_NAMES: Record<PartSlider, string> = {
+  brightness: 'Brightness',
+  contrast: 'Contrast',
+  temperature: 'Temperature',
+  tint: 'Tint',
+  saturation: 'Saturation',
+  clarity: 'Clarity',
+  sharpen: 'Sharpen',
+}
+
+export const withPart = (stack: Stack, id: string, change: (part: Part) => Part): Stack => ({
+  ...stack,
+  parts: stack.parts.map((part) => (part.id === id ? change(part) : part)),
+})
+
+export const withMask = (stack: Stack, id: string, changes: Partial<Mask>): Stack => withPart(stack, id, (part) => ({ ...part, mask: { ...part.mask, ...changes } as Mask }))
+
+// ------------------------------------------------------------ brush maps
+
+/** The brush maps of the parts, by part id, each with the map text it was last read from. */
+const maps = new Map<string, { map: BrushMap; from: string }>()
+
+/** The brush map of a part, read again when its map changed under it (an Undo). */
+export async function mapOf(part: Part, width: number, height: number) {
+  if (part.mask.kind !== 'brush') return null
+  const size = mapSize(width, height)
+  let held = maps.get(part.id)
+  if (!held || held.map.canvas.width !== size.width || held.map.canvas.height !== size.height) {
+    held = { map: new BrushMap(size.width, size.height), from: '\u0000' }
+    maps.set(part.id, held)
+  }
+  if (held.from !== part.mask.map) {
+    await held.map.load(part.mask.map)
+    held.from = part.mask.map
+  }
+  return held.map
+}
+
+/** The map as painted now: sent, and remembered as what the part holds. */
+export function mapPainted(id: string) {
+  const held = maps.get(id)
+  if (!held) return ''
+  held.from = held.map.encode()
+  return held.from
+}
+
+export const forgetMaps = () => maps.clear()
+
+// ------------------------------------------------------------ coverage
+
+/** How much of the picture the chosen part covers, 0..1; null until known. */
+export function useCoverage(part: Part | undefined, size: { width: number; height: number } | null) {
+  const pixels = useAdjust((state) => state.sourcePixels)
+  const [coverage, setCoverage] = useState<number | null>(null)
+  const mask = part?.mask
+  const key = mask ? JSON.stringify(mask) : ''
+  useEffect(() => {
+    if (!part || !mask || !size) return setCoverage(null)
+    let live = true
+    if (mask.kind === 'brush') {
+      void mapOf(part, size.width, size.height).then((map) => {
+        if (!live || !map) return
+        const found = map.coverage()
+        setCoverage(mask.invert ? 1 - found : found)
+      })
+    } else if (pixels) {
+      setCoverage(meanOf(plane(mask, pixels.width, pixels.height, mask.kind === 'luminance' ? lumaOf(pixels) : null)))
+    }
+    return () => {
+      live = false
+    }
+    // the mask as text is what matters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, part?.id, pixels, size?.width, size?.height])
+  return coverage
+}
+
+// ------------------------------------------------------------ the panel
+
+function newPart(kind: MaskKind, parts: Part[]): Part {
+  let number = parts.length + 1
+  while (parts.some((part) => part.name === `Part ${number}`)) number += 1
+  const mask: Mask =
+    kind === 'brush'
+      ? { kind, invert: false, map: '' }
+      : kind === 'gradient'
+        ? { kind, invert: false, from: [0.5, 0.1], to: [0.5, 0.45] }
+        : { kind, invert: false, from: 0, to: 35, soft: 10 }
+  return { id: partId(), name: `Part ${number}`, on: true, mask, adjust: {} }
+}
+
+const ICON_BUTTON =
+  'grid size-6 shrink-0 place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
+
+function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
+  const Icon = KIND_ICONS[part.mask.kind]
+  const remove = () => {
+    const state = useAdjust.getState()
+    const index = state.stack.parts.findIndex((entry) => entry.id === part.id)
+    state.apply({ ...state.stack, parts: state.stack.parts.filter((entry) => entry.id !== part.id) })
+    if (state.chosen === part.id) state.choose(null)
+    const notice = `The part ${part.name} is deleted.`
+    const run = () => {
+      const now = useAdjust.getState()
+      if (now.stack.parts.some((entry) => entry.id === part.id) || now.stack.parts.length >= MAX_PARTS) return
+      const parts = [...now.stack.parts]
+      parts.splice(Math.min(index, parts.length), 0, part)
+      now.apply({ ...now.stack, parts })
+      now.choose(part.id)
+      useStore.setState({ notice: '', noticeUndo: null })
+    }
+    useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
+  }
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={chosen}
+      onClick={() => useAdjust.getState().choose(chosen ? null : part.id)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          useAdjust.getState().choose(chosen ? null : part.id)
+        }
+      }}
+      className={cn(
+        'flex h-[34px] cursor-pointer items-center gap-2 rounded-[7px] border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+        chosen ? 'border-foreground/70 bg-secondary' : 'border-border bg-background hover:bg-accent',
+        !part.on && 'text-muted-foreground',
+      )}
+    >
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <b className="min-w-0 truncate font-semibold">{part.name}</b>
+      <span className="shrink-0 text-[11px] text-muted-foreground">{KIND_NAMES[part.mask.kind]}</span>
+      <span className="ml-auto flex shrink-0 items-center">
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          aria-label={part.on ? `Turn ${part.name} off` : `Turn ${part.name} on`}
+          title={part.on ? 'Show the picture without this part' : 'Turn this part on again'}
+          onClick={(event) => {
+            event.stopPropagation()
+            const state = useAdjust.getState()
+            state.apply(withPart(state.stack, part.id, (entry) => ({ ...entry, on: !entry.on })))
+          }}
+        >
+          {part.on ? <Eye className="size-3.5" aria-hidden /> : <EyeOff className="size-3.5" aria-hidden />}
+        </button>
+        <button
+          type="button"
+          className={cn(ICON_BUTTON, 'hover:text-destructive')}
+          aria-label={`Delete ${part.name}`}
+          title="Delete this part"
+          onClick={(event) => {
+            event.stopPropagation()
+            remove()
+          }}
+        >
+          <Trash2 className="size-3.5" aria-hidden />
+        </button>
+      </span>
+    </div>
+  )
+}
+
+function PartSliderRow({ part, field }: { part: Part; field: PartSlider }) {
+  const entry = useWords('part', field)
+  const bound = useBound((stack, value) => withPart(stack, part.id, (entry) => ({ ...entry, adjust: { ...entry.adjust, [field]: value } })))
+  return (
+    <Slider
+      label={SLIDER_NAMES[field]}
+      value={part.adjust[field] ?? 0}
+      min={field === 'sharpen' ? 0 : -100}
+      max={100}
+      neutral={0}
+      track={field === 'temperature' || field === 'tint' ? field : undefined}
+      entry={entry}
+      {...bound}
+    />
+  )
+}
+
+/** The black-to-white bar of a brightness part with its range on it, dragged by its ends. */
+function RangeBar({ part, mask }: { part: Part; mask: LuminanceMask }) {
+  const bar = useRef<HTMLDivElement | null>(null)
+  const held = useRef<'from' | 'to' | null>(null)
+  const valueAt = (event: PointerEvent) => {
+    const box = bar.current!.getBoundingClientRect()
+    return Math.round(Math.min(100, Math.max(0, ((event.clientX - box.left) / box.width) * 100)))
+  }
+  const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const value = valueAt(event)
+    held.current = Math.abs(value - mask.from) <= Math.abs(value - mask.to) ? 'from' : 'to'
+    const state = useAdjust.getState()
+    state.begin()
+    state.setMasking(true)
+    move(event)
+  }
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const end = held.current
+    if (!end) return
+    const value = valueAt(event)
+    const state = useAdjust.getState()
+    const now = state.stack.parts.find((entry) => entry.id === part.id)?.mask as LuminanceMask | undefined
+    if (!now) return
+    const changes = end === 'from' ? { from: Math.min(value, now.to) } : { to: Math.max(value, now.from) }
+    state.live(withMask(state.stack, part.id, changes))
+  }
+  const up = () => {
+    if (!held.current) return
+    held.current = null
+    const state = useAdjust.getState()
+    state.end()
+    state.setMasking(false)
+  }
+  return (
+    <div ref={bar} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className="relative h-5 cursor-ew-resize touch-none rounded" style={{ background: GREY_RAMP }}>
+      <span className="absolute inset-y-0 rounded border-2 border-chosen" style={{ left: `${mask.from}%`, width: `${Math.max(0, mask.to - mask.from)}%` }} />
+    </div>
+  )
+}
+
+function MaskSlider({ part, field, label, min, max }: { part: Part; field: 'from' | 'to' | 'soft'; label: string; min: number; max: number }) {
+  const mask = part.mask as LuminanceMask
+  const entry = useWords('mask', `luminance_${field}`)
+  const bound = useBound((stack, value) => withMask(stack, part.id, { [field]: value } as Partial<Mask>))
+  const neutral = field === 'from' ? 0 : field === 'to' ? 35 : 10
+  return (
+    <Slider
+      label={label}
+      value={mask[field]}
+      min={min}
+      max={max}
+      neutral={neutral}
+      entry={entry}
+      onStart={() => {
+        useAdjust.getState().setMasking(true)
+        bound.onStart()
+      }}
+      onEnd={() => {
+        bound.onEnd()
+        useAdjust.getState().setMasking(false)
+      }}
+      onChange={bound.onChange}
+    />
+  )
+}
+
+function Rename({ part, onDone }: { part: Part; onDone: () => void }) {
+  const [name, setName] = useState(part.name)
+  const done = (keep: boolean) => {
+    const clean = name.trim().slice(0, 40)
+    if (keep && clean && clean !== part.name) {
+      const state = useAdjust.getState()
+      state.apply(withPart(state.stack, part.id, (entry) => ({ ...entry, name: clean })))
+    }
+    onDone()
+  }
+  return (
+    <input
+      autoFocus
+      value={name}
+      maxLength={40}
+      aria-label="The part's name"
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => done(true)}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Enter') done(true)
+        else if (event.key === 'Escape') done(false)
+      }}
+      className="h-6 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+    />
+  )
+}
+
+function PartCard({ part, size }: { part: Part; size: { width: number; height: number } | null }) {
+  const [renaming, setRenaming] = useState(false)
+  const coverage = useCoverage(part, size)
+  const invertWords = useWords('mask', 'invert')
+  const invert = () => {
+    const state = useAdjust.getState()
+    state.apply(withMask(state.stack, part.id, { invert: !part.mask.invert }))
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-background p-2.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {renaming ? (
+          <Rename part={part} onDone={() => setRenaming(false)} />
+        ) : (
+          <>
+            <b className="min-w-0 truncate text-xs">{part.name}</b>
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              · {KIND_NAMES[part.mask.kind]}
+              {coverage !== null && ` · ${Math.round(coverage * 100)}% of the picture`}
+            </span>
+            <button type="button" className={cn(LINK, 'ml-auto shrink-0 text-[11px]')} onClick={() => setRenaming(true)}>
+              Rename
+            </button>
+          </>
+        )}
+      </div>
+      {part.mask.kind === 'luminance' && (
+        <>
+          <RangeBar part={part} mask={part.mask} />
+          <MaskSlider part={part} field="from" label="From" min={0} max={100} />
+          <MaskSlider part={part} field="to" label="To" min={0} max={100} />
+          <MaskSlider part={part} field="soft" label="Soft" min={0} max={50} />
+        </>
+      )}
+      {part.mask.kind !== 'brush' && (
+        <label className="flex items-center gap-2 text-xs" title={invertWords?.summary}>
+          <input type="checkbox" checked={!!part.mask.invert} onChange={invert} className="accent-[hsl(var(--foreground))]" />
+          Invert
+        </label>
+      )}
+      {part.mask.kind === 'gradient' && <Muted>Drag on the picture: the full change where the drag starts, none where it ends.</Muted>}
+      {part.mask.kind === 'brush' && <Muted>Paint on the picture; the brush is under it.</Muted>}
+      <div className="h-px bg-border" />
+      {PART_SLIDERS.map((field) => (
+        <PartSliderRow key={field} part={part} field={field} />
+      ))}
+    </div>
+  )
+}
+
+/** The Parts section of the panel. */
+export function Parts({ size }: { size: { width: number; height: number } | null }) {
+  const parts = useAdjust((state) => state.stack.parts)
+  const chosen = useAdjust((state) => state.chosen)
+  const open = useAdjust((state) => state.sections.parts ?? true)
+  const part = parts.find((entry) => entry.id === chosen)
+  const full = parts.length >= MAX_PARTS
+  const words = { brush: useWords('mask', 'brush'), gradient: useWords('mask', 'gradient'), luminance: useWords('mask', 'luminance') }
+  const add = (kind: MaskKind) => {
+    const state = useAdjust.getState()
+    if (state.stack.parts.length >= MAX_PARTS) return
+    const made = newPart(kind, state.stack.parts)
+    state.apply({ ...state.stack, parts: [...state.stack.parts, made] })
+    state.choose(made.id)
+  }
+  const allOff = parts.length > 0 && parts.every((entry) => !entry.on)
+  const Chevron = open ? ChevronDown : ChevronRight
+
+  return (
+    <section className="flex flex-col gap-2 border-t pb-2.5 pt-2">
+      <div className="flex h-[22px] items-center gap-1.5 text-[13px] font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => useAdjust.getState().toggleSection('parts')}
+          className={cn('flex items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60', allOff && 'text-muted-foreground')}
+        >
+          <Chevron className="size-3.5" aria-hidden />
+          Parts
+        </button>
+        <span className="text-[11px] font-normal text-muted-foreground">
+          {parts.length} of {MAX_PARTS}
+        </span>
+        <span className="ml-auto flex items-center gap-2 font-normal">
+          {parts.length > 0 && <i className="size-1.5 rounded-full bg-foreground" title="changed" />}
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            disabled={!parts.length}
+            aria-label={allOff ? 'Turn the parts on' : 'Turn the parts off'}
+            title={allOff ? 'Turn the parts on again' : 'Show the picture without the parts'}
+            onClick={() => {
+              const state = useAdjust.getState()
+              state.apply({ ...state.stack, parts: state.stack.parts.map((entry) => ({ ...entry, on: allOff })) })
+            }}
+          >
+            {allOff ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+          </button>
+          {parts.length > 0 && (
+            <button
+              type="button"
+              className={cn(LINK, 'text-[11px]')}
+              onClick={() => {
+                const state = useAdjust.getState()
+                state.apply({ ...state.stack, parts: [] })
+                state.choose(null)
+              }}
+            >
+              Reset
+            </button>
+          )}
+        </span>
+      </div>
+      {open && (
+        <>
+          {parts.map((entry) => (
+            <PartRow key={entry.id} part={entry} chosen={entry.id === chosen} />
+          ))}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Add a part</span>
+            {(['brush', 'gradient', 'luminance'] as MaskKind[]).map((kind) => {
+              const Icon = KIND_ICONS[kind]
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  disabled={full}
+                  title={full ? 'Up to 8 parts' : words[kind]?.summary}
+                  onClick={() => add(kind)}
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Icon className="size-3.5" aria-hidden />
+                  {kind === 'brush' ? 'Brush' : kind === 'gradient' ? 'Gradient' : 'By brightness'}
+                </button>
+              )
+            })}
+          </div>
+          {part && <PartCard key={part.id} part={part} size={size} />}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** The bar under the picture while a brush part is chosen. */
+export function BrushBar({ part, onClear }: { part: Part; onClear: () => void }) {
+  const tool = useAdjust((state) => state.tool)
+  const size = useAdjust((state) => state.size)
+  const soft = useAdjust((state) => state.soft)
+  const show = useAdjust((state) => state.showMask)
+  const state = useAdjust.getState
+  const toolButton = (which: 'brush' | 'erase', label: string, Icon: typeof Brush) => (
+    <button
+      type="button"
+      aria-pressed={tool === which}
+      title={label}
+      aria-label={label}
+      onClick={() => state().setTool(which)}
+      className={cn('grid size-7 place-items-center rounded-md border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60', tool === which && 'border-foreground/60 bg-secondary')}
+    >
+      <Icon className="size-3.5" aria-hidden />
+    </button>
+  )
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-2.5 py-1.5 text-xs">
+        {toolButton('brush', 'Brush (B)', Brush)}
+        {toolButton('erase', 'Erase (E)', Eraser)}
+        <label className="ml-1 flex items-center gap-2 text-muted-foreground">
+          Size
+          <input type="range" min={4} max={300} value={size} onChange={(event) => state().setSize(Number(event.target.value))} className="h-4 w-[90px] accent-[hsl(var(--foreground))]" />
+          <span className="w-12 tabular-nums">{size} px</span>
+        </label>
+        <label className="flex items-center gap-2 text-muted-foreground">
+          Soft edge
+          <input type="range" min={0} max={100} value={soft} onChange={(event) => state().setSoft(Number(event.target.value))} className="h-4 w-[70px] accent-[hsl(var(--foreground))]" />
+          <span className="w-6 tabular-nums">{soft}</span>
+        </label>
+        <label className="ml-1 flex items-center gap-1.5">
+          <input type="checkbox" checked={show} onChange={(event) => state().setShowMask(event.target.checked)} className="accent-[hsl(var(--foreground))]" />
+          Show the mask
+        </label>
+        <button
+          type="button"
+          className={LINK}
+          onClick={() => {
+            const now = state()
+            now.apply(withMask(now.stack, part.id, { invert: !part.mask.invert }))
+          }}
+        >
+          {part.mask.invert ? 'Inverted' : 'Invert'}
+        </button>
+        <button type="button" className={LINK} onClick={onClear}>
+          Clear
+        </button>
+      </div>
+      <span className="text-[11px] text-muted-foreground">Keys: B brush, E erase, [ ] size, M show the mask, Ctrl+Z a stroke back.</span>
+    </div>
+  )
+}

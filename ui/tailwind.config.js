@@ -20,6 +20,7 @@ export default {
         card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' },
         found: 'hsl(var(--found))',
         chosen: 'hsl(var(--chosen))',
+        mask: 'hsl(var(--mask) / <alpha-value>)',
         warning: 'hsl(var(--warning))',
         // One color for each part of a split frame (regions).
         'region-1': 'hsl(var(--region-1) / <alpha-value>)',

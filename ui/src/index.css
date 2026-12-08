@@ -26,6 +26,8 @@
     --ring: 24 95% 53%;
     --found: 45 100% 50%;
     --chosen: 205 90% 42%;
+    /* Adjust: the mask of the chosen part, drawn over the picture. */
+    --mask: 0 84% 60%;
     --warning: 38 92% 50%;
     /* The parts of a split frame (regions), one color each; nothing else uses them. */
     --region-1: 330 70% 46%;
@@ -88,6 +90,7 @@
     --border: 222 12% 21%;
     --input: 222 12% 27%;
     --chosen: 205 90% 60%;
+    --mask: 0 84% 60%;
     --region-1: 330 80% 66%;
     --region-2: 160 60% 52%;
     --region-3: 45 90% 58%;
