@@ -31,6 +31,11 @@ def warm_cube():
     return ('TITLE "Warm"\nLUT_3D_SIZE 9\n' + rows + "\n").encode("ascii")
 
 
+def read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
 def wait_for(condition, seconds=10.0):
     end = time.time() + seconds
     while time.time() < end:
@@ -318,6 +323,94 @@ class AdjustRoutesTest(unittest.TestCase):
         noisy.thumbnail((400, 400), Image.LANCZOS)
         self.assertGreater(float(np.abs(np.asarray(noisy, dtype=np.float32) - kept).mean()), float(np.abs(kept - shown).mean()))
 
+    def outside(self):
+        """A folder of the host's machine: three pictures (one says how it was made), a text
+        file and a file that only looks like a picture."""
+        from PIL import PngImagePlugin
+        folder = os.path.join(self.folder, "outside")
+        os.makedirs(folder)
+        for name, colour in (("b.png", (90, 120, 160)), ("a.png", (160, 120, 90)), ("c.png", (120, 160, 90))):
+            info = PngImagePlugin.PngInfo()
+            if name == "a.png":
+                info.add_text("parameters", "a lighthouse\nSteps: 20, Sampler: Euler a, CFG scale: 5, Seed: 77, Size: 64x80")
+            Image.new("RGB", (64, 80), colour).save(os.path.join(folder, name), pnginfo=info)
+        with open(os.path.join(folder, "notes.txt"), "w") as handle:
+            handle.write("not a picture")
+        with open(os.path.join(folder, "broken.png"), "wb") as handle:
+            handle.write(b"not a png")
+        return folder
+
+    def sheets(self):
+        return len(self.works.answer_library()[1]["sheets"])
+
+    def test_a_look_on_a_folder_from_another_machine_or_refused_reads_nothing(self):
+        folder = self.outside()
+        look = {"name": "Warm dusk", "stack": WARM}
+        status, body = self.works.answer_adjust_folder({web.CLIENT: "192.168.1.5", "folder": folder, "look": look})
+        self.assertEqual((status, body), (403, {"error": "A look can be put on a folder only from the machine the host runs on."}))
+        local = {web.CLIENT: "127.0.0.1", "folder": folder}
+        self.assertEqual(self.works.answer_adjust_folder(dict(local, look={"name": "Plain", "stack": {"v": 1, "steps": []}})),
+                         (400, {"error": "Nothing is changed yet."}))
+        self.assertEqual(self.works.answer_adjust_folder(local), (400, {"error": "Choose a look first."}))
+        lut = {"name": "Dusk", "stack": {"v": 1, "steps": [{"op": "lut", "lut": "0123456789abcdef", "name": "Gone", "strength": 100}]}}
+        self.assertEqual(self.works.answer_adjust_folder(dict(local, look=lut)),
+                         (400, {"error": "The LUT “Gone” is not here: take its .cube file in again, or turn it off."}))
+        self.assertEqual(self.works.answer_adjust_folder({web.CLIENT: "127.0.0.1", "folder": folder + "-nope", "look": look}),
+                         (400, {"error": "There is no such folder."}))
+        empty = os.path.join(self.folder, "empty")
+        os.makedirs(empty)
+        self.assertEqual(self.works.answer_adjust_folder({web.CLIENT: "127.0.0.1", "folder": empty, "look": look}),
+                         (400, {"error": "That folder has no pictures."}))
+        self.assertEqual(self.sheets(), 0)
+
+    def test_a_look_on_a_folder_makes_a_sheet_with_graded_versions_and_is_taken_back(self):
+        folder = self.outside()
+        before = dict((name, (read_bytes(os.path.join(folder, name)), os.path.getmtime(os.path.join(folder, name))))
+                      for name in os.listdir(folder))
+        stack = dict(WARM, parts=[BRUSH, GRADIENT])
+        status, body = self.works.answer_adjust_folder({web.CLIENT: "127.0.0.1", "folder": folder, "look": {"name": "Warm dusk", "stack": stack}})
+        self.assertEqual((status, body["pictures"], body["skipped"]), (200, 3, ["broken.png"]), body)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        job = next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == body["job"]["id"])
+        self.assertEqual((job["kind"], job["state"], job["label"], len(job["pictures"])),
+                         ("adjust", "done", "Putting the look Warm dusk on 3 pictures of a folder", 3))
+        sheet = self.works.answer_library()[1]["sheets"][0]
+        self.assertEqual(sheet["id"], body["sheet"])
+        self.assertEqual([picture["params"]["imported"] for picture in sheet["pictures"]], ["a.png", "b.png", "c.png"])
+        drafts = [picture["id"] for picture in sheet["pictures"]]
+        for version_id in job["pictures"]:
+            version = self.works.library.get(version_id)
+            self.assertEqual(version["params"]["fixed"], "adjust")
+            self.assertIn(version["params"]["adjust"]["from"], drafts)
+            self.assertEqual(version["parent"], version["params"]["adjust"]["from"])
+            # The brush part was of one picture: it is left out; the gradient stays.
+            self.assertEqual([part["mask"]["kind"] for part in version["params"]["adjust"]["stack"]["parts"]], ["gradient"])
+        self.assertEqual(self.works.library.tray(), [])
+        # The originals are only read.
+        for name, (data, mtime) in before.items():
+            self.assertEqual(read_bytes(os.path.join(folder, name)), data, name)
+            self.assertEqual(os.path.getmtime(os.path.join(folder, name)), mtime, name)
+        # Picked afterwards, a picture comes into work graded.
+        self.works.answer_mark({"id": drafts[0], "picked": True})
+        entry = self.tray(drafts[0])
+        self.assertEqual(self.works.library.get(entry["clean"])["params"]["adjust"]["from"], drafts[0])
+        self.assertEqual(entry["adjusted"]["from"], drafts[0])
+        # Undo takes the versions back; the sheet stays.
+        status, back = self.works.answer_adjust_take_back({"job": job["id"]})
+        self.assertEqual((status, back["taken"], back["left"]), (200, 3, 0))
+        self.assertEqual([picture["id"] for picture in self.works.answer_library()[1]["sheets"][0]["pictures"]], drafts)
+        self.assertEqual(self.tray(drafts[0])["final"], "")
+
+    def test_finishing_a_folder_is_as_it_was(self):
+        folder = self.outside()
+        status, body = self.works.answer_finish_folder({web.CLIENT: "192.168.1.5", "folder": folder})
+        self.assertEqual((status, body), (403, {"error": "A folder can be finished only from the machine the host runs on."}))
+        status, body = self.works.answer_finish_folder({web.CLIENT: "127.0.0.1", "folder": folder, "how": {"enlarge_only": True}})
+        self.assertEqual((status, body["pictures"], body["skipped"]), (200, 3, ["broken.png"]), body)
+        self.assertEqual(self.works.answer_library()[1]["sheets"][0]["id"], body["sheet"])
+        self.works.answer_cancel({"job": body["job"]["id"]})
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+
     def test_the_routes_are_there(self):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
         self.assertEqual(found[("POST", "/adjust/preview")], "made")
@@ -325,6 +418,7 @@ class AdjustRoutesTest(unittest.TestCase):
                      "/adjust/looks/delete", "/adjust/looks/restore", "/adjust/every", "/adjust/take-back",
                      "/adjust/luts/delete", "/adjust/luts/restore"):
             self.assertEqual(found[("POST", path)], "json", path)
+        self.assertEqual(found[("POST", "/adjust/folder")], "json")
         self.assertEqual(found[("GET", "/adjust/looks")], "json")
         self.assertEqual(found[("GET", "/adjust/luts")], "json")
         self.assertEqual(found[("POST", "/adjust/luts/add")], "bytes")

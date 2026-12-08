@@ -1495,23 +1495,21 @@ class Works(object):
         self._remember(finish=how)
         return 200, {"finish": how}
 
-    def answer_finish_folder(self, body):
-        """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
-        for answer_finish, body["prompt"] the words for a picture that says none of its own.
-        They are taken into the library as one sheet, each with what its file says of how it was
-        made, and finished in one job. Only from the machine itself: the request names a path."""
-        body = body or {}
+    def _take_folder(self, body, refused_here, words=""):
+        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], List[str]]
+        """Take the pictures of body["folder"] on the host's machine into the library as one
+        sheet: (a refusal or None, the sheet, the new pictures' ids, the files skipped).
+        refused_here is the sentence for a request from another machine."""
         if not is_loopback(str(body.get(CLIENT) or "")):
-            return 403, {"error": "A folder can be finished only from the machine the host runs on."}
+            return (403, {"error": refused_here}), "", [], []
         folder = str(body.get("folder") or "").strip().strip('"')
         if not folder or not os.path.isdir(folder):
-            return 400, {"error": "There is no such folder."}
+            return (400, {"error": "There is no such folder."}), "", [], []
         names = sorted((name for name in os.listdir(folder) if name.lower().endswith(FOLDER_PICTURES)
                         and os.path.isfile(os.path.join(folder, name))), key=str.lower)
         if not names:
-            return 400, {"error": "That folder has no pictures."}
-        words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        sheet, ids, skipped = uuid.uuid4().hex, [], []
+            return (400, {"error": "That folder has no pictures."}), "", [], []
+        sheet, ids, skipped = uuid.uuid4().hex, [], []  # type: str, List[str], List[str]
         for name in names[:MAX_FINISH]:
             path = os.path.join(folder, name)
             if os.path.getsize(path) > MAX_IMPORT:
@@ -1525,7 +1523,19 @@ class Works(object):
                 skipped.append(name)
         skipped.extend(names[MAX_FINISH:])
         if not ids:
-            return 400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}
+            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], []
+        return None, sheet, ids, skipped
+
+    def answer_finish_folder(self, body):
+        """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
+        for answer_finish, body["prompt"] the words for a picture that says none of its own.
+        They are taken into the library as one sheet, each with what its file says of how it was
+        made, and finished in one job. Only from the machine itself: the request names a path."""
+        body = body or {}
+        words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be finished only from the machine the host runs on.", words)
+        if refused:
+            return refused
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
         return 200, {"job": self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)), "sheet": sheet,
@@ -2108,23 +2118,50 @@ class Works(object):
             return 404, {"error": str(error)}
         return 200, {"lut": entry, "luts": self.luts.list()}
 
-    def answer_adjust_every(self, body):
-        """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic
-        pages, as a job of kind "adjust": each picture gets a new version graded from its newest
-        version without lettering, or from what that one was graded from."""
-        look = (body or {}).get("look")
+    @staticmethod
+    def _look_to_put(look):
+        # type: (Any) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, Dict[str, Any]]
+        """(a refusal or None, the name, the checked stack without brush parts) of a look to put
+        on many pictures: a brush was painted on one picture."""
         if not isinstance(look, dict):
-            return 400, {"error": "Choose a look first."}
+            return (400, {"error": "Choose a look first."}), "", {}
         try:
             name = adjust.Looks.name(look.get("name"))
             stack = adjust.without_brushes(adjust.clean_stack(look.get("stack")))
         except adjust.Refused as error:
-            return 400, {"error": str(error)}
+            return (400, {"error": str(error)}), "", {}
         if adjust.changes_nothing(stack):
-            return 400, {"error": "Nothing is changed yet."}
+            return (400, {"error": "Nothing is changed yet."}), "", {}
         missing = adjust.lut_missing(stack)
         if missing:
-            return 400, {"error": missing}
+            return (400, {"error": missing}), "", {}
+        return None, name, stack
+
+    def answer_adjust_folder(self, body):
+        """Put a look, body["look"] {"name", "stack"}, on every picture of body["folder"] on the
+        host's machine: they are taken into the library as one sheet, as /finish/folder does,
+        and each gets a new version with the look, in one job of kind "adjust" (taken back as
+        every picture in work). The originals are only read. The look is checked first, so a
+        refused one reads nothing."""
+        body = body or {}
+        refused, name, stack = self._look_to_put(body.get("look"))
+        if refused:
+            return refused
+        refused, sheet, ids, skipped = self._take_folder(body, "A look can be put on a folder only from the machine the host runs on.")
+        if refused:
+            return refused
+        label = "Putting the look %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
+        job = self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": [[picture, picture] for picture in ids],
+                                           "label": label}, len(ids))
+        return 200, {"job": job, "sheet": sheet, "pictures": len(ids), "skipped": skipped}
+
+    def answer_adjust_every(self, body):
+        """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic
+        pages, as a job of kind "adjust": each picture gets a new version graded from its newest
+        version without lettering, or from what that one was graded from."""
+        refused, name, stack = self._look_to_put((body or {}).get("look"))
+        if refused:
+            return refused
         pictures = [[record["id"], self.adjust_source(record["clean"])[0]]
                     for record in self.library.tray() if not record["params"].get("page")]
         if not pictures:
@@ -2242,6 +2279,7 @@ def routes(works, tools):
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
+        ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
