@@ -115,15 +115,18 @@ class Library(object):
 
     # ------------------------------------------------------------ pictures
 
-    def add(self, image, params, sheet, infotext="", parent=None, kind="draft"):
-        # type: (Image.Image, Dict[str, Any], str, str, Optional[str], str) -> Dict[str, Any]
+    def add(self, image, params, sheet, infotext="", parent=None, kind="draft", made_from=None):
+        # type: (Image.Image, Dict[str, Any], str, str, Optional[str], str, Optional[str]) -> Dict[str, Any]
         """Keep a picture just made. `params` is what it was asked for; `infotext` is the host's
         own description of how it was made, written into the PNG when there is one.
 
         parent: the picture this one was made from, for a variation or a finished picture.
         kind: "draft" for a picture of a sheet; "final" for a picture finished from its parent,
         which is not shown on the sheets and stands in for its parent in the tray; "variant" for
-        one of several a tool offers for its parent, shown nowhere until it is chosen (promote)."""
+        one of several a tool offers for its parent, shown nowhere until it is chosen (promote).
+        made_from: for a final or a variant, the version it was made from: the parent itself or
+        a live final of the same parent; anything else is kept as "" (versions() then falls
+        back)."""
         picture_id = uuid.uuid4().hex
         image = image.convert("RGB")
         # A picture that says nothing of how it was made (taken in from outside, with no prompt)
@@ -141,6 +144,8 @@ class Library(object):
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
                   "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
         with self._lock:
+            if record["kind"] != "draft":
+                record["from"] = self._checked_from(made_from, record["parent"])
             new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
             # A new sheet pushes the oldest one shown off the page: its drafts go now.
@@ -148,6 +153,71 @@ class Library(object):
                 self._prune()
             self._save()
         return dict(record)
+
+    def _checked_from(self, made_from, parent):
+        # type: (Optional[str], str) -> str
+        """made_from when it is the draft `parent` or a live final of it, else ""; the caller
+        holds the lock."""
+        found = self._live(str(made_from or ""))
+        if not found or not parent:
+            return ""
+        if found["id"] == parent and found.get("kind", "draft") == "draft":
+            return parent
+        if found.get("kind") == "final" and found.get("parent") == parent:
+            return found["id"]
+        return ""
+
+    def versions(self, picture_id):
+        # type: (str) -> Optional[Tuple[str, List[Dict[str, Any]]]]
+        """(the draft, its versions in the order they were made) of a draft or of any of its
+        versions: the draft first, then each live final; variants not chosen are left out. Each
+        says what made it ("made", "tool", "look") and in "from" the version it was made from.
+        A record that names none, or names one taken back since, gets the adjusted version's
+        own source when that is there, else the newest version made before it. None for an
+        id that is not in the library."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None or record.get("kind") == "variant":
+                return None
+            draft_id = picture_id if record.get("kind", "draft") == "draft" else str(record.get("parent") or "")
+            draft = self._live(draft_id)
+            if draft is None:
+                return None
+            records = [dict(draft)] + [dict(other) for other in self._records.values()
+                                       if other.get("kind") == "final" and other.get("parent") == draft_id and not other.get("gone")]
+        place = dict((entry["id"], index) for index, entry in enumerate(records))
+        listed = []  # type: List[Dict[str, Any]]
+        for index, entry in enumerate(records):
+            params = entry.get("params") or {}
+            made, tool, look, source = "draft", "", "", ""
+            if index:
+                graded = params.get("adjust") if isinstance(params.get("adjust"), dict) else {}
+                named = str(entry.get("from") or "")
+                if not (named in place and place[named] < index):
+                    named = str(graded.get("from") or "")
+                    if not (named in place and place[named] < index):
+                        named = records[index - 1]["id"]
+                source = named
+                fixed = params.get("fixed")
+                marks = [mark for mark in ("repaint", "redraw", "extend") if mark in params]
+                if marks:
+                    # A tool of Fix carries the marks of what it was made from: its own is the one
+                    # that version does not have as it is.
+                    before = records[place[source]].get("params") or {}
+                    own = [mark for mark in marks if before.get(mark) != params.get(mark)]
+                    made, tool = "fixed", (own or marks)[-1]
+                elif fixed == LETTERED:
+                    made = "lettered"
+                elif fixed == ADJUSTED:
+                    made, look = "adjusted", str(graded.get("look") or "")
+                elif fixed:
+                    made, tool = "fixed", str(fixed)
+                else:
+                    finish = params.get("finish") if isinstance(params.get("finish"), dict) else {}
+                    made, tool = "finished", "enlarge" if finish.get("enlarge_only") else ""
+            listed.append({"id": entry["id"], "kind": "draft" if not index else "final", "made": made, "tool": tool,
+                           "look": look, "width": entry.get("width"), "height": entry.get("height"), "from": source})
+        return draft_id, listed
 
     def records(self):
         # type: () -> List[Dict[str, Any]]
