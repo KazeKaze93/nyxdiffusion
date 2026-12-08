@@ -188,6 +188,14 @@ class Host(object):
         resolution 0: the picture's own size; settings: its own ones set by hand."""
         raise NotImplementedError
 
+    def pose_points(self, image, resolution):
+        # type: (Image.Image, int) -> Any
+        """What the pose estimator the Pose reference uses on this host finds in a picture
+        (already fitted to the frame), read at `resolution`: its OpenPose JSON, a list of
+        {"people": [...], "canvas_width", "canvas_height"} (nyxxworks.pose_regions). Raises
+        RuntimeError with the sentence the Pose reference gives when no pose can be read here."""
+        raise RuntimeError("This host cannot read a pose.")
+
     def inpaint_model(self):
         # type: () -> str
         """The ControlNet model Repaint can follow to fit a spot into what is around it
@@ -222,6 +230,8 @@ class FakeHost(Host):
     circles of its seed about, the further the higher the strength."""
 
     name = "fake"
+    # What the fake pose estimator finds (pose_points): set by a test, nothing by default.
+    poses = None  # type: Any
 
     def __init__(self, delay=0.0, models=None):
         # type: (float, Optional[str]) -> None
@@ -285,6 +295,12 @@ class FakeHost(Host):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],
                           "settings": {"fake_depth": [{"name": "near", "label": "Near", "min": 0, "max": 255, "default": 100, "integer": True}]}},
                 "pose": {"preprocessors": ["fake_pose"], "models": ["fake-union"], "modes": ["balanced"]}}
+
+    def pose_points(self, image, resolution):
+        self.posed = (image.size, resolution)
+        if self.poses is None:
+            raise RuntimeError("The fake host reads no pose.")
+        return self.poses
 
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):
         """The picture in gray, as bright as settings["near"] says (100 is as it is)."""
