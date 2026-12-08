@@ -164,6 +164,22 @@ export const api = {
   lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
   lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
+  /** A look on every picture of a folder on the host's machine (handoff 24): one new sheet. */
+  adjustFolder: async (folder: string, look: { name: string; stack: unknown }) => {
+    const response = await fetch(`${BASE}/adjust/folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, look }),
+    })
+    let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
+    try {
+      body = await response.json()
+    } catch {
+      // not JSON: the status text has to do
+    }
+    if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
+    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+  },
   adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
   /** The LUTs taken in; one taken in from a .cube file; deleted, and put back. */
   luts: () => get<{ luts: Lut[] }>('/adjust/luts'),
