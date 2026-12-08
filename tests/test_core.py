@@ -1210,6 +1210,20 @@ class FixTest(Temp):
         self.assertEqual((entry["station"], entry["params"]["imported"]), ("done", "Book page 02"))
         self.assertNotIn(kept["picture"]["sheet"], (first["sheet"], second["sheet"]))
         self.assertEqual(len(kept["tray"]), 3)
+        # Kept with where it is saved, the page is not offered for another page.
+        status, again = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "name": "Book page 02",
+                                                                "page": {"project": "Book", "number": 2}})
+        self.assertEqual(status, 200)
+        listed = by_path[("GET", "/letter/page/recent")]({})[1]["images"]
+        self.assertEqual(len(listed), 3)                               # the two pictures and the page kept before
+        self.assertNotIn(again["picture"]["id"], [entry["id"] for entry in listed])
+        self.assertEqual(again["picture"]["params"]["page"], {"project": "Book", "number": 2})
+        self.assertNotIn("page", kept["picture"]["params"])           # kept with no page: a picture only
+        named = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "page": {"project": "My book!", "number": 7}})
+        self.assertEqual(named[1]["picture"]["params"]["page"], {"project": "My_book", "number": 7})
+        for wrong in (0, 1000, "3", True):
+            status, refused = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "page": {"project": "Book", "number": wrong}})
+            self.assertEqual((status, refused["error"]), (400, "The page number is 1 to 999."))
         self.assertEqual(by_path[("POST", "/letter/page/keep")]({"session": "gone"})[0], 404)
         # Spec files name a path on the host's machine: read only from that machine.
         specs = by_path[("GET", "/letter/page/specs")]
