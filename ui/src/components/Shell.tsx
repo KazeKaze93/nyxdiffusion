@@ -11,6 +11,7 @@ import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 
 type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
@@ -701,6 +702,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
   const state = stateOf(picture)
   const lettered = letteredOf(picture)
   const seed = String(picture.params.seed ?? '')
+  const saved = picture.params.page
   /** Open or close a moment later: moving from the picture into the panel must not close it. */
   const soon = (next: boolean) => {
     if (timer.current !== null) window.clearTimeout(timer.current)
@@ -774,12 +776,29 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           {lettered ? ' · lettered' : ''}
         </p>
         <div className="flex gap-1.5">
-          <button type="button" onClick={act(() => openFix(picture.id))} title="Send to Fix" className={PANEL_BUTTON}>
-            Fix
-          </button>
-          <button type="button" onClick={act(() => openLetter(picture.id))} title="Send to Letter" className={PANEL_BUTTON}>
-            Letter
-          </button>
+          {saved ? (
+            // A comic page kept from Letter opens again as a page: its panels, crops and text.
+            <button
+              type="button"
+              onClick={act(() => {
+                useLetter.getState().requestPage({ kind: 'saved', project: saved.project, number: saved.number })
+                openLetter(picture.id)
+              })}
+              title="Open this page in Letter, panels and text"
+              className={PANEL_BUTTON}
+            >
+              Open the page
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={act(() => openFix(picture.id))} title="Send to Fix" className={PANEL_BUTTON}>
+                Fix
+              </button>
+              <button type="button" onClick={act(() => openLetter(picture.id))} title="Send to Letter" className={PANEL_BUTTON}>
+                Letter
+              </button>
+            </>
+          )}
           <button type="button" onClick={act(() => void mark(picture.id, { picked: false }))} className={PANEL_BUTTON}>
             Take out of work
           </button>
