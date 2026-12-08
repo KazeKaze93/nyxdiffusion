@@ -296,7 +296,9 @@ function MatrixBlock({
   // A card axis of a sheet made since it names its cards: their marks go in the headings.
   // Older sheets name them by title only, and keep their headings as they were.
   const markOf = useCardMarks([...(matrix?.xcards ?? []), ...(matrix?.ycards ?? [])].filter((card): card is CardRef => !!card))
-  const markFor = (card: CardRef | null | undefined) => (card ? <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} focusable /> : null)
+  // The picture shows under a column's mark and left of a row's, so it never covers the heading's name.
+  const markFor = (card: CardRef | null | undefined, side: 'bottom' | 'left') =>
+    card ? <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} focusable side={side} /> : null
   if (!matrix && !shape) return null
   // Before the first picture the headings are the ones the form that asked for the sheet had.
   const columns = matrix ? matrix.xs.map(named) : Array.from({ length: shape?.across ?? 1 }, (_, x) => named(shape?.xs[x] ?? ''))
@@ -364,7 +366,7 @@ function MatrixBlock({
               className={cn('flex h-6 min-w-0 items-center bg-background text-[13px] font-semibold', size === 'large' && 'sticky top-0 z-10')}
               title={name}
             >
-              {matrix?.xcards && <span className="mr-1.5 flex shrink-0">{markFor(matrix.xcards[x])}</span>}
+              {matrix?.xcards && <span className="mr-1.5 flex shrink-0">{markFor(matrix.xcards[x], 'bottom')}</span>}
               <span className="truncate">{name}</span>
             </span>
           ))}
@@ -379,7 +381,7 @@ function MatrixBlock({
               >
                 {/* Large: the words stay in view for as long as any part of their row is. */}
                 <span className={cn('flex min-w-0 items-center gap-1.5 break-words', size === 'large' && 'sticky top-8')}>
-                  {matrix?.ycards && markFor(matrix.ycards[y])}
+                  {matrix?.ycards && markFor(matrix.ycards[y], 'left')}
                   <span className="min-w-0">{name}</span>
                 </span>
               </div>
