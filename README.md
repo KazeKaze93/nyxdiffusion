@@ -128,7 +128,7 @@ A card is one style of a pack; a pack is a styles CSV file of the A1111 family (
 - `Make a sheet of N` makes the sheet and goes to Pick. The settings of the sheet are one line above the button; pressing it opens the same form as on Pick.
 - Style Grid's tokens work in your own words: `{sg:lighting}` draws a card of that category for each picture (the same one again for the same seed), `{sgd:lighting}` deals them like a deck over the sheet, so none comes twice before every one has come. Each picture keeps the words as drawn and the cards it drew.
 - A picture dropped on your own words, with a tagger on disk, offers `Take its tags into the words`: its booru tags are read and put at the end.
-- A picture carries the whole prompt in its PNG text, so it can be opened anywhere, and the names of the cards it was made with.
+- A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxxworks`, keeps your own words and the cards it was made with apart, so NyxxWorks on another host names them.
 
 Where packs are found:
 
@@ -212,7 +212,7 @@ Where a tagger is on disk, each picture made with regions is checked: the tagger
 | **Tiles** | Three sizes, `S` `M` `L`. A sheet's heading says its time, your own words and how many were picked and rejected. |
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
 | **Looking closely** | `V` or a double click opens a picture large: see [The tray and the large view](#the-tray-and-the-large-view). |
-| **Taking a picture in** | A PNG dropped on the page joins the library, and the settings it carries fill the form. |
+| **Reading a picture file** | A picture dropped on the page opens `What this file says`: its words and settings against your request and this host, read from the A1111 family's text (PNG, JPEG, WebP), a ComfyUI graph (from the sampler that starts from an empty picture) or NyxxWorks' own text. Nothing is written until you choose: `Use its settings` (with Undo), `Take` on one line, `Add it to the library`, `Use as a reference` or `Take its tags`. Several files are read one at a time and can go in as one sheet. |
 | **The queue** | One job at a time, the rest wait their turn. A sheet that was asked for stands on the page at once, with a dashed tile for every picture to come, so nothing moves when they arrive. A cancelled job ends after the picture being made. |
 
 Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them. Changing the checkpoint changes it for the host too, as picking it on the host page would.

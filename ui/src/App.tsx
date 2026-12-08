@@ -4,6 +4,7 @@ import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
 import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
+import { FileReading } from './components/FileReading'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
@@ -33,7 +34,7 @@ export default function App() {
     reportToHost()
   }, [])
 
-  // A picture dropped anywhere on the page is taken in.
+  // A file dropped anywhere on the page: a recipe, or pictures to read.
   useEffect(() => {
     const files = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
     const onOver = (event: DragEvent) => {
@@ -50,11 +51,12 @@ export default function App() {
       event.preventDefault()
       setOver(false)
       const dropped = Array.from(event.dataTransfer?.files ?? [])
-      // A recipe file is taken in as a recipe; a picture as a picture.
+      // A recipe file is taken in as a recipe; pictures are read first, for what they say of
+      // how they were made, and nothing is taken until a choice is made there (handoff 28).
       const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
-      const file = dropped.find((entry) => entry.type.startsWith('image/'))
+      const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
       if (recipe) void useStore.getState().importRecipe(recipe)
-      else if (file) void useStore.getState().takeIn(file)
+      if (pictures.length) void useStore.getState().readFiles(pictures)
     }
     window.addEventListener('dragover', onOver)
     window.addEventListener('dragleave', onLeave)
@@ -108,6 +110,7 @@ export default function App() {
       <Tray />
       <Viewer />
       {ready && <DraftPost />}
+      {ready && <FileReading />}
       {ready && <ComicPage />}
     </div>
   )

@@ -739,3 +739,26 @@ export interface Lut {
   size: number
   created: number
 }
+
+/** What a picture file from outside says of how it was made (POST /picture/read, handoff 28). Nothing is written by reading it. */
+export interface FileRead {
+  name: string
+  format: 'a1111' | 'comfyui' | 'nyxxworks' | 'none'
+  container: 'png' | 'jpeg' | 'webp' | string
+  width: number
+  height: number
+  words: string | null
+  negative: string | null
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null }
+  /** NyxxWorks pictures only: the cards it was made with, and whether each is in the packs here. */
+  cards: (CardRef & { title: string; here: boolean })[]
+  own_words: string | null
+  own_negative?: string | null
+  loras: { name: string; weight: number; here: boolean }[]
+  host: { model: { here: boolean; name: string }; sampler: boolean; scheduler: boolean }
+  other: { key: string; value: string }[]
+  raw: string | null
+  comfy: { samplers: number; read_from: string | null; why: string | null } | null
+  /** The file's values in this host's terms, only those that can be taken. */
+  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions'>>
+}

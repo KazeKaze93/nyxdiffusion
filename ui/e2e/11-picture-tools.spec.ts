@@ -143,7 +143,7 @@ test('Finishing a folder: a missing path, then a folder of two pictures and a te
   expect(made.map((sheet) => sheet.pictures.length)).toEqual([2])
 })
 
-test('No tagger: no words target, the line under the words, the drop adds a sheet', async ({ page, request }) => {
+test('No tagger: no words target, the line under the words, the drop is read, then added as a sheet', async ({ page, request }) => {
   const id = (await sheets(request))[0].pictures[0].id
   const before = (await sheets(request)).map((sheet) => sheet.id)
   await open(page)
@@ -162,6 +162,12 @@ test('No tagger: no words target, the line under the words, the drop adds a shee
     const field = document.querySelector('textarea[placeholder^="What the cards do not say"]')
     field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.moved }))
   })()`)
+  // A dropped picture is read first (handoff 28): nothing is added until a choice is made.
+  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  await expect(reading.getByText(/^(A1111 family|NyxxWorks)/).first()).toBeVisible()
+  expect((await sheets(request)).filter((sheet) => !before.includes(sheet.id))).toHaveLength(0)
+  await reading.getByRole('button', { name: 'Add it to the library' }).click()
+  await expect(reading).toHaveCount(0)
   await expect.poll(async () => (await sheets(request)).filter((sheet) => !before.includes(sheet.id)).length).toBe(1)
 })
 

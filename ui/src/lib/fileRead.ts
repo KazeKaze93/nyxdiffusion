@@ -1,0 +1,103 @@
+import { shortModel } from '@/components/CardMark'
+import { wordsWithChips } from '@/lib/loras'
+import type { FileRead, Options, SheetRequest } from '@/types'
+
+/** The lines of a reading, in the order the window shows them (handoff 28, 3.2). */
+export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'seed' | 'model' | 'loras'
+
+export interface ReadLine {
+  key: ReadKey
+  label: string
+  /** The line's name in a notice and in what Use its settings takes. */
+  said: string
+  /** The file's value as shown; null when the file says none. */
+  value: string | null
+  /** The request's value, shown under a line that differs. */
+  now: string
+  differs: boolean
+  /** What taking the line changes in the request; null when it cannot be taken here. */
+  take: Partial<SheetRequest> | null
+}
+
+const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
+const cardKey = (card: { source: string; name: string }) => `${card.source}\n${card.name}`
+
+/** The LoRAs of a ComfyUI graph as tags, as written in words. */
+export const loraTags = (read: FileRead) => read.loras.map((lora) => `<lora:${shortModel(lora.name)}:${lora.weight}>`)
+
+/** Every line the file has something for, against the request as it is now. */
+export function readLines(read: FileRead, request: SheetRequest, options: Options | null): ReadLine[] {
+  const take = read.take
+  const lines: ReadLine[] = []
+  const line = (key: ReadKey, label: string, said: string, value: string | null, now: string, change: Partial<SheetRequest> | null, differs: boolean) =>
+    lines.push({ key, label, said, value, now, differs, take: differs ? change : null })
+
+  const nowWords = wordsWithChips(request.prompt, request.loras)
+  const words = read.format === 'nyxxworks' ? (read.own_words ?? read.words) : read.words
+  if (words !== null || read.format === 'comfyui') {
+    const taken = take.prompt
+    line('words', 'Words', 'words', words, nowWords, taken !== undefined ? { prompt: taken } : null, taken !== undefined && !same(taken, nowWords))
+  }
+  const negative = read.format === 'nyxxworks' ? (read.own_negative ?? read.negative) : read.negative
+  if (negative !== null || read.format === 'comfyui') {
+    const taken = take.negative
+    line('negative', 'Negative', 'negative', negative, request.negative, taken !== undefined ? { negative: taken } : null, taken !== undefined && !same(taken, request.negative))
+  }
+  if (read.format === 'nyxxworks') {
+    const chosen = take.cards ?? []
+    const differs = chosen.map(cardKey).join('\t') !== request.cards.map(cardKey).join('\t')
+    line('cards', 'Cards', 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', ') || 'none', { cards: chosen }, differs)
+  }
+  const s = read.settings
+  if (s.width && s.height) {
+    const differs = take.width !== undefined && take.height !== undefined && (take.width !== request.width || take.height !== request.height)
+    line('size', 'Size', 'size', `${s.width} × ${s.height}`, `${request.width} × ${request.height}`, { width: take.width, height: take.height }, differs)
+  }
+  if (s.steps != null) line('steps', 'Steps', 'steps', String(s.steps), String(request.steps), { steps: take.steps }, take.steps !== undefined && take.steps !== request.steps)
+  if (s.sampler || s.scheduler) {
+    const change: Partial<SheetRequest> = {}
+    if (take.sampler !== undefined && take.sampler !== request.sampler) change.sampler = take.sampler
+    if (take.scheduler !== undefined && take.scheduler !== request.scheduler) change.scheduler = take.scheduler
+    const value = [s.sampler, s.scheduler].filter(Boolean).join(' · ')
+    line('sampler', 'Sampler', 'sampler', value, [request.sampler, request.scheduler].filter(Boolean).join(' · '), change, Object.keys(change).length > 0)
+  }
+  if (s.cfg != null) line('cfg', 'CFG', 'CFG', String(s.cfg), String(request.cfg), { cfg: take.cfg }, take.cfg !== undefined && take.cfg !== request.cfg)
+  if (s.seed != null) {
+    const now = request.seed === -1 ? 'random' : String(request.seed)
+    line('seed', 'Seed', 'seed', s.seed === -1 ? 'random' : String(s.seed), now, { seed: take.seed }, take.seed !== undefined && take.seed !== request.seed)
+  }
+  if (s.model) {
+    const loaded = request.model || options?.model || ''
+    const differs = take.model !== undefined && shortModel(take.model) !== shortModel(loaded)
+    line('model', 'Model', 'model', read.host.model.name || shortModel(s.model), shortModel(loaded), { model: take.model }, differs)
+  }
+  if (read.format === 'comfyui' && read.loras.length) {
+    const tags = loraTags(read)
+    const missing = tags.some((tag) => !nowWords.toLowerCase().includes(tag.toLowerCase()))
+    line('loras', 'LoRAs', 'LoRAs', read.loras.map((lora) => `${shortModel(lora.name)} ${lora.weight}`).join(', '), '', {}, missing)
+  }
+  return lines
+}
+
+/** The request with the given lines taken; a NyxxWorks picture's cards and regions come whole
+ * with all of them, another file's words hold its cards, so the chosen ones are cleared then.
+ * The LoRA tags go at the end of the words as they then are. */
+export function takeLines(read: FileRead, request: SheetRequest, lines: ReadLine[], all: boolean): SheetRequest {
+  let next: SheetRequest = { ...request }
+  for (const line of lines) {
+    if (!line.take || line.key === 'loras') continue
+    next = { ...next, ...line.take }
+    // The words taken are the whole words: their LoRA tags become the chips anew.
+    if (line.key === 'words') next.loras = []
+  }
+  if (all) {
+    if (read.format === 'nyxxworks') next = { ...next, cards: read.take.cards ?? [], regions: read.take.regions }
+    else next = { ...next, cards: [], regions: undefined }
+  }
+  if (lines.some((line) => line.key === 'loras' && line.take)) {
+    const words = wordsWithChips(next.prompt, next.loras)
+    const tags = loraTags(read).filter((tag) => !words.toLowerCase().includes(tag.toLowerCase()))
+    next = { ...next, prompt: [words.replace(/[\s,]+$/, ''), ...tags].filter(Boolean).join(', '), loras: [] }
+  }
+  return next
+}

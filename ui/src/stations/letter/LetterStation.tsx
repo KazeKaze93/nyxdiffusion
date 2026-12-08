@@ -389,14 +389,14 @@ export function LetterStation() {
     }
   }, [])
 
-  // The editor would open a dropped file in place of the picture from the tray. Here a dropped
-  // picture is taken into the library, as anywhere else in NyxxWorks.
+  // The editor would open a dropped file in place of the picture from the tray. Here dropped
+  // pictures are read first, as anywhere else in NyxxWorks (handoff 28).
   const takeIn = (event: DragEvent) => {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()
     event.stopPropagation()
-    const file = Array.from(event.dataTransfer.files).find((entry) => entry.type.startsWith('image/'))
-    if (file) void useWorks.getState().takeIn(file)
+    const files = Array.from(event.dataTransfer.files).filter((entry) => entry.type.startsWith('image/'))
+    if (files.length) void useWorks.getState().readFiles(files)
   }
 
   return (
