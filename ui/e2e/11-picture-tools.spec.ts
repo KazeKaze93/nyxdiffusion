@@ -54,9 +54,37 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await expect(keep).toBeEnabled()
   await keep.click()
   await expect(notice(page)).toContainText('Kept')
+  // 15e follow-up 3: a redrawn picture is in the tray's Fixed group.
+  const { tray } = await (await request.get('/nyxxworks/library')).json()
+  expect(tray.find((entry: { id: string }) => entry.id === id).last).toBe('fixed')
 })
 
-test('Enlarge only: greyed fields and the sentence', async ({ page }) => {
+test('Redraw on a picture that drew cards: the words as drawn, its cards, and a typed token refused', async ({ page, request }) => {
+  const id = await onePicture(page, 'a knight, {sg:light}')
+  expect((await request.post('/nyxxworks/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  const { tray } = await (await request.get('/nyxxworks/library')).json()
+  const drawn = tray.find((entry: { id: string }) => entry.id === id).params.prompt as string
+  expect(drawn).not.toContain('{sg:')
+  await page.addInitScript(`window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
+  const field = page.getByLabel('What the picture should show')
+  await expect(field).toHaveValue(drawn)
+  await expect(panel(page)).toContainText('Its cards as drawn for it: light → Torchlight.')
+  await expect(panel(page)).not.toContainText('Starts as the picture’s own words.')
+
+  const main = panel(page).getByRole('button', { name: /^Redraw: \d+ variants?$/ })
+  await field.fill(`${drawn}, {sg:mood}`)
+  await expect(main).toBeDisabled()
+  await expect(panel(page)).toContainText('Redraw does not draw cards: write the card’s words in place of {sg:mood}.')
+  await expect(panel(page)).toContainText('Redraw does not draw cards.')
+  // Back to its words: the words as drawn, never the token.
+  await panel(page).getByText('Back to its own words').click()
+  await expect(field).toHaveValue(drawn)
+  await expect(main).toBeEnabled()
+})
+
+test('Enlarge only: greyed fields and the sentence, and still on after a reload with no finish', async ({ page }) => {
   await open(page)
   await goTo(page, 'Pick')
   await sentence(page).click()
@@ -68,6 +96,16 @@ test('Enlarge only: greyed fields and the sentence', async ({ page }) => {
   await expect(dialog).toContainText('Strength and Keep the pose do nothing with Enlarge only.')
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   await expect(sentence(page)).not.toHaveAccessibleName(/strength/)
+  // 15e follow-up 1: kept half a second after the change, with no finish.
+  const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/finish/settings'))
+  expect((await answered).request().postDataJSON().how.enlarge_only).toBe(true)
+  await page.reload()
+  await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
+  // Off again for the files after this one.
+  await sentence(page).click()
+  const off = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/finish/settings'))
+  await page.getByRole('dialog').locator('#finish-enlarge-only').click()
+  expect((await off).request().postDataJSON().how.enlarge_only).toBe(false)
 })
 
 test('Finishing a folder: a missing path, then a folder of two pictures and a text file', async ({ page, request }) => {
