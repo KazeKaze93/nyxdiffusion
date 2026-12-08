@@ -147,6 +147,15 @@ class DescribeTest(unittest.TestCase):
             for value, entry in found[tool][group].items():
                 self.assertTrue(entry["summary"].endswith("."), (tool, group, value))
 
+    def test_what_15b_put_on_the_page_is_described(self):
+        fields = describe.catalog()["fields"]
+        for key in ("second_switch", "second_mix", "checkpoint_line", "lora_steps", "shelf_sort", "shelf_favourites", "shelf_other_bases"):
+            self.assertTrue(fields[key]["summary"], key)
+        # The page's lines under the second model, moved here word for word.
+        self.assertEqual(fields["second_switch"]["use"],
+                         "Keeps the first one's layout and clothes; from about half, takes the second one's face. Finishing uses the first.")
+        self.assertIn("WEIGHT@WHEN, as 0@0,1@0.5", fields["lora_steps"]["use"])
+
     def test_lookup_by_list(self):
         self.assertEqual(describe.lookup("samplers", "Euler a"), describe.sampler("Euler a"))
         self.assertIsNone(describe.lookup("nothing", "x"))

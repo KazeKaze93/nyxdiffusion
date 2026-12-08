@@ -68,6 +68,20 @@ FIELDS = {
                     "Some of it still reaches the neighbour, about a third less than on the whole frame."),
     "repaint_strength": ("How much of the painted spot is redrawn.", "1.0 keeps nothing of what was there."),
     "repaint_variants": ("How many versions of the spot to choose from.", ""),
+    # A second checkpoint in the same pass (the request's "switch" and "mix").
+    "second_switch": ("Another checkpoint takes over the pass part-way through the steps.",
+                      "Keeps the first one's layout and clothes; from about half, takes the second one's face. Finishing uses the first."),
+    "second_mix": ("Another checkpoint mixed into the first one for this pass, at its share.",
+                   "At 95% the picture is nearly the second one's. Only for this pass, nothing is saved to disk. About 5 s more a pass."),
+    "checkpoint_line": ("The line of models a checkpoint belongs to (NoobAI, Illustrious, Pony, Animagine): the LoRAs made for it.",
+                        "Set it where its files don't say, so LoRAs made for other bases are put aside on the shelf."),
+    "lora_steps": ("A LoRA's weight that changes over the steps, in place of one weight.",
+                   "WEIGHT@WHEN, as 0@0,1@0.5: from no weight at the start to full weight from half the steps."),
+    # The shelf of models.
+    "shelf_sort": ("The order of the shelf: by folder, most used, most picked, last used or newest files.", ""),
+    "shelf_favourites": ("Only the models you starred.", "Star a model on its tile to find it here."),
+    "shelf_other_bases": ("LoRAs made for another line of models than the loaded checkpoint's, put aside.",
+                          "Open the list to use one of them anyway."),
 }
 
 REFERENCES = {
