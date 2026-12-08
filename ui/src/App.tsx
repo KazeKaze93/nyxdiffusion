@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
+import { DraftPost } from './components/DraftPost'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
@@ -95,6 +96,7 @@ export default function App() {
       </div>
       <Tray />
       <Viewer />
+      {ready && <DraftPost />}
       {over && (
         <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-sm">
           Drop a picture or a recipe file to take it in

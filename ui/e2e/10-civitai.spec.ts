@@ -1,0 +1,160 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+import { goTo, makeSheet, notice, open, sheets } from './helpers'
+
+// Handoff 15d: the Civitai station and a draft post. Civitai itself is never reached: the
+// station's routes are answered here; the draft's preview and its refusal are the server's own.
+test.describe.configure({ mode: 'serial' })
+
+const ITEM = {
+  id: 7,
+  name: 'Watercolor Look',
+  type: 'LORA',
+  kind: 'loras',
+  nsfw: false,
+  creator: 'maker',
+  tags: ['style'],
+  baseModel: 'Illustrious',
+  picture: '',
+  stats: { downloadCount: 41200, thumbsUpCount: 3100 },
+  latest: 12,
+}
+const MODEL = {
+  ...ITEM,
+  description: 'A soft look.',
+  versions: [
+    {
+      id: 12,
+      model: 7,
+      name: 'v2',
+      baseModel: 'Illustrious',
+      triggers: ['look style'],
+      description: '',
+      kind: 'loras',
+      modelName: 'Watercolor Look',
+      modelDescription: '',
+      files: [{ id: 120, name: 'Watercolor Look v2.safetensors', size: 228589568, type: 'Model', format: 'SafeTensor', sha256: 'ab'.repeat(32), primary: true, url: '', safe: true }],
+      pictures: [
+        {
+          url: '',
+          width: 832,
+          height: 1216,
+          nsfwLevel: 1,
+          settings: { prompt: 'a lighthouse at dusk', negative: 'blurry', steps: 28, cfg: 5, sampler: 'Euler a', scheduler: 'Karras', width: 832, height: 1216, seed: 1180244 },
+        },
+      ],
+    },
+  ],
+}
+
+/** Answer the station's calls to Civitai; the asked search queries are kept in `asked`. */
+async function civitai(page: Page, asked: URLSearchParams[]) {
+  await page.route('**/nyxxworks/civitai/search?*', (route: Route) => {
+    asked.push(new URL(route.request().url()).searchParams)
+    return route.fulfill({ json: { items: [ITEM], next: null } })
+  })
+  await page.route('**/nyxxworks/civitai/model?*', (route: Route) => route.fulfill({ json: MODEL }))
+  await page.route('**/nyxxworks/civitai/key', (route: Route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { set: false, from: '', end: '' } }) : route.fallback(),
+  )
+}
+
+test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the search; tiles and the model page', async ({ page }) => {
+  const asked: URLSearchParams[] = []
+  await civitai(page, asked)
+  await open(page)
+  const sides = await page.locator('header').getByRole('button', { name: /^(Recipes|Statistics|Civitai)/ }).allInnerTexts()
+  expect(sides.map((text) => text.trim())).toEqual(['Recipes', 'Statistics', 'Civitai'])
+  await goTo(page, 'Civitai')
+  await expect(page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'LoRAs' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('option', { name: 'Watercolor Look' })).toBeVisible()
+  const first = asked[asked.length - 1]
+  expect([first.get('types'), first.get('nsfw'), first.get('sort'), first.get('period')]).toEqual(['LORA,LoCon,DoRA', 'true', 'Highest Rated', 'AllTime'])
+
+  // Adult models off: nsfw=false goes along.
+  await page.getByRole('switch', { name: 'Adult models' }).click()
+  await expect.poll(() => asked[asked.length - 1].get('nsfw')).toBe('false')
+  await page.getByRole('switch', { name: 'Adult models' }).click()
+
+  // Typed words search after a pause.
+  await page.getByRole('searchbox', { name: 'Search Civitai' }).fill('watercolor')
+  await expect.poll(() => asked[asked.length - 1].get('query')).toBe('watercolor')
+  await expect(page.getByText('LoRAs', { exact: false }).filter({ hasText: '· that is all' })).toBeVisible()
+
+  // The model page: version, examples, the settings box.
+  await page.getByRole('option', { name: 'Watercolor Look' }).click()
+  const side = page.getByRole('complementary', { name: 'The model on Civitai' })
+  await expect(side.getByRole('heading', { name: 'Watercolor Look' })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'On Civitai' })).toHaveAttribute('href', 'https://civitai.com/models/7?modelVersionId=12')
+  await expect(side).toContainText('Euler a, Karras')
+  await expect(side).toContainText('832 × 1216')
+  await expect(side.getByRole('button', { name: 'Download' })).toBeVisible()
+})
+
+test('criterion 11: Use these settings fills Compose, takes cards out, and Undo puts it all back', async ({ page }) => {
+  await civitai(page, [])
+  await open(page)
+  await goTo(page, 'Compose')
+  const words = page.getByLabel('Your own words')
+  await words.fill('my own words')
+  await goTo(page, 'Civitai')
+  await page.getByRole('option', { name: 'Watercolor Look' }).click()
+  await page.getByRole('button', { name: 'Use these settings' }).click()
+  await expect(page.locator('header [aria-current]')).toHaveText('Compose')
+  await expect(notice(page)).toContainText('Taken from the example: words, negative, 28 steps, CFG 5, Euler a, Karras, 832 × 1216, seed 1180244.')
+  await expect(words).toHaveValue('a lighthouse at dusk')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(words).toHaveValue('my own words')
+  await words.fill('')
+})
+
+test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that is not the one shown', async ({ page, request }) => {
+  // Two pictures in work.
+  await makeSheet(request, 'two lighthouses', 2)
+  const [sheet] = await sheets(request)
+  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })
+  await open(page)
+  await goTo(page, 'Pick')
+  const tray = page.locator('footer')
+  const post = tray.getByRole('button', { name: 'Post a draft to Civitai…' })
+  await expect(post).toBeVisible()
+  // Before Finish in the tray.
+  const text = await tray.innerText()
+  expect(text.indexOf('Post a draft to Civitai')).toBeLessThan(text.lastIndexOf('Finish'))
+
+  await post.click()
+  const dialog = page.getByRole('dialog', { name: 'A draft post on Civitai' })
+  await expect(dialog.getByRole('button', { name: 'See exactly what will be sent' })).toBeDisabled()
+  const pictures = dialog.getByRole('group', { name: 'Pictures in work' }).getByRole('checkbox')
+  await pictures.nth(0).click()
+  await pictures.nth(1).click()
+  await expect(dialog).toContainText('Pictures in work · 2 of 20 chosen')
+  await dialog.getByLabel('Title').fill('Lighthouses')
+  const tag = dialog.getByLabel('Add a tag')
+  await tag.fill('sea')
+  await tag.press('Enter')
+  await tag.fill('dusk, sea, light')
+  await expect(dialog).toContainText('Tags · 3 of 10')
+  await expect(dialog.getByRole('switch', { name: 'Send the words each picture was made with' })).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'See exactly what will be sent' }).click()
+
+  const look = page.getByRole('dialog', { name: 'What will be sent' })
+  await expect(look).toContainText('none: the pictures alone')
+  await expect(look.getByRole('list', { name: 'The pictures that will be sent' }).getByRole('listitem')).toHaveCount(2)
+  await expect(look).toContainText('2 pictures ·')
+
+  // Criterion 15: the title changed on its way, so the token no longer fits.
+  await page.route('**/nyxxworks/civitai/post', (route: Route) =>
+    route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), title: 'Another title' }) }),
+  )
+  await look.getByRole('button', { name: 'Make the draft' }).click()
+  await expect(look).toContainText('The draft is not the one shown: look at it again before sending.')
+  await expect(look.getByRole('button', { name: 'Make the draft' })).toBeEnabled()
+  await look.getByRole('button', { name: 'Cancel' }).click()
+
+  // Not on Fix.
+  await goTo(page, 'Fix')
+  await expect(page.locator('footer').getByRole('button', { name: 'Post a draft to Civitai…' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: false } })
+})
