@@ -9,6 +9,11 @@ import { firstLook, inked, KINDS, LOOKS, painted, STRENGTH } from '../regionKind
 import type { BubbleShape, BubbleTail, Region, RegionKind, RegionLook, SectionId, Tool } from '../types'
 import { Button, ColorField, Icon, IconButton, Section, Segmented, Select, Slider, Toggle } from './controls'
 import { PageSection } from './PageSection'
+import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { useStore as usePage } from '@/store'
+
+/** What the lettering tool's lists mean, from NyxxWorks' descriptions. */
+const useWords = (list: string) => usePage((state) => state.options?.descriptions?.tools.lettering?.[list])
 
 type FieldName = 'text' | 'caption' | 'sfx'
 
@@ -102,13 +107,19 @@ const FILL_LABELS = FILLS.map((entry) => entry.label)
 
 /** What the area's text sits on, from a list: there are too many to lay out in a row. */
 function FillSelect({ value, onChange }: { value: Region['fill']; onChange: (fill: Region['fill']) => void }) {
+  const words = useWords('fill')
+  const label = FILLS.find((entry) => entry.value === value)?.label ?? FILL_LABELS[0]
+  const of = (name: string) => words?.[FILLS.find((entry) => entry.label === name)?.value ?? '']
   return (
-    <Select
-      ariaLabel="What the text sits on"
-      value={FILLS.find((entry) => entry.value === value)?.label ?? FILL_LABELS[0]}
-      options={FILL_LABELS}
-      onChange={(label) => onChange(FILLS.find((entry) => entry.label === label)?.value ?? value)}
-    />
+    <Hinted hint={{ name: 'What the text sits on', value: label, entry: of(label) }}>
+      <Select
+        ariaLabel="What the text sits on"
+        value={label}
+        options={FILL_LABELS}
+        onChange={(chosen) => onChange(FILLS.find((entry) => entry.label === chosen)?.value ?? value)}
+        detail={(name) => <ListDetail entry={of(name)} />}
+      />
+    </Hinted>
   )
 }
 
@@ -117,13 +128,18 @@ const KIND_LABELS = KINDS.map((entry) => entry.label)
 
 /** What an area is for, from a list: there are too many to lay out in a row. */
 function KindSelect({ value, onChange }: { value: RegionKind; onChange: (kind: RegionKind) => void }) {
+  const words = useWords('area')
+  const of = (name: string) => words?.[KINDS.find((entry) => entry.label === name)?.value ?? '']
   return (
-    <Select
-      ariaLabel="What the area is for"
-      value={kindLabel(value)}
-      options={KIND_LABELS}
-      onChange={(label) => onChange(KINDS.find((entry) => entry.label === label)?.value ?? value)}
-    />
+    <Hinted hint={{ name: 'What the area is for', value: kindLabel(value), entry: words?.[value] }}>
+      <Select
+        ariaLabel="What the area is for"
+        value={kindLabel(value)}
+        options={KIND_LABELS}
+        onChange={(label) => onChange(KINDS.find((entry) => entry.label === label)?.value ?? value)}
+        detail={(name) => <ListDetail entry={of(name)} />}
+      />
+    </Hinted>
   )
 }
 
@@ -431,18 +447,32 @@ export function SidePanel() {
   const [keepFonts, setKeepFonts] = useState(true)
   // The fonts and the shapes of the marks, for the lists and the buttons to draw with.
   const fontOf = useAssetStyles(options)
+  const moods = useWords('mood')
 
   if (!options) return null
-  const list =(key: string, label: string, choices: string[], fonts = false) => (
-    <Select
-      key={key}
-      label={label}
-      value={String(settings[key] ?? '')}
-      options={choices}
-      onChange={(value) => setSetting(key, value)}
-      fontOf={fonts ? fontOf : undefined}
-    />
-  )
+  const list =(key: string, label: string, choices: string[], fonts = false) => {
+    const value = String(settings[key] ?? '')
+    // A mood is described; the other lists say what they are in their own words.
+    const words = key.endsWith('_mood') ? moods : undefined
+    const select = (
+      <Select
+        key={key}
+        label={label}
+        value={value}
+        options={choices}
+        onChange={(chosen) => setSetting(key, chosen)}
+        fontOf={fonts ? fontOf : undefined}
+        detail={words ? (name) => <ListDetail entry={words[name]} /> : undefined}
+      />
+    )
+    return words ? (
+      <Hinted key={key} hint={{ name: label, value, entry: words[value] }}>
+        {select}
+      </Hinted>
+    ) : (
+      select
+    )
+  }
 
   /** The bar over a text field: bigger words, marks, and emptying the field. */
   const bar = (name: FieldName, label: string) => (
@@ -492,7 +522,9 @@ export function SidePanel() {
   const fold = (id: SectionId) => (value: boolean) => setOpen(id, value)
 
   return (
-    <aside className="relative flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l border-cl-border bg-cl-surface p-3">
+    <HintScope>
+    <aside className="relative flex w-80 shrink-0 flex-col border-l border-cl-border bg-cl-surface">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {onPage && <PageSection />}
       <Section
         id="cl-bubbles"
@@ -680,6 +712,9 @@ export function SidePanel() {
           </div>
         </Section>
       )}
+    </div>
+    <HintStrip className="mx-3 mb-2" />
     </aside>
+    </HintScope>
   )
 }

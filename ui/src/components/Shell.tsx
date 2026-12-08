@@ -4,7 +4,8 @@ import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/controls'
+import { Select, Switch } from '@/components/ui/controls'
+import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { hideLayer, inLayer } from '@/lib/layer'
 import { cn } from '@/lib/utils'
@@ -353,11 +354,13 @@ function Finishing({ waiting }: { waiting: number }) {
   // Two plain values: a selector that makes an object anew each time would never settle.
   const width = useStore((state) => state.request?.width ?? 0)
   const height = useStore((state) => state.request?.height ?? 0)
+  const said = useStore((state) => state.options?.descriptions)
   const { setFinish, finishPicked } = useStore.getState()
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   if (!finish) return null
+  const fields = said?.fields
   /** A step as it is set now: what was set by hand, else what the host starts it with. */
   const stepOf = (name: string): DetailStep => {
     const start = detail.find((step) => step.name === name)
@@ -365,8 +368,9 @@ function Finishing({ waiting }: { waiting: number }) {
     return { on: mine.on ?? true, confidence: mine.confidence ?? start?.confidence ?? 0.5, strength: mine.strength ?? start?.strength ?? 0.3 }
   }
   const setStep = (name: string, change: Partial<DetailStep>) => setFinish({ steps: { ...finish.steps, [name]: { ...stepOf(name), ...change } } })
-  const number = (key: 'scale' | 'denoise', label: string, hint: string, min: number, max: number, step: number) => (
-    <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground" title={hint}>
+  const number = (key: 'scale' | 'denoise', label: string, min: number, max: number, step: number) => (
+    <Hinted className="min-w-0 flex-1" hint={{ name: label, value: String(finish[key]), entry: fields?.[key] }}>
+    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       {label}
       <input
         type="number"
@@ -381,6 +385,7 @@ function Finishing({ waiting }: { waiting: number }) {
         }}
       />
     </label>
+    </Hinted>
   )
   const on = detail.filter((step) => stepOf(step.name).on).map((step) => step.name)
   const sentence = [
@@ -415,30 +420,42 @@ function Finishing({ waiting }: { waiting: number }) {
         Finish {waiting || ''}
       </Button>
       {open && (
+        <HintScope>
         <div
           role="dialog"
           aria-label="Finishing"
-          className="scroll-thin absolute bottom-full right-4 z-30 mb-[9px] flex max-h-[calc(100vh-100px)] w-[400px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
+          className="absolute bottom-full right-4 z-30 mb-[9px] flex max-h-[calc(100vh-100px)] w-[400px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card shadow-lg"
         >
+          <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-sm font-semibold">Finishing</h2>
             <span className="text-right text-xs text-muted-foreground">Applies by itself. Used for every picture you finish.</span>
           </div>
           {upscalers.length > 0 && (
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground" title="What enlarges the picture before the model goes over it">
-              Enlarge with
-              <select className={cn(FIELD, 'h-8 text-foreground')} value={finish.upscaler} onChange={(event) => setFinish({ upscaler: event.target.value })}>
-                {upscalers.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Hinted
+              hint={{
+                name: 'Enlarge with',
+                value: finish.upscaler || 'the host’s own',
+                entry: said?.upscalers[finish.upscaler] ?? fields?.upscaler,
+              }}
+            >
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Enlarge with
+                <Select
+                  label="Enlarge with"
+                  className="h-8 bg-background px-2 text-[13px] text-foreground"
+                  value={finish.upscaler}
+                  placeholder="The host’s own"
+                  options={upscalers}
+                  onValueChange={(upscaler) => setFinish({ upscaler })}
+                  detail={(name) => <ListDetail entry={said?.upscalers[name]} />}
+                />
+              </label>
+            </Hinted>
           )}
           <div className="flex gap-3">
-            {number('scale', 'How much larger', 'How many times larger the picture gets', 1, 4, 0.25)}
-            {number('denoise', 'Strength', 'How strongly the model goes over the enlarged picture', 0.05, 1, 0.05)}
+            {number('scale', 'How much larger', 1, 4, 0.25)}
+            {number('denoise', 'Strength', 0.05, 1, 0.05)}
           </div>
           {width > 0 && height > 0 && (
             <p className="text-xs tabular-nums text-muted-foreground">
@@ -448,21 +465,21 @@ function Finishing({ waiting }: { waiting: number }) {
           {detail.length > 0 && (
             <>
               <hr className="border-border" />
-              <div className="flex items-center justify-between gap-3">
+              <Hinted className="flex items-center justify-between gap-3" hint={{ name: 'Details', value: finish.detail ? 'on' : 'off', entry: fields?.details }}>
                 <label htmlFor="finish-details" className="min-w-0 text-[13px]">
                   <span className="font-medium">Details</span>
                   <span className="ml-2 text-xs text-muted-foreground">repair parts, face and hands after enlarging</span>
                 </label>
                 <Switch id="finish-details" checked={finish.detail} onCheckedChange={(checked) => setFinish({ detail: checked })} />
-              </div>
+              </Hinted>
               <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-x-2 gap-y-1.5 text-[13px]">
                 <span className="text-xs text-muted-foreground">Step</span>
-                <span className="text-xs text-muted-foreground" title="How sure the detector must be that it has found the thing, 0 to 1">
+                <Hinted className="text-xs text-muted-foreground" hint={{ name: 'How sure', entry: fields?.confidence }}>
                   How sure
-                </span>
-                <span className="text-xs text-muted-foreground" title="How strongly a found place is repainted, 0 to 1">
+                </Hinted>
+                <Hinted className="text-xs text-muted-foreground" hint={{ name: 'Strength', entry: fields?.detail_strength }}>
                   Strength
-                </span>
+                </Hinted>
                 {detail.map((step) => {
                   const now = stepOf(step.name)
                   const field = (key: 'confidence' | 'strength') => (
@@ -484,10 +501,12 @@ function Finishing({ waiting }: { waiting: number }) {
                     />
                   )
                   return [
-                    <label key={`${step.name}-on`} className="flex min-w-0 items-center gap-2" title={step.model}>
-                      <input type="checkbox" checked={now.on} disabled={!finish.detail} onChange={(event) => setStep(step.name, { on: event.target.checked })} />
-                      <span className="truncate">{step.name}</span>
-                    </label>,
+                    <Hinted key={`${step.name}-on`} className="min-w-0" hint={{ name: step.name, value: step.model, entry: said?.detectors[step.model] }}>
+                      <label className="flex min-w-0 items-center gap-2">
+                        <input type="checkbox" checked={now.on} disabled={!finish.detail} onChange={(event) => setStep(step.name, { on: event.target.checked })} />
+                        <span className="truncate">{step.name}</span>
+                      </label>
+                    </Hinted>,
                     <span key={`${step.name}-confidence`}>{field('confidence')}</span>,
                     <span key={`${step.name}-strength`}>{field('strength')}</span>,
                   ]
@@ -524,7 +543,10 @@ function Finishing({ waiting }: { waiting: number }) {
               As at first
             </Button>
           </div>
+          </div>
+          <HintStrip className="mx-4 mb-3" />
         </div>
+        </HintScope>
       )}
     </div>
   )
