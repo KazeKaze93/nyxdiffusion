@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,8 @@ const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-x
 
 /** In place of a pack's file name: the reference pictures are shown instead of cards. */
 const REFERENCES = '\u0000references'
+/** In place of a pack's file name: the favourite cards of every pack. */
+const FAVOURITES = '\u0000favourites'
 /** In place of a pack's file name: a kind of the host's models is shown on the shelf. */
 const MODELS = '\u0000models:'
 const KINDS: ModelKind[] = ['checkpoints', 'loras', 'embeddings']
@@ -66,6 +68,7 @@ function PackList({
   packs,
   total,
   references,
+  favourites,
   source,
   category,
   choose,
@@ -73,6 +76,7 @@ function PackList({
   packs: Pack[]
   total: number
   references: number
+  favourites: number | null
   source: string
   category: string
   choose: (source: string, category: string) => void
@@ -117,6 +121,16 @@ function PackList({
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
       {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
+      <button
+        type="button"
+        aria-pressed={source === FAVOURITES}
+        onClick={() => choose(FAVOURITES, '')}
+        className={cn(ROW, 'items-center', source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+      >
+        <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">Favourites</span>
+        {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
+      </button>
       <hr className="my-1" />
       {row('All packs', total, source === '', () => choose('', ''))}
       {packs.map((pack) => {
@@ -180,20 +194,36 @@ function Place({ place }: { place: number }) {
 /** A card as a tile of one line: its name. `place` is its place in the prompt, 0 when it is not
  * chosen. A name that is cut is shown whole while the tile is pointed at: the tile grows over
  * its neighbours, to the right, or to the left when there is no room at the right. */
-const CardTile = memo(function CardTile({ card, place, toggle }: { card: Card; place: number; toggle: (card: Card) => void }) {
+const CardTile = memo(function CardTile({
+  card,
+  place,
+  toggle,
+  star,
+  faded = false,
+}: {
+  card: Card
+  place: number
+  toggle: (card: Card) => void
+  star: (card: Card) => void
+  /** Its star was taken off while the favourites are shown: it stays until the list is read again. */
+  faded?: boolean
+}) {
   const [wide, setWide] = useState<'' | 'right' | 'left'>('')
   const name = useRef<HTMLSpanElement>(null)
+  const liked = !!card.favourite
   const enter = (event: PointerEvent<HTMLButtonElement> | FocusEvent<HTMLButtonElement>) => {
     point(card)
     const label = name.current
-    const cell = event.currentTarget.parentElement
+    const cell = event.currentTarget.closest('[data-cell]')
     const grid = cell?.parentElement
     if (!label || !cell || !grid || label.scrollWidth <= label.clientWidth) return
     const more = label.scrollWidth - label.clientWidth
     setWide(cell.getBoundingClientRect().right + more > grid.getBoundingClientRect().right ? 'left' : 'right')
   }
   return (
-    <div className="relative h-11">
+    <div data-cell className={cn('group relative h-11', faded && 'opacity-45')}>
+      {/* The tile and its star grow together when a cut name is shown whole. */}
+      <div className={cn('absolute inset-y-0', wide ? 'z-10 w-max min-w-full' : 'w-full', wide === 'left' ? 'right-0' : 'left-0')}>
       <button
         type="button"
         aria-pressed={place > 0}
@@ -207,9 +237,10 @@ const CardTile = memo(function CardTile({ card, place, toggle }: { card: Card; p
           point(null)
         }}
         className={cn(
-          'absolute inset-y-0 flex items-center gap-2 rounded-[6px] pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
-          wide ? 'z-10 w-max min-w-full shadow-lg' : 'w-full',
-          wide === 'left' ? 'right-0' : 'left-0',
+          'flex h-full w-full items-center gap-2 rounded-[6px] pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+          // Room for the star where it shows; none where it is absent.
+          liked ? 'pr-[34px]' : 'group-hover:pr-[34px] group-focus-within:pr-[34px]',
+          wide && 'shadow-lg',
           place > 0
             ? 'bg-[color-mix(in_srgb,hsl(var(--chosen))_14%,hsl(var(--card)))] shadow-[inset_0_0_0_2px_hsl(var(--chosen))]'
             : 'bg-card shadow-[inset_0_0_0_1px_hsl(var(--border))]',
@@ -230,6 +261,21 @@ const CardTile = memo(function CardTile({ card, place, toggle }: { card: Card; p
         </span>
         {place > 0 && <Place place={place} />}
       </button>
+      {/* Beside the tile's button, not in it: a click marks the card and does not choose it. */}
+      <button
+        type="button"
+        aria-label={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+        aria-pressed={liked}
+        title={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+        onClick={() => star(card)}
+        className={cn(
+          'absolute right-1.5 top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          liked ? 'text-foreground' : 'pointer-events-none text-muted-foreground opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+        )}
+      >
+        <Star className="size-3.5" fill={liked ? 'currentColor' : 'none'} aria-hidden />
+      </button>
+      </div>
     </div>
   )
 })
@@ -266,6 +312,18 @@ const heldOpen = () => {
 
 type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number }[] }
 
+/** How many of the cards stand under each heading (pack and category). */
+const groupsOf = (cards: Card[]): Found['groups'] => {
+  const counts = new Map<string, { source: string; category: string; count: number }>()
+  for (const card of cards) {
+    const key = `${card.source}\n${card.category}`
+    const group = counts.get(key) ?? { source: card.source, category: card.category, count: 0 }
+    group.count += 1
+    counts.set(key, group)
+  }
+  return [...counts.values()]
+}
+
 /** The Compose station: the request put together from cards, with the text as the other way in. */
 export function ComposeStation() {
   const request = useStore((state) => state.request)
@@ -277,6 +335,10 @@ export function ComposeStation() {
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found>({ total: 0, cards: [], groups: [] })
+  // How many favourite cards there are, null until read; and, while the favourites are shown,
+  // those whose star was taken off (they stay in view, faded, until the list is read again).
+  const [favourites, setFavourites] = useState<number | null>(null)
+  const [unstarred, setUnstarred] = useState<Set<string>>(() => new Set())
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
   const [held, setHeld] = useState(heldOpen)
@@ -335,23 +397,52 @@ export function ComposeStation() {
         setTotal(answer.total)
       })
       .catch((error: Error) => setFailed(error.message))
+    api
+      .findCards('', '', '', 0, true)
+      .then((answer) => setFavourites(answer.total))
+      .catch(() => undefined)
     return () => point(null)
   }, [])
 
   // The cards shown follow the pack, the category and the search, a moment after the last change.
   useEffect(() => {
     const mine = ++asked.current
+    setUnstarred(new Set())
     if (source === REFERENCES || shelfKind(source)) return
+    const liked = source === FAVOURITES
     const timer = window.setTimeout(() => {
       api
-        .findCards(source, category, query, 0)
+        .findCards(liked ? '' : source, liked ? '' : category, query, 0, liked)
         .then((answer) => {
-          if (mine === asked.current) setFound({ total: answer.total, cards: answer.cards, groups: answer.groups ?? [] })
+          if (mine !== asked.current) return
+          // The favourites come as one list with no groups: their headings are counted here.
+          const groups = answer.groups?.length || !liked ? (answer.groups ?? []) : groupsOf(answer.cards)
+          setFound({ total: answer.total, cards: answer.cards, groups })
         })
         .catch((error: Error) => setFailed(error.message))
     }, 180)
     return () => window.clearTimeout(timer)
   }, [source, category, query])
+
+  /** Mark a card a favourite or take the mark off: at once on the page, then on the server. */
+  const star = useCallback((card: Card) => {
+    const favourite = !card.favourite
+    const flip = (value: boolean) =>
+      setFound((now) => ({ ...now, cards: now.cards.map((entry) => (same(entry, card) ? { ...entry, favourite: value } : entry)) }))
+    flip(favourite)
+    setUnstarred((now) => {
+      const next = new Set(now)
+      if (favourite) next.delete(keyOf(card))
+      else next.add(keyOf(card))
+      return next
+    })
+    setFavourites((now) => (now === null ? now : now + (favourite ? 1 : -1)))
+    api.favouriteCard(card.source, card.name, favourite).catch((error: Error) => {
+      flip(!favourite)
+      setFavourites((now) => (now === null ? now : now + (favourite ? -1 : 1)))
+      setFailed(error.message)
+    })
+  }, [])
 
   const more = () => {
     const mine = asked.current
@@ -399,11 +490,20 @@ export function ComposeStation() {
         <h3 key={`group:${group}`} className="col-span-full flex h-6 items-center gap-2 text-xs tracking-[0.04em] text-muted-foreground">
           <span aria-hidden className="size-2 shrink-0" style={{ background: categoryColor(card.category) }} />
           {card.category} · {sizes.get(group) ?? ''}
-          {source === '' && <span className="opacity-70">· {packName(card.source)}</span>}
+          {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
         </h3>,
       )
     }
-    cells.push(<CardTile key={keyOf(card)} card={card} place={places.get(keyOf(card)) ?? 0} toggle={toggleCard} />)
+    cells.push(
+      <CardTile
+        key={keyOf(card)}
+        card={card}
+        place={places.get(keyOf(card)) ?? 0}
+        toggle={toggleCard}
+        star={star}
+        faded={source === FAVOURITES && unstarred.has(keyOf(card))}
+      />,
+    )
   }
 
   return (
@@ -413,6 +513,7 @@ export function ComposeStation() {
           packs={packs}
           total={total}
           references={refCount}
+          favourites={favourites}
           source={source}
           category={category}
           choose={(nextSource, nextCategory) => {
@@ -487,7 +588,11 @@ export function ComposeStation() {
             </div>
             <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2" onPointerLeave={() => point(null)}>
               {packs && found.total === 0 ? (
-                <p className="p-8 text-center text-sm text-muted-foreground">No card matches. Try fewer words or another pack.</p>
+                <p className="p-8 text-center text-sm text-muted-foreground">
+                  {source === FAVOURITES && !query.trim()
+                    ? 'No favourite cards yet. Mark one with the star on its tile.'
+                    : 'No card matches. Try fewer words or another pack.'}
+                </p>
               ) : (
                 <div className="grid gap-[6px]" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
                   {cells}

@@ -264,6 +264,8 @@ export interface Card extends CardRef {
   description: string
   prompt: string
   negative: string
+  /** Marked a favourite (the card lists of /cards/find say it). */
+  favourite?: boolean
 }
 
 export interface Pack {
