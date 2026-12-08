@@ -161,7 +161,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       ))}
       {read.other.length === 0 && read.raw && (
         <div className="flex flex-col gap-2 pt-3">
-          <button type="button" className={cn(QUIET, 'self-start')} onClick={() => setRaw(!raw)}>
+          <button type="button" className={cn(TAKE, 'self-start')} onClick={() => setRaw(!raw)}>
             {raw ? 'Hide the whole text' : 'Show the whole text'}
           </button>
           {raw && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background p-2 font-mono text-xs">{read.raw}</pre>}
@@ -185,7 +185,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
                 ))}
               </dl>
               {read.raw && (
-                <button type="button" className={cn(QUIET, 'self-start pl-5')} onClick={() => setRaw(!raw)}>
+                <button type="button" className={cn(TAKE, 'ml-5 self-start')} onClick={() => setRaw(!raw)}>
                   {raw ? 'Hide the whole text' : 'Show the whole text'}
                 </button>
               )}
@@ -285,7 +285,8 @@ export function FileReading() {
                 {w && h ? ` · ${w} × ${h}` : ''} · {sizeOf(file.size)}
               </p>
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {/* Room at the bottom so the last line scrolls clear of a notice lying over it. */}
+            <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 pb-16">
               {read === undefined ? (
                 <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" aria-hidden />

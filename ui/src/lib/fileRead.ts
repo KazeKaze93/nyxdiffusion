@@ -46,7 +46,7 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   if (read.format === 'nyxxworks') {
     const chosen = take.cards ?? []
     const differs = chosen.map(cardKey).join('\t') !== request.cards.map(cardKey).join('\t')
-    line('cards', 'Cards', 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', ') || 'none', { cards: chosen }, differs)
+    line('cards', 'Cards', 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', '), { cards: chosen }, differs)
   }
   const s = read.settings
   if (s.width && s.height) {
