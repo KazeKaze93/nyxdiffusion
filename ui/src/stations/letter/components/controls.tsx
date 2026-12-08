@@ -198,6 +198,7 @@ export function Select({
   onChange,
   fontOf,
   ariaLabel,
+  detail,
 }: {
   /** Shown above the list. Without it nothing is shown, and `ariaLabel` names the list instead. */
   label?: string
@@ -206,6 +207,8 @@ export function Select({
   options: string[]
   onChange: (value: string) => void
   fontOf?: (option: string) => string | undefined
+  /** Lines under an option in the open list: what it means (NyxxWorks' descriptions). */
+  detail?: (option: string) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -262,11 +265,12 @@ export function Select({
                 if (option !== value) onChange(option)
               }}
               style={{ fontFamily: fontOf?.(option) }}
-              className={`cursor-pointer truncate px-2 py-1 ${fontOf ? 'text-base' : 'text-xs'} ${
+              className={`cursor-pointer px-2 py-1 ${detail ? 'flex flex-col gap-0.5' : 'truncate'} ${fontOf ? 'text-base' : 'text-xs'} ${
                 option === value ? 'bg-cl-accent/20 text-cl-accent-text' : 'hover:bg-cl-border/60'
               }`}
             >
-              {option}
+              {detail ? <span className="truncate font-semibold">{option}</span> : option}
+              {detail?.(option)}
             </li>
           ))}
         </ul>

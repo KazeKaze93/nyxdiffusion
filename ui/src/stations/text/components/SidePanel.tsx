@@ -22,6 +22,8 @@ import { Button } from '@/components/ui/button'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip } from '@/components/ui/controls'
 import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
+import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { useStore as usePage } from '@/store'
 
 const fixed = (digits: number) => (value: number) => value.toFixed(digits)
 const percent = (value: number) => `${Math.round(value * 100)}%`
@@ -236,17 +238,21 @@ function Finding() {
   const downloading = models?.download.running
   const progress = models && models.download.total ? Math.round((models.download.done / models.download.total) * 100) : 0
 
+  const searchWords = usePage((state) => state.options?.descriptions?.tools.textfix?.search)
   return (
     <Section title="Finding the text" defaultOpen={!options?.models?.ready.light}>
       <Field
         label="Search"
         hint="The detector also finds large, heavy, faint and hand-written lettering, and is not fooled by hair or eyes as often as the search by looks."
       >
+        <Hinted hint={{ name: 'Search', value: label, entry: searchWords?.[SEARCHES.find((entry) => entry.label === label)?.value ?? ''] }}>
         <Select
           value={label}
           onValueChange={(chosen) => void setSearch(SEARCHES.find((entry) => entry.label === chosen)?.value ?? 'auto')}
           options={SEARCHES.map((entry) => entry.label)}
+          detail={(chosen) => <ListDetail entry={searchWords?.[SEARCHES.find((entry) => entry.label === chosen)?.value ?? '']} />}
         />
+        </Hinted>
       </Field>
       <p className="text-xs text-muted-foreground">
         Looking now: <b>{inUse === 'looks' ? 'by looks alone' : `with the ${inUse} detector`}</b>
@@ -594,14 +600,18 @@ function Material() {
   const look = useStore((state) => state.look)
   const setLook = useStore((state) => state.setLook)
   const label = EFFECTS.find((effect) => effect.value === look.effect)?.label ?? 'Paint'
+  const materialWords = usePage((state) => state.options?.descriptions?.tools.textfix?.material)
   return (
     <Section title="Material" defaultOpen={look.effect !== 'none'}>
       <Field label="The letters are" hint="Paint, or a material with a look of its own">
+        <Hinted hint={{ name: 'The letters are', value: label, entry: materialWords?.[look.effect] }}>
         <Select
           value={label}
           onValueChange={(chosen) => setLook({ effect: EFFECTS.find((effect) => effect.label === chosen)?.value ?? 'none' })}
           options={EFFECTS.map((effect) => effect.label)}
+          detail={(chosen) => <ListDetail entry={materialWords?.[EFFECTS.find((effect) => effect.label === chosen)?.value ?? '']} />}
         />
+        </Hinted>
       </Field>
       <SliderField
         label="Strength"
@@ -708,6 +718,7 @@ function ModelPass() {
   const negative = useStore((state) => state.negative)
   const setPrompt = useStore((state) => state.setPrompt)
   const setNegative = useStore((state) => state.setNegative)
+  const samplerWords = usePage((state) => state.options?.descriptions?.samplers)
 
   if (options && !options.canBlend) {
     return (
@@ -782,9 +793,16 @@ function ModelPass() {
       <Field label="Negative prompt">
         <Textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2} />
       </Field>
+      <Hinted hint={{ name: 'Sampler', value: model.sampler, entry: samplerWords?.[model.sampler] }}>
       <Field label="Sampler">
-        <Select value={model.sampler} onValueChange={(sampler) => setModel({ sampler })} options={samplers} />
+        <Select
+          value={model.sampler}
+          onValueChange={(sampler) => setModel({ sampler })}
+          options={samplers}
+          detail={(name) => <ListDetail entry={samplerWords?.[name]} />}
+        />
       </Field>
+      </Hinted>
       <div className="grid grid-cols-2 gap-3">
         <SliderField label="Steps" value={model.steps} onChange={(steps) => setModel({ steps })} min={4} max={60} step={1} />
         <SliderField label="CFG" value={model.cfg} onChange={(cfg) => setModel({ cfg })} min={1} max={15} step={0.5} />
@@ -822,6 +840,7 @@ export function SidePanel() {
   const ready = !!session && items.some((item) => item.text.trim() || item.erase)
 
   return (
+    <HintScope>
     <aside className="flex w-[340px] shrink-0 flex-col border-l bg-card">
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <Lines />
@@ -841,6 +860,8 @@ export function SidePanel() {
           <p className="mt-1.5 text-center text-[11px] text-muted-foreground">Ctrl + Enter</p>
         </div>
       )}
+      <HintStrip className="mx-3 mb-2" />
     </aside>
+    </HintScope>
   )
 }

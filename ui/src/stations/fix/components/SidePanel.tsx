@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { POSES, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
+import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { useStore as usePage } from '@/store'
 import type { Preset } from '@/stations/fix/types'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
@@ -144,9 +146,7 @@ function ModelSection() {
       {!model && <p className="text-xs text-muted-foreground">Drag from the wrist to the tip of the middle finger (heel to the second toe). Paint the bad hand with Mask first: it is painted over under the model.</p>}
       {model && (
         <>
-          <Field label="Pose">
-            <Select value={model.pose in POSES[model.kind] ? model.pose : Object.keys(POSES[model.kind])[0]} options={Object.keys(POSES[model.kind])} onValueChange={(pose) => setPose(model.id, pose)} />
-          </Field>
+          <PoseField model={model} />
           <Field label="Thumb side" hint="Seen from the start of the line towards its end.">
             <ToggleGroup
               value={model.thumb}
@@ -305,11 +305,7 @@ function RunSection() {
           <Input type="number" step={0.5} value={model.cfg} onChange={(e) => setModel({ cfg: Number(e.target.value) || 1 })} />
         </Field>
       </div>
-      {options && options.samplers.length > 0 && (
-        <Field label="Sampler">
-          <Select value={model.sampler} options={options.samplers} onValueChange={(sampler) => setModel({ sampler })} />
-        </Field>
-      )}
+      {options && options.samplers.length > 0 && <SamplerField value={model.sampler} samplers={options.samplers} onChange={(sampler) => setModel({ sampler })} />}
       <SliderField label="Resolution" hint="The side of the square the model works on around the mask." value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v}px`} onChange={(resolution) => setModel({ resolution })} />
       {options?.canSoften && (
         <SwitchField label="Soft edges" hint="Repaint each pixel as strongly as the Strength view shows, with the host's soft inpainting, so the drawn parts fade into the picture at their edges." checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
@@ -365,9 +361,11 @@ function GuideSection() {
   const offered = draft?.guides ?? []
   const kind = guide.kind
   const model = kind !== 'none' ? modelFor(kind, guide.model, models) : ''
+  const guideWords = usePage.getState().options?.descriptions?.tools.anatomy?.guide
   return (
     <Section title="Guide (ControlNet)" defaultOpen={false}>
       <p className="text-xs text-muted-foreground">Drawn from the same marks: no need to draw anything again.</p>
+      <Hinted hint={{ name: 'Guide', value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
       <ToggleGroup
         value={kind}
         onValueChange={(value) => setGuide({ kind: value as GuideKind | 'none' })}
@@ -380,6 +378,7 @@ function GuideSection() {
           })),
         ]}
       />
+      </Hinted>
       {kind !== 'none' && !offered.includes(kind) && draft && (
         <p className="text-xs text-warning">{kind === 'outline' ? 'Place bones, eyes or a mouth for an outline.' : 'Place bones for this guide.'}</p>
       )}
@@ -440,13 +439,44 @@ function LookSection() {
   )
 }
 
+/** The pose of a 3D model, its values described in the open list (handoff 15c §4). */
+function PoseField({ model }: { model: { id: string; kind: 'hand' | 'foot'; pose: string } }) {
+  const words = usePage((state) => state.options?.descriptions?.tools.anatomy?.[model.kind])
+  const poses = Object.keys(POSES[model.kind])
+  const value = model.pose in POSES[model.kind] ? model.pose : poses[0]
+  return (
+    <Hinted hint={{ name: 'Pose', value, entry: words?.[value] }}>
+      <Field label="Pose">
+        <Select value={value} options={poses} onValueChange={(pose) => setPose(model.id, pose)} detail={(pose) => <ListDetail entry={words?.[pose]} />} />
+      </Field>
+    </Hinted>
+  )
+}
+
+/** A sampler list with what each sampler is, as the request form has it. */
+export function SamplerField({ value, samplers, onChange }: { value: string; samplers: string[]; onChange: (sampler: string) => void }) {
+  const words = usePage((state) => state.options?.descriptions?.samplers)
+  return (
+    <Hinted hint={{ name: 'Sampler', value, entry: words?.[value] }}>
+      <Field label="Sampler">
+        <Select value={value} options={samplers} onValueChange={onChange} detail={(name) => <ListDetail entry={words?.[name]} />} />
+      </Field>
+    </Hinted>
+  )
+}
+
 export function SidePanel() {
   return (
-    <aside className="scroll-thin w-80 shrink-0 overflow-y-auto border-l bg-background">
-      <ToolSection />
-      <GuideSection />
-      <LookSection />
-      <RunSection />
-    </aside>
+    <HintScope>
+      <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          <ToolSection />
+          <GuideSection />
+          <LookSection />
+          <RunSection />
+        </div>
+        <HintStrip className="mx-3 mb-2" />
+      </aside>
+    </HintScope>
   )
 }
