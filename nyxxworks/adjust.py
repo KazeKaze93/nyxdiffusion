@@ -978,11 +978,15 @@ def render(image, stack, seed, full_size=None):
 
 def auto_levels(image):
     # type: (Image.Image) -> Dict[str, Dict[str, Any]]
-    """Levels per channel that clip 0.1 % at each end, gamma 1."""
+    """Levels per channel that clip 0.1 % at each end, gamma 1. A channel of almost one value
+    (under 4 levels apart) is left as it is: spreading it would only push it to black or white."""
     plane = np.asarray(image.convert("RGB"))
     found = {}
     for index, name in enumerate("rgb"):
         low, high = np.percentile(plane[..., index], [0.1, 99.9])
+        if high - low < 4:
+            found[name] = {"black": 0, "gamma": 1.0, "white": 255, "out_black": 0, "out_white": 255}
+            continue
         black = int(max(0, min(253, math.floor(low))))
         white = int(max(black + 2, min(255, math.ceil(high))))
         found[name] = {"black": black, "gamma": 1.0, "white": white, "out_black": 0, "out_white": 255}
