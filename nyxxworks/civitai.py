@@ -148,7 +148,7 @@ class Client(object):
             "period": given.get("period") if given.get("period") in PERIODS else None,
             "tag": str(given.get("tag") or "").strip()[:80] or None,
             "username": str(given.get("username") or "").strip()[:80] or None,
-            "nsfw": "true" if given.get("nsfw") is True else ("false" if given.get("nsfw") is False else None),
+            "nsfw": _yes_no(given.get("nsfw")),
             "limit": max(1, min(MOST_PAGE, int(given.get("limit") or 20))) if str(given.get("limit") or "20").isdigit() else 20,
             "cursor": str(given.get("cursor") or "").strip()[:200] or None,
         }
@@ -205,6 +205,16 @@ class Client(object):
                         except LookupError:
                             pass
         return found
+
+
+def _yes_no(value):
+    # type: (Any) -> Optional[str]
+    """A yes or no as Civitai takes it, from JSON (true/false) or a GET query ("true"/"false",
+    "1"/"0"); None for anything else, so the filter is left out."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    word = str(value or "").strip().lower()
+    return "true" if word in ("true", "1") else ("false" if word in ("false", "0") else None)
 
 
 def _list(value):

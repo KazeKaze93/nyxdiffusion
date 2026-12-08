@@ -142,6 +142,17 @@ class CivitaiTest(unittest.TestCase):
         self.assertEqual(Stand.seen[-1][1], "Bearer secretkey1234")              # only as a header
         self.assertIsNone(self.client.search({"cursor": "2"})["next"])           # no items: the end
 
+    def test_search_filters_as_the_page_sends_them(self):
+        # A GET query: every value a string, lists as one comma-separated text.
+        for given, wanted in (("true", ["true"]), ("false", ["false"]), ("True", ["true"]), ("0", ["false"])):
+            self.client.search({"nsfw": given})
+            sent = urllib.parse.parse_qs(Stand.seen[-1][0].partition("?")[2])
+            self.assertEqual(sent.get("nsfw"), wanted, given)
+        self.client.search({"nsfw": "", "types": "LORA,LoCon,DoRA", "baseModels": "Illustrious,NoobAI"})
+        sent = urllib.parse.parse_qs(Stand.seen[-1][0].partition("?")[2])
+        self.assertNotIn("nsfw", sent)
+        self.assertEqual((sent["types"], sent["baseModels"]), (["LORA", "LoCon", "DoRA"], ["Illustrious", "NoobAI"]))
+
     def test_a_link_and_a_models_page(self):
         self.assertEqual(civitai.link_of("https://civitai.com/models/7/watercolor?modelVersionId=12"), {"model": 7, "version": 12})
         self.assertIsNone(civitai.link_of("https://example.com/models/7"))
