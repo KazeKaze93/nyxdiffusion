@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
+import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, Recipe } from '@/types'
@@ -143,9 +144,10 @@ export function RecipesView() {
 
   if (!request) return null
   const hasAxes = axisX.kind.startsWith('cards:') || axisX.values.trim() !== ''
-  // The form's request names its cards only; the recipe will hold them whole.
+  // The form's request names its cards only; the recipe will hold them whole. Their titles are
+  // read off their names, as the packs read them, so both panels say `Neon Night`.
   const now = lines({
-    request: { ...request, cards: request.cards.map((card) => ({ ...card, title: '', category: '', description: '', prompt: '', negative: '' })) },
+    request: { ...request, cards: request.cards.map((card) => ({ ...card, title: cardTitle(card.name), category: '', description: '', prompt: '', negative: '' })) },
     finish: finish ?? undefined,
     axes: withAxes && hasAxes ? { x: axisX, y: axisY } : undefined,
   })
