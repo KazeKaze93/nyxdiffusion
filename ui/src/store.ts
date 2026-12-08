@@ -16,6 +16,7 @@ import {
 } from './lib/loras'
 import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import { exampleRequest } from './lib/civitai'
+import { readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type {
   AxisForm,
@@ -23,6 +24,7 @@ import type {
   CardRef,
   CivitaiDownload,
   CivitaiPicture,
+  FileRead,
   FinishHow,
   Guide,
   Job,
@@ -194,12 +196,21 @@ name`. */
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
-  takeIn: (file: File) => Promise<void>
+  /** The picture files of a drop, read one at a time for what they say of how they were made
+   * (handoff 28); a read is the answer, a sentence when it failed, undefined while it is read. */
+  reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[] } | null
+  readFiles: (files: File[]) => Promise<void>
+  readAt: (at: number) => void
+  closeReading: () => void
+  /** Take one line of the file read now into the request, or every line that differs ('all'), with Undo. */
+  takeRead: (key: ReadKey | 'all') => Promise<void>
+  /** The file read now into the library as a sheet of one, or every file of the drop as one sheet; the request stays. */
+  addReadToLibrary: (all: boolean) => Promise<void>
   /** A file is being dragged over the page. */
   dragging: boolean
   /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
    * picture of the library opens Compose too. */
-  putTags: (from: Blob | { id: string }) => Promise<void>
+  putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
   cancel: (job: string) => Promise<void>
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
@@ -1104,7 +1115,7 @@ ${one.name}`, one])) } }))
     },
 
     dragging: false,
-    putTags: async (from) => {
+    putTags: async (from, said) => {
       try {
         const { words } = await api.tagsOf(from)
         tagsRead = true
@@ -1112,7 +1123,7 @@ ${one.name}`, one])) } }))
         if (!request) return
         const { text, added } = withTags(request.prompt, words)
         const library = !(from instanceof Blob)
-        const notice = added ? `${added} ${added === 1 ? 'tag' : 'tags'} put in at the end of your words.` : 'The words have all its tags already.'
+        const notice = added ? (said ?? `${added} ${added === 1 ? 'tag' : 'tags'} put in at the end of your words.`) : 'The words have all its tags already.'
         const was = request.prompt
         const run = () => {
           const now = get().request
@@ -1130,21 +1141,58 @@ ${one.name}`, one])) } }))
       }
     },
 
-    takeIn: async (file) => {
+    reading: null,
+    readFiles: async (files) => {
+      if (!files.length) return
+      set({ reading: { files, at: 0, reads: files.map(() => undefined) } })
+      // One request each, in turn; a newer drop stops the reading of this one.
+      for (let at = 0; at < files.length; at += 1) {
+        let read: FileRead | string
+        try {
+          read = await api.readPicture(files[at], files[at].name)
+        } catch (error) {
+          read = error instanceof Error ? error.message : String(error)
+        }
+        const now = get().reading
+        if (!now || now.files !== files) return
+        set({ reading: { ...now, reads: now.reads.map((entry, index) => (index === at ? read : entry)) } })
+      }
+    },
+    readAt: (at) => {
+      const reading = get().reading
+      if (reading && at >= 0 && at < reading.files.length) set({ reading: { ...reading, at } })
+    },
+    closeReading: () => set({ reading: null }),
+
+    takeRead: async (key) => {
+      const { reading, request, options } = get()
+      const read = reading?.reads[reading.at]
+      if (!reading || !request || !read || typeof read === 'string') return
+      const name = reading.files[reading.at].name
+      const lines = readLines(read, request, options).filter((line) => line.take && line.differs && (key === 'all' || line.key === key))
+      if (!lines.length) return
+      let next = takeLines(read, request, lines, key === 'all')
+      // The tags of LoRAs in the words taken become chips, as in a recipe.
+      if (next.prompt !== request.prompt) next = await withChips(next)
+      const was = request
+      const run = () => set({ request: was, notice: '', noticeUndo: null })
+      const notice = key === 'all' ? `Took its settings from ${name}: ${lines.map((line) => line.said).join(', ')}.` : `Took its ${lines[0].said} from ${name}.`
+      set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
+      if ((next.model || '') !== (was.model || '')) void get().loadReferences()
+    },
+
+    addReadToLibrary: async (all) => {
+      const reading = get().reading
+      if (!reading) return
+      const files = all ? reading.files : [reading.files[reading.at]]
       try {
-        const { request, read } = await api.takeIn(file, file.name)
-        const current = get().request
-        // The picture's settings fill the form; how many to make stays as it was.
-        const filled = await withChips(request)
-        // The server's request of a picture has no guides: the form has none then, said as an
-        // empty list (a missing one is made anew by every reading of it, and Compose's readers
-        // would render without end).
-        const whole = { ...filled, controls: filled.controls ?? [], refs: filled.refs ?? [] }
-        set({
-          error: '',
-          request: current ? { ...whole, count: current.count } : whole,
-          notice: read ? `Took in ${file.name}: its settings are in the form.` : `Took in ${file.name}. It does not say how it was made.`,
-        })
+        let sheet = ''
+        for (const file of files) {
+          const { picture } = await api.addToLibrary(file, file.name, sheet)
+          sheet = picture.sheet
+        }
+        const notice = all ? `Added ${files.length} pictures to the library as one sheet.` : `Added ${files[0].name} to the library: a sheet of one. The request is as it was.`
+        set({ reading: null, error: '', notice, noticeUndo: null })
         await loadLibrary()
       } catch (error) {
         fail(error)

@@ -26,7 +26,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import detail
+from . import detail, file_read
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -240,6 +240,7 @@ class Works(object):
         # The packs of NyxxWorks' own folder come before the host's.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
         self.library = Library(self.folder)
+        self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
@@ -1832,6 +1833,97 @@ class Works(object):
         record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")
         return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
 
+    def _here_name(self, key, wanted):
+        # type: (str, Any) -> Optional[str]
+        """This host's name of a sampler ("sampler") or a schedule ("scheduler") named `wanted`:
+        the same name, or the one the other kind of host calls it by (names()); None when this
+        host has no such one."""
+        have = self.host.samplers() if key == "sampler" else self.host.schedulers()
+        if not isinstance(wanted, str) or not wanted:
+            return None
+        if wanted in have:
+            return wanted
+        pairs = dict(file_read.KNOWN_NAMES.get(key) or {})
+        pairs.update(self.names().get(key) or {})
+        return next((name for name in [pairs.get(wanted)] + [other for other, same in pairs.items() if same == wanted]
+                     if name and name in have), None)
+
+    def answer_picture_read(self, data, name=""):
+        """What a picture file says of how it was made (file_read.read), judged against this
+        host, and "take": its values for the request in this host's terms, only those that can
+        be taken. Nothing is written anywhere."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is too large."}
+        try:
+            found = file_read.read(data)
+        except ValueError as error:
+            return 400, {"error": str(error)}
+        found["name"] = str(name or "")[:200]
+        settings = found["settings"]
+        def short(name):
+            # type: (Any) -> str
+            """A model by its file, without the ending: the A1111 family's text writes none."""
+            return re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", recipes.model_file(name), flags=re.IGNORECASE)
+        models = self.host.models()
+        wanted = settings.get("model")
+        match = None
+        if isinstance(wanted, str) and wanted:
+            match = next((model for model in models if model == wanted), None) or \
+                next((model for model in models if short(model) == short(wanted)), None)
+        sampler, scheduler = self._here_name("sampler", settings.get("sampler")), self._here_name("scheduler", settings.get("scheduler"))
+        found["host"] = {"model": {"here": match is not None, "name": short(wanted) if wanted else ""},
+                         "sampler": sampler is not None, "scheduler": scheduler is not None}
+        # A LoRA is here when this host has a file of that name, or takes it as an alias.
+        known = set(short(name).lower() for name in self.host.loras()) | set(alias.lower() for alias in self.host.lora_aliases())
+        for lora in found["loras"]:
+            lora["here"] = short(lora["name"]).lower() in known or lora["name"].lower() in known
+        for card in found["cards"]:
+            mine = self.cards.get(str(card.get("source") or ""), card["name"])
+            card["here"] = mine is not None
+            card["title"] = (mine or {}).get("title") or card.get("title") or card["name"]
+        take = {}  # type: Dict[str, Any]
+        if found["format"] == "nyxxworks":
+            # The words as written and the cards apart; a card not here is written into the
+            # words, as a recipe does.
+            loose = []  # type: List[str]
+            prompt, negative, picks = self._recipe_cards(found["own_words"] or "", found["own_negative"] or "", found["cards"], loose)
+            take.update(prompt=prompt, negative=negative, cards=picks)
+            parts = found.get("regions")
+            if isinstance(parts, dict) and isinstance(parts.get("prompts"), list):
+                parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(parts.get("negatives") or []))
+                parts["negatives"] += [""] * (len(parts["prompts"]) - len(parts["negatives"]))
+                if isinstance(parts.get("cards"), list):
+                    chosen = []
+                    for number, cards in enumerate(parts["cards"][:len(parts["prompts"])]):
+                        parts["prompts"][number], parts["negatives"][number], mine = self._recipe_cards(
+                            str(parts["prompts"][number] or ""), str(parts["negatives"][number] or ""), cards, loose)
+                        chosen.append(mine)
+                    parts["cards"] = chosen
+                take["regions"] = self.clean({"regions": parts}).get("regions")
+            found["loose"] = loose
+        else:
+            if found["words"] is not None:
+                take["prompt"] = found["words"][:MAX_TEXT]
+            if found["negative"] is not None:
+                take["negative"] = found["negative"][:MAX_TEXT]
+        for key in ("width", "height", "steps", "cfg", "seed"):
+            if isinstance(settings.get(key), (int, float)) and not isinstance(settings.get(key), bool):
+                take[key] = settings[key]
+        if sampler is not None:
+            take["sampler"] = sampler
+        if scheduler is not None:
+            take["scheduler"] = scheduler
+        if match is not None:
+            take["model"] = match
+        if take:
+            # In the request's own terms and limits; only the keys the file gave.
+            cleaned = self.clean(dict(take, cards=take.get("cards") or []))
+            take = dict((key, cleaned[key]) for key in take if key in cleaned)
+        found["take"] = take
+        return 200, found
+
     def answer_jobs(self, _body=None):
         # The checkpoint the host has loaded goes along: a job may have changed it.
         return 200, {"jobs": self.queue.state(), "model": self.host.model()}
@@ -2500,6 +2592,13 @@ def ui_html(base):
     return re.sub(r'(?P<attr>\b(?:src|href))=(?P<q>["\'])(?P<path>\./[^"\']+)(?P=q)', swap, html)
 
 
+def sheet_of(value):
+    # type: (str) -> Optional[str]
+    """A sheet named by the page for a picture taken in (Add all to the library as one sheet): a
+    sheet's own id, or None for a sheet of its own."""
+    return value if re.match(r"^[0-9a-f]{32}$", value or "") else None
+
+
 def routes(works, tools):
     """Everything NyxxWorks answers, as a list of (method, path, kind, handler), free of any
     web framework: the A1111 family serves them through FastAPI, ComfyUI through aiohttp.
@@ -2549,7 +2648,8 @@ def routes(works, tools):
         ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
-        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""))),
+        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
+        ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),

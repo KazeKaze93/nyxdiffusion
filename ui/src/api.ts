@@ -17,6 +17,7 @@ import type {
   Guide,
   Job,
   Look,
+  FileRead,
   Lut,
   MadeWith,
   ModelEntry,
@@ -106,9 +107,12 @@ export const api = {
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
-  /** A picture from outside: kept as a sheet of one, and read for how it was made. */
-  takeIn: (file: Blob, name: string) =>
-    fetch(`${BASE}/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+  /** What a picture file says of how it was made; nothing is written (handoff 28). */
+  readPicture: (file: Blob, name: string) =>
+    fetch(`${BASE}/picture/read?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<FileRead>(response)),
+  /** A picture from outside into the library without touching the form: a sheet of one, or into `sheet`. */
+  addToLibrary: (file: Blob, name: string, sheet = '') =>
+    fetch(`${BASE}/import?name=${encodeURIComponent(name)}${sheet ? `&sheet=${encodeURIComponent(sheet)}` : ''}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */

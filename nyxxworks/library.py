@@ -41,6 +41,9 @@ class Library(object):
     def __init__(self, folder):
         # type: (str) -> None
         self.folder = folder
+        # card_of(source, name): a card of the packs or None, for NyxxWorks' own text in a
+        # picture (set by the works; without it the cards are written by name alone).
+        self.card_of = None  # type: Any
         self.images = os.path.join(folder, "images")
         self.index_file = os.path.join(folder, "index.json")
         self._records = OrderedDict()  # type: OrderedDict
@@ -136,6 +139,14 @@ class Library(object):
         if text:
             extra = PngImagePlugin.PngInfo()
             extra.add_text("parameters", text)
+        # NyxxWorks' own text beside it: the words as written, the cards apart and the regions,
+        # so another NyxxWorks reading the file names them (file_read.py).
+        from .file_read import CHUNK, chunk_of
+
+        mine = chunk_of(params, self.card_of)
+        if mine:
+            extra = extra or PngImagePlugin.PngInfo()
+            extra.add_text(CHUNK, mine)
         image.save(self._file(picture_id, False), "PNG", pnginfo=extra)
         thumb = image.copy()
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
@@ -500,16 +511,33 @@ READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": (
         "CFG scale": ("cfg", float), "Seed": ("seed", int), "Model": ("model", str)}
 
 
-def read_parameters(text):
-    # type: (str) -> Dict[str, Any]
+def unquoted(value):
+    # type: (str) -> str
+    """A value of the A1111 line as written: one in quotes ("a: 1, b: 2") without them and with
+    its escapes read."""
+    value = value.strip()
+    if len(value) > 1 and value[0] == '"' and value[-1] == '"':
+        try:
+            read = json.loads(value)
+            if isinstance(read, str):
+                return read
+        except ValueError:
+            pass
+        return value[1:-1]
+    return value
+
+
+def read_parameters(text, other=None):
+    # type: (str, Optional[List[Dict[str, str]]]) -> Dict[str, Any]
     """What a PNG of the A1111 family says of how it was made, as far as NyxxWorks uses it:
     prompt, negative, steps, sampler, scheduler, cfg, seed, width, height, model. A text that
-    is not of that form gives the whole of it as the prompt."""
+    is not of that form gives the whole of it as the prompt. With `other`, every other key of
+    the last line is added to it in order, {"key", "value"}, a quoted value without its quotes."""
     lines = (text or "").replace("\r", "").strip().split("\n")
     found = {}  # type: Dict[str, Any]
     if lines and re.match(r"^\s*Steps: \d", lines[-1]):
         for name, value in PARAM.findall(lines.pop()):
-            value = value.strip().strip('"')
+            value = unquoted(value)
             if name == "Size" and re.match(r"^\d+x\d+$", value):
                 found["width"], found["height"] = (int(part) for part in value.split("x"))
             elif name in READ:
@@ -518,6 +546,8 @@ def read_parameters(text):
                     found[key] = kind(value)
                 except ValueError:
                     pass
+            elif other is not None and name.strip():
+                other.append({"key": name.strip(), "value": value})
     prompt, negative, target = [], [], None
     for line in lines:
         if line.startswith("Negative prompt:"):
