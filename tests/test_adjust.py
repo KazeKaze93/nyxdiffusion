@@ -1,0 +1,331 @@
+"""Adjust (nyxxworks/adjust.py): the stack, its operations, parts and masks, on small pictures."""
+import base64
+import io
+import os
+import sys
+import unittest
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxxworks import adjust  # noqa: E402
+from nyxxworks.adjust import Refused  # noqa: E402
+
+CTX = {"seed": 7, "full": (64, 48), "scale": 1.0}
+
+
+def scene(width=64, height=48):
+    """A picture with something of everything: a ramp of grey, saturated patches, noise."""
+    rng = np.random.default_rng(3)
+    plane = np.zeros((height, width, 3), np.float32)
+    plane[...] = np.linspace(0.05, 0.95, width, dtype=np.float32)[None, :, None]
+    plane[: height // 4, : width // 4] = (0.85, 0.25, 0.2)      # red
+    plane[: height // 4, width // 4: width // 2] = (0.2, 0.35, 0.85)  # blue
+    plane[: height // 4, width // 2: 3 * width // 4] = (0.9, 0.65, 0.5)  # skin
+    plane += rng.normal(0.0, 0.02, plane.shape).astype(np.float32)
+    return np.clip(plane, 0.0, 1.0)
+
+
+def flat(colour, width=16, height=16):
+    return np.tile(np.array(colour, np.float32), (height, width, 1))
+
+
+def run(steps, image=None, parts=None, ctx=None):
+    stack = adjust.clean_stack({"v": 1, "steps": steps, "parts": parts or []})
+    return adjust.apply(scene() if image is None else image, stack, ctx or CTX)
+
+
+def png(plane):
+    buffer = io.BytesIO()
+    Image.fromarray((plane * 255).astype(np.uint8), "L").save(buffer, "PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+NEUTRAL = [
+    {"op": "white_balance"},
+    {"op": "levels", "channels": {"all": dict(adjust.LEVELS_NEUTRAL), "r": {}}},
+    {"op": "curve", "channels": {"all": [[0, 0], [128, 128], [255, 255]], "b": [[0, 0], [255, 255]]}},
+    {"op": "hsl", "ranges": {"red": {}, "blue": {"hue": 0}}},
+    {"op": "saturation"},
+    {"op": "split_toning", "shadows": {"hue": 215}, "highlights": {"hue": 40}},
+    {"op": "clarity"},
+    {"op": "sharpen", "radius": 2.0, "edges": 50},
+    {"op": "bloom"},
+    {"op": "vignette", "midpoint": 20},
+    {"op": "grain", "size": 2.0, "colour": 50},
+]
+
+EVERY = [
+    {"op": "white_balance", "temperature": 30, "tint": -10},
+    {"op": "levels", "channels": {"all": {"black": 10, "gamma": 1.1, "white": 240}, "g": {"out_black": 5}}},
+    {"op": "curve", "channels": {"all": [[0, 0], [64, 52], [184, 200], [255, 255]]}},
+    {"op": "hsl", "ranges": {"blue": {"hue": 40, "saturation": 20}, "orange": {"lightness": 30}}},
+    {"op": "saturation", "saturation": 10, "vibrance": 30},
+    {"op": "split_toning", "shadows": {"hue": 215, "amount": 40}, "highlights": {"hue": 40, "amount": 30}, "balance": 20},
+    {"op": "clarity", "amount": 40},
+    {"op": "sharpen", "amount": 80, "radius": 1.5, "edges": 30},
+    {"op": "bloom", "amount": 50, "threshold": 70, "spread": 30},
+    {"op": "vignette", "amount": -40, "midpoint": 40, "roundness": 20, "feather": 60},
+    {"op": "grain", "amount": 40, "size": 1.5, "colour": 30},
+]
+
+
+class StackTest(unittest.TestCase):
+    def test_every_op_at_its_neutral_value_changes_nothing(self):
+        image = scene()
+        for step in NEUTRAL:
+            out = run([step], image)
+            self.assertLessEqual(float(np.abs(out - image).max()), 1.0 / 255, step["op"])
+        # Every one together, and the empty stack.
+        self.assertLessEqual(float(np.abs(run(NEUTRAL, image) - image).max()), 1.0 / 255)
+        self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
+        self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
+
+    def test_the_registry_has_the_ops_of_iteration_18_in_their_slots(self):
+        self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
+                         [(20, "white_balance"), (30, "levels"), (32, "curve"), (40, "hsl"), (41, "saturation"),
+                          (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (72, "vignette"),
+                          (81, "grain")])
+
+    def test_white_balance_warms_and_keeps_a_grey_bright(self):
+        grey = flat((0.5, 0.5, 0.5))
+        warm = run([{"op": "white_balance", "temperature": 60}], grey)[0, 0]
+        self.assertGreater(warm[0], warm[2])
+        self.assertAlmostEqual(float(warm @ adjust.LUMA), 0.5, places=3)
+        magenta = run([{"op": "white_balance", "tint": 60}], grey)[0, 0]
+        self.assertLess(magenta[1], magenta[0])
+        # The grey picker gives back what undoes a cast.
+        cast = grey * adjust.wb_gains(-40, 20)
+        temperature, tint = adjust.wb_neutral(tuple(cast[0, 0]))
+        fixed = cast * adjust.wb_gains(temperature, tint)
+        self.assertLess(float(np.ptp(fixed[0, 0])), 0.01)
+
+    def test_levels_spread_and_each_channel_on_its_own(self):
+        ramp = np.tile(np.linspace(0.2, 0.8, 32, dtype=np.float32)[None, :, None], (4, 1, 3))
+        spread = run([{"op": "levels", "channels": {"all": {"black": 51, "white": 204}}}], ramp)
+        self.assertLess(float(spread.min()), 0.01)
+        self.assertGreater(float(spread.max()), 0.99)
+        red = run([{"op": "levels", "channels": {"r": {"gamma": 2.0}}}], ramp)
+        self.assertTrue((red[..., 0] >= ramp[..., 0] - 1e-6).all())
+        np.testing.assert_allclose(red[..., 1:], ramp[..., 1:])
+        auto = adjust.auto_levels(Image.fromarray((ramp * 255).astype(np.uint8)))
+        self.assertEqual((auto["r"]["black"], auto["r"]["white"]), (51, 204))
+
+    def test_a_red_curve_changes_red_only(self):
+        image = scene()
+        out = run([{"op": "curve", "channels": {"r": [[0, 0], [128, 180], [255, 255]]}}], image)
+        self.assertGreater(float((out[..., 0] - image[..., 0]).mean()), 0.05)
+        np.testing.assert_allclose(out[..., 1:], image[..., 1:])
+        # A monotone curve stays monotone and flat beyond its end points.
+        table = adjust.curve_table([[30, 20], [128, 200], [200, 210]])
+        self.assertTrue((np.diff(table) >= -1e-6).all())
+        self.assertAlmostEqual(float(table[0]), 20 / 255.0, places=4)
+        self.assertAlmostEqual(float(table[-1]), 210 / 255.0, places=4)
+
+    def test_hsl_moves_its_range_and_leaves_the_others(self):
+        image = scene()
+        blue_patch, red_patch, skin = (slice(0, 12), slice(16, 32)), (slice(0, 12), slice(0, 16)), (slice(0, 12), slice(32, 48))
+        teal = run([{"op": "hsl", "ranges": {"blue": {"hue": -100}}}], image)
+        hue_before = adjust._rgb_to_hsv(image[blue_patch])[0].mean()
+        hue_after = adjust._rgb_to_hsv(teal[blue_patch])[0].mean()
+        self.assertLess(hue_after, hue_before - 15)
+        self.assertLess(float(np.abs(teal[red_patch] - image[red_patch]).max()), 1.0 / 255)
+        grey_skin = run([{"op": "hsl", "ranges": {"orange": {"saturation": -100}}}], image)
+        self.assertLess(adjust._rgb_to_hsv(grey_skin[skin])[1].mean(), adjust._rgb_to_hsv(image[skin])[1].mean() * 0.5)
+        self.assertLess(float(np.abs(grey_skin[blue_patch] - image[blue_patch]).max()), 1.0 / 255)
+        # Greys never change with lightness; neighbouring weights sum to 1.
+        grey = flat((0.4, 0.4, 0.4))
+        np.testing.assert_allclose(run([{"op": "hsl", "ranges": {"red": {"lightness": 100}}}], grey), grey, atol=1e-6)
+        weights = adjust.hsl_weights(np.linspace(0, 359, 360, dtype=np.float32))
+        np.testing.assert_allclose(weights.sum(axis=-1), 1.0, atol=1e-5)
+
+    def test_saturation_vibrance_and_split_toning(self):
+        image = scene()
+        grey = run([{"op": "saturation", "saturation": -100}], image)
+        self.assertLess(float(np.ptp(grey, axis=-1).max()), 1e-5)
+        dull, vivid = flat((0.5, 0.45, 0.42)), flat((0.9, 0.1, 0.1))
+        lift = lambda plane: float(np.ptp(run([{"op": "saturation", "vibrance": 100}], plane)[0, 0]) / np.ptp(plane[0, 0]))  # noqa: E731
+        self.assertGreater(lift(dull), lift(vivid))
+        toned = run([{"op": "split_toning", "shadows": {"hue": 220, "amount": 100}, "highlights": {"hue": 40, "amount": 100}}],
+                    np.tile(np.array([[0.1], [0.9]], np.float32)[:, :, None], (1, 4, 3)))
+        self.assertGreater(toned[0, 0, 2], toned[0, 0, 0])   # dark: blue
+        self.assertGreater(toned[1, 0, 0], toned[1, 0, 2])   # light: orange
+
+    def test_clarity_sharpen_bloom_vignette_and_grain_do_what_they_say(self):
+        image = scene()
+        soft = run([{"op": "clarity", "amount": -100}], image)
+        self.assertLess(float(np.abs(np.diff(soft, axis=1)).mean()), float(np.abs(np.diff(image, axis=1)).mean()))
+        sharp = run([{"op": "sharpen", "amount": 150}], image)
+        self.assertGreater(float(np.abs(np.diff(sharp, axis=1)).mean()), float(np.abs(np.diff(image, axis=1)).mean()))
+        # Edges only at 100 leaves a flat noisy patch nearly as it was, and sharpens an edge.
+        rng = np.random.default_rng(1)
+        noisy = np.clip(flat((0.5, 0.5, 0.5), 32, 32) + rng.normal(0, 0.01, (32, 32, 3)).astype(np.float32), 0, 1)
+        noisy[:, 16:] += 0.3
+        edged = run([{"op": "sharpen", "amount": 150, "edges": 100}], noisy)
+        plain = run([{"op": "sharpen", "amount": 150}], noisy)
+        flat_area = (slice(2, 30), slice(2, 10))
+        self.assertLess(float(np.abs(edged[flat_area] - noisy[flat_area]).mean()), float(np.abs(plain[flat_area] - noisy[flat_area]).mean()) * 0.5)
+        glow = flat((0.1, 0.1, 0.1), 64, 64)
+        glow[28:36, 28:36] = 1.0
+        bloomed = run([{"op": "bloom", "amount": 100, "threshold": 80, "spread": 100}], glow)
+        self.assertGreater(float(bloomed[25, 32, 0]), 0.15)
+        self.assertAlmostEqual(float(bloomed[2, 2, 0]), 0.1, places=3)
+        dark = run([{"op": "vignette", "amount": -100}], flat((0.5, 0.5, 0.5), 64, 48))
+        self.assertLess(float(dark[0, 0, 0]), 0.3)
+        self.assertAlmostEqual(float(dark[24, 32, 0]), 0.5, places=4)
+        first = run([{"op": "grain", "amount": 60}], image)
+        self.assertGreater(float(np.abs(first - image).mean()), 0.005)
+        np.testing.assert_array_equal(first, run([{"op": "grain", "amount": 60}], image))
+        other = run([{"op": "grain", "amount": 60}], image, ctx=dict(CTX, seed=8))
+        self.assertGreater(float(np.abs(other - first).mean()), 0.001)
+
+    def test_the_order_is_kept_as_written(self):
+        image = scene()
+        warm_then_grey = run([{"op": "white_balance", "temperature": 80}, {"op": "saturation", "saturation": -100}], image)
+        grey_then_warm = run([{"op": "saturation", "saturation": -100}, {"op": "white_balance", "temperature": 80}], image)
+        self.assertLess(float(np.ptp(warm_then_grey, axis=-1).max()), 1e-5)
+        self.assertGreater(float(np.ptp(grey_then_warm, axis=-1).max()), 0.05)
+        # A step that is off is kept and skipped.
+        stack = adjust.clean_stack({"v": 1, "steps": [{"op": "clarity", "amount": 50, "on": False}]})
+        self.assertEqual(stack["steps"][0]["on"], False)
+        self.assertTrue(adjust.changes_nothing(stack))
+
+    def test_refusals_name_the_slider(self):
+        cases = [
+            ({"steps": [{"op": "saturation", "saturation": -101}]}, "Saturation is −100 to 100."),
+            ({"steps": [{"op": "saturation", "saturation": "a lot"}]}, "Saturation is −100 to 100."),
+            ({"steps": [{"op": "curve", "channels": {"all": [[0, 0]]}}]}, "A curve has 2 to 16 points."),
+            ({"steps": [{"op": "curve", "channels": {"all": [[0, 0]] * 17}}]}, "A curve has 2 to 16 points."),
+            ({"steps": [{"op": "curve", "channels": {"all": [[10, 0], [10, 50]]}}]}, "A curve's points go from left to right."),
+            ({"steps": [{"op": "lut"}]}, 'Adjust has no step called "lut".'),
+            ({"steps": [{"op": "clarity"}, {"op": "clarity"}]}, "Clarity is there twice."),
+            ({"steps": [{"op": "clarity", "radius": 2}]}, 'Clarity has no setting "radius".'),
+            ({"steps": [{"op": "levels", "channels": {"all": {"black": 100, "white": 101}}}]}, "Black must be at least 2 below white."),
+            ({"steps": [{"op": "levels", "channels": {"all": {"gamma": 12}}}]}, "Gamma is 0.10 to 9.99."),
+            ({"steps": [{"op": "levels", "channels": {"alpha": {}}}]}, 'Levels has no channel "alpha".'),
+            ({"steps": [{"op": "sharpen", "radius": 0.1}]}, "Radius is 0.5 to 3.0."),
+            ({"steps": [{"op": "bloom", "threshold": 20}]}, "From is 50 to 100."),
+            ({"steps": [{"op": "hsl", "ranges": {"teal": {}}}]}, 'Colour ranges has no range "teal".'),
+            ({"steps": [{"op": "hsl", "ranges": {"blue": {"hue": 300}}}]}, "Hue of Blue is −100 to 100."),
+            ({"v": 2}, "This look was made by a newer NyxxWorks."),
+            ({"steps": [{"op": "clarity"}] * 33}, "There are at most 32 steps."),
+            ({"parts": [{"name": "P", "mask": {"kind": "brush"}}] * 9}, "Up to 8 parts."),
+            ({"parts": [{"name": "", "mask": {"kind": "brush"}}]}, "A part's name is 1 to 40 characters."),
+            ({"parts": [{"name": "x" * 41, "mask": {"kind": "brush"}}]}, "A part's name is 1 to 40 characters."),
+            ({"parts": [{"name": "P", "mask": {"kind": "lasso"}}]}, 'A part has no mask called "lasso".'),
+            ({"parts": [{"name": "P", "mask": {"kind": "brush", "map": "not a picture"}}]},
+             "The painted mask could not be read: paint it again."),
+            ({"parts": [{"name": "P", "mask": {"kind": "gradient", "from": [0.5, 0.5], "to": [0.5, 0.5]}}]}, "Drag the gradient longer."),
+            ({"parts": [{"name": "P", "mask": {"kind": "luminance", "from": 50, "to": 40}}]}, "From must be below To."),
+            ({"parts": [{"name": "P", "mask": {"kind": "brush"}, "adjust": {"brightness": 200}}]}, "Brightness is −100 to 100."),
+        ]
+        for given, sentence in cases:
+            with self.assertRaises(Refused, msg=sentence) as caught:
+                adjust.clean_stack(dict({"v": 1}, **given))
+            self.assertEqual(str(caught.exception), sentence)
+        big = Image.new("L", (1100, 10))
+        buffer = io.BytesIO()
+        big.save(buffer, "PNG")
+        with self.assertRaises(Refused):
+            adjust.read_map(base64.b64encode(buffer.getvalue()).decode("ascii"))
+
+    def test_render_on_a_quarter_copy_looks_as_the_full_size_does(self):
+        rng = np.random.default_rng(5)
+        base = np.clip(np.kron(rng.random((12, 16, 3)), np.ones((32, 32, 1))) + rng.normal(0, 0.01, (384, 512, 3)), 0, 1)
+        full_image = Image.fromarray((base * 255).astype(np.uint8))
+        steps = [step for step in EVERY if step["op"] not in ("sharpen", "grain")]
+        stack = {"v": 1, "steps": steps, "parts": [
+            {"name": "Sky", "mask": {"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.5]}, "adjust": {"brightness": -40}},
+            {"name": "Shadows", "mask": {"kind": "luminance", "from": 0, "to": 35, "soft": 10}, "adjust": {"temperature": -40}}]}
+        full = adjust.render(full_image, stack, 3).resize((128, 96), Image.LANCZOS)
+        small = adjust.render(full_image.resize((128, 96), Image.LANCZOS), stack, 3, full_size=full_image.size)
+        difference = np.abs(np.asarray(full, np.float32) - np.asarray(small, np.float32)).mean() / 255.0
+        self.assertLess(difference, 4.0 / 255)
+        # Every op, sharpen and grain too, runs on the copy and keeps the size.
+        every = adjust.render(full_image.resize((128, 96)), dict(stack, steps=EVERY), 3, full_size=full_image.size)
+        self.assertEqual(every.size, (128, 96))
+
+    def test_a_picture_with_alpha_is_rendered_without_it(self):
+        image = Image.new("RGBA", (8, 8), (200, 100, 50, 0))
+        out = adjust.render(image, {"v": 1, "steps": [{"op": "clarity", "amount": 10}], "parts": []}, None)
+        self.assertEqual((out.mode, out.size), ("RGB", (8, 8)))
+
+    def test_the_grey_picker_reads_a_patch_and_refuses_black(self):
+        picture = Image.fromarray((adjust.to_float(Image.new("RGB", (20, 20), (128, 128, 128))) * adjust.wb_gains(50, -30) * 255)
+                                  .clip(0, 255).astype(np.uint8))
+        temperature, tint = adjust.neutral_at(picture, adjust.empty(), 0, 0.5, 0.5)
+        self.assertLess(temperature, -30)
+        self.assertGreater(tint, 15)
+        with self.assertRaises(Refused) as caught:
+            adjust.neutral_at(Image.new("RGB", (20, 20)), adjust.empty(), 0, 0.5, 0.5)
+        self.assertEqual(str(caught.exception), "Pick something grey, not black or white.")
+
+
+class PartsTest(unittest.TestCase):
+    def part(self, mask, **sliders):
+        return {"name": "Part 1", "on": True, "mask": mask, "adjust": sliders}
+
+    def test_an_empty_brush_changes_nothing_and_a_full_one_is_the_whole_picture(self):
+        image = scene()
+        empty = run([], image, [self.part({"kind": "brush", "map": ""}, brightness=50)])
+        np.testing.assert_array_equal(empty, image)
+        zero = run([], image, [self.part({"kind": "brush", "map": png(np.zeros((12, 16), np.float32))}, brightness=50)])
+        np.testing.assert_array_equal(zero, image)
+        full = run([], image, [self.part({"kind": "brush", "map": png(np.ones((12, 16), np.float32))}, saturation=-100)])
+        whole = run([{"op": "saturation", "saturation": -100}], image)
+        self.assertLess(float(np.abs(full - whole).max()), 1e-5)
+        # Inverted, the empty brush is the whole picture.
+        inverted = run([], image, [self.part({"kind": "brush", "map": "", "invert": True}, saturation=-100)])
+        self.assertLess(float(np.abs(inverted - whole).max()), 1e-5)
+
+    def test_a_brush_changes_only_where_it_was_painted(self):
+        image = scene()
+        coverage = np.zeros((12, 16), np.float32)
+        coverage[:, :8] = 1.0
+        out = run([], image, [self.part({"kind": "brush", "map": png(coverage)}, brightness=60)])
+        self.assertGreater(float(out[:, :28].mean()), float(image[:, :28].mean()) + 0.05)
+        np.testing.assert_allclose(out[:, 36:], image[:, 36:])
+        # A part that is off, or neutral, changes nothing.
+        off = dict(self.part({"kind": "brush", "map": png(coverage)}, brightness=60), on=False)
+        np.testing.assert_array_equal(run([], image, [off]), image)
+
+    def test_gradient_masks_at_their_ends(self):
+        plane = adjust.mask_plane({"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.5]}, flat((0.5, 0.5, 0.5), 20, 40), None)
+        self.assertGreater(float(plane[0, 10]), 0.99)
+        self.assertLess(float(plane[20, 10]), 0.01)
+        self.assertEqual(float(plane[39, 10]), 0.0)
+        np.testing.assert_allclose(plane[5], plane[5, 0])   # constant across the line
+        inverted = adjust.mask_plane({"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.5], "invert": True},
+                                     flat((0.5, 0.5, 0.5), 20, 40), None)
+        np.testing.assert_allclose(inverted, 1.0 - plane, atol=1e-6)
+        # It darkens only the sky.
+        image = scene()
+        out = run([], image, [self.part({"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.4]}, brightness=-60)])
+        self.assertLess(float(out[0].mean()), float(image[0].mean()) - 0.05)
+        np.testing.assert_allclose(out[30:], image[30:])
+
+    def test_brightness_masks_at_their_bounds(self):
+        ramp = np.tile(np.linspace(0, 1, 101, dtype=np.float32)[None, :, None], (2, 1, 3))
+        level = adjust.luma(ramp)
+        hard = adjust.mask_plane({"kind": "luminance", "from": 20, "to": 40, "soft": 0}, ramp, level)
+        self.assertEqual((float(hard[0, 19]), float(hard[0, 20]), float(hard[0, 40]), float(hard[0, 41])), (0.0, 1.0, 1.0, 0.0))
+        soft = adjust.mask_plane({"kind": "luminance", "from": 20, "to": 40, "soft": 10}, ramp, level)
+        self.assertEqual((float(soft[0, 10]), float(soft[0, 30]), float(soft[0, 50])), (0.0, 1.0, 0.0))
+        self.assertTrue(0.0 < float(soft[0, 15]) < 1.0)
+        # It cools only the shadows.
+        cooled = run([], ramp, [self.part({"kind": "luminance", "from": 0, "to": 35, "soft": 0}, temperature=-80)])
+        self.assertGreater(cooled[0, 20, 2], cooled[0, 20, 0])
+        np.testing.assert_allclose(cooled[0, 60], ramp[0, 60])
+
+    def test_coverage_and_without_brushes(self):
+        coverage = np.zeros((10, 10), np.float32)
+        coverage[:, :1] = 1.0
+        self.assertAlmostEqual(adjust.coverage({"kind": "brush", "map": png(coverage)}, flat((0.5, 0.5, 0.5), 40, 40)), 0.1, places=2)
+        stack = {"v": 1, "steps": [], "parts": [{"name": "A", "mask": {"kind": "brush"}}, {"name": "B", "mask": {"kind": "gradient"}}]}
+        self.assertEqual([part["name"] for part in adjust.without_brushes(stack)["parts"]], ["B"])
+
+
+if __name__ == "__main__":
+    unittest.main()

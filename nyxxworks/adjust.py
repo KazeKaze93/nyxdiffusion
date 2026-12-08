@@ -1,0 +1,1002 @@
+"""Adjust: a picture made better the way a photo editor does it, with no pass of the model.
+
+The changes are a stack, plain JSON, kept with the picture, in a look and in a recipe:
+
+    {"v": 1,
+     "steps": [{"op": "white_balance", "on": true, "temperature": 14}, ...],
+     "parts": [{"name": "Face light", "on": true,
+                "mask": {"kind": "brush", "invert": false, "map": "<base64 PNG>"},
+                "adjust": {"brightness": 18}}]}
+
+- `steps` are applied in list order. The page writes them in the canonical order below; the
+  core does not reorder them, so a later operation is placed by writing it in its slot.
+- A step or a part with "on": false is kept and skipped.
+- A setting left out takes its neutral value: a step holds only what differs.
+- The parts are applied at their slot (60), each in turn, blended over the picture by their mask.
+
+Every operation works on float32 RGB in sRGB gamma space, 0..1, H x W x 3, and does not clip;
+render() clips once at the end and rounds to 8 bits. Sizes are given as a share of the shorter
+side, or in pixels of the full size scaled by ctx["scale"], so a preview on a smaller copy looks
+as the full size does.
+
+The canonical order (slot, step, the iteration that builds it):
+
+    10  denoise        noise reduction                         21
+    11  jpeg           JPEG artefact clean-up                  21
+    20  white_balance                                          18
+    30  levels                                                 18
+    31  haze           lift or remove haze                     20
+    32  curve                                                  18
+    40  hsl            colour ranges                           18
+    41  saturation     saturation and vibrance                 18
+    42  split_toning                                           18
+    43  lut                                                    22
+    50  clarity                                                18
+    51  sharpen                                                18
+    60  the parts, in their order                              18
+    70  bloom                                                  18
+    71  glow           glow from a point                       20
+    72  vignette                                               18
+    80  aberration     chromatic aberration                    19
+    81  grain                                                  18
+    90  dither         always last, set by the core            19
+
+numpy, scipy, OpenCV and Pillow only. Nothing of a host.
+"""
+import base64
+import binascii
+import io
+import math
+from collections import namedtuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+from PIL import Image
+from scipy.interpolate import PchipInterpolator
+
+VERSION = 1
+MAX_STEPS = 32
+MAX_PARTS = 8
+MAX_NAME = 40
+PARTS_SLOT = 60
+MAP_BYTES = 512 * 1024   # a brush map, as sent
+MAP_SIDE = 1024          # its longer side
+LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+# White balance: the share each channel's gain moves at ±100. Tuned on live pictures
+# (report 18): ±100 is about what Lightroom gives at ±2000 K from 5500 K.
+WB_TEMPERATURE = 0.22
+WB_TINT = 0.16
+SPLIT_STRENGTH = 0.3     # split toning: how far a tint of amount 100 moves the colour
+GRAIN_STRENGTH = 0.12    # grain: the noise's spread at amount 100
+HSL_CENTRES = (("red", 0.0), ("orange", 30.0), ("yellow", 60.0), ("green", 120.0),
+               ("aqua", 180.0), ("blue", 220.0), ("purple", 270.0), ("magenta", 310.0))
+CHANNELS = ("all", "r", "g", "b")
+
+
+class Refused(ValueError):
+    """A stack that cannot be used; the message is the sentence the page shows."""
+
+
+Op = namedtuple("Op", "name slot title fields clean apply neutral")
+OPS = {}  # type: Dict[str, Op]
+
+
+def register(name, slot, title, fields, clean, apply, neutral):
+    # type: (str, int, str, Tuple[str, ...], Callable, Callable, Callable) -> None
+    """Add an operation. clean(given) -> settings checks and fills one step (given without "op"
+    and "on"); apply(image, settings, ctx) -> image; neutral(settings) -> whether it changes
+    nothing. fields are the settings a step may hold, as describe.py names them."""
+    OPS[name] = Op(name, slot, title, tuple(fields), clean, apply, neutral)
+
+
+# ------------------------------------------------------------ checking what is given
+
+def _span(value):
+    # type: (float) -> str
+    text = ("%g" % abs(value))
+    return ("−" + text) if value < 0 else text
+
+
+def _number(given, key, label, low, high, default, whole=False, span=None):
+    # type: (Dict[str, Any], str, str, float, float, float, bool, Optional[str]) -> Any
+    if key not in given:
+        return default
+    value = given[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not low <= value <= high:
+        raise Refused("%s is %s." % (label, span or "%s to %s" % (_span(low), _span(high))))
+    return int(round(value)) if whole else float(value)
+
+
+def _only(given, allowed, title):
+    # type: (Dict[str, Any], Tuple[str, ...], str) -> None
+    for key in given:
+        if key not in allowed:
+            raise Refused('%s has no setting "%s".' % (title, key))
+
+
+def _dict(value, what):
+    # type: (Any, str) -> Dict[str, Any]
+    if not isinstance(value, dict):
+        raise Refused("%s could not be read." % what)
+    return value
+
+
+def _signed(given, key, label, whole=True):
+    return _number(given, key, label, -100, 100, 0, whole=whole)
+
+
+# ------------------------------------------------------------ shared pieces
+
+def luma(image):
+    # type: (np.ndarray) -> np.ndarray
+    return image @ LUMA
+
+
+def _spread(plane):
+    # type: (np.ndarray) -> np.ndarray
+    """A plane as three equal channels: far quicker in arithmetic with a picture than numpy's
+    broadcasting of a trailing axis."""
+    plane = np.ascontiguousarray(plane, dtype=np.float32)
+    return cv2.merge([plane, plane, plane]).reshape(plane.shape + (3,))
+
+
+def _shorter(image):
+    # type: (np.ndarray) -> int
+    return min(image.shape[0], image.shape[1])
+
+
+def _blur(plane, sigma):
+    # type: (np.ndarray, float) -> np.ndarray
+    if sigma <= 0.05:
+        return plane.copy()
+    if sigma > 6.0:
+        # A wide blur is worked out on a smaller copy and enlarged again: the same look, a
+        # fraction of the time.
+        height, width = plane.shape[:2]
+        step = min(8, int(sigma / 3.0))
+        small = cv2.resize(plane, (max(1, width // step), max(1, height // step)), interpolation=cv2.INTER_AREA)
+        small = cv2.GaussianBlur(small, (0, 0), sigmaX=sigma / step, sigmaY=sigma / step, borderType=cv2.BORDER_REFLECT)
+        return cv2.resize(small, (width, height), interpolation=cv2.INTER_LINEAR).reshape(plane.shape)
+    return cv2.GaussianBlur(plane, (0, 0), sigmaX=float(sigma), sigmaY=float(sigma), borderType=cv2.BORDER_REFLECT)
+
+
+class _Kept(object):
+    """The last few results of a costly function of plain values (noise, a vignette's falloff),
+    so that a drag of another slider does not pay for them again."""
+
+    def __init__(self, size=4):
+        self.size = size
+        self.found = []  # type: List[Tuple[Any, Any]]
+
+    def get(self, key, make):
+        for index, (known, value) in enumerate(self.found):
+            if known == key:
+                self.found.append(self.found.pop(index))
+                return value
+        value = make()
+        self.found.append((key, value))
+        del self.found[:-self.size]
+        return value
+
+
+def _smoothstep(low, high, value):
+    # type: (float, float, np.ndarray) -> np.ndarray
+    if high <= low:
+        return (value >= high).astype(np.float32)
+    t = np.clip((value - low) / (high - low), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _relight(image, before, after):
+    # type: (np.ndarray, np.ndarray, np.ndarray) -> np.ndarray
+    """The picture with its luma moved from before to after, its colour kept: RGB scaled by the
+    ratio of the two."""
+    eps = 1e-3
+    ratio = (after + eps) / (before + eps)
+    return image * _spread(ratio)
+
+
+def _rgb_to_hsv(image):
+    # type: (np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]
+    """Hue in degrees 0..360, saturation and value 0..1, of a picture clipped to 0..1."""
+    hsv = cv2.cvtColor(np.ascontiguousarray(np.clip(image, 0.0, 1.0), dtype=np.float32), cv2.COLOR_RGB2HSV)
+    return hsv[..., 0], hsv[..., 1], hsv[..., 2]
+
+
+def _saturation_of(image):
+    # type: (np.ndarray) -> np.ndarray
+    """HSV saturation, 0..1, of a picture clipped to 0..1."""
+    rgb = np.clip(image, 0.0, 1.0)
+    value = rgb.max(axis=-1)
+    return (value - rgb.min(axis=-1)) / np.maximum(value, 1e-6)
+
+
+def _hsv_to_rgb(hue, saturation, value):
+    # type: (np.ndarray, np.ndarray, np.ndarray) -> np.ndarray
+    hsv = np.stack([np.mod(hue, 360.0), saturation, value], axis=-1).astype(np.float32)
+    return cv2.cvtColor(hsv.reshape((-1, 1, 3)) if hsv.ndim != 3 else hsv, cv2.COLOR_HSV2RGB).reshape(hsv.shape)
+
+
+TABLE_SIZE = 4096
+
+
+def _table(function):
+    # type: (Callable[[np.ndarray], np.ndarray]) -> np.ndarray
+    """A pointwise change of 0..1 as a table of TABLE_SIZE values."""
+    return np.asarray(function(np.linspace(0.0, 1.0, TABLE_SIZE, dtype=np.float64)), dtype=np.float32)
+
+
+def _look_up(plane, table):
+    # type: (np.ndarray, np.ndarray) -> np.ndarray
+    """A table made by _table() read at each value of a plane (clipped to 0..1)."""
+    index = np.clip(plane, 0.0, 1.0)
+    index *= TABLE_SIZE - 1
+    index += 0.5
+    return table[index.astype(np.int32)]
+
+
+def hue_colour(hue):
+    # type: (float) -> np.ndarray
+    """The pure colour of a hue in degrees, RGB 0..1."""
+    rgb = _hsv_to_rgb(np.array([hue], np.float32), np.array([1.0], np.float32), np.array([1.0], np.float32))
+    return rgb[0]
+
+
+def hsl_weights(hue):
+    # type: (np.ndarray) -> np.ndarray
+    """Each colour range's weight for hues in degrees, shape hue.shape + (8,): a raised cosine
+    falling to 0 at the neighbouring centres, so neighbouring weights sum to 1."""
+    centres = [centre for _name, centre in HSL_CENTRES]
+    weights = np.zeros(hue.shape + (len(centres),), dtype=np.float32)
+    h = hue % 360.0
+    for index, start in enumerate(centres):
+        end = centres[(index + 1) % len(centres)] + (360.0 if index == len(centres) - 1 else 0.0)
+        span = end - start
+        offset = (h - start) % 360.0
+        inside = offset < span
+        t = np.where(inside, offset / span, 0.0)
+        falling = 0.5 * (1.0 + np.cos(np.pi * t))
+        weights[..., index] += np.where(inside, falling, 0.0)
+        weights[..., (index + 1) % len(centres)] += np.where(inside, 1.0 - falling, 0.0)
+    return weights
+
+
+def wb_gains(temperature, tint):
+    # type: (float, float) -> np.ndarray
+    """Per-channel gains for a white balance, scaled so a mid grey keeps its luma."""
+    warm = temperature / 100.0 * WB_TEMPERATURE
+    green = tint / 100.0 * WB_TINT
+    gains = np.array([1.0 + warm, 1.0 - green, 1.0 - warm], dtype=np.float32)
+    return gains / float(gains @ LUMA)
+
+
+def wb_neutral(rgb):
+    # type: (Tuple[float, float, float]) -> Tuple[int, int]
+    """The temperature and tint that make a colour grey, clamped to ±100."""
+    r, g, b = (max(1e-4, float(value)) for value in rgb)
+    warm = (b - r) / (r + b)                      # r(1 + w) = b(1 - w)
+    green = 1.0 - r * (1.0 + warm) / g            # g(1 - t) = r(1 + w)
+    temperature = int(round(max(-100.0, min(100.0, warm / WB_TEMPERATURE * 100.0))))
+    tint = int(round(max(-100.0, min(100.0, green / WB_TINT * 100.0))))
+    return temperature, tint
+
+
+# ------------------------------------------------------------ white balance (20)
+
+def _clean_wb(given):
+    _only(given, ("temperature", "tint"), "White balance")
+    return {"temperature": _signed(given, "temperature", "Temperature"), "tint": _signed(given, "tint", "Tint")}
+
+
+def _apply_wb(image, settings, ctx):
+    return image * wb_gains(settings["temperature"], settings["tint"])
+
+
+register("white_balance", 20, "White balance", ("temperature", "tint"), _clean_wb, _apply_wb,
+         lambda s: s["temperature"] == 0 and s["tint"] == 0)
+
+
+# ------------------------------------------------------------ levels (30)
+
+LEVELS_NEUTRAL = {"black": 0, "gamma": 1.0, "white": 255, "out_black": 0, "out_white": 255}
+
+
+def _clean_levels(given):
+    _only(given, ("channels",), "Levels")
+    channels = _dict(given.get("channels", {}), "Levels")
+    found = {}
+    for name, level in channels.items():
+        if name not in CHANNELS:
+            raise Refused('Levels has no channel "%s".' % name)
+        level = _dict(level, "Levels")
+        _only(level, tuple(LEVELS_NEUTRAL), "Levels")
+        done = {"black": _number(level, "black", "Black", 0, 253, 0, whole=True),
+                "gamma": round(_number(level, "gamma", "Gamma", 0.1, 9.99, 1.0, span="0.10 to 9.99"), 2),
+                "white": _number(level, "white", "White", 2, 255, 255, whole=True),
+                "out_black": _number(level, "out_black", "Output black", 0, 255, 0, whole=True),
+                "out_white": _number(level, "out_white", "Output white", 0, 255, 255, whole=True)}
+        if done["white"] - done["black"] < 2:
+            raise Refused("Black must be at least 2 below white.")
+        found[name] = done
+    return {"channels": found}
+
+
+def _level(plane, level):
+    low, high = level["black"] / 255.0, level["white"] / 255.0
+    x = np.clip((plane - low) / (high - low), 0.0, 1.0)
+    if level["gamma"] != 1.0:
+        x = np.power(x, 1.0 / level["gamma"])
+    return level["out_black"] / 255.0 + x * ((level["out_white"] - level["out_black"]) / 255.0)
+
+
+def _per_channel(image, changes):
+    # type: (np.ndarray, Dict[str, Callable[[np.ndarray], np.ndarray]]) -> np.ndarray
+    """Pointwise changes of "all" and then of each channel's own, read from one table a channel.
+    Each change clips what it is given to 0..1, as levels and curves do."""
+    out = np.empty_like(image)
+    every = changes.get("all")
+    for index, name in enumerate("rgb"):
+        own = changes.get(name)
+        if every is None and own is None:
+            out[..., index] = image[..., index]
+            continue
+        if every is not None and own is not None:
+            function = (lambda first, then: lambda x: then(np.clip(first(x), 0.0, 1.0)))(every, own)
+        else:
+            function = every or own
+        out[..., index] = _look_up(image[..., index], _table(function))
+    return out
+
+
+def _apply_levels(image, settings, ctx):
+    return _per_channel(image, dict((name, (lambda level: lambda x: _level(x, level))(level))
+                                    for name, level in settings["channels"].items() if level != LEVELS_NEUTRAL))
+
+
+register("levels", 30, "Levels", ("channels",), _clean_levels, _apply_levels,
+         lambda s: all(level == LEVELS_NEUTRAL for level in s["channels"].values()))
+
+
+# ------------------------------------------------------------ curve (32)
+
+def _clean_curve(given):
+    _only(given, ("channels",), "Curve")
+    channels = _dict(given.get("channels", {}), "Curve")
+    found = {}
+    for name, points in channels.items():
+        if name not in CHANNELS:
+            raise Refused('Curve has no channel "%s".' % name)
+        if not isinstance(points, list) or not 2 <= len(points) <= 16:
+            raise Refused("A curve has 2 to 16 points.")
+        clean = []
+        for point in points:
+            if (not isinstance(point, (list, tuple)) or len(point) != 2
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= 255 for v in point)):
+                raise Refused("A curve's points are 0 to 255.")
+            clean.append([round(float(point[0]), 2), round(float(point[1]), 2)])
+        if any(b[0] <= a[0] for a, b in zip(clean, clean[1:])):
+            raise Refused("A curve's points go from left to right.")
+        found[name] = clean
+    return {"channels": found}
+
+
+def _straight(points):
+    return all(abs(x - y) < 1e-6 for x, y in points)
+
+
+def curve_table(points, size=1024):
+    # type: (List[List[float]], int) -> np.ndarray
+    """The curve through the points (0..255) as a table of `size` values over 0..1."""
+    return _curve(points)(np.linspace(0.0, 1.0, size)).astype(np.float32)
+
+
+def _curve(points):
+    xs = np.array([p[0] for p in points], dtype=np.float64) / 255.0
+    ys = np.array([p[1] for p in points], dtype=np.float64) / 255.0
+    through = PchipInterpolator(xs, ys)
+    return lambda x: np.clip(through(np.clip(x, xs[0], xs[-1])), 0.0, 1.0)
+
+
+def _apply_curve(image, settings, ctx):
+    return _per_channel(image, dict((name, _curve(points)) for name, points in settings["channels"].items()
+                                    if not _straight(points)))
+
+
+register("curve", 32, "Curve", ("channels",), _clean_curve, _apply_curve,
+         lambda s: all(_straight(points) for points in s["channels"].values()))
+
+
+# ------------------------------------------------------------ colour ranges (40)
+
+HSL_FIELDS = ("hue", "saturation", "lightness")
+
+
+def _clean_hsl(given):
+    _only(given, ("ranges",), "Colour ranges")
+    ranges = _dict(given.get("ranges", {}), "Colour ranges")
+    names = dict(HSL_CENTRES)
+    found = {}
+    for name, values in ranges.items():
+        if name not in names:
+            raise Refused('Colour ranges has no range "%s".' % name)
+        values = _dict(values, "Colour ranges")
+        _only(values, HSL_FIELDS, "Colour ranges")
+        found[name] = dict((field, _signed(values, field, "%s of %s" % (field.capitalize(), name.capitalize())))
+                           for field in HSL_FIELDS)
+    return {"ranges": found}
+
+
+def _apply_hsl(image, settings, ctx):
+    table = np.zeros((len(HSL_CENTRES), 3), dtype=np.float32)
+    for index, (name, _centre) in enumerate(HSL_CENTRES):
+        values = settings["ranges"].get(name)
+        if values:
+            table[index] = (values["hue"] * 0.3, values["saturation"] / 100.0, values["lightness"] / 100.0 * 0.3)
+    if not table.any():
+        return image
+    hsv = cv2.cvtColor(np.ascontiguousarray(np.clip(image, 0.0, 1.0), dtype=np.float32), cv2.COLOR_RGB2HSV)
+    # The weights depend on the hue alone: worked out once on a fine table of hues.
+    bins = 1440
+    moved = hsl_weights(np.arange(bins, dtype=np.float32) * (360.0 / bins)) @ table
+    index = (hsv[..., 0] * (bins / 360.0) + 0.5).astype(np.int32)
+    index %= bins
+    saturation = hsv[..., 1].copy()
+    hsv[..., 0] += np.take(moved[:, 0], index)
+    hsv[..., 0] %= 360.0
+    hsv[..., 1] *= 1.0 + np.take(moved[:, 1], index)
+    np.clip(hsv[..., 1], 0.0, 1.0, out=hsv[..., 1])
+    out = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+    out += _spread(np.take(moved[:, 2], index) * saturation)
+    if image.min() < 0.0 or image.max() > 1.0:
+        # What lies outside 0..1 before is kept as it was moved, not clipped by the round trip.
+        out += image - np.clip(image, 0.0, 1.0)
+    return out
+
+
+register("hsl", 40, "Colour ranges", ("ranges",), _clean_hsl, _apply_hsl,
+         lambda s: all(not any(values.values()) for values in s["ranges"].values()))
+
+
+# ------------------------------------------------------------ saturation and vibrance (41)
+
+def _clean_saturation(given):
+    _only(given, ("saturation", "vibrance"), "Saturation")
+    return {"saturation": _signed(given, "saturation", "Saturation"), "vibrance": _signed(given, "vibrance", "Vibrance")}
+
+
+def chroma_scaled(image, factor):
+    # type: (np.ndarray, Any) -> np.ndarray
+    """The picture with its chroma (what differs from its luma) scaled, its luma kept."""
+    if not isinstance(factor, np.ndarray):
+        # level + (rgb - level) * factor is one matrix on RGB.
+        matrix = factor * np.eye(3, dtype=np.float32) + (1.0 - factor) * np.outer(np.ones(3, np.float32), LUMA)
+        return cv2.transform(np.ascontiguousarray(image, dtype=np.float32), matrix.astype(np.float32)).reshape(image.shape)
+    level = _spread(luma(image))
+    out = image - level
+    out *= _spread(factor)
+    out += level
+    return out
+
+
+def _apply_saturation(image, settings, ctx):
+    factor = 1.0 + settings["saturation"] / 100.0
+    if settings["vibrance"]:
+        _hue, saturation, _value = _rgb_to_hsv(image)
+        factor = (1.0 + settings["vibrance"] / 100.0 * (1.0 - saturation)) * factor
+    return chroma_scaled(image, factor)
+
+
+register("saturation", 41, "Saturation", ("saturation", "vibrance"), _clean_saturation, _apply_saturation,
+         lambda s: s["saturation"] == 0 and s["vibrance"] == 0)
+
+
+# ------------------------------------------------------------ split toning (42)
+
+def _clean_split(given):
+    _only(given, ("shadows", "highlights", "balance"), "Split toning")
+    found = {"balance": _signed(given, "balance", "Balance")}
+    for key, title in (("shadows", "Shadows"), ("highlights", "Highlights")):
+        tone = _dict(given.get(key, {}), "Split toning")
+        _only(tone, ("hue", "amount"), "Split toning")
+        found[key] = {"hue": _number(tone, "hue", "The hue of %s" % title.lower(), 0, 359, 0, whole=True),
+                      "amount": _number(tone, "amount", "The amount of %s" % title.lower(), 0, 100, 0, whole=True)}
+    return found
+
+
+def _apply_split(image, settings, ctx):
+    power = math.log(0.5) / math.log(0.5 + settings["balance"] / 400.0)
+    tints = np.zeros((2, 3), np.float32)
+    for row, key in enumerate(("shadows", "highlights")):
+        tone = settings[key]
+        colour = hue_colour(tone["hue"])
+        tints[row] = (colour - float(colour @ LUMA)) * (tone["amount"] / 100.0 * SPLIT_STRENGTH)
+    # Shadows by (1 - l)², highlights by l², l the luma moved so the two meet at the balance.
+    weights = np.stack([_table(lambda x: (1.0 - x ** power) ** 2), _table(lambda x: x ** (2.0 * power))], axis=-1)
+    return image + _look_up(luma(image), weights) @ tints
+
+
+register("split_toning", 42, "Split toning", ("shadows", "highlights", "balance"), _clean_split, _apply_split,
+         lambda s: s["shadows"]["amount"] == 0 and s["highlights"]["amount"] == 0)
+
+
+# ------------------------------------------------------------ clarity (50)
+
+def _clean_clarity(given):
+    _only(given, ("amount",), "Clarity")
+    return {"amount": _signed(given, "amount", "Clarity")}
+
+
+def clarity(image, amount):
+    # type: (np.ndarray, float) -> np.ndarray
+    level = luma(image)
+    detail = level - _blur(level, 0.015 * _shorter(image))
+    mid = np.clip(level, 0.0, 1.0)
+    after = level + (amount / 100.0) * detail * (4.0 * mid * (1.0 - mid))
+    return _relight(image, level, after)
+
+
+def _apply_clarity(image, settings, ctx):
+    return clarity(image, settings["amount"])
+
+
+register("clarity", 50, "Clarity", ("amount",), _clean_clarity, _apply_clarity, lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ sharpen (51)
+
+def _clean_sharpen(given):
+    _only(given, ("amount", "radius", "edges"), "Sharpen")
+    return {"amount": _number(given, "amount", "Sharpen", 0, 150, 0, whole=True),
+            "radius": round(_number(given, "radius", "Radius", 0.5, 3.0, 1.0, span="0.5 to 3.0"), 2),
+            "edges": _number(given, "edges", "Edges only", 0, 100, 0, whole=True)}
+
+
+def sharpen(image, amount, radius, edges, scale):
+    # type: (np.ndarray, float, float, float, float) -> np.ndarray
+    """An unsharp mask on luma, held back on flat areas by `edges` (0..100)."""
+    sigma = max(0.3, radius * scale)
+    level = luma(image)
+    detail = level - _blur(level, sigma)
+    if edges:
+        gx = cv2.Sobel(level, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(level, cv2.CV_32F, 0, 1, ksize=3)
+        # A gradient per pixel grows as the copy shrinks: scaled back to the full size's.
+        strength = _blur(np.sqrt(gx * gx + gy * gy) * scale, 2.0 * sigma)
+        found = np.clip(strength / 0.25, 0.0, 1.0)
+        share = edges / 100.0
+        detail = detail * ((1.0 - share) + share * found)
+    return image + _spread((amount / 100.0) * detail)
+
+
+def _apply_sharpen(image, settings, ctx):
+    return sharpen(image, settings["amount"], settings["radius"], settings["edges"], ctx["scale"])
+
+
+register("sharpen", 51, "Sharpen", ("amount", "radius", "edges"), _clean_sharpen, _apply_sharpen, lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ bloom (70)
+
+def _clean_bloom(given):
+    _only(given, ("amount", "threshold", "spread"), "Bloom")
+    return {"amount": _number(given, "amount", "Bloom", 0, 100, 0, whole=True),
+            "threshold": _number(given, "threshold", "From", 50, 100, 80, whole=True),
+            "spread": _number(given, "spread", "Spread", 1, 100, 40, whole=True)}
+
+
+def _apply_bloom(image, settings, ctx):
+    height, width = image.shape[:2]
+    cut = settings["threshold"] / 100.0
+    small = cv2.resize(np.ascontiguousarray(image), (max(1, width // 4), max(1, height // 4)), interpolation=cv2.INTER_AREA)
+    small = small * _spread(_smoothstep(cut - 0.05, cut + 0.05, luma(small)))
+    share = 0.005 + (settings["spread"] - 1) / 99.0 * 0.055
+    small = _blur(small, share * _shorter(image) / 4.0)
+    glow = cv2.resize(small, (width, height), interpolation=cv2.INTER_LINEAR)
+    glow = np.clip(glow * (settings["amount"] / 100.0), 0.0, 1.0)
+    return 1.0 - (1.0 - image) * (1.0 - glow)
+
+
+register("bloom", 70, "Bloom", ("amount", "threshold", "spread"), _clean_bloom, _apply_bloom, lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ vignette (72)
+
+def _clean_vignette(given):
+    _only(given, ("amount", "midpoint", "roundness", "feather"), "Vignette")
+    return {"amount": _signed(given, "amount", "Vignette"),
+            "midpoint": _number(given, "midpoint", "Midpoint", 0, 100, 50, whole=True),
+            "roundness": _signed(given, "roundness", "Roundness"),
+            "feather": _number(given, "feather", "Feather", 0, 100, 50, whole=True)}
+
+
+_FALLOFF = _Kept()
+
+
+def _falloff(height, width, midpoint, roundness, feather):
+    half_x, half_y = width / 2.0, height / 2.0
+    t = (roundness + 100) / 200.0
+    circle = math.sqrt(half_x * half_y)
+    reach_x = half_x ** (1.0 - t) * circle ** t
+    reach_y = half_y ** (1.0 - t) * circle ** t
+    xs = (np.arange(width, dtype=np.float32) + 0.5 - half_x) / reach_x
+    ys = (np.arange(height, dtype=np.float32) + 0.5 - half_y) / reach_y
+    distance = np.sqrt(ys[:, None] ** 2 + xs[None, :] ** 2)
+    start = 0.25 + midpoint / 100.0 * 0.9
+    width_of_edge = 0.03 + feather / 100.0 * 1.0
+    return _spread(np.power(np.clip((distance - start) / width_of_edge, 0.0, 1.0), 2.2))
+
+
+def _apply_vignette(image, settings, ctx):
+    height, width = image.shape[:2]
+    key = (height, width, settings["midpoint"], settings["roundness"], settings["feather"])
+    falloff = _FALLOFF.get(key, lambda: _falloff(*key))
+    amount = settings["amount"] / 100.0
+    if amount < 0:
+        return image * (1.0 + amount * falloff)
+    return image + (1.0 - image) * (amount * falloff)
+
+
+register("vignette", 72, "Vignette", ("amount", "midpoint", "roundness", "feather"), _clean_vignette, _apply_vignette,
+         lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ grain (81)
+
+def _clean_grain(given):
+    _only(given, ("amount", "size", "colour"), "Grain")
+    return {"amount": _number(given, "amount", "Grain", 0, 100, 0, whole=True),
+            "size": round(_number(given, "size", "Size", 0.5, 3.0, 1.0, span="0.5 to 3.0"), 2),
+            "colour": _number(given, "colour", "Colour", 0, 100, 0, whole=True)}
+
+
+def _noise(rng, height, width, cell, channels):
+    """Gaussian noise of one cell size over a plane of that size: drawn at 1/cell resolution and
+    enlarged bicubic, or, for cells under a pixel, drawn per pixel with the spread an average of
+    that many cells would have."""
+    if cell >= 1.0:
+        small = rng.standard_normal((max(1, int(math.ceil(height / cell))), max(1, int(math.ceil(width / cell))), channels),
+                                    dtype=np.float32)
+        big = cv2.resize(small, (width, height), interpolation=cv2.INTER_CUBIC)
+        return big.reshape(height, width, channels)
+    return rng.standard_normal((height, width, channels), dtype=np.float32) * cell
+
+
+_GRAIN = _Kept()
+
+
+def _grain(seed, height, width, cell, colour):
+    rng = np.random.default_rng(seed)
+    mono = _spread(_noise(rng, height, width, cell, 1)[..., 0])
+    if not colour:
+        return mono
+    share = colour / 100.0
+    return (1.0 - share) * mono + share * _noise(rng, height, width, cell, 3)
+
+
+def _apply_grain(image, settings, ctx):
+    height, width = image.shape[:2]
+    cell = settings["size"] * ctx["scale"]
+    key = (int(ctx["seed"]), height, width, cell, settings["colour"])
+    noise = _GRAIN.get(key, lambda: _grain(key[0], height, width, cell, settings["colour"]))
+    level = np.clip(luma(image), 0.0, 1.0)
+    weight = _spread(4.0 * level * (1.0 - level) * (settings["amount"] / 100.0 * GRAIN_STRENGTH))
+    return image + noise * weight
+
+
+register("grain", 81, "Grain", ("amount", "size", "colour"), _clean_grain, _apply_grain, lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ parts (60)
+
+PART_FIELDS = ("brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen")
+PART_LABELS = {"brightness": "Brightness", "contrast": "Contrast", "temperature": "Temperature", "tint": "Tint",
+               "saturation": "Saturation", "clarity": "Clarity", "sharpen": "Sharpen"}
+MASK_KINDS = ("brush", "gradient", "luminance")
+
+
+def read_map(text):
+    # type: (Any) -> Optional[np.ndarray]
+    """A brush map as coverage 0..1, or None for an empty one; Refused when it cannot be read."""
+    if text in (None, ""):
+        return None
+    sorry = Refused("The painted mask could not be read: paint it again.")
+    if not isinstance(text, str):
+        raise sorry
+    try:
+        data = base64.b64decode(text.split(",", 1)[-1], validate=True)
+    except (binascii.Error, ValueError):
+        raise sorry
+    if len(data) > MAP_BYTES:
+        raise sorry
+    try:
+        with Image.open(io.BytesIO(data)) as found:
+            if found.format != "PNG" or max(found.size) > MAP_SIDE:
+                raise sorry
+            plane = np.asarray(found.convert("L"), dtype=np.float32) / 255.0
+    except Refused:
+        raise
+    except Exception:
+        raise sorry
+    return plane
+
+
+def _point(value, what):
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= 1 for v in value)):
+        raise Refused("%s is a point of the picture, 0 to 1 across and down." % what)
+    return [round(float(value[0]), 4), round(float(value[1]), 4)]
+
+
+def _clean_mask(given):
+    mask = _dict(given, "A part's mask")
+    kind = mask.get("kind")
+    if kind not in MASK_KINDS:
+        raise Refused('A part has no mask called "%s".' % kind)
+    invert = mask.get("invert", False)
+    if not isinstance(invert, bool):
+        raise Refused("A mask's Invert is on or off.")
+    if kind == "brush":
+        _only(mask, ("kind", "invert", "map"), "A brush mask")
+        read_map(mask.get("map"))
+        return {"kind": kind, "invert": invert, "map": mask.get("map") or ""}
+    if kind == "gradient":
+        _only(mask, ("kind", "invert", "from", "to"), "A gradient mask")
+        start, end = _point(mask.get("from"), "The gradient's start"), _point(mask.get("to"), "The gradient's end")
+        if start == end:
+            raise Refused("Drag the gradient longer.")
+        return {"kind": kind, "invert": invert, "from": start, "to": end}
+    _only(mask, ("kind", "invert", "from", "to", "soft"), "A brightness mask")
+    found = {"kind": kind, "invert": invert,
+             "from": _number(mask, "from", "From", 0, 100, 0, whole=True),
+             "to": _number(mask, "to", "To", 0, 100, 35, whole=True),
+             "soft": _number(mask, "soft", "Soft", 0, 50, 10, whole=True)}
+    if found["from"] >= found["to"]:
+        raise Refused("From must be below To.")
+    return found
+
+
+def _clean_part(given):
+    part = _dict(given, "A part")
+    _only(part, ("name", "on", "mask", "adjust"), "A part")
+    name = part.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
+        raise Refused("A part's name is 1 to %d characters." % MAX_NAME)
+    on = part.get("on", True)
+    if not isinstance(on, bool):
+        raise Refused("A part is on or off.")
+    adjust = _dict(part.get("adjust", {}), "A part's sliders")
+    _only(adjust, PART_FIELDS, "A part")
+    sliders = dict((field, _signed(adjust, field, PART_LABELS[field])) for field in PART_FIELDS if field != "sharpen")
+    sliders["sharpen"] = _number(adjust, "sharpen", "Sharpen", 0, 100, 0, whole=True)
+    return {"name": name.strip(), "on": on, "mask": _clean_mask(part.get("mask")), "adjust": sliders}
+
+
+def mask_plane(mask, image, level):
+    # type: (Dict[str, Any], np.ndarray, np.ndarray) -> Optional[np.ndarray]
+    """A part's mask over the picture, 0..1, inverted when asked; None when it covers nothing."""
+    height, width = image.shape[:2]
+    kind = mask["kind"]
+    if kind == "brush":
+        found = read_map(mask.get("map"))
+        if found is None:
+            plane = np.zeros((height, width), np.float32)
+        else:
+            plane = cv2.resize(found, (width, height), interpolation=cv2.INTER_LINEAR)
+    elif kind == "gradient":
+        x0, y0 = mask["from"][0] * width, mask["from"][1] * height
+        x1, y1 = mask["to"][0] * width, mask["to"][1] * height
+        dx, dy = x1 - x0, y1 - y0
+        length = dx * dx + dy * dy
+        xs = np.arange(width, dtype=np.float32) + 0.5 - x0
+        ys = np.arange(height, dtype=np.float32) + 0.5 - y0
+        t = (ys[:, None] * dy + xs[None, :] * dx) / max(length, 1e-6)
+        plane = 1.0 - _smoothstep(0.0, 1.0, t)
+    else:
+        value = level * 100.0
+        soft = float(mask["soft"])
+        plane = _smoothstep(mask["from"] - soft, mask["from"], value) * (1.0 - _smoothstep(mask["to"], mask["to"] + soft, value))
+        if soft == 0:
+            plane = ((value >= mask["from"]) & (value <= mask["to"])).astype(np.float32)
+    if mask.get("invert"):
+        plane = 1.0 - plane
+    plane = np.clip(plane, 0.0, 1.0).astype(np.float32)
+    return plane if plane.max() > 0 else None
+
+
+def coverage(mask, image):
+    # type: (Dict[str, Any], np.ndarray) -> float
+    """The mask's mean coverage of the picture, 0..1."""
+    plane = mask_plane(mask, image, np.clip(luma(image), 0.0, 1.0))
+    return 0.0 if plane is None else float(plane.mean())
+
+
+def part_neutral(part):
+    # type: (Dict[str, Any]) -> bool
+    return not any(part["adjust"].values())
+
+
+def adjust_part(image, sliders, ctx):
+    # type: (np.ndarray, Dict[str, Any], Dict[str, Any]) -> np.ndarray
+    """The whole picture changed by a part's sliders, before its mask is laid over it."""
+    out = image
+    if sliders["temperature"] or sliders["tint"]:
+        out = out * wb_gains(sliders["temperature"], sliders["tint"])
+    if sliders["brightness"]:
+        out = out * (2.0 ** (sliders["brightness"] / 100.0 * 1.5 / 2.2))
+    if sliders["contrast"]:
+        out = (out - 0.5) * (1.0 + sliders["contrast"] / 100.0) + 0.5
+    if sliders["saturation"]:
+        out = chroma_scaled(out, 1.0 + sliders["saturation"] / 100.0)
+    if sliders["clarity"]:
+        out = clarity(out, sliders["clarity"])
+    if sliders["sharpen"]:
+        out = sharpen(out, sliders["sharpen"], 1.0, 30, ctx["scale"])
+    return out
+
+
+def _apply_parts(image, parts, ctx):
+    level = np.clip(luma(image), 0.0, 1.0)
+    out = image
+    for part in parts:
+        if not part["on"] or part_neutral(part):
+            continue
+        plane = mask_plane(part["mask"], out, level)
+        if plane is None:
+            continue
+        adjusted = adjust_part(out, part["adjust"], ctx)
+        out = out + _spread(plane) * (adjusted - out)
+    return out
+
+
+# ------------------------------------------------------------ the stack
+
+def empty():
+    # type: () -> Dict[str, Any]
+    return {"v": VERSION, "steps": [], "parts": []}
+
+
+def clean_stack(given):
+    # type: (Any) -> Dict[str, Any]
+    """The stack checked and filled: every step with all its settings. Refused with the
+    sentence the page shows."""
+    stack = _dict(given, "The changes")
+    version = stack.get("v", VERSION)
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise Refused("The changes could not be read.")
+    if version > VERSION:
+        raise Refused("This look was made by a newer NyxxWorks.")
+    for key in stack:
+        if key not in ("v", "steps", "parts"):
+            raise Refused('The changes have no part called "%s".' % key)
+    steps = stack.get("steps", [])
+    parts = stack.get("parts", [])
+    if not isinstance(steps, list) or not isinstance(parts, list):
+        raise Refused("The changes could not be read.")
+    if len(steps) > MAX_STEPS:
+        raise Refused("There are at most %d steps." % MAX_STEPS)
+    if len(parts) > MAX_PARTS:
+        raise Refused("Up to %d parts." % MAX_PARTS)
+    seen = set()
+    clean_steps = []
+    for step in steps:
+        step = _dict(step, "A step")
+        name = step.get("op")
+        op = OPS.get(name) if isinstance(name, str) else None
+        if op is None:
+            raise Refused('Adjust has no step called "%s".' % name)
+        if name in seen:
+            raise Refused("%s is there twice." % op.title)
+        seen.add(name)
+        on = step.get("on", True)
+        if not isinstance(on, bool):
+            raise Refused("A step is on or off.")
+        settings = op.clean(dict((key, value) for key, value in step.items() if key not in ("op", "on")))
+        clean_steps.append(dict(settings, op=name, on=on))
+    return {"v": VERSION, "steps": clean_steps, "parts": [_clean_part(part) for part in parts]}
+
+
+def step_neutral(step):
+    # type: (Dict[str, Any]) -> bool
+    op = OPS[step["op"]]
+    return op.neutral(dict((key, value) for key, value in step.items() if key not in ("op", "on")))
+
+
+def changes_nothing(stack):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a checked stack leaves every picture as it is."""
+    return (all(not step["on"] or step_neutral(step) for step in stack["steps"])
+            and all(not part["on"] or part_neutral(part) for part in stack["parts"]))
+
+
+def without_brushes(stack):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """The stack with its brush parts taken out: their masks are of one picture."""
+    return dict(stack, parts=[part for part in stack.get("parts", []) if part.get("mask", {}).get("kind") != "brush"])
+
+
+def apply(image, stack, ctx, before_slot=None):
+    # type: (np.ndarray, Dict[str, Any], Dict[str, Any], Optional[int]) -> np.ndarray
+    """A checked stack on a float picture, unclipped. before_slot: only the steps whose slot is
+    below it (the parts too when it is above theirs)."""
+    out = image
+    parts_done = False
+    for step in stack["steps"]:
+        op = OPS[step["op"]]
+        if before_slot is not None and op.slot >= before_slot:
+            break
+        if not parts_done and op.slot > PARTS_SLOT:
+            out = _apply_parts(out, stack["parts"], ctx)
+            parts_done = True
+        if step["on"] and not step_neutral(step):
+            out = op.apply(out, dict((key, value) for key, value in step.items() if key not in ("op", "on")), ctx)
+            out = out.astype(np.float32, copy=False)
+    if not parts_done and (before_slot is None or before_slot > PARTS_SLOT):
+        out = _apply_parts(out, stack["parts"], ctx)
+    return out
+
+
+def to_float(image):
+    # type: (Image.Image) -> np.ndarray
+    plane = np.asarray(image.convert("RGB")).astype(np.float32)
+    plane *= np.float32(1.0 / 255.0)
+    return plane
+
+
+def to_image(plane):
+    # type: (np.ndarray) -> Image.Image
+    scaled = cv2.multiply(np.ascontiguousarray(plane, dtype=np.float32), 255.0)
+    np.clip(scaled, 0.0, 255.0, out=scaled)
+    scaled += 0.5  # rounded, as every value is now at least 0
+    return Image.fromarray(scaled.astype(np.uint8).reshape(plane.shape), "RGB")
+
+
+def context(seed, full_size, size):
+    # type: (Any, Tuple[int, int], Tuple[int, int]) -> Dict[str, Any]
+    """What an operation may need besides its settings: the picture's seed (0 when it has none),
+    its full size and the scale of the copy being worked on."""
+    usable = isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed < 2 ** 63
+    return {"seed": seed if usable else 0, "full": tuple(full_size),
+            "scale": float(max(size)) / float(max(1, max(full_size)))}
+
+
+def render(image, stack, seed, full_size=None):
+    # type: (Image.Image, Dict[str, Any], Any, Optional[Tuple[int, int]]) -> Image.Image
+    """The one way a stack is put on a picture, for the preview, Keep and every picture in work.
+    image may be a smaller copy of a picture of full_size (its own size when None). Alpha is
+    dropped; the result is clipped once and rounded to 8 bits."""
+    stack = clean_stack(stack)
+    full = tuple(full_size or image.size)
+    ctx = context(seed, full, image.size)
+    return to_image(apply(to_float(image), stack, ctx))
+
+
+def auto_levels(image):
+    # type: (Image.Image) -> Dict[str, Dict[str, Any]]
+    """Levels per channel that clip 0.1 % at each end, gamma 1."""
+    plane = np.asarray(image.convert("RGB"))
+    found = {}
+    for index, name in enumerate("rgb"):
+        low, high = np.percentile(plane[..., index], [0.1, 99.9])
+        black = int(max(0, min(253, math.floor(low))))
+        white = int(max(black + 2, min(255, math.ceil(high))))
+        found[name] = {"black": black, "gamma": 1.0, "white": white, "out_black": 0, "out_white": 255}
+    return found
+
+
+def neutral_at(image, stack, seed, x, y, full_size=None):
+    # type: (Image.Image, Dict[str, Any], Any, float, float, Optional[Tuple[int, int]]) -> Tuple[int, int]
+    """The temperature and tint that make a 5 x 5 patch at (x, y), 0..1, grey: read after the
+    stack's steps that come before white balance."""
+    stack = clean_stack(stack)
+    full = tuple(full_size or image.size)
+    plane = apply(to_float(image), stack, context(seed, full, image.size), before_slot=OPS["white_balance"].slot)
+    height, width = plane.shape[:2]
+    cx = int(min(width - 1, max(0, round(x * (width - 1)))))
+    cy = int(min(height - 1, max(0, round(y * (height - 1)))))
+    patch = plane[max(0, cy - 2):cy + 3, max(0, cx - 2):cx + 3].reshape(-1, 3).mean(axis=0)
+    level = float(patch @ LUMA)
+    if level < 0.05 or level > 0.95:
+        raise Refused("Pick something grey, not black or white.")
+    return wb_neutral(tuple(patch))
