@@ -129,16 +129,6 @@ function TopBar({ seed }: { seed: string }) {
         Comic page
       </Button>
       <span className="flex-1" />
-      {onPage && (
-        <Button
-          variant="quiet"
-          disabled={!slot || busy}
-          onClick={() => void useStore.getState().exportPage()}
-          title="Save the page into letter/comic-pages of the data folder, to open it again later (project and number in Page)"
-        >
-          Save page
-        </Button>
-      )}
       <IconButton label="Frames and areas (F)" active={showFrames} onClick={() => setShowFrames(!showFrames)}>
         <Icon>
           <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
