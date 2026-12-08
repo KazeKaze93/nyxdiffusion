@@ -29,6 +29,7 @@ THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
 KINDS = ("draft", "final", "variant")
 LETTERED = "letter"        # params["fixed"] of a picture the Letter station made
+ADJUSTED = "adjust"        # params["fixed"] of a version Adjust made
 FIX_MARKS = frozenset(("repaint", "redraw", "extend"))  # params of a version a tool of Fix made
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
@@ -237,13 +238,16 @@ class Library(object):
         and in "reached" what was done to make that clean version ("draft" for the picture
         itself): how far along the path a lettered picture had come before its lettering.
         "relettering" is true when the picture has a lettered version older than its newest
-        one, and that newest one is not lettered: its lettering is still to be put back."""
+        one, and that newest one is not lettered: its lettering is still to be put back.
+        "adjusted", when Adjust made that clean version, is {"from", "stack"}: the version it
+        was graded from ("" when that one is gone) and the grade."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
             lasts = {}   # type: Dict[str, str]
             cleans = {}  # type: Dict[str, str]
             reached = {}  # type: Dict[str, str]
             lettered = set()  # type: set
+            graded = {}  # type: Dict[str, Any]
             for record in self._records.values():
                 if record.get("kind") == "final" and record.get("parent"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
@@ -255,11 +259,18 @@ class Library(object):
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
                         reached[record["parent"]] = lasts[record["parent"]]
+                        made = record["params"].get("adjust")
+                        if fixed == ADJUSTED and isinstance(made, dict):
+                            source = str(made.get("from") or "")
+                            graded[record["parent"]] = {"from": source if self._live(source) else "", "stack": made.get("stack")}
+                        else:
+                            graded.pop(record["parent"], None)
                     else:
                         lettered.add(record["parent"])
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
                          clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"),
-                         relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered")
+                         relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
+                         **({"adjusted": graded[record["id"]]} if record["id"] in graded else {}))
                     for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft"]
 

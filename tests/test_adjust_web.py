@@ -81,7 +81,8 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual((first["params"]["fixed"], first["params"]["adjust"]["from"]), ("adjust", picture["id"]))
         entry = self.tray(picture["id"])
         self.assertEqual((entry["final"], entry["clean"], entry["last"], entry["station"]), (first["id"], first["id"], "fixed", "letter"))
-        # Opened again: from the version it was graded from, with that grade.
+        # Opened again: from the version it was graded from, with that grade; the tray says so too.
+        self.assertEqual(entry["adjusted"]["from"], picture["id"])
         source, stack = self.works.adjust_source(entry["clean"])
         self.assertEqual(source, picture["id"])
         self.assertEqual(stack["steps"][0]["temperature"], 40)
@@ -100,6 +101,7 @@ class AdjustRoutesTest(unittest.TestCase):
         made = Image.new("RGB", (256, 320), (1, 2, 3))
         kept = self.works.answer_keep({"session": "s", "id": picture["id"], "tool": "anatomy"}, lambda session: made)[1]["picture"]
         self.assertNotIn("adjust", kept["params"])
+        self.assertNotIn("adjusted", self.tray(picture["id"]))
         self.assertEqual(self.works.adjust_source(kept["id"]), (kept["id"], None))
 
     def test_a_lettered_picture_is_adjusted_without_its_lettering_and_waits_for_it(self):
