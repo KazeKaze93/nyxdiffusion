@@ -54,6 +54,7 @@ NEUTRAL = [
     {"op": "sharpen", "radius": 2.0, "edges": 50},
     {"op": "bloom"},
     {"op": "vignette", "midpoint": 20},
+    {"op": "aberration"},
     {"op": "grain", "size": 2.0, "colour": 50},
 ]
 
@@ -68,8 +69,97 @@ EVERY = [
     {"op": "sharpen", "amount": 80, "radius": 1.5, "edges": 30},
     {"op": "bloom", "amount": 50, "threshold": 70, "spread": 30},
     {"op": "vignette", "amount": -40, "midpoint": 40, "roundness": 20, "feather": 60},
+    {"op": "aberration", "amount": 30},
     {"op": "grain", "amount": 40, "size": 1.5, "colour": 30},
 ]
+
+
+def sky(width=96, height=256):
+    """A smooth 8-bit sky, the kind of picture that bands after a strong grade."""
+    t = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
+    plane = (np.array([0.55, 0.70, 0.88], np.float32) * (1 - t) + np.array([0.72, 0.80, 0.90], np.float32) * t)
+    return Image.fromarray(np.round(np.broadcast_to(plane, (height, width, 3)) * 255).astype(np.uint8))
+
+
+STRONG = {"v": 1, "steps": [{"op": "curve", "channels": {"all": [[0, 0], [150, 70], [215, 245], [255, 255]]}},
+                            {"op": "saturation", "saturation": 40}], "parts": []}
+
+
+def dots(width=96, height=128):
+    """Black with a white dot near the top-left corner and one at the centre."""
+    plane = np.zeros((height, width, 3), np.float32)
+    plane[6:10, 6:10] = 1.0
+    plane[height // 2 - 2:height // 2 + 2, width // 2 - 2:width // 2 + 2] = 1.0
+    return plane
+
+
+def centre_of(plane, rows, columns):
+    found = np.nonzero(plane[rows, columns] > 0.3)
+    return np.array([found[0].mean(), found[1].mean()])
+
+
+class DitherAndAberrationTest(unittest.TestCase):
+    def test_dither_breaks_the_bands_of_a_strong_grade(self):
+        import cv2
+        picture = sky()
+        stack = adjust.clean_stack(STRONG)
+        ideal = np.clip(adjust.apply(adjust.to_float(picture), stack, adjust.context(1, picture.size, picture.size)), 0, 1) * 255
+
+        def banding(image):
+            blurred = cv2.GaussianBlur(np.asarray(image, np.float32), (0, 0), 3)
+            return float(np.abs(blurred - cv2.GaussianBlur(ideal.astype(np.float32), (0, 0), 3)).mean())
+        rounded = banding(adjust.to_image(ideal / 255))
+        dithered = banding(adjust.render(picture, STRONG, 1))
+        self.assertLess(dithered, rounded / 2)
+
+    def test_dither_keeps_exact_levels(self):
+        source = np.random.default_rng(3).integers(0, 256, (40, 30, 3), dtype=np.uint8)
+        picture = Image.fromarray(source)
+        np.testing.assert_array_equal(np.asarray(adjust.render(picture, adjust.empty(), 5)), source)
+        np.testing.assert_array_equal(np.asarray(adjust.render(picture, {"v": 1, "steps": NEUTRAL, "parts": []}, 5)), source)
+
+    def test_dither_follows_the_seed(self):
+        picture = sky()
+        first = np.asarray(adjust.render(picture, STRONG, 11))
+        np.testing.assert_array_equal(first, np.asarray(adjust.render(picture, STRONG, 11)))
+        self.assertFalse((first == np.asarray(adjust.render(picture, STRONG, 12))).all())
+
+    def test_dither_is_not_a_step(self):
+        with self.assertRaises(Refused) as caught:
+            adjust.clean_stack({"v": 1, "steps": [{"op": "dither"}], "parts": []})
+        self.assertEqual(str(caught.exception), 'Adjust has no step called "dither".')
+
+    def test_aberration_moves_red_out_and_blue_in_at_the_corners(self):
+        image = dots()
+        ctx = {"seed": 0, "full": (96, 128), "scale": 1.0}
+        corner, middle = (slice(0, 20), slice(0, 20)), (slice(54, 74), slice(38, 58))
+        out = run([{"op": "aberration", "amount": 100}], image, ctx=ctx)
+        red, green, blue = (centre_of(out[..., channel], *corner) for channel in range(3))
+        np.testing.assert_allclose(green, centre_of(image[..., 1], *corner), atol=1e-6)
+        self.assertTrue((red < green).all() and (blue > green).all())  # red towards the corner, blue towards the middle
+        for channel in range(3):
+            np.testing.assert_allclose(centre_of(out[..., channel], *middle), centre_of(image[..., channel], *middle), atol=0.05)
+        swapped = run([{"op": "aberration", "amount": -100}], image, ctx=ctx)
+        self.assertTrue((centre_of(swapped[..., 0], *corner) > green).all())
+        self.assertTrue((centre_of(swapped[..., 2], *corner) < green).all())
+        np.testing.assert_array_equal(run([{"op": "aberration", "amount": 0}], image, ctx=ctx), image)
+
+    def test_aberration_on_a_copy_moves_the_same_share_of_the_picture(self):
+        import cv2
+        full = np.zeros((512, 384, 3), np.float32)
+        full[24:40, 24:40] = 1.0  # a dot near the corner that is still 4 px on the quarter copy
+        small = cv2.resize(full, (96, 128), interpolation=cv2.INTER_AREA)
+        corner_full, corner_small = (slice(0, 80), slice(0, 80)), (slice(0, 20), slice(0, 20))
+        big = run([{"op": "aberration", "amount": 100}], full, ctx={"seed": 0, "full": (384, 512), "scale": 1.0})
+        copy = run([{"op": "aberration", "amount": 100}], small, ctx={"seed": 0, "full": (384, 512), "scale": 0.25})
+        shift_full = centre_of(big[..., 2], *corner_full) - centre_of(big[..., 0], *corner_full)
+        shift_small = centre_of(copy[..., 2], *corner_small) - centre_of(copy[..., 0], *corner_small)
+        np.testing.assert_allclose(shift_full / 4.0, shift_small, atol=0.5)
+
+    def test_aberration_out_of_range_is_refused(self):
+        with self.assertRaises(Refused) as caught:
+            adjust.clean_stack({"v": 1, "steps": [{"op": "aberration", "amount": 101}], "parts": []})
+        self.assertEqual(str(caught.exception), "Chromatic aberration is −100 to 100.")
 
 
 class StackTest(unittest.TestCase):
@@ -83,11 +173,11 @@ class StackTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
 
-    def test_the_registry_has_the_ops_of_iteration_18_in_their_slots(self):
+    def test_the_registry_has_the_ops_of_iterations_18_and_19_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(20, "white_balance"), (30, "levels"), (32, "curve"), (40, "hsl"), (41, "saturation"),
                           (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (72, "vignette"),
-                          (81, "grain")])
+                          (80, "aberration"), (81, "grain")])
 
     def test_white_balance_warms_and_keeps_a_grey_bright(self):
         grey = flat((0.5, 0.5, 0.5))

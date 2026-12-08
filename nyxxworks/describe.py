@@ -256,6 +256,9 @@ TOOLS["adjust"] = {
         "roundness": ("From the picture's own shape to a circle.", ""),
         "feather": ("How soft its edge is.", ""),
     },
+    "aberration": {
+        "amount": ("Colour fringes towards the edges, as an old lens gives. Below 0, red and blue swap sides.", ""),
+    },
     "grain": {
         "amount": ("Film-like noise, strongest in the midtones.", "Hide banding, give a filmic texture."),
         "size": ("How large the grains are.", ""),
