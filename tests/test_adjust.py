@@ -59,6 +59,7 @@ NEUTRAL = [
     {"op": "lut", "strength": 60},
     {"op": "clarity"},
     {"op": "sharpen", "radius": 2.0, "edges": 50},
+    {"op": "fine_detail", "amount": 0},
     {"op": "bloom"},
     {"op": "glow", "x": 0.2, "reach": 80},
     {"op": "vignette", "midpoint": 20},
@@ -78,6 +79,7 @@ EVERY = [
     {"op": "split_toning", "shadows": {"hue": 215, "amount": 40}, "highlights": {"hue": 40, "amount": 30}, "balance": 20},
     {"op": "clarity", "amount": 40},
     {"op": "sharpen", "amount": 80, "radius": 1.5, "edges": 30},
+    {"op": "fine_detail", "amount": 30},
     {"op": "bloom", "amount": 50, "threshold": 70, "spread": 30},
     {"op": "glow", "strength": 40, "reach": 40, "hue": 30, "colour": 70, "x": 0.3, "y": 0.2},
     {"op": "vignette", "amount": -40, "midpoint": 40, "roundness": 20, "feather": 60},
@@ -437,10 +439,10 @@ class StackTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
 
-    def test_the_registry_has_the_ops_of_iterations_18_to_22_in_their_slots(self):
+    def test_the_registry_has_the_ops_of_iterations_18_to_23_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (43, "lut"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (71, "glow"), (72, "vignette"),
+                          (42, "split_toning"), (43, "lut"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
 
     def test_white_balance_warms_and_keeps_a_grey_bright(self):
@@ -620,7 +622,72 @@ class StackTest(unittest.TestCase):
         self.assertEqual(str(caught.exception), "Pick something grey, not black or white.")
 
 
+def grating(wavelength, size=256):
+    """A grey sine of amplitude 0.02 around 0.5, across the picture."""
+    row = 0.5 + 0.02 * np.sin(2 * np.pi * np.arange(size, dtype=np.float32) / wavelength)
+    return np.repeat(np.repeat(row[None, :, None], 32, 0), 3, 2).astype(np.float32)
+
+
+def gain(out, size=256):
+    row = adjust.luma(out)[16, size // 4: 3 * size // 4]
+    return float((row.max() - row.min()) / 2 / 0.02)
+
+
+class FineDetailTest(unittest.TestCase):
+    def fine(self, image, amount, scale=1.0):
+        return adjust.fine_detail(image, amount, scale)
+
+    def test_it_works_on_the_band_between_sharpen_and_clarity(self):
+        self.assertGreater(gain(self.fine(grating(12), 100)), 1.7)
+        self.assertGreater(gain(self.fine(grating(16), 100)), 1.7)
+        self.assertLess(gain(self.fine(grating(3), 100)), 1.0)
+        self.assertLess(gain(self.fine(grating(12), -100)), 0.5)
+
+    def test_drawn_lines_stay_while_the_texture_moves(self):
+        rng = np.random.default_rng(5)
+        image = np.clip(0.6 + rng.normal(0.0, 0.01, (64, 64, 1)), 0, 1).astype(np.float32).repeat(3, 2)
+        image[:, 31:33] = 0.15
+        depth = lambda plane: float(adjust.luma(plane)[:, 8:20].mean() - adjust.luma(plane)[:, 31:33].mean())  # noqa: E731
+        # Texture is measured in the band itself: most of white noise lies finer than it.
+        band = lambda plane: cv2.GaussianBlur(adjust.luma(plane), (0, 0), 1.5) - cv2.GaussianBlur(adjust.luma(plane), (0, 0), 6.0)  # noqa: E731
+        spread = lambda plane: float(band(plane)[:, 4:20].std())  # noqa: E731
+        for amount in (100, -100):
+            out = self.fine(image, amount)
+            self.assertTrue(0.9 <= depth(out) / depth(image) <= 1.1, amount)
+        self.assertGreater(spread(self.fine(image, 100)) / spread(image), 1.3)
+        self.assertLess(spread(self.fine(image, -100)) / spread(image), 0.8)
+
+    def test_its_band_follows_the_copy_s_scale(self):
+        # A 16 px wave of the full picture is 8 px on a half-size copy. (Waves of 6 px or less are
+        # not used: their samples miss the peaks, so max - min reads them short.)
+        for wavelength in (16, 32):
+            full = gain(self.fine(grating(wavelength), 100))
+            half = gain(self.fine(grating(wavelength // 2), 100, scale=0.5))
+            self.assertAlmostEqual(half, full, delta=0.05)
+
+    def test_refusals_and_neutral(self):
+        with self.assertRaisesRegex(Refused, "Fine detail"):
+            run([{"op": "fine_detail", "amount": 101}])
+        with self.assertRaisesRegex(Refused, "Fine detail"):
+            run([{"op": "fine_detail", "amount": "x"}])
+        with self.assertRaises(Refused):
+            run([{"op": "fine_detail", "amount": 10, "radius": 2}])
+        self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": "fine_detail", "amount": 0}], "parts": []})))
+        image = scene()
+        self.assertGreater(float(np.abs(run([{"op": "fine_detail", "amount": 60}], image) - image).max()), 0.002)
+
+
 class PartsTest(unittest.TestCase):
+    def test_fine_detail_in_a_part_changes_only_its_side(self):
+        rng = np.random.default_rng(9)
+        image = np.clip(0.5 + rng.normal(0.0, 0.02, (48, 64, 1)), 0, 1).astype(np.float32).repeat(3, 2)
+        out = run([], image, [self.part({"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.4]}, fine_detail=80)])
+        self.assertGreater(float(np.abs(out[:8] - image[:8]).mean()), 0.002)
+        np.testing.assert_allclose(out[30:], image[30:])
+        # A part stored before Fine detail existed cleans with it at 0.
+        stack = adjust.clean_stack({"v": 1, "steps": [], "parts": [self.part({"kind": "brush", "map": ""}, brightness=10)]})
+        self.assertEqual(stack["parts"][0]["adjust"]["fine_detail"], 0)
+
     def part(self, mask, **sliders):
         return {"name": "Part 1", "on": True, "mask": mask, "adjust": sliders}
 
