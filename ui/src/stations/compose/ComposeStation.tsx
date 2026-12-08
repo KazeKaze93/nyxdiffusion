@@ -997,19 +997,21 @@ export function ComposeStation() {
               <input
                 type="search"
                 aria-label="Find a card"
-                className={cn(FIELD, 'max-w-[420px]')}
+                className={cn(FIELD, 'min-w-[160px] max-w-[420px] shrink-[4]')}
                 value={query}
                 placeholder="Find a card by its name, its description or its tags"
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">
-                {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen · the number on a chosen card is its place in the prompt
+              {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
+              <span className={cn('text-xs tabular-nums text-muted-foreground', run ? 'shrink-0 whitespace-nowrap' : 'min-w-0 flex-1 truncate')}>
+                {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen
+                {run ? '' : ' · the number on a chosen card is its place in the prompt'}
               </span>
               {run && (
-                <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
-                  <span>{jobLine(run)}</span>
-                  <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancel(run.id)}>
+                <span className="ml-auto flex min-w-0 items-center gap-2 text-xs tabular-nums">
+                  <span className="min-w-0 truncate" title={jobLine(run)}>{jobLine(run)}</span>
+                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => void useStore.getState().cancel(run.id)}>
                     Stop
                   </Button>
                 </span>
