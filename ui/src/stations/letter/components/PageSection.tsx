@@ -123,12 +123,16 @@ function Images() {
   const [showRecent, setShowRecent] = useState(true)
   const used = new Set(Object.values(panels).map((fill) => fill.session))
   const page = useStore((state) => state.page)
-  // Which panel each picture is in, by its path, numbered as the panels are on the canvas.
-  const inPanel = new Map<string, number>()
+  // Which panel each picture is in, numbered as the panels are on the canvas: by its path, or by
+  // its name for a saved page opened again, whose panels hold copies of the pictures (sources/).
+  const byPath = new Map<string, number>()
+  const byName = new Map<string, number>()
   readingOrder(layoutRects(page).rects, page.gutter).forEach((id, index) => {
-    const path = panels[id]?.path
-    if (path && !inPanel.has(path)) inPanel.set(path, index + 1)
+    const fill = panels[id]
+    if (fill?.path && !byPath.has(fill.path)) byPath.set(fill.path, index + 1)
+    if (fill?.name && !byName.has(fill.name)) byName.set(fill.name, index + 1)
   })
+  const inPanel = (entry: { path: string; name: string }) => byPath.get(entry.path) ?? byName.get(entry.name)
   // The list is open from the start: it is loaded once, when the section comes.
   useEffect(() => {
     void useStore.getState().loadRecent()
@@ -217,7 +221,7 @@ function Images() {
           ) : (
             <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
               {recent.map((entry) => {
-                const number = inPanel.get(entry.path)
+                const number = inPanel(entry)
                 return (
                   <button
                     key={entry.path}

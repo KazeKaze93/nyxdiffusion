@@ -278,12 +278,15 @@ export function LetterStation() {
     const editor = useStore.getState()
     editor.requestPage(null)
     if (pending.kind === 'start') void editor.startPage(pending.pictures, pending.layoutId)
-    else
+    else {
+      // On the page first: Undo then gives back the page Letter held, not the picture.
+      if (editor.source !== 'page') editor.setSource('page')
       void editor.openSaved(pending.project, pending.number, true).then(() => {
         // A saved page that is gone: the server's sentence goes to the message band.
         const { error } = useStore.getState()
         if (error) useWorks.setState({ error })
       })
+    }
   }, [ready, pending, fixing, clean])
 
   // What is written and placed is kept for the picture, a moment after the last change.

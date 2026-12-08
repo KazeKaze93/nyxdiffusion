@@ -239,6 +239,9 @@ interface HistoryEntry {
   regions: Region[]
   /** The comic page's paper, layout and panels; its tray, project and number are not taken back. */
   page?: PageDoc
+  /** Where the page was saved (NyxxWorks): a page opened or started over another one gives back
+   * the other's place with it, so that Keep after Undo saves it where it came from. */
+  savedAs?: { project: string; number: number } | null
 }
 
 const HISTORY_LIMIT = 50
@@ -345,7 +348,7 @@ export const useStore = create<State>((set, get) => {
   const liveEntry = (): HistoryEntry => {
     const { text, caption, sfx, settings, source, slots } = get()
     const slot = slots[source]
-    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], page: get().page }
+    return { text, caption, sfx, settings, source, session: slot?.session ?? '', pins: slot?.pins ?? {}, regions: slot?.regions ?? [], page: get().page, savedAs: get().savedAs }
   }
 
   /** What of a page undo brings back: not its tray, project, number or debug switch. */
@@ -358,6 +361,10 @@ export const useStore = create<State>((set, get) => {
         page: { ...pageBack, tray: state.page.tray, project: state.page.project, number: state.page.number, debug: state.page.debug },
         panel: state.panel && layoutRects({ ...pageBack }).rects[state.panel] ? state.panel : null,
       }))
+    }
+    const back = entry.savedAs
+    if (back !== undefined && stable(back) !== stable(get().savedAs)) {
+      set((state) => ({ savedAs: back, page: back ? { ...state.page, project: back.project, number: back.number } : state.page }))
     }
     set((state) => {
       const slot = state.slots[entry.source]
@@ -1339,13 +1346,15 @@ export const useStore = create<State>((set, get) => {
       })
       const added = opened.filter((image): image is PageImage => image !== null)
       set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
-      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added) })
       // A new page starts with no text: undo brings back the page and what was written on it.
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [] } } : state.slots }))
+      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added) })
+      // The line is said once the page is built: building it sets the line of its own.
+      while (composing) await new Promise((done) => setTimeout(done, 50))
       const count = pictures.length
       const line = `A page of ${count} ${count === 1 ? 'picture' : 'pictures'}. Write on it, then Keep.`
-      set({ status: [line, ...problems].join(' · '), warning: problems.length > 0 })
+      set((state) => ({ status: [line, ...problems, state.status].filter(Boolean).join(' · '), warning: state.warning || problems.length > 0 }))
     },
 
     freeNumber: async () => {
