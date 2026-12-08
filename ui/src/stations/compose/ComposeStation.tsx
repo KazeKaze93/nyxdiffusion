@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
-import { ChevronDown, ChevronRight, Star } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
+import { Braces, ChevronDown, ChevronRight, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
+import { holdsToken, sliceOf, tokenLine, tokensOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
@@ -312,6 +313,57 @@ const heldOpen = () => {
 
 type Found = { total: number; cards: Card[]; groups: { source: string; category: string; count: number }[] }
 
+/** The names of every card of a category (as a pack writes it), page by page. */
+async function allCardNames(category: string): Promise<string[]> {
+  const names: string[] = []
+  for (;;) {
+    const answer = await api.findCards('', category, '', names.length)
+    names.push(...answer.cards.map((card) => card.name))
+    if (!answer.cards.length || names.length >= answer.total) return names
+  }
+}
+
+/** The words with a token put in at the end, after ", ". */
+const withToken = (words: string, token: string) => {
+  const base = words.replace(/[\s,]+$/, '')
+  return base ? `${base}, ${token}` : token
+}
+
+/** `One of these per picture` on a category heading: puts {sg:category} into the words. */
+function TokenChip({ category, words, put }: { category: string; words: string; put: (category: string) => void }) {
+  const there = holdsToken(words, category)
+  return (
+    <button
+      type="button"
+      disabled={there}
+      title={`Each picture of the sheet draws one card of ${category}`}
+      onClick={() => put(category)}
+      className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
+    >
+      <Braces className="size-3" aria-hidden />
+      {there ? 'In the words' : 'One of these per picture'}
+    </button>
+  )
+}
+
+/** The prompt as it will be, with each token shown as written, marked. */
+function Marked({ text }: { text: string }) {
+  const parts = text.split(/(\{sgd?:[^}]+\})/gi)
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 ? (
+          <mark key={index} className="rounded-[4px] border border-input bg-secondary px-[5px] py-px font-mono text-[12px] text-foreground">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
 /** How many of the cards stand under each heading (pack and category). */
 const groupsOf = (cards: Card[]): Found['groups'] => {
   const counts = new Map<string, { source: string; category: string; count: number }>()
@@ -468,6 +520,37 @@ export function ComposeStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prompt, negative, cardsKey])
 
+  // Each category of every pack, by its name in lower case (as a token names it): how it is
+  // written, and how many cards all packs have of it, which is what {sg:...} draws from.
+  const categories = useMemo(() => {
+    const made = new Map<string, { shown: string; names: string[]; count: number }>()
+    for (const pack of packs ?? []) {
+      for (const entry of pack.categories) {
+        const key = entry.name.toLowerCase()
+        const now = made.get(key) ?? { shown: entry.name, names: [], count: 0 }
+        if (!now.names.includes(entry.name)) now.names.push(entry.name)
+        now.count += entry.count
+        made.set(key, now)
+      }
+    }
+    return made
+  }, [packs])
+  // The card names of a category a slice token needs, read once per category.
+  // null while it is being read, or when it could not be.
+  const [named, setNamed] = useState<Record<string, string[] | null>>({})
+  const words = request?.prompt ?? ''
+  const tokens = useMemo(() => tokensOf(words), [words])
+  useEffect(() => {
+    for (const token of tokens) {
+      const known = categories.get(token.category)
+      if (!token.spec || !known || token.category in named) continue
+      setNamed((now) => ({ ...now, [token.category]: null }))
+      void Promise.all(known.names.map((name) => allCardNames(name)))
+        .then((lists) => setNamed((now) => ({ ...now, [token.category]: lists.flat() })))
+        .catch(() => undefined)
+    }
+  }, [tokens, categories, named])
+
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   const ready = !!composed?.prompt.trim()
@@ -478,6 +561,30 @@ export function ComposeStation() {
   const settings = settingsSentence(request, loaded, regionCount)
   const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
+
+  /** `One of these per picture`: {sg:category} at the end of the words, with Undo. */
+  const putToken = (category: string) => {
+    const now = useStore.getState().request
+    if (!now) return
+    const token = `{sg:${category.toLowerCase()}}`
+    const was = now.prompt
+    const many = categories.get(category.toLowerCase())?.count
+    const pictures = now.count
+    const notice = `${token} is in your words: each of the ${pictures} ${pictures === 1 ? 'picture' : 'pictures'} draws one of ${many ?? 'the'} ${category} cards.`
+    const run = () => {
+      const after = useStore.getState().request
+      if (after) useStore.setState({ request: { ...after, prompt: was }, notice: '', noticeUndo: null })
+    }
+    setRequest({ prompt: withToken(was, token) })
+    useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
+  }
+  // A line under the words for each token in them, three at most.
+  const tokenLines = tokens.map((token) => {
+    const known = categories.get(token.category)
+    const names = named[token.category]
+    const count = !known ? null : !token.spec ? known.count : names ? sliceOf(names, token.category, token.spec).length : null
+    return tokenLine(token, !!known || !packs, count, known?.shown ?? token.category)
+  })
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
   const cells: React.ReactNode[] = []
@@ -491,6 +598,7 @@ export function ComposeStation() {
           <span aria-hidden className="size-2 shrink-0" style={{ background: categoryColor(card.category) }} />
           {card.category} · {sizes.get(group) ?? ''}
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
+          <TokenChip category={card.category} words={request.prompt} put={putToken} />
         </h3>,
       )
     }
@@ -693,6 +801,16 @@ export function ComposeStation() {
               </TagDrop>
             )}
           </Labeled>
+          {tokenLines.length > 0 && (
+            <ul aria-label="The tokens in your words" className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+              {tokenLines.slice(0, 3).map((line) => (
+                <li key={line} className="break-words">
+                  {line}
+                </li>
+              ))}
+              {tokenLines.length > 3 && <li>and {tokenLines.length - 3} more</li>}
+            </ul>
+          )}
           <Labeled label="Negative prompt">
             {(id) => (
               <textarea
@@ -708,7 +826,7 @@ export function ComposeStation() {
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">The prompt as it will be</span>
             <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-              {composed?.prompt || <span className="text-muted-foreground">Nothing yet.</span>}
+              {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">Nothing yet.</span>}
             </p>
             <span className="text-xs text-muted-foreground">Tags said twice are said once.</span>
           </div>
