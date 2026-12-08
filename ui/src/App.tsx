@@ -12,6 +12,7 @@ import { LetterStation } from './stations/letter/LetterStation'
 import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
 import { ExtendStation } from './stations/extend/ExtendStation'
+import { RedrawStation } from './stations/redraw/RedrawStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToHost } from './lib/layer'
@@ -68,7 +69,7 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1">
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compose' ? (

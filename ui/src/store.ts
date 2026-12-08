@@ -120,14 +120,16 @@ interface State {
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
-  fixTool: 'anatomy' | 'text' | 'repaint' | 'extend'
-  setFixTool: (tool: 'anatomy' | 'text' | 'repaint' | 'extend') => void
+  fixTool: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw'
+  setFixTool: (tool: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw') => void
   /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
   repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
+  /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
+  redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -481,6 +483,20 @@ export const useStore = create<State>((set, get) => {
       if (!id) return null
       try {
         const { job } = await api.extend({ id, sides, prompt, strength, count, ...(inpaint ? { inpaint: true } : {}) })
+        started(job)
+        return job.id
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
+    redraw: async (prompt, strength, count) => {
+      const id = get().fixing
+      if (!id) return null
+      try {
+        // A new seed each time, as Repaint has (-1).
+        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1 })
         started(job)
         return job.id
       } catch (error) {
