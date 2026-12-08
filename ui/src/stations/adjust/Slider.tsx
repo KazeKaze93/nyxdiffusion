@@ -40,6 +40,9 @@ export const RANGE_DOTS: Record<string, string> = {
 /** The colour of a hue, for a dot. */
 export const hueColour = (hue: number) => `hsl(${Math.round(hue)} 80% 55%)`
 
+/** The colour of a glow's light: white mixed with the pure hue by `share` (0..100). */
+export const lightColour = (hue: number, share: number) => `color-mix(in srgb, hsl(${Math.round(hue)} 100% 50%) ${Math.round(share)}%, hsl(0 0% 100%))`
+
 /** A number as the panel writes it: signed ones with + and a true minus. */
 export function signedText(value: number, digits = 0) {
   const text = Math.abs(value).toFixed(digits)

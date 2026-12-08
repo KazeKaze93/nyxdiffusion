@@ -13,7 +13,7 @@ import { LookRow } from './Looks'
 import { maskColour, paintPlane, plane, lumaOf, type BrushMap } from './masks'
 import { BrushBar, forgetMaps, mapOf, mapPainted, Parts, withMask } from './Parts'
 import { SECTIONS, type Section } from './sections'
-import { changes, empty, fromWire, RANGE_CENTRES, RANGES, same, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
+import { changes, empty, fromWire, numberOf, RANGE_CENTRES, RANGES, same, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
 import { useAdjust } from './store'
 
 /* The Adjust tool of the Fix station (handoff 18 §4): tone, colour and sharpness of the whole
@@ -229,6 +229,10 @@ export function AdjustStation() {
 type Drag =
   | { kind: 'brush'; map: BrushMap; last: Point }
   | { kind: 'gradient'; end: 'from' | 'to' | 'both' | 'new'; start: Point; mask: GradientMask; moved: boolean }
+  | { kind: 'glow' }
+
+const GLOW_GRAB = 12 // px from the glow's point that take it
+const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
 function Adjusting({ picture }: { picture: Picture }) {
   const clean = picture.clean || picture.id
@@ -357,6 +361,13 @@ function Adjusting({ picture }: { picture: Picture }) {
     return [Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (event.clientY - box.top) / box.height))]
   }
   const brushing = !!part && part.mask.kind === 'brush' && !picking
+  // The glow's point shows while Light is open and the glow is on; it takes the pointer near it,
+  // and anywhere when no part is chosen.
+  const lightOpen = useAdjust((state) => !!state.sections.light)
+  const glowStrength = numberOf(stack, 'glow', 'strength')
+  const glowAt: Point = [numberOf(stack, 'glow', 'x'), numberOf(stack, 'glow', 'y')]
+  const glowShown = lightOpen && glowStrength > 0 && !picking && !!size
+  const [glowDragging, setGlowDragging] = useState(false)
   const gradient = part && part.mask.kind === 'gradient' && !picking ? part : null
 
   const pick = async (at: Point) => {
@@ -391,6 +402,18 @@ function Adjusting({ picture }: { picture: Picture }) {
       return
     }
     const state = useAdjust.getState()
+    if (glowShown) {
+      const box = frame.current.getBoundingClientRect()
+      const near = Math.hypot((at[0] - glowAt[0]) * box.width, (at[1] - glowAt[1]) * box.height) <= GLOW_GRAB
+      if (near || !part) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        state.begin()
+        drag.current = { kind: 'glow' }
+        setGlowDragging(true)
+        if (!near) state.live(withStep(state.stack, 'glow', { x: roundPoint(at[0]), y: roundPoint(at[1]) }))
+        return
+      }
+    }
     if (brushing && brushMap.current && part) {
       event.currentTarget.setPointerCapture(event.pointerId)
       const map = brushMap.current
@@ -438,6 +461,10 @@ function Adjusting({ picture }: { picture: Picture }) {
       setStrokeTick((tick) => tick + 1)
       return
     }
+    if (held.kind === 'glow') {
+      state.live(withStep(state.stack, 'glow', { x: roundPoint(at[0]), y: roundPoint(at[1]) }))
+      return
+    }
     if (!part) return
     const box = frame.current.getBoundingClientRect()
     if (!held.moved && Math.hypot((at[0] - held.start[0]) * box.width, (at[1] - held.start[1]) * box.height) < 3) return
@@ -464,6 +491,11 @@ function Adjusting({ picture }: { picture: Picture }) {
     drag.current = null
     if (!held) return
     const state = useAdjust.getState()
+    if (held.kind === 'glow') {
+      setGlowDragging(false)
+      state.end()
+      return
+    }
     state.setMasking(false)
     if (held.kind === 'brush' && part) {
       // A stroke is one undo step; the map goes out now, not during it.
@@ -565,6 +597,9 @@ function Adjusting({ picture }: { picture: Picture }) {
 
   const shownUrl = holding || !url ? api.imageUrl(source, 'full') : url
   const gradientLines = gradient && gradient.mask.kind === 'gradient' && shownSize.width ? lines(gradient.mask, shownSize) : null
+  // The reach as the core spreads it (adjust.glow_sigma), on the picture as shown.
+  const glowReach =
+    glowShown && size && shownSize.width ? (0.05 + (numberOf(stack, 'glow', 'reach') / 100) * 0.6) * (Math.hypot(size.width, size.height) / 2) * (shownSize.width / size.width) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -573,7 +608,7 @@ function Adjusting({ picture }: { picture: Picture }) {
           {size && shownSize.width > 0 ? (
             <div
               ref={frame}
-              className={cn('relative shrink-0 touch-none select-none', picking ? 'cursor-crosshair' : brushing ? 'cursor-none' : gradient ? 'cursor-crosshair' : '')}
+              className={cn('relative shrink-0 touch-none select-none', picking ? 'cursor-crosshair' : glowDragging ? 'cursor-grabbing' : brushing ? 'cursor-none' : gradient ? 'cursor-crosshair' : '')}
               style={{ width: shownSize.width, height: shownSize.height }}
               onPointerDown={down}
               onPointerMove={move}
@@ -593,6 +628,18 @@ function Adjusting({ picture }: { picture: Picture }) {
                   <circle cx={gradientLines.a[0]} cy={gradientLines.a[1]} r="5" fill="hsl(var(--foreground))" />
                   <circle cx={gradientLines.b[0]} cy={gradientLines.b[1]} r="5" fill="hsl(var(--card))" stroke="hsl(var(--foreground))" strokeWidth="1.5" />
                 </svg>
+              )}
+              {glowShown && (
+                <>
+                  <svg className="pointer-events-none absolute inset-0 overflow-hidden" width={shownSize.width} height={shownSize.height}>
+                    <circle cx={glowAt[0] * shownSize.width} cy={glowAt[1] * shownSize.height} r={glowReach} fill="none" stroke="hsl(var(--foreground))" strokeWidth="1.5" strokeDasharray="6 5" strokeOpacity=".5" />
+                  </svg>
+                  <span
+                    aria-hidden="true"
+                    className={cn('absolute size-[14px] rounded-full border-[1.5px] border-foreground bg-card', glowDragging ? 'cursor-grabbing' : 'cursor-grab')}
+                    style={{ left: glowAt[0] * shownSize.width - 7, top: glowAt[1] * shownSize.height - 7 }}
+                  />
+                </>
               )}
               {brushing && pointer && (
                 <span

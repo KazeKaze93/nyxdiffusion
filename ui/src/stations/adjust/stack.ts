@@ -95,17 +95,19 @@ export const CURVE_NEUTRAL: Point[] = [
 /** The neutral value of each plain number setting, by op; what is not here is a nested one. */
 export const NEUTRAL: Record<string, Record<string, number>> = {
   white_balance: { temperature: 0, tint: 0 },
+  haze: { amount: 0 },
   saturation: { saturation: 0, vibrance: 0 },
   split_toning: { balance: 0 },
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
   bloom: { amount: 0, threshold: 80, spread: 40 },
+  glow: { strength: 0, reach: 50, hue: 36, colour: 60, x: 0.5, y: 0.25 },
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50 },
   aberration: { amount: 0 },
   grain: { amount: 0, size: 1, colour: 0 },
 }
 /** The setting whose 0 makes the whole step change nothing, by op (the others shape it only). */
-const MAIN: Record<string, string> = { sharpen: 'amount', bloom: 'amount', vignette: 'amount', aberration: 'amount', grain: 'amount' }
+const MAIN: Record<string, string> = { haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
 
 export const stepOf = (stack: Stack, op: string): Step | undefined => stack.steps.find((step) => step.op === op)
 
