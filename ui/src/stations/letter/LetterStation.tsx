@@ -227,7 +227,9 @@ export function LetterStation() {
     const editor = useStore.getState()
     if (held && held.picture === fixing && held.clean === clean && editor.slots.own) return
     const kept = readKept(fixing)
-    if (!held || held.picture !== fixing) {
+    // A page asked for from the tray (below) keeps the words Letter's page has: they are what
+    // Undo brings back with that page, and the new page then starts without them.
+    if ((!held || held.picture !== fixing) && !editor.pending) {
       // Another picture: what was written for the last one is not for this one. What was kept
       // for this one earlier comes back. A picture sent from the tray is lettered as itself, not
       // as a page.
