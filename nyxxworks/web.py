@@ -1329,6 +1329,13 @@ class Works(object):
         self._remember(finish=how)
         return 200, {"job": self.queue.submit("finish", {"ids": ids[:MAX_FINISH], "how": how}, len(ids[:MAX_FINISH]))}
 
+    def answer_finish_settings(self, body):
+        """Keep how pictures are finished, as the finishing panel has it now: body["how"],
+        cleaned as a finish cleans it. No job: the next finish and the next start read it back."""
+        how = self.clean_finish((body or {}).get("how"))
+        self._remember(finish=how)
+        return 200, {"finish": how}
+
     def answer_finish_folder(self, body):
         """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
         for answer_finish, body["prompt"] the words for a picture that says none of its own.
@@ -1774,7 +1781,7 @@ def routes(works, tools):
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
+                           ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
