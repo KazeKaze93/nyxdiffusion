@@ -68,7 +68,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /library` | | `sheets` with their pictures, and `tray`: the picked pictures, each with `final` (its newest version), `last` (what made it: `finished`, `fixed`, `lettered`), `clean` (its newest version without lettering) and `reached` (what made that one, `draft` for the picture itself) |
+| `GET /library` | | `sheets` with their pictures, and `tray`: the picked pictures, each with `final` (its newest version), `last` (what made it: `finished`, `fixed`, `lettered`), `clean` (its newest version without lettering), `reached` (what made that one, `draft` for the picture itself), `relettering` (lettered once, with a newer version that has no lettering yet) and, when its newest clean version came from Adjust, `adjusted` {`from`, `stack`} |
+| `GET /picture/versions` | `id`: a draft or any version of it | `draft`, and `versions` in the order they were made: the draft and its live finished, fixed, adjusted and lettered versions (a variant only once chosen), each with `id`, `kind`, `made` (`draft`, `finished`, `fixed`, `adjusted`, `lettered`), `tool` (the tool of Fix, or `enlarge`), `look` (the look an adjusted version was given), `width`, `height` and `from`, the version it was made from. A version kept before `from` was written, or whose source is gone, gets `adjust.from` or the version before it. 404 for a picture not in the library |
 | `POST /mark` | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
 | `GET /image/{id}/{size}` | | A picture; `size` is `thumb` or `full`. Never changes, so the browser may keep it |
 | `POST /import?name=` | a PNG file | Take a picture in as a sheet of one; answers with the request its parameters give |
@@ -93,6 +94,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /references/from` | `id` | Keep a picture of the library as a reference card |
 | `POST /references/delete` | `id` | |
 | `GET /reference/{id}/{size}` | | A reference picture; `thumb` or `full` |
+| `POST /regions/from-pose` | `ref`, `width`, `height` | Regions from the figures of a Pose reference card, read by the host's pose estimator with the card fitted to the frame: `map`, `figures`, `skeleton` and maybe `note` (`nyxxworks/pose_regions.py`) |
 
 ## Fix
 
@@ -102,7 +104,9 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
 | `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint` | Grow the canvas; the model draws the new margins. Variants larger than the picture |
 | `POST /fix/promote` | `id`, `variant` | A variant becomes the newest version of the picked picture |
-| `POST /fix/keep` | `tool`, `session`, `id` | Keep what the anatomy tool, the text tool or the Letter station made of a picture |
+| `POST /fix/keep` | `tool`, `session`, `id`, `from` | Keep what the anatomy tool, the text tool or the Letter station made of a picture. `from` is the version the tool was opened on; one that is not a live version of that picture is written as unknown |
+
+Every new version records what it was made from: a finish its draft, a variant of Repaint, Redraw or Extend the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
 
 The copied tools keep their own routes under their own prefixes: `/nyxxworks/anatomy/...`, `/nyxxworks/text/...` and `/nyxxworks/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
 
@@ -112,6 +116,29 @@ Comic pages of Letter (`/nyxxworks/letter/page/...`) are the tool's own routes t
 - `page/export`, `page/saved` and `page/load` keep pages in `letter/comic-pages/` of the data folder.
 - `page/specs` and `page/import` name a path on the host's machine and are answered only from that machine.
 - `POST /letter/page/keep` (`session`, `name`) is NyxxWorks' own: the page becomes a new picture of its own, a sheet of one, picked and done.
+
+## Adjust
+
+Photo editing with no model (`nyxxworks/adjust.py`). A grade is a `stack`: `{v, steps, parts}`, the steps of the whole picture and Parts with their masks (brush, gradient, by brightness). `source` is the library version a grade is put on.
+
+| Route | Body or query | What it does |
+|---|---|---|
+| `POST /adjust/preview` | `id`, `source`, `stack`, `long` (400 to 1600) | The grade on `source` at `long` pixels on its longer side, as a JPEG |
+| `POST /adjust/keep` | `id`, `source`, `stack`, `look` | The grade at full size as a new version of the tray picture `id`; `look` names the look it was given, if any |
+| `POST /adjust/auto-levels` | `source` | Levels per channel that clip 0.1 % at each end |
+| `POST /adjust/neutral` | `source`, `stack`, `x`, `y` (0 to 1) | The temperature and tint that make that patch grey, read after the stack's steps before white balance |
+| `GET /adjust/looks` | | `looks`: kept grades by name, without brush parts |
+| `POST /adjust/looks/save` | `name`, `stack` | Keep a look; answers `looks` |
+| `POST /adjust/looks/rename` | `name`, `to` | |
+| `POST /adjust/looks/delete` | `name` | Answers `deleted`, for `restore` |
+| `POST /adjust/looks/restore` | `look` | Put a deleted look back |
+| `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look |
+| `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the host runs on; the originals are only read |
+| `POST /adjust/take-back` | `job` | Take back what such a job made: each version only while it is still the newest of its picture. Answers `taken`, `left`, `tray` |
+| `GET /adjust/luts` | | `luts`: the `.cube` files taken in |
+| `POST /adjust/luts/add?name=` | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |
+| `POST /adjust/luts/delete` | `id` | Answers `deleted` |
+| `POST /adjust/luts/restore` | `id` | Put a deleted LUT back |
 
 ## Recipes and statistics
 
