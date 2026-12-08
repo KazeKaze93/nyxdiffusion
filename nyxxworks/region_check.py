@@ -46,6 +46,18 @@ def words_of(text, known):
 def boxes(width, height, given):
     # type: (int, int, Dict[str, Any]) -> List[Any]
     """Each region's part of a picture as a PIL box, a little inside the region where it borders another."""
+    if (given.get("layout") or "bands") != "bands":
+        # A grid's cells and painted parts: the bounding box of each part's mask.
+        made = []
+        for part in regions.hard_masks(given, width, height):
+            found = part.nonzero()
+            if not found.shape[0]:
+                made.append((0, 0, 1, 1))
+                continue
+            top, left = [int(value) for value in found.min(0).values]
+            bottom, right = [int(value) + 1 for value in found.max(0).values]
+            made.append((left, top, right, bottom))
+        return made
     made = []
     for start, end in regions.spans(given.get("ratios") or []):
         if given.get("across", True):
@@ -71,6 +83,12 @@ def figure(face, width, height):
 def owner(point, width, height, given):
     # type: (Any, int, int, Dict[str, Any]) -> int
     """The region a point of the picture lies in."""
+    if (given.get("layout") or "bands") != "bands":
+        x, y = min(width - 1, max(0, int(point[0]))), min(height - 1, max(0, int(point[1])))
+        for number, part in enumerate(regions.hard_masks(given, width, height)):
+            if bool(part[y, x]):
+                return number
+        return -1
     share = point[0] / float(width) if given.get("across", True) else point[1] / float(height)
     for number, (start, end) in enumerate(regions.spans(given.get("ratios") or [])):
         if start <= share < end or (number == len(given.get("ratios") or []) - 1 and share >= end):
@@ -84,7 +102,7 @@ def parts(image, given, faces):
     middle), or, with no faces given, the region's own part of the frame."""
     if faces is None:
         return [[box] for box in boxes(image.width, image.height, given)]
-    made = [[] for _ in given.get("ratios") or []]  # type: List[List[Any]]
+    made = [[] for _ in given.get("prompts") or []]  # type: List[List[Any]]
     for face, box in zip(faces, figures(faces, image.width, image.height)):
         number = owner(((face[0] + face[2]) / 2.0, (face[1] + face[3]) / 2.0), image.width, image.height, given)
         if 0 <= number < len(made):

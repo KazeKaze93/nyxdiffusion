@@ -816,6 +816,17 @@ class FixTest(Temp):
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual((asked[-1]["prompt"], "region" in asked[-1]), ("a ribbon", False))
 
+    def test_regions_that_cannot_be_used_refuse_the_sheet_with_their_reason(self):
+        works = Works(FakeHost(), self.folder)
+        for regions, said in (({"layout": "grid", "prompts": ["a", "b", "c"]}, "A grid has four parts."),
+                              ({"layout": "paint", "prompts": ["a", "b"], "map": "????"},
+                               "The painted parts could not be read: paint them again.")):
+            request = {"prompt": "2girls", "count": 1, "seed": 1, "width": 256, "height": 256, "regions": regions}
+            for answer in (works.answer_sheet({"request": request}), works.answer_matrix({"request": request, "axes": []})):
+                self.assertEqual(answer[0], 400, answer)
+                self.assertEqual(answer[1]["error"], said)
+        self.assertFalse(works.queue.busy())
+
     def test_soft_edges_are_asked_of_the_host_only_when_wanted(self):
         asked = []
 

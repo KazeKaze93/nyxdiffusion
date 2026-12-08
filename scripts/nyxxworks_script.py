@@ -372,7 +372,7 @@ try:
 
                 def process_before_every_sampling(self, p, *args, **kwargs):
                     unet = p.sd_model.forge_objects.unet.clone()
-                    masks = regions.split(max(1, p.width // 8), max(1, p.height // 8), given["ratios"], given["across"])
+                    masks = regions.masks(given, max(1, p.width // 8), max(1, p.height // 8))
                     loras = host._region_loras(p, unet, given) if wanted else None
                     positive = [encode(p, text, (loras[1][number], loras[2]) if loras else None)
                                 for number, text in enumerate(given["prompts"])]

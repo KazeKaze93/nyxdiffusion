@@ -247,7 +247,7 @@ class Works(object):
         found = controls.clean(given.get("controls"), self._control_types(), lambda card: self.references.path(card) is not None)
         if found:
             request["controls"] = found
-        # Regions of the frame with words of their own (experimental: no page for it yet).
+        # Regions of the frame with words of their own: bands, a 2 × 2 grid or painted parts.
         found = regions.clean(given.get("regions"))
         if found is not None:
             request["regions"] = found
@@ -733,6 +733,10 @@ class Works(object):
             request["subseed"] = random.randrange(0, 2 ** 31)
             request["parent"] = base["id"]
         else:
+            # Regions that cannot be used are refused with the reason, not left out unsaid.
+            why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+            if why:
+                return 400, {"error": why}
             request = self.clean(body.get("request"))
             composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
             if not composed["prompt"].strip():
@@ -758,6 +762,9 @@ class Works(object):
         and body["y"] the axes (see axes.clean_axis); "y" may be left out. Every picture has
         the seed of the request; how many there are is what the axes give, not "count"."""
         body = body or {}
+        why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+        if why:
+            return 400, {"error": why}
         request = self.clean(body.get("request"))
         limits, samplers = LIMITS, self.host.samplers()
 
