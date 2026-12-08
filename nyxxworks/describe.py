@@ -245,10 +245,21 @@ TOOLS["adjust"] = {
         "radius": ("How wide the sharpened edges are, in pixels of the full picture.", "Small for fine detail."),
         "edges": ("Keeps flat areas, skin and sky, from being sharpened.", "Keeps noise from growing."),
     },
+    "haze": {
+        "amount": ("Above 0 the picture fades as through mist, its blacks lifting; below 0 the mist it has is taken away.",
+                   "Below 0 for a washed-out picture; above 0 for distance or a soft, faded look."),
+    },
     "bloom": {
         "amount": ("A soft glow around the brightest parts.", "Lamps, sun, shine."),
         "threshold": ("How bright a part must be to glow.", ""),
         "spread": ("How far the glow reaches.", ""),
+    },
+    "glow": {
+        "strength": ("How bright the light from the point is.", "A lamp, a window, low sun."),
+        "reach": ("How far the light spreads from the point.", ""),
+        "hue": ("The light's colour.", ""),
+        "colour": ("From white light to the pure colour of the hue.", ""),
+        "point": ("Where the light comes from: drag it on the picture.", ""),
     },
     "vignette": {
         "amount": ("Darkens the edges to the left, lightens them to the right.", "Draw the eye to the middle."),

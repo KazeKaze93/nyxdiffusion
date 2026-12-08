@@ -46,6 +46,7 @@ def png(plane):
 NEUTRAL = [
     {"op": "white_balance"},
     {"op": "levels", "channels": {"all": dict(adjust.LEVELS_NEUTRAL), "r": {}}},
+    {"op": "haze"},
     {"op": "curve", "channels": {"all": [[0, 0], [128, 128], [255, 255]], "b": [[0, 0], [255, 255]]}},
     {"op": "hsl", "ranges": {"red": {}, "blue": {"hue": 0}}},
     {"op": "saturation"},
@@ -53,6 +54,7 @@ NEUTRAL = [
     {"op": "clarity"},
     {"op": "sharpen", "radius": 2.0, "edges": 50},
     {"op": "bloom"},
+    {"op": "glow", "x": 0.2, "reach": 80},
     {"op": "vignette", "midpoint": 20},
     {"op": "aberration"},
     {"op": "grain", "size": 2.0, "colour": 50},
@@ -61,6 +63,7 @@ NEUTRAL = [
 EVERY = [
     {"op": "white_balance", "temperature": 30, "tint": -10},
     {"op": "levels", "channels": {"all": {"black": 10, "gamma": 1.1, "white": 240}, "g": {"out_black": 5}}},
+    {"op": "haze", "amount": -40},
     {"op": "curve", "channels": {"all": [[0, 0], [64, 52], [184, 200], [255, 255]]}},
     {"op": "hsl", "ranges": {"blue": {"hue": 40, "saturation": 20}, "orange": {"lightness": 30}}},
     {"op": "saturation", "saturation": 10, "vibrance": 30},
@@ -68,6 +71,7 @@ EVERY = [
     {"op": "clarity", "amount": 40},
     {"op": "sharpen", "amount": 80, "radius": 1.5, "edges": 30},
     {"op": "bloom", "amount": 50, "threshold": 70, "spread": 30},
+    {"op": "glow", "strength": 40, "reach": 40, "hue": 30, "colour": 70, "x": 0.3, "y": 0.2},
     {"op": "vignette", "amount": -40, "midpoint": 40, "roundness": 20, "feather": 60},
     {"op": "aberration", "amount": 30},
     {"op": "grain", "amount": 40, "size": 1.5, "colour": 30},
@@ -96,6 +100,81 @@ def dots(width=96, height=128):
 def centre_of(plane, rows, columns):
     found = np.nonzero(plane[rows, columns] > 0.3)
     return np.array([found[0].mean(), found[1].mean()])
+
+
+def misty(width=96, height=128, seed=5):
+    """A clean scene of a sky and dark, coloured discs, with the mist it is seen through."""
+    rng = np.random.default_rng(seed)
+    t = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
+    clean = np.broadcast_to(np.array([0.45, 0.55, 0.85], np.float32) + np.array([0.4, 0.3, 0.1], np.float32) * t,
+                            (height, width, 3)).copy()
+    ys, xs = np.mgrid[0:height, 0:width]
+    for _ in range(12):
+        cx, cy, r = rng.uniform(0, width), rng.uniform(height * 0.4, height), rng.uniform(0.05, 0.15) * width
+        clean[(xs - cx) ** 2 + (ys - cy) ** 2 <= r * r] = rng.uniform(0.0, 0.6, 3)
+    clean[-8:, :8] = 0.0
+    mist = np.array([0.80, 0.82, 0.85], np.float32)
+    return clean, clean * 0.55 + mist * 0.45
+
+
+class HazeAndGlowTest(unittest.TestCase):
+    def test_haze_added_lifts_the_blacks_and_lowers_the_contrast(self):
+        image = scene()
+        out = run([{"op": "haze", "amount": 100}], image)
+        self.assertGreater(float(np.percentile(adjust.luma(out), 1)), float(np.percentile(adjust.luma(image), 1)) + 0.2)
+        self.assertLess(float(adjust.luma(out).std()), 0.7 * float(adjust.luma(image).std()))
+        np.testing.assert_array_equal(run([{"op": "haze", "amount": 0}], image), image)
+
+    def test_haze_removed_brings_back_the_scene_behind_the_mist(self):
+        clean, seen = misty()
+        out = np.clip(run([{"op": "haze", "amount": -100}], seen), 0.0, 1.0)
+        self.assertGreater(float(np.abs(seen - clean).mean()), 0.08)
+        self.assertLess(float(np.abs(out - clean).mean()), 0.04)
+
+    def test_haze_removed_leaves_a_picture_with_true_blacks_alone(self):
+        clean, _ = misty()
+        out = run([{"op": "haze", "amount": -100}], clean)
+        self.assertLessEqual(float(np.abs(out - clean).max()), 1.0 / 255)
+
+    def test_haze_reads_the_same_mist_on_the_preview_and_the_full_size(self):
+        _, seen = misty(512, 640)
+        full = seen
+        small = np.asarray(Image.fromarray((seen * 255).astype(np.uint8)).resize((240, 300), Image.BOX), np.float32) / 255
+        full = (full * 255).astype(np.uint8).astype(np.float32) / 255
+        mist_full, mist_small = adjust.mist_colour(full), adjust.mist_colour(small)
+        np.testing.assert_allclose(mist_full, mist_small, atol=0.01)
+        self.assertAlmostEqual(adjust.veil(full, mist_full), adjust.veil(small, mist_small), delta=0.01)
+
+    def test_glow_is_brightest_at_its_point_and_takes_its_colour(self):
+        image = flat((0.2, 0.2, 0.2), 96, 128)
+        ctx = {"seed": 0, "full": (96, 128), "scale": 1.0}
+        out = run([{"op": "glow", "strength": 60, "x": 0.3, "y": 0.2}], image, ctx=ctx)
+        y, x = np.unravel_index(int(np.argmax(adjust.luma(out))), out.shape[:2])
+        self.assertLessEqual(abs(x + 0.5 - 0.3 * 96), 1.0)
+        self.assertLessEqual(abs(y + 0.5 - 0.2 * 128), 1.0)
+        np.testing.assert_array_equal(run([{"op": "glow", "strength": 0, "x": 0.3}], image, ctx=ctx), image)
+        white = run([{"op": "glow", "strength": 60, "colour": 0}], image, ctx=ctx) - image
+        np.testing.assert_allclose(white[..., 0], white[..., 2], atol=1e-6)
+        red = run([{"op": "glow", "strength": 60, "colour": 100, "hue": 0}], image, ctx=ctx) - image
+        self.assertGreater(float(red[..., 0].max()), 0.1)
+        self.assertLessEqual(float(np.abs(red[..., 1:]).max()), 1e-6)
+
+    def test_glow_lights_the_preview_as_the_full_size(self):
+        image = flat((0.3, 0.3, 0.3), 384, 512)
+        settings = {"op": "glow", "strength": 50, "reach": 30, "x": 0.7, "y": 0.4}
+        big = run([settings], image, ctx={"seed": 0, "full": (384, 512), "scale": 1.0})
+        copy = run([settings], flat((0.3, 0.3, 0.3), 96, 128), ctx={"seed": 0, "full": (384, 512), "scale": 0.25})
+        shrunk = big.reshape(128, 4, 96, 4, 3).mean(axis=(1, 3))
+        self.assertLessEqual(float(np.abs(shrunk - copy).max()), 1.0 / 255)
+
+    def test_haze_and_glow_refuse_what_is_out_of_range(self):
+        for step, sentence in (({"op": "haze", "amount": 101}, "Haze is −100 to 100."),
+                               ({"op": "glow", "x": 1.2}, "The glow's point is 0 to 1 across and down."),
+                               ({"op": "glow", "strength": -1}, "Glow strength is 0 to 100."),
+                               ({"op": "glow", "point": [0, 0]}, 'Glow from a point has no setting "point".')):
+            with self.assertRaises(Refused) as caught:
+                adjust.clean_stack({"v": 1, "steps": [step], "parts": []})
+            self.assertEqual(str(caught.exception), sentence)
 
 
 class DitherAndAberrationTest(unittest.TestCase):
@@ -173,10 +252,10 @@ class StackTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
 
-    def test_the_registry_has_the_ops_of_iterations_18_and_19_in_their_slots(self):
+    def test_the_registry_has_the_ops_of_iterations_18_to_20_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
-                         [(20, "white_balance"), (30, "levels"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (72, "vignette"),
+                         [(20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
+                          (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
 
     def test_white_balance_warms_and_keeps_a_grey_bright(self):
