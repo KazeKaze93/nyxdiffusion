@@ -543,7 +543,7 @@ export function PageSection() {
         label="Debug files (grid, crops, report.json) in _debug"
       />
       <p className="text-[11px] leading-snug text-cl-muted">
-        Save page writes letter/comic-pages/{(project ?? page.project).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'comic'}/page_{String(page.number).padStart(2, '0')}.png in the data folder, replacing a page of that number.
+        Keep writes letter/comic-pages/{(project ?? page.project).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'comic'}/page_{String(page.number).padStart(2, '0')}.png in the data folder, replacing a page of that number.
       </p>
     </Section>
   )
