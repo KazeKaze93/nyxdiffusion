@@ -82,6 +82,14 @@ def clean(given):
         if isinstance(value, (dict, list)) and value and len(json.dumps(value)) <= (MAX_REGIONS if key == "regions" else MAX_EXTRA):
             kept[key] = value
     recipe["request"] = kept
+    look = given.get("look")
+    if isinstance(look, dict):
+        from . import adjust
+        try:
+            # A look without its brush parts: their masks are of one picture.
+            recipe["look"] = adjust.without_brushes(adjust.clean_stack(look))
+        except adjust.Refused:
+            pass
     finish = given.get("finish")
     if isinstance(finish, dict):
         how = {}

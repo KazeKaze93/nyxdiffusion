@@ -12,11 +12,12 @@ import re
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import adjust, axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -113,6 +114,17 @@ def has_tokens(request):
     return any(wildcards.has_tokens(text) for text in texts)
 
 
+def carried(params):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """A version's params as a tool other than Adjust carries them into what it makes: without
+    Adjust's grade, which is of that version alone. Adjust opens a version as a grade of another
+    by these marks (adjust_source())."""
+    if "adjust" not in params and params.get("fixed") != ADJUSTED:
+        return params
+    return dict((key, value) for key, value in params.items()
+                if key != "adjust" and not (key == "fixed" and value == ADJUSTED))
+
+
 def regions_as_written(given):
     # type: (Any) -> Any
     """A picture's regions with each part's words as they were written, before its cards were
@@ -167,6 +179,9 @@ EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
+ADJUSTED = "adjust"      # params["fixed"] of a version Adjust made
+COPIES = 8               # the smaller copies Adjust's preview keeps
+COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
 MAX_FINISH = 64           # pictures finished by one job
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
@@ -234,6 +249,10 @@ class Works(object):
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue =Queue(self._run, host.progress, host.interrupt)
+        # Adjust: looks of their own, and the smaller copies a preview is worked out on.
+        self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"))
+        self._copies = OrderedDict()  # type: OrderedDict
+        self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
 
@@ -544,6 +563,8 @@ class Works(object):
             return self._run_redraw(job)
         if job.kind == "extend":
             return self._run_extend(job)
+        if job.kind == "adjust":
+            return self._run_adjust(job)
         request = job.request
 
         def on_image(image, params, infotext):
@@ -1164,6 +1185,11 @@ class Works(object):
         final = self.library.final_of(record["id"])
         if final is not None:
             recipe["finish"] = self.clean_finish(final["params"].get("finish"))
+        # The grade of its newest version without lettering, when Adjust made that one.
+        clean = next((picture["clean"] for picture in self.library.tray() if picture["id"] == record["id"]), "")
+        graded = self.library.get(clean) if clean else None
+        if graded and graded["params"].get("fixed") == ADJUSTED and isinstance(graded["params"].get("adjust"), dict):
+            recipe["look"] = graded["params"]["adjust"].get("stack")
         saved = self.recipes.save(recipe)
         return 200, {"recipe": saved, "recipes": self.recipes.list()}
 
@@ -1250,6 +1276,11 @@ class Works(object):
             if given.get(key) and request[key] != given[key]:
                 notes.append("The %s %s is not here: %s is used." % (label, given[key], request[key] or "the host's own"))
         notes.extend(self._recipe_extras_notes(given, request))
+        if isinstance(recipe.get("look"), dict):
+            # The look goes into Adjust's Looks; it is not put on anything by itself.
+            name = self.looks.take_in(recipe.get("name") or "Recipe", recipe["look"])
+            if name:
+                notes.append("Its look is in Adjust’s Looks: %s." % name)
         finish = None
         if "finish" in recipe:
             finish = self.clean_finish(recipe["finish"])
@@ -1567,7 +1598,7 @@ class Works(object):
         info = image.info if isinstance(getattr(image, "info", None), dict) else {}
         text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
         tool = str(body.get("tool") or "tool")[:40]
-        final = self.library.add(image, dict(record["params"], fixed=tool), record["sheet"], text,
+        final = self.library.add(image, dict(carried(record["params"]), fixed=tool), record["sheet"], text,
                                  parent=record["id"], kind="final")
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
@@ -1698,7 +1729,7 @@ class Works(object):
             if job.stop:
                 return  # given up half-way: not kept
             done = dict(how, colours=len(colours)) if colours else how
-            variant = self.library.add(out, dict(record["params"], repaint=done), record["sheet"], infotext,
+            variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant")
             job.pictures.append(variant["id"])
             job.done += 1
@@ -1747,7 +1778,7 @@ class Works(object):
             raise RuntimeError("The picture is gone from the library.")
         # The picture's settings with the new words. Its regions are left out: their words are
         # of the old picture. What else it was made with (sampling options, a mix) goes on.
-        given = dict((key, value) for key, value in record["params"].items() if key not in ("regions", "refs", "controls"))
+        given = dict((key, value) for key, value in carried(record["params"]).items() if key not in ("regions", "refs", "controls"))
         how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
         for index in range(job.total):
             if job.stop:
@@ -1815,7 +1846,7 @@ class Works(object):
             raise RuntimeError("The picture is gone from the library.")
         larger, spots = canvas.extended(image, request["sides"])
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
-        params = dict((key, value) for key, value in record["params"].items() if key != "regions")
+        params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
         for index in range(job.total):
             if job.stop:
                 return
@@ -1849,6 +1880,213 @@ class Works(object):
         self.library.mark(picture_id, {"station": "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
+    # ------------------------------------------------------------ Adjust
+
+    def adjust_source(self, version_id):
+        # type: (str) -> Tuple[str, Optional[Dict[str, Any]]]
+        """What a version is adjusted from: the version it was graded from, with that grade,
+        when it was made by Adjust and that version is still there; else itself, with none."""
+        record = self.library.get(version_id)
+        made = record["params"].get("adjust") if record else None
+        if record and record["params"].get("fixed") == ADJUSTED and isinstance(made, dict):
+            source = str(made.get("from") or "")
+            if source and self.library.get(source) is not None:
+                return source, made.get("stack")
+        return version_id, None
+
+    def _copy(self, source, long_side):
+        # type: (str, int) -> Optional[Tuple[Image.Image, Tuple[int, int], Any]]
+        """(a copy of a version at most long_side on its longer side, its full size, its seed),
+        kept among the last COPIES: a drag sends many previews of one picture."""
+        key = (source, long_side)
+        with self._copies_lock:
+            if key in self._copies:
+                self._copies.move_to_end(key)
+                return self._copies[key]
+        record = self.library.get(source)
+        image = self.library.open(source)
+        if record is None or image is None:
+            return None
+        full = image.size
+        if max(full) > long_side:
+            image.thumbnail((long_side, long_side), Image.LANCZOS)
+        found = (image, full, record["params"].get("seed"))
+        with self._copies_lock:
+            self._copies[key] = found
+            while len(self._copies) > COPIES:
+                self._copies.popitem(last=False)
+        return found
+
+    def answer_adjust_preview(self, body):
+        """The picture of body["source"] (a library version) with body["stack"] on it, at
+        body["long"] (400 to 1600) on its longer side, as a JPEG."""
+        body = body or {}
+        long_side = body.get("long")
+        if isinstance(long_side, bool) or not isinstance(long_side, (int, float)) or long_side != long_side:
+            long_side = 1200
+        found = self._copy(str(body.get("source") or ""), int(max(400, min(1600, long_side))))
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        image, full, seed = found
+        try:
+            made = adjust.render(image, body.get("stack"), seed, full_size=full)
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        out = io.BytesIO()
+        made.save(out, "JPEG", quality=92)
+        return 200, out.getvalue(), "image/jpeg"
+
+    def _adjust_target(self, body):
+        # type: (Dict[str, Any]) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], Optional[Dict[str, Any]], str]
+        """(a refusal or None, the tray picture body["id"], the version body["source"] of it)."""
+        record = self.library.get(str(body.get("id") or ""))
+        if record is None or record.get("kind", "draft") != "draft":
+            return (404, {"error": "That picture is not in the library."}), None, ""
+        if record["params"].get("page"):
+            return (400, {"error": COMIC_PAGE}), None, ""
+        source = str(body.get("source") or "")
+        version = self.library.get(source)
+        if version is None or not (source == record["id"] or (version.get("kind") == "final" and version.get("parent") == record["id"])):
+            return (400, {"error": "That version is not of this picture."}), None, ""
+        return None, record, source
+
+    def _graded(self, record, source, stack):
+        # type: (Dict[str, Any], str, Dict[str, Any]) -> Optional[Dict[str, Any]]
+        """A new version of a tray picture: its version `source` with a checked stack on it at
+        full size. None when the version is gone."""
+        version = self.library.get(source)
+        path = self.library.path(source)
+        if version is None or path is None or not os.path.isfile(path):
+            return None
+        with Image.open(path) as found:
+            text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
+            image = found.convert("RGB")
+        made = adjust.render(image, stack, version["params"].get("seed"))
+        params = dict(carried(version["params"]), fixed=ADJUSTED, adjust={"from": source, "stack": stack})
+        return self.library.add(made, params, record["sheet"], text, parent=record["id"], kind="final")
+
+    def answer_adjust_keep(self, body):
+        """Keep a grade: body["stack"] on body["source"], a version of the tray picture
+        body["id"], at full size, as a new version of that picture."""
+        body = body or {}
+        refused, record, source = self._adjust_target(body)
+        if refused:
+            return refused
+        try:
+            stack = adjust.clean_stack(body.get("stack"))
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        if adjust.changes_nothing(stack):
+            return 400, {"error": "Nothing is changed yet."}
+        final = self._graded(record, source, stack)
+        if final is None:
+            return 404, {"error": "That picture is not in the library."}
+        self.library.mark(record["id"], {"station": "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
+    def answer_adjust_auto_levels(self, body):
+        """Levels per channel of body["source"] that clip 0.1 % at each end."""
+        image = self.library.open(str((body or {}).get("source") or ""))
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"channels": adjust.auto_levels(image)}
+
+    def answer_adjust_neutral(self, body):
+        """The temperature and tint that make the patch at body["x"], body["y"] (0 to 1) of
+        body["source"] grey, read after body["stack"]'s steps before white balance."""
+        body = body or {}
+        found = self._copy(str(body.get("source") or ""), 1600)
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        where = [body.get(key) for key in ("x", "y")]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= 1 for v in where):
+            return 400, {"error": "Pick a point of the picture."}
+        image, full, seed = found
+        try:
+            temperature, tint = adjust.neutral_at(image, body.get("stack") or adjust.empty(), seed, where[0], where[1], full_size=full)
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        return 200, {"temperature": temperature, "tint": tint}
+
+    def _looks_answer(self, change, extra=None):
+        try:
+            got = change()
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        answer = {"looks": self.looks.list()}
+        if extra:
+            answer[extra] = got
+        return 200, answer
+
+    def answer_looks(self, _body=None):
+        return 200, {"looks": self.looks.list()}
+
+    def answer_look_save(self, body):
+        body = body or {}
+        return self._looks_answer(lambda: self.looks.save(body.get("name"), body.get("stack")))
+
+    def answer_look_rename(self, body):
+        body = body or {}
+        return self._looks_answer(lambda: self.looks.rename(body.get("name"), body.get("to")))
+
+    def answer_look_delete(self, body):
+        return self._looks_answer(lambda: self.looks.delete((body or {}).get("name")), "deleted")
+
+    def answer_look_restore(self, body):
+        return self._looks_answer(lambda: self.looks.restore((body or {}).get("look")))
+
+    def answer_adjust_every(self, body):
+        """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic
+        pages, as a job of kind "adjust": each picture gets a new version graded from its newest
+        version without lettering, or from what that one was graded from."""
+        look = (body or {}).get("look")
+        if not isinstance(look, dict):
+            return 400, {"error": "Choose a look first."}
+        try:
+            name = adjust.Looks.name(look.get("name"))
+            stack = adjust.without_brushes(adjust.clean_stack(look.get("stack")))
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        if adjust.changes_nothing(stack):
+            return 400, {"error": "Nothing is changed yet."}
+        pictures = [[record["id"], self.adjust_source(record["clean"])[0]]
+                    for record in self.library.tray() if not record["params"].get("page")]
+        if not pictures:
+            return 400, {"error": "There are no pictures in work."}
+        label = "Putting the look %s on %d picture%s" % (name, len(pictures), "" if len(pictures) == 1 else "s")
+        return 200, {"job": self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": pictures, "label": label},
+                                              len(pictures))}
+
+    def _run_adjust(self, job):
+        # type: (Job) -> None
+        for picture_id, source in job.request["pictures"]:
+            if job.stop:
+                return
+            record = self.library.get(picture_id)
+            final = self._graded(record, source, job.request["stack"]) if record else None
+            if final is not None:
+                self.library.mark(picture_id, {"station": "letter"})
+                job.pictures.append(final["id"])
+            job.done += 1
+
+    def answer_adjust_take_back(self, body):
+        """Take back what a job of putting a look on every picture made: each version only while
+        it is still the newest of its picture. The others are left, and counted."""
+        job = self.queue.get(str((body or {}).get("job") or ""))
+        if job is None or job.kind != "adjust":
+            return 404, {"error": "There is no such job."}
+        taken = left = 0
+        for version_id in list(job.pictures):
+            record = self.library.get(version_id)
+            if record is None:
+                continue
+            if self.library.take_back(version_id, record.get("parent") or ""):
+                taken += 1
+                job.pictures.remove(version_id)
+            else:
+                left += 1
+        return 200, {"taken": taken, "left": left, "tray": self.library.tray()}
+
     def image_file(self, picture_id, size):
         # type: (str, str) -> Optional[Tuple[str, str]]
         """(path, media type) of a picture, or None."""
@@ -1879,6 +2117,8 @@ def routes(works, tools):
     kind says what the handler takes and gives:
       "json"      handler(given) -> (status, body). `given` is the JSON body of a POST, or the
                   query of a GET, as a dict.
+      "made"      as "json", but a body of bytes is answered as they are, of the media type in
+                  a third value: a picture worked out for the request (Adjust's preview).
       "bytes"     handler(data, query) -> (status, body), for a POST whose body is a file.
       "file"      handler(parts) -> (path, media type) or None; `parts` are the {named} parts
                   of the path and the query. What it serves never changes, so the browser may
@@ -1920,6 +2160,8 @@ def routes(works, tools):
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
+        ("GET", "/adjust/looks", "json", works.answer_looks),
+        ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
     ]
@@ -1931,6 +2173,11 @@ def routes(works, tools):
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),
                            ("/references/from", works.answer_reference_from),
+                           ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
+                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/looks/save", works.answer_look_save),
+                           ("/adjust/looks/rename", works.answer_look_rename), ("/adjust/looks/delete", works.answer_look_delete),
+                           ("/adjust/looks/restore", works.answer_look_restore), ("/adjust/every", works.answer_adjust_every),
+                           ("/adjust/take-back", works.answer_adjust_take_back),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),
@@ -2026,7 +2273,7 @@ def add_fastapi(app, found):
         async def route(request: Request):
             parts = dict(request.path_params)
             query = dict(request.query_params)
-            if kind == "json":
+            if kind in ("json", "made"):
                 given = query
                 if method == "POST":
                     try:
@@ -2036,7 +2283,10 @@ def add_fastapi(app, found):
                     given = given if isinstance(given, dict) else {}
                 if getattr(handler, "wants_client", False):
                     given = dict(given, **{CLIENT: request.client.host if request.client else ""})
-                return reply(await run_in_threadpool(handler, given))
+                answer = await run_in_threadpool(handler, given)
+                if isinstance(answer[1], bytes):
+                    return Response(answer[1], status_code=answer[0], media_type=answer[2], headers={"Cache-Control": "no-store"})
+                return reply(answer)
             if kind == "bytes":
                 data = await request.body()
                 return reply(await run_in_threadpool(handler, data, query))
@@ -2073,7 +2323,7 @@ def add_aiohttp(table, found):
         async def route(request):
             parts = dict(request.match_info)
             query = dict(request.query)
-            if kind == "json":
+            if kind in ("json", "made"):
                 given = query
                 if method == "POST":
                     try:
@@ -2083,7 +2333,10 @@ def add_aiohttp(table, found):
                     given = given if isinstance(given, dict) else {}
                 if getattr(handler, "wants_client", False):
                     given = dict(given, **{CLIENT: request.remote or ""})
-                return reply(await threaded(handler, given))
+                answer = await threaded(handler, given)
+                if isinstance(answer[1], bytes):
+                    return aio.Response(body=answer[1], status=answer[0], content_type=answer[2], headers={"Cache-Control": "no-store"})
+                return reply(answer)
             if kind == "bytes":
                 data = await request.read()
                 return reply(await threaded(handler, data, query))

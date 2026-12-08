@@ -1,0 +1,214 @@
+"""Adjust's routes (nyxxworks/web.py) with the fake host: preview, Keep, the grey picker, looks,
+every picture in work and taking it back, the tray's relettering, and recipes carrying a look."""
+import io
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from nyxxworks import web  # noqa: E402
+from nyxxworks.host import FakeHost  # noqa: E402
+from nyxxworks.web import Works  # noqa: E402
+
+WARM = {"v": 1, "steps": [{"op": "white_balance", "temperature": 40}, {"op": "grain", "amount": 30}], "parts": []}
+BRUSH = {"name": "Face", "mask": {"kind": "brush", "map": ""}, "adjust": {"brightness": 20}}
+GRADIENT = {"name": "Sky", "mask": {"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.5]}, "adjust": {"brightness": -30}}
+
+
+def wait_for(condition, seconds=10.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class AdjustRoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxxworks-adjust-")
+        self.works = Works(FakeHost(), self.folder)
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def picked(self, seed=5):
+        works = self.works
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": seed, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        return picture
+
+    def tray(self, picture_id):
+        return next(entry for entry in self.works.library.tray() if entry["id"] == picture_id)
+
+    def pixels(self, version_id):
+        with Image.open(self.works.library.path(version_id)) as image:
+            return np.asarray(image.convert("RGB"), dtype=np.int16)
+
+    def test_the_preview_is_a_jpeg_at_the_size_asked_and_refusals_are_sentences(self):
+        picture = self.picked()
+        status, data, kind = self.works.answer_adjust_preview({"source": picture["id"], "stack": WARM, "long": 400})
+        self.assertEqual((status, kind), (200, "image/jpeg"))
+        with Image.open(io.BytesIO(data)) as shown:
+            self.assertEqual(shown.size, (256, 320))  # never enlarged
+        status, body = self.works.answer_adjust_preview({"source": picture["id"], "stack": {"v": 1, "steps": [{"op": "lut"}]}})
+        self.assertEqual((status, body), (400, {"error": 'Adjust has no step called "lut".'}))
+        broken = {"v": 1, "steps": [], "parts": [{"name": "P", "mask": {"kind": "brush", "map": "AAAA"}}]}
+        self.assertEqual(self.works.answer_adjust_preview({"source": picture["id"], "stack": broken})[1]["error"],
+                         "The painted mask could not be read: paint it again.")
+        self.assertEqual(self.works.answer_adjust_preview({"source": "nope", "stack": WARM})[0], 404)
+        # The copy is kept, a few of them at most.
+        for long_side in range(400, 1600, 100):
+            self.works.answer_adjust_preview({"source": picture["id"], "stack": WARM, "long": long_side})
+        self.assertEqual(len(self.works._copies), web.COPIES)
+
+    def test_keep_makes_a_new_version_and_adjusting_again_starts_from_what_it_was_made_from(self):
+        picture = self.picked()
+        self.assertEqual(self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": {"v": 1}})[1],
+                         {"error": "Nothing is changed yet."})
+        status, body = self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": WARM})
+        self.assertEqual(status, 200, body)
+        first = body["picture"]
+        self.assertEqual((first["params"]["fixed"], first["params"]["adjust"]["from"]), ("adjust", picture["id"]))
+        entry = self.tray(picture["id"])
+        self.assertEqual((entry["final"], entry["clean"], entry["last"], entry["station"]), (first["id"], first["id"], "fixed", "letter"))
+        # Opened again: from the version it was graded from, with that grade.
+        source, stack = self.works.adjust_source(entry["clean"])
+        self.assertEqual(source, picture["id"])
+        self.assertEqual(stack["steps"][0]["temperature"], 40)
+        # A second Keep of the same stack from there gives the same pixels: not graded twice.
+        second = self.works.answer_adjust_keep({"id": picture["id"], "source": source, "stack": stack})[1]["picture"]
+        np.testing.assert_array_equal(self.pixels(first["id"]), self.pixels(second["id"]))
+        self.assertFalse(np.array_equal(self.pixels(picture["id"]), self.pixels(second["id"])))
+        # A version not of this picture is refused.
+        other = self.picked(seed=9)
+        self.assertEqual(self.works.answer_adjust_keep({"id": picture["id"], "source": other["id"], "stack": WARM})[1],
+                         {"error": "That version is not of this picture."})
+
+    def test_a_version_another_tool_made_from_a_graded_one_is_not_taken_for_a_grade(self):
+        picture = self.picked()
+        self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": WARM})
+        made = Image.new("RGB", (256, 320), (1, 2, 3))
+        kept = self.works.answer_keep({"session": "s", "id": picture["id"], "tool": "anatomy"}, lambda session: made)[1]["picture"]
+        self.assertNotIn("adjust", kept["params"])
+        self.assertEqual(self.works.adjust_source(kept["id"]), (kept["id"], None))
+
+    def test_a_lettered_picture_is_adjusted_without_its_lettering_and_waits_for_it(self):
+        picture = self.picked()
+        lettered = Image.new("RGB", (256, 320), (255, 255, 255))
+        self.works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: lettered)
+        entry = self.tray(picture["id"])
+        self.assertEqual((entry["last"], entry["clean"], entry["relettering"]), ("lettered", picture["id"], False))
+        self.works.answer_adjust_keep({"id": picture["id"], "source": entry["clean"], "stack": WARM})
+        entry = self.tray(picture["id"])
+        self.assertEqual((entry["last"], entry["relettering"]), ("fixed", True))
+        # Letter's Keep puts the lettering back.
+        self.works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: lettered)
+        self.assertEqual(self.tray(picture["id"])["relettering"], False)
+
+    def test_a_kept_comic_page_is_not_adjusted(self):
+        page = Image.new("RGB", (200, 300), (240, 240, 240))
+        body = self.works.answer_keep_page({"session": "p", "page": {"project": "comic", "number": 1}}, lambda session: page)[1]
+        record = body["picture"]
+        self.assertEqual(self.works.answer_adjust_keep({"id": record["id"], "source": record["id"], "stack": WARM})[1],
+                         {"error": web.COMIC_PAGE})
+
+    def test_auto_levels_and_the_grey_picker(self):
+        picture = self.picked()
+        status, body = self.works.answer_adjust_auto_levels({"source": picture["id"]})
+        self.assertEqual(sorted(body["channels"]), ["b", "g", "r"])
+        self.assertLess(body["channels"]["r"]["black"], body["channels"]["r"]["white"])
+        status, body = self.works.answer_adjust_neutral({"source": picture["id"], "x": 0.5, "y": 0.5})
+        if status == 200:
+            self.assertTrue(-100 <= body["temperature"] <= 100 and -100 <= body["tint"] <= 100)
+        else:
+            self.assertEqual(body["error"], "Pick something grey, not black or white.")
+        self.assertEqual(self.works.answer_adjust_neutral({"source": picture["id"], "x": 2, "y": 0})[0], 400)
+
+    def test_looks_are_kept_by_name_without_their_brush_parts(self):
+        stack = dict(WARM, parts=[BRUSH, GRADIENT])
+        status, body = self.works.answer_look_save({"name": "Warm dusk", "stack": stack})
+        self.assertEqual(status, 200, body)
+        look = body["looks"][0]
+        self.assertEqual((look["name"], [part["name"] for part in look["stack"]["parts"]]), ("Warm dusk", ["Sky"]))
+        # The same name, case aside, replaces it.
+        self.works.answer_look_save({"name": "warm DUSK", "stack": WARM})
+        self.assertEqual([entry["name"] for entry in self.works.answer_looks()[1]["looks"]], ["warm DUSK"])
+        self.works.answer_look_save({"name": "Cold", "stack": WARM})
+        self.assertEqual(self.works.answer_look_rename({"name": "Cold", "to": "Warm dusk"})[1]["error"],
+                         "There is a look called “Warm dusk” already.")
+        self.assertEqual(self.works.answer_look_rename({"name": "Cold", "to": "Blue hour"})[0], 200)
+        status, body = self.works.answer_look_delete({"name": "Blue hour"})
+        self.assertEqual([entry["name"] for entry in body["looks"]], ["warm DUSK"])
+        body = self.works.answer_look_restore({"look": body["deleted"]})[1]
+        self.assertEqual([entry["name"] for entry in body["looks"]], ["Blue hour", "warm DUSK"])
+        self.assertEqual(self.works.answer_look_save({"name": "", "stack": WARM})[1]["error"], "A look's name is 1 to 40 characters.")
+        self.assertEqual(self.works.answer_look_save({"name": "x", "stack": {"v": 3}})[1]["error"],
+                         "This look was made by a newer NyxxWorks.")
+        # A hundred at most.
+        for number in range(98):
+            self.works.looks.save("Look %d" % number, WARM)
+        self.assertEqual(self.works.answer_look_save({"name": "One more", "stack": WARM})[1]["error"],
+                         "There are 100 looks: delete one first.")
+
+    def test_a_look_on_every_picture_in_work_and_taken_back(self):
+        first, second = self.picked(seed=5), self.picked(seed=6)
+        # The second was graded before: it is graded again from what it was before.
+        self.works.answer_adjust_keep({"id": second["id"], "source": second["id"], "stack": {"v": 1, "steps": [{"op": "clarity", "amount": 90}]}})
+        page = Image.new("RGB", (200, 300), (240, 240, 240))
+        self.works.answer_keep_page({"session": "p", "page": {"project": "comic", "number": 1}}, lambda session: page)
+        status, body = self.works.answer_adjust_every({"look": {"name": "Warm dusk", "stack": WARM}})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        job = next(entry for entry in self.works.answer_jobs()[1]["jobs"] if entry["id"] == body["job"]["id"])
+        self.assertEqual((job["kind"], job["state"], job["label"], len(job["pictures"])),
+                         ("adjust", "done", "Putting the look Warm dusk on 2 pictures", 2))
+        graded = self.works.library.get(self.tray(second["id"])["final"])
+        self.assertEqual(graded["params"]["adjust"]["from"], second["id"])
+        # The first is changed again since: it is left; the second is taken back.
+        made = Image.new("RGB", (256, 320), (1, 2, 3))
+        self.works.answer_keep({"session": "s", "id": first["id"], "tool": "anatomy"}, lambda session: made)
+        status, body = self.works.answer_adjust_take_back({"job": job["id"]})
+        self.assertEqual((status, body["taken"], body["left"]), (200, 1, 1))
+        self.assertEqual(self.works.library.get(self.tray(second["id"])["final"])["params"]["adjust"]["stack"]["steps"][0]["op"], "clarity")
+        self.assertEqual(self.works.answer_adjust_take_back({"job": "nope"})[0], 404)
+
+    def test_a_recipe_carries_the_look_into_looks(self):
+        picture = self.picked()
+        self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": dict(WARM, parts=[BRUSH, GRADIENT])})
+        status, body = self.works.answer_recipe_from({"id": picture["id"], "name": "Dusk cat"})
+        self.assertEqual(status, 200, body)
+        recipe = body["recipe"]
+        self.assertEqual([part["name"] for part in recipe["look"]["parts"]], ["Sky"])
+        # Used on a fresh session: the look is in Looks under the recipe's name, once.
+        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxxworks-adjust-fresh-", dir=self.folder))
+        fresh.recipes.save(dict(recipe, id=None))
+        recipe_id = fresh.recipes.list()[0]["id"]
+        notes = fresh.answer_recipe_use({"id": recipe_id})[1]["notes"]
+        self.assertIn("Its look is in Adjust’s Looks: Dusk cat.", notes)
+        fresh.answer_recipe_use({"id": recipe_id})
+        self.assertEqual([look["name"] for look in fresh.answer_looks()[1]["looks"]], ["Dusk cat"])
+        # A look of that name that differs: the recipe's goes in as "Dusk cat 2".
+        fresh.answer_look_save({"name": "Dusk cat", "stack": {"v": 1, "steps": [{"op": "clarity", "amount": 5}]}})
+        self.assertIn("Its look is in Adjust’s Looks: Dusk cat 2.", fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
+
+    def test_the_routes_are_there(self):
+        found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
+        self.assertEqual(found[("POST", "/adjust/preview")], "made")
+        for path in ("/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/looks/save", "/adjust/looks/rename",
+                     "/adjust/looks/delete", "/adjust/looks/restore", "/adjust/every", "/adjust/take-back"):
+            self.assertEqual(found[("POST", path)], "json", path)
+        self.assertEqual(found[("GET", "/adjust/looks")], "json")
+
+
+if __name__ == "__main__":
+    unittest.main()
