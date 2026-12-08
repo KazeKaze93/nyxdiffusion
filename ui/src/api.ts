@@ -1,5 +1,11 @@
 import type {
   AxisForm,
+  CivitaiDownload,
+  CivitaiInstalled,
+  CivitaiItem,
+  CivitaiKey,
+  CivitaiModel,
+  DraftPreview,
   Card,
   CardRef,
   Composed,
@@ -154,4 +160,23 @@ export const api = {
   /** Change NyxxWorks' own note on a model; null takes a field away. */
   modelNote: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) =>
     post<{ kind: ModelKind; file: string; mine: ModelNote }>('/models/note', { kind, file, ...changes }),
+  /** Civitai's models by the station's filters; a pasted link answers with that model and `link`. */
+  civitaiSearch: (query: Record<string, string>, signal?: AbortSignal) =>
+    fetch(`${BASE}/civitai/search?${new URLSearchParams(query)}`, { signal }).then((response) =>
+      unwrap<{ items: CivitaiItem[]; next: string | null; link?: { model: number; version?: number } }>(response),
+    ),
+  civitaiModel: (id: number, signal?: AbortSignal) =>
+    fetch(`${BASE}/civitai/model?id=${id}`, { signal }).then((response) => unwrap<CivitaiModel>(response)),
+  civitaiDownload: (version: number, file: number, folder: string) =>
+    post<CivitaiDownload>('/civitai/download', { version, file, folder }),
+  civitaiDownloads: () => get<{ jobs: CivitaiDownload[] }>('/civitai/downloads'),
+  civitaiCancel: (id: string) => post<{ cancelled: boolean }>('/civitai/downloads/cancel', { id }),
+  civitaiKey: () => get<CivitaiKey>('/civitai/key'),
+  setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
+  /** Sends the sha256 of the installed models of a kind to Civitai: only on the user's press. */
+  civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[] }>('/civitai/installed', { kind }),
+  draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
+    post<DraftPreview>('/civitai/post/preview', body),
+  draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>
+    post<{ id: number | string; url: string; pictures: number; published: boolean }>('/civitai/post', body),
 }

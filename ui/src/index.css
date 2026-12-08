@@ -188,6 +188,26 @@
   }
 }
 
+/* A line that only moves: work whose share done is not known (Civitai's lookups and drafts). */
+@keyframes nx-moving {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.nx-moving {
+  animation: nx-moving 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-moving {
+    animation: none;
+  }
+}
+
 /* A tile of a sheet: the chip of the regions' check shortens its text on a tile under 220 px. */
 .tile-box {
   container-type: inline-size;

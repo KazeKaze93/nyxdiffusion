@@ -185,7 +185,8 @@ export function TopBar() {
       </button>
     )
   }
-  const side = (id: 'recipes' | 'stats', label: string, hint: string) => (
+  const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
+  const side = (id: 'recipes' | 'stats' | 'civitai', label: string, hint: string) => (
     <button
       type="button"
       aria-current={station === id ? 'page' : undefined}
@@ -194,6 +195,8 @@ export function TopBar() {
       className={cn(TAB, 'text-[13px]', station === id ? HERE : 'text-muted-foreground hover:text-foreground')}
     >
       {label}
+      {/* A download waiting or running: a dot after the word, whatever the station. */}
+      {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
     </button>
   )
   const tools: { id: 'anatomy' | 'text' | 'repaint' | 'extend'; label: string; hint: string }[] = [
@@ -245,6 +248,7 @@ export function TopBar() {
         <span className="ml-auto flex min-w-0 items-center pl-3">
           {side('recipes', 'Recipes', 'The way of working kept as files: use again, hand to others')}
           {side('stats', 'Statistics', 'Which cards and settings get picked, and which never do')}
+          {side('civitai', 'Civitai', 'Find models on Civitai, download them, post drafts')}
           {inTool ? (
             bar && (
               // What every tool has, in the same place: the seed, undo and redo, Keep, and Close last.

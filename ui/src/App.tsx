@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
 import { Viewer } from './components/Viewer'
+import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
@@ -77,6 +78,8 @@ export default function App() {
             <RecipesView />
           ) : station === 'stats' ? (
             <StatsView />
+          ) : station === 'civitai' ? (
+            <CivitaiStation />
           ) : (
             <main className="flex min-w-0 flex-1 flex-col">
               <RequestStrip />

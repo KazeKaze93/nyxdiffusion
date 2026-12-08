@@ -15,10 +15,13 @@ import {
   wordsWithChips,
 } from './lib/loras'
 import { familyName, regionsBlock, regionsToSend } from './lib/regions'
+import { exampleRequest } from './lib/civitai'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type {
   AxisForm,
   CardRef,
+  CivitaiDownload,
+  CivitaiPicture,
   FinishHow,
   Guide,
   Job,
@@ -52,7 +55,21 @@ interface State {
   jobs: Job[]
   viewing: Viewing | null
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai'
+  /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
+  downloads: CivitaiDownload[]
+  readDownloads: () => Promise<void>
+  /** Whether the dialog of a draft post on Civitai is open. */
+  draftOpen: boolean
+  setDraftOpen: (open: boolean) => void
+  /** Asks the Civitai station to open its key's popover: counts up on each ask. */
+  keyAsked: number
+  askKey: () => void
+  /** A model Compose's shelf opens on, selected (a finished download's `Show on the shelf`). */
+  shelfAsk: { kind: ModelKind; file: string } | null
+  showOnShelf: (kind: ModelKind, file: string) => void
+  /** A Civitai example's settings into the request, on Compose, with Undo (handoff 15d §4). */
+  useExample: (settings: CivitaiPicture['settings']) => void
   /** The reference cards, and the ways this host can follow one. */
   refCards: ReferenceCard[]
   refWays: RefWay[]
@@ -215,9 +232,12 @@ const storedTiles = (): TileSize => {
   }
 }
 
+/** The next reading of Civitai's downloads, while one waits or runs. */
+let downloadTimer: number | null = null
+
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxxworks.station'
-const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats']
+const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai']
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
@@ -370,6 +390,59 @@ export const useStore = create<State>((set, get) => {
     station: 'pick',
     fixing: null,
     fixTool: 'anatomy',
+
+    downloads: [],
+    readDownloads: async () => {
+      if (downloadTimer !== null) window.clearTimeout(downloadTimer)
+      downloadTimer = null
+      try {
+        const before = get().downloads
+        const { jobs } = await api.civitaiDownloads()
+        set({ downloads: jobs })
+        // A model that arrived: the shelf, its counts and the host's lists of names follow.
+        const arrived = jobs.filter((job) => job.state === 'done' && !before.some((was) => was.id === job.id && was.state === 'done'))
+        if (arrived.length && before.length) {
+          for (const kind of new Set(arrived.map((job) => job.kind))) void get().readModels(kind, true).catch(() => undefined)
+          void api
+            .options()
+            .then((fresh) => {
+              const now = get().options
+              if (now) set({ options: { ...now, loras: fresh.loras, models: fresh.models, loraAliases: fresh.loraAliases } })
+            })
+            .catch(() => undefined)
+        }
+        if (jobs.some((job) => job.state === 'waiting' || job.state === 'running')) {
+          downloadTimer = window.setTimeout(() => void get().readDownloads(), 1000)
+        }
+      } catch {
+        // The list is read again on the next download or the next opening of the station.
+      }
+    },
+    draftOpen: false,
+    setDraftOpen: (draftOpen) => set({ draftOpen }),
+    shelfAsk: null,
+    showOnShelf: (kind, file) => set({ shelfAsk: { kind, file }, station: 'compose', error: '', notice: '' }),
+    keyAsked: 0,
+    askKey: () => set({ keyAsked: get().keyAsked + 1, draftOpen: false, station: 'civitai' }),
+
+    useExample: (settings) => {
+      const { request, options } = get()
+      if (!request || !options) return
+      const { changes, notice } = exampleRequest(settings, options)
+      const was = request
+      const run = () => {
+        set({ request: was, notice: '', noticeUndo: null })
+      }
+      set({
+        station: 'compose',
+        request: { ...request, ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [] },
+        error: '',
+        notice,
+        noticeUndo: { notice, run },
+      })
+      // LoRA tags in the example's words become chips, as typed ones do.
+      get().takeTags()
+    },
 
     setFixTool: (fixTool) => set({ fixTool, error: '', notice: '' }),
 
@@ -791,6 +864,8 @@ export const useStore = create<State>((set, get) => {
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded
+        // A Civitai download that went on while the page was away: the top bar's dot follows it.
+        void get().readDownloads()
       } catch (error) {
         fail(error)
       }

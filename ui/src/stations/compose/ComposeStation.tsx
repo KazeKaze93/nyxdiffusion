@@ -292,6 +292,14 @@ export function ComposeStation() {
   const blocked = useStore(requestBlock)
   /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
   const [shelfSelect, setShelfSelect] = useState('')
+  // A finished download asks for its model on the shelf (the Civitai station).
+  useEffect(() => {
+    const asked = useStore.getState().shelfAsk
+    if (!asked) return
+    useStore.setState({ shelfAsk: null })
+    setSource(MODELS + asked.kind)
+    setShelfSelect(asked.file)
+  }, [])
   const closeRegions = useCallback(() => setRegionsOpen(false), [])
   const openGuides = (view: GuideView) => {
     setRegionsOpen(false)
