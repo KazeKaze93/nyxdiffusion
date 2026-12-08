@@ -1450,13 +1450,17 @@ class Works(object):
     def page_pictures(self):
         # type: () -> List[Dict[str, Any]]
         """The picked pictures for the panels of a comic page, newest first, in the shape of the
-        Letter tool's list of recent outputs: each in its newest version with no lettering."""
+        Letter tool's list of recent outputs: each in its newest version with no lettering, with
+        its id in the tray. A comic page kept from Letter is not put into a page."""
         found = []
         for record in self.library.tray():
+            params = record["params"]
+            if params.get("page"):
+                continue
             path = self.library.path(record["clean"])
             if os.path.isfile(path):
-                params = record["params"]
-                found.append({"path": os.path.normpath(path), "name": params.get("imported") or "seed %s" % params.get("seed", ""),
+                found.append({"id": record["id"], "path": os.path.normpath(path),
+                              "name": params.get("imported") or "seed %s" % params.get("seed", ""),
                               "folder": "Tray", "mtime": int(os.path.getmtime(path))})
         return sorted(found, key=lambda entry: -entry["mtime"])[:60]
 

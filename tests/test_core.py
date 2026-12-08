@@ -1177,6 +1177,14 @@ class FixTest(Temp):
         self.assertEqual(sorted(entry["path"] for entry in listed),
                          sorted(os.path.normpath(works.library.path(picture["id"])) for picture in (first, second)))
         self.assertNotIn(os.path.normpath(works.library.path(lettered["id"])), [entry["path"] for entry in listed])
+        self.assertEqual(sorted(entry["id"] for entry in listed), sorted([first["id"], second["id"]]))
+        # A comic page kept in the tray is not offered for a page.
+        kept_page = works.library.add(Image.new("RGB", (64, 64)), {"width": 64, "height": 64, "prompt": "", "imported": "Book page 01",
+                                                                    "fixed": "letter", "page": {"project": "Book", "number": 1}}, "pagesheet")
+        works.library.mark(kept_page["id"], {"picked": True, "station": "done"})
+        self.assertEqual(sorted(entry["id"] for entry in by_path[("GET", "/letter/page/recent")]({})[1]["images"]),
+                         sorted([first["id"], second["id"]]))
+        works.library.mark(kept_page["id"], {"picked": False})
         self.assertIsNotNone(by_path[("GET", "/letter/page/thumb")]({"path": listed[0]["path"]}))
         # Only the library's files open: nothing from elsewhere on the disk.
         outside = os.path.join(self.folder, "outside.png")
