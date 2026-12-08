@@ -1,39 +1,69 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowLeft, ChevronDown, Columns2, Plus, Rows2 } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, Rows2 } from 'lucide-react'
 
+import { api } from '@/api'
 import { HintScope, HintStrip, Hinted } from '@/components/Hint'
-import { SliderField } from '@/components/ui/controls'
+import { SliderField, Switch } from '@/components/ui/controls'
 import {
   DIT,
   FLOOR,
   MAX_WORDS,
   MOST_PARTS,
+  areaPercents,
   equalShares,
   familyName,
+  gridLine,
+  gridPercents,
   isEqual,
+  layoutOf,
+  namesOf,
   newRegions,
-  partNames,
+  paintedShares,
   partProblem,
   percents,
   regionColor,
   splitLine,
 } from '@/lib/regions'
+import {
+  LEAST_PAINTED,
+  drawMap,
+  emptyMap,
+  encodeMap,
+  mapFromSplit,
+  mapSize,
+  partCounts,
+  readMap,
+  rememberShares,
+  resizeMap,
+  type PaintMap,
+} from '@/lib/paintmap'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
-import type { Regions } from '@/types'
+import type { RegionLayout, Regions } from '@/types'
 
-/* Regions on Compose (handoff 15a §4): the `Regions` block of the request panel, and the
+/* Regions on Compose (handoff 15a §4, 17 §3): the `Regions` block of the request panel, and the
  * editor that opens over the card grid as a guide does. Everything applies at once. */
 
 const QUIET =
   'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
 const CHIP =
   'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
+const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 
+const KINDS: { layout: RegionLayout; label: string; Icon: typeof Columns2 }[] = [
+  { layout: 'bands', label: 'Bands', Icon: Columns2 },
+  { layout: 'grid', label: 'Grid 2 × 2', Icon: Grid2x2 },
+  { layout: 'paint', label: 'Paint', Icon: Brush },
+]
+const GRID_LIMITS = [10, 90]
+const BRUSH = { min: 8, max: 200, start: 48 }
+const MOST_STROKES = 50
+
 /** A part's number in a round badge of its colour. */
-function Badge({ index, size = 20 }: { index: number; size?: number }) {
+export function Badge({ index, size = 20 }: { index: number; size?: number }) {
   return (
     <span
       aria-hidden
@@ -45,14 +75,45 @@ function Badge({ index, size = 20 }: { index: number; size?: number }) {
   )
 }
 
-/** The split as a small picture: one band per part in its colour. */
+/** A painted map read from its text, followed as the text changes; null while it is read. */
+function useMap(text: string | undefined) {
+  const [map, setMap] = useState<{ text: string; map: PaintMap } | null>(null)
+  useEffect(() => {
+    if (!text) return setMap(null)
+    let live = true
+    readMap(text).then((found) => {
+      if (live && found) setMap({ text, map: found })
+    })
+    return () => {
+      live = false
+    }
+  }, [text])
+  return map && map.text === text ? map.map : null
+}
+
+/** The split as a small picture: bands, four cells, or the painted map. */
 function SplitPicture({ regions }: { regions: Regions }) {
+  const layout = layoutOf(regions)
+  const map = useMap(layout === 'paint' ? regions.map : undefined)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    if (canvas.current && map) drawMap(canvas.current, map, 0.55, 0.55)
+  }, [map])
+  const box = 'h-[34px] w-[44px] shrink-0 overflow-hidden rounded-[4px] border border-border'
+  if (layout === 'paint') return <canvas ref={canvas} aria-hidden className={cn(box, 'block bg-canvas')} />
+  if (layout === 'grid') {
+    const [left, top] = gridPercents(regions)
+    return (
+      <span aria-hidden className={cn(box, 'grid gap-[2px]')} style={{ gridTemplateColumns: `${left}fr ${100 - left}fr`, gridTemplateRows: `${top}fr ${100 - top}fr` }}>
+        {[0, 1, 2, 3].map((index) => (
+          <span key={index} style={{ background: regionColor(index, 0.35), borderTop: `2px solid ${regionColor(index)}` }} />
+        ))}
+      </span>
+    )
+  }
   const shares = percents(regions.ratios)
   return (
-    <span
-      aria-hidden
-      className={cn('flex h-[34px] w-[44px] shrink-0 gap-[2px] overflow-hidden rounded-[4px] border border-border', !regions.across && 'flex-col')}
-    >
+    <span aria-hidden className={cn(box, 'flex gap-[2px]', !regions.across && 'flex-col')}>
       {shares.map((share, index) => (
         <span
           key={index}
@@ -71,12 +132,51 @@ function SplitPicture({ regions }: { regions: Regions }) {
 /** Whether the request holds a reference that does not go with regions. */
 const otherRefs = (refs: { kind: string }[]) => refs.some((pick) => pick.kind !== 'pose')
 
+/** Show a notice with `Undo` that gives back the regions as they were. */
+function noticeWithUndo(notice: string, before: Regions | undefined) {
+  useStore.setState({
+    error: '',
+    notice,
+    noticeUndo: { notice, run: () => useStore.setState({ request: { ...useStore.getState().request!, regions: before }, notice: '', noticeUndo: null }) },
+  })
+}
+
+/** The regions with `count` parts: words, negatives and cards kept by position, new parts empty. */
+function withCount(regions: Regions, count: number): Regions {
+  const fit = <T,>(list: T[], fill: T) => Array.from({ length: count }, (_, index) => (index < list.length ? list[index] : fill))
+  return {
+    ...regions,
+    prompts: fit(regions.prompts, ''),
+    negatives: fit(regions.negatives, ''),
+    ...(regions.cards ? { cards: fit(regions.cards, []) } : {}),
+  }
+}
+
+/** The parts after `count` that had words or cards, by number: what a notice names as taken out. */
+function lostParts(regions: Regions, count: number) {
+  return regions.prompts
+    .map((_, index) => index)
+    .filter((index) => index >= count && (regions.prompts[index]?.trim() || regions.negatives[index]?.trim() || regions.cards?.[index]?.length))
+}
+
+const takenOut = (gone: number[]) => (gone.length === 1 ? `Part ${gone[0] + 1} taken out.` : `Parts ${gone.map((index) => index + 1).join(' and ')} taken out.`)
+
 /** The `Regions` block of the request panel, after the guides. */
 export function RegionsBlock({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const regions = useStore((state) => state.request?.regions)
   const refs = useStore((state) => state.request?.refs ?? [])
   const goingOn = useStore((state) => !!state.request?.switch)
   const { setRegions, takeRegionsOff } = useStore.getState()
+  // A painted map that came from elsewhere (a recipe, the server) is read once for the check
+  // of its parts; the request is drawn again when it is.
+  const map = regions?.layout === 'paint' ? regions.map : undefined
+  useEffect(() => {
+    if (!map || paintedShares.has(map)) return
+    readMap(map).then(() => {
+      const now = useStore.getState().request
+      if (now?.regions?.map === map) useStore.setState({ request: { ...now } })
+    })
+  }, [map])
   if (!regions) {
     const blocked = otherRefs(refs) || goingOn
     return (
@@ -173,12 +273,24 @@ function useBox<T extends HTMLElement>() {
   return [ref, box] as const
 }
 
+/** A disc of `value` painted on a map. */
+function stamp(map: PaintMap, cx: number, cy: number, radius: number, value: number) {
+  const r2 = radius * radius
+  for (let y = Math.max(0, Math.floor(cy - radius)); y <= Math.min(map.height - 1, Math.ceil(cy + radius)); y++)
+    for (let x = Math.max(0, Math.floor(cx - radius)); x <= Math.min(map.width - 1, Math.ceil(cx + radius)); x++) {
+      const dx = x + 0.5 - cx
+      const dy = y + 0.5 - cy
+      if (dx * dx + dy * dy <= r2) map.data[y * map.width + x] = value
+    }
+}
+
 /** The regions open in the middle column: the frame with its parts at the left, each part's
  * words in a column at the right. Every change applies at once; there is no Apply. */
 export function RegionEditor({ onBack }: { onBack: () => void }) {
   const regions = useStore((state) => state.request?.regions)
   const width = useStore((state) => state.request?.width ?? 1)
   const height = useStore((state) => state.request?.height ?? 1)
+  const pose = useStore((state) => state.request?.refs.find((pick) => pick.kind === 'pose'))
   const family = useStore((state) => familyOf(state))
   const sampling = useStore((state) => state.request?.sampling)
   const fields = useStore((state) => state.options?.descriptions?.fields)
@@ -186,21 +298,97 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   const [area, box] = useBox<HTMLDivElement>()
   const frame = useRef<HTMLDivElement>(null)
   const words = useRef<(HTMLTextAreaElement | null)[]>([])
-  const [dragging, setDragging] = useState<number | null>(null)
+  const [dragging, setDragging] = useState<number | 'x' | 'y' | 'both' | null>(null)
   // The grip being dragged, read by the pointer's moves before the page has drawn it.
-  const drag = useRef<number | null>(null)
+  const drag = useRef<number | 'x' | 'y' | 'both' | null>(null)
   const [againstOpen, setAgainstOpen] = useState<boolean[]>([])
+
+  // Paint: the map as it is painted, the part being painted, the brush, the strokes to undo.
+  const [paint, setPaint] = useState<PaintMap | null>(null)
+  const sent = useRef('')
+  const [current, setCurrent] = useState(0)
+  const [erasing, setErasing] = useState(false)
+  const [brush, setBrush] = useState(BRUSH.start)
+  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
+  const undo = useRef<Uint8Array[]>([])
+  const redo = useRef<Uint8Array[]>([])
+  const stroke = useRef<{ before: Uint8Array; last: [number, number] } | null>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  // From the pose: the bones read, shown under the parts while `Show the pose` is on.
+  const [skeleton, setSkeleton] = useState('')
+  const [showPose, setShowPose] = useState(false)
+  const [poseBusy, setPoseBusy] = useState(false)
+  const [poseError, setPoseError] = useState('')
+
+  const layout = regions ? layoutOf(regions) : 'bands'
+  const count = regions?.prompts.length ?? 0
+
+  /** The map painted kept in the request: written as the server reads it, its shares remembered. */
+  const savePaint = useCallback(async (map: PaintMap) => {
+    const text = await encodeMap(map)
+    rememberShares(text, map)
+    sent.current = text
+    const now = useStore.getState().request?.regions
+    if (now && layoutOf(now) === 'paint') useStore.getState().setRegions({ ...now, map: text })
+  }, [])
+
+  // The map of the request read into the editor, unless it is the one the editor wrote; one of
+  // another size (the request's size changed) is fitted to a quarter of the request's.
+  const mapText = layout === 'paint' ? regions?.map : undefined
+  useEffect(() => {
+    if (!mapText) {
+      sent.current = ''
+      return setPaint(null)
+    }
+    if (mapText === sent.current) return
+    let live = true
+    readMap(mapText).then((map) => {
+      if (!live || !map) return
+      const size = mapSize(width, height)
+      const fitted = resizeMap(map, size.width, size.height)
+      setPaint(fitted)
+      undo.current = []
+      redo.current = []
+      if (fitted !== map) void savePaint(fitted)
+      else sent.current = mapText
+    })
+    return () => {
+      live = false
+    }
+  }, [mapText, width, height, savePaint])
+
+  useEffect(() => {
+    if (canvas.current && paint) drawMap(canvas.current, paint, 0.32, 0.8)
+  }, [paint])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.defaultPrevented) return
       const target = event.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return target.blur()
-      onBack()
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      if (event.key === 'Escape') {
+        if (typing) return target!.blur()
+        return onBack()
+      }
+      if (typing || layout !== 'paint') return
+      const key = event.key.toLowerCase()
+      if ((event.ctrlKey || event.metaKey) && key === 'z') {
+        event.preventDefault()
+        return event.shiftKey ? redoStroke() : undoStroke()
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (/^[1-4]$/.test(event.key) && Number(event.key) <= count) {
+        setCurrent(Number(event.key) - 1)
+        setErasing(false)
+      } else if (key === 'e') setErasing(true)
+      else if (event.key === '[') setBrush((now) => Math.max(BRUSH.min, Math.round(now / 1.1)))
+      else if (event.key === ']') setBrush((now) => Math.min(BRUSH.max, Math.round(now * 1.1)))
+      else return
+      event.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onBack])
+  })
 
   // The regions taken off while open (`Clear`, `×`): the cards come back.
   useEffect(() => {
@@ -208,37 +396,95 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   }, [regions, onBack])
 
   if (!regions) return null
-  const count = regions.prompts.length
-  const shares = percents(regions.ratios)
-  const names = partNames(count, regions.across)
+  const names = namesOf(regions)
   const dit = DIT.has(family)
-  const change = (changes: Partial<Regions>) => setRegions({ ...regions, ratios: shares, ...changes })
+  const change = (changes: Partial<Regions>) => setRegions({ ...regions, ...changes })
   const setPart = (index: number, key: 'prompts' | 'negatives', text: string) =>
     change({ [key]: regions[key].map((value, place) => (place === index ? text : value)) })
 
+  function undoStroke() {
+    const last = undo.current.pop()
+    if (!last || !paint) return
+    redo.current.push(paint.data.slice())
+    const map = { ...paint, data: last }
+    setPaint(map)
+    void savePaint(map)
+  }
+  function redoStroke() {
+    const next = redo.current.pop()
+    if (!next || !paint) return
+    undo.current.push(paint.data.slice())
+    const map = { ...paint, data: next }
+    setPaint(map)
+    void savePaint(map)
+  }
+
+  /** Another kind of regions: every part's words, negative and cards stay by position. */
+  const setLayout = async (next: RegionLayout) => {
+    if (next === layout) return
+    const before = regions
+    let made: Regions = { ...regions, layout: next }
+    const notices: string[] = []
+    if (next === 'grid') {
+      if (count < 4) {
+        const added = Array.from({ length: 4 - count }, (_, index) => count + index + 1)
+        notices.push(`A grid has four parts: ${added.length === 1 ? `part ${added[0]}` : `parts ${added.join(' and ')}`} added.`)
+      }
+      made = { ...withCount(made, 4), ratios: [0.5, 0.5] }
+    } else if (next === 'bands') made = { ...made, ratios: equalShares(count) }
+    else {
+      const size = mapSize(width, height)
+      const map = mapFromSplit(regions, size.width, size.height)
+      const text = await encodeMap(map)
+      rememberShares(text, map)
+      made = { ...made, ratios: equalShares(count), map: text }
+    }
+    if (next !== 'paint') {
+      delete made.map
+      if (layout === 'paint') notices.unshift('The painting is gone.')
+    }
+    setRegions(made)
+    if (notices.length) noticeWithUndo(notices.join(' '), before)
+  }
+
   const setCount = (next: number) => {
     if (next === count) return
-    if (next > count) {
-      const added = next - count
-      return change({
-        prompts: [...regions.prompts, ...Array(added).fill('')],
-        negatives: [...regions.negatives, ...Array(added).fill('')],
-        ratios: equalShares(next),
-      })
-    }
     const before = regions
-    const gone = Array.from({ length: count - next }, (_, offset) => next + offset).filter(
-      (index) => regions.prompts[index]?.trim() || regions.negatives[index]?.trim(),
-    )
-    // As going up: the parts that stay share the frame equally.
-    change({ prompts: regions.prompts.slice(0, next), negatives: regions.negatives.slice(0, next), ratios: equalShares(next) })
-    if (gone.length) {
-      const notice = gone.length === 1 ? `Part ${gone[0] + 1} taken out.` : `Parts ${gone.map((index) => index + 1).join(' and ')} taken out.`
-      useStore.setState({
-        error: '',
-        notice,
-        noticeUndo: { notice, run: () => useStore.setState({ request: { ...useStore.getState().request!, regions: before }, notice: '', noticeUndo: null }) },
-      })
+    const gone = lostParts(regions, next)
+    const made = withCount(regions, next)
+    if (layout === 'paint') {
+      // The ground of the parts taken out is no part's; a part added has nothing painted yet.
+      if (paint && next < count) {
+        const map = { ...paint, data: paint.data.map((value) => (value > next ? 0 : value)) }
+        undo.current.push(paint.data.slice())
+        setPaint(map)
+        void savePaint(map)
+      }
+      change({ prompts: made.prompts, negatives: made.negatives, cards: made.cards, ratios: equalShares(next) })
+      if (current >= next) setCurrent(0)
+    } else change({ ...made, ratios: equalShares(next) })
+    if (gone.length) noticeWithUndo(takenOut(gone), before)
+  }
+
+  const fromPose = async () => {
+    if (!pose) return
+    setPoseBusy(true)
+    setPoseError('')
+    try {
+      const answer = await api.regionsFromPose(pose.id, width, height)
+      const before = useStore.getState().request?.regions ?? regions
+      await readMap(answer.map)
+      const made = withCount({ ...before, layout: 'paint', map: answer.map, ratios: equalShares(answer.figures) }, answer.figures)
+      setSkeleton(answer.skeleton)
+      setShowPose(true)
+      setCurrent(0)
+      setRegions(made)
+      const notices = [lostParts(before, answer.figures).length ? takenOut(lostParts(before, answer.figures)) : '', answer.note ?? ''].filter(Boolean)
+      if (notices.length) noticeWithUndo(notices.join(' '), before)
+    } catch (error) {
+      setPoseError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setPoseBusy(false)
     }
   }
 
@@ -246,18 +492,26 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
   const ratio = width / height
   const frameWidth = Math.max(0, Math.min(box.width, box.height * ratio))
   const frameHeight = frameWidth / ratio
+  const shares = percents(regions.ratios)
+  const [left, top] = gridPercents(regions)
 
-  /** A grip dragged: the share between the two parts beside it moves, in whole percents, none under the floor. */
-  const onGripDown = (index: number) => (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = index
-    setDragging(index)
+  /** Where the pointer is in the frame, 0..1 each way. */
+  const inFrame = (event: ReactPointerEvent) => {
+    const rect = frame.current!.getBoundingClientRect()
+    return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height] as const
   }
+  const onGripDown = (grip: number | 'x' | 'y' | 'both') => (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = grip
+    setDragging(grip)
+  }
+  /** A band's grip dragged: the share between the two parts beside it moves, in whole percents, none under the floor. */
   const onGripMove = (index: number) => (event: ReactPointerEvent<HTMLDivElement>) => {
     if (drag.current !== index || !frame.current) return
-    const rect = frame.current.getBoundingClientRect()
-    const along = regions.across ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height
+    const [x, y] = inFrame(event)
+    const along = regions.across ? x : y
     const start = shares.slice(0, index).reduce((sum, value) => sum + value, 0)
     const pair = shares[index] + shares[index + 1]
     const first = Math.min(pair - FLOOR, Math.max(FLOOR, Math.round(along * 100) - start))
@@ -267,21 +521,113 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
     next[index + 1] = pair - first
     change({ ratios: next })
   }
+  /** A grid's line or cross dragged: its share in whole percents, 10 to 90. */
+  const onCrossMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const grip = drag.current
+    if ((grip !== 'x' && grip !== 'y' && grip !== 'both') || !frame.current) return
+    const [x, y] = inFrame(event)
+    const clamp = (value: number) => Math.min(GRID_LIMITS[1], Math.max(GRID_LIMITS[0], Math.round(value * 100)))
+    const nextLeft = grip === 'y' ? left : clamp(x)
+    const nextTop = grip === 'x' ? top : clamp(y)
+    if (nextLeft !== left || nextTop !== top) change({ ratios: [nextLeft / 100, nextTop / 100] })
+  }
   const onGripUp = () => {
     drag.current = null
     setDragging(null)
   }
 
+  // Painting: a stroke paints the current part, or ground, and takes it from any other part.
+  const radius = brush / 8 // half the brush, at a quarter of the frame's size
+  const toMap = (event: ReactPointerEvent): [number, number] => {
+    const [x, y] = inFrame(event)
+    return [x * (paint?.width ?? 1), y * (paint?.height ?? 1)]
+  }
+  const value = erasing ? 0 : current + 1
+  const onPaintDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!paint || event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const at = toMap(event)
+    stroke.current = { before: paint.data.slice(), last: at }
+    stamp(paint, at[0], at[1], radius, value)
+    if (canvas.current) drawMap(canvas.current, paint, 0.32, 0.8)
+  }
+  const onPaintMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const [x, y] = inFrame(event)
+    setPointer({ x, y })
+    if (!stroke.current || !paint) return
+    const at = toMap(event)
+    const [fromX, fromY] = stroke.current.last
+    const steps = Math.max(1, Math.ceil(Math.hypot(at[0] - fromX, at[1] - fromY) / Math.max(0.5, radius / 2)))
+    for (let step = 1; step <= steps; step++) stamp(paint, fromX + ((at[0] - fromX) * step) / steps, fromY + ((at[1] - fromY) * step) / steps, radius, value)
+    stroke.current.last = at
+    if (canvas.current) drawMap(canvas.current, paint, 0.32, 0.8)
+  }
+  const onPaintUp = () => {
+    const done = stroke.current
+    stroke.current = null
+    if (!done || !paint) return
+    undo.current = [...undo.current, done.before].slice(-MOST_STROKES)
+    redo.current = []
+    const map = { ...paint, data: paint.data.slice() }
+    setPaint(map)
+    void savePaint(map)
+  }
+  const clearPaint = () => {
+    if (!paint) return
+    const before = regions
+    undo.current = [...undo.current, paint.data.slice()].slice(-MOST_STROKES)
+    const map = emptyMap(paint.width, paint.height)
+    setPaint(map)
+    void savePaint(map).then(() => noticeWithUndo('Paint cleared.', before))
+  }
+
+  // A painted part's share is its painted area; a grid's, its cell's.
+  const painted = paint ? partCounts(paint, count).map((pixels) => pixels / (paint.width * paint.height)) : []
+  const partShares = layout === 'paint' ? painted.map((share) => Math.round(share * 100)) : areaPercents(regions)
+  // Where each painted part's badge goes: the top-left corner of its bounding box.
+  const corners: ([number, number] | null)[] = Array(count).fill(null)
+  if (paint)
+    for (let y = 0; y < paint.height; y++)
+      for (let x = 0; x < paint.width; x++) {
+        const part = paint.data[y * paint.width + x] - 1
+        if (part < 0 || part >= count) continue
+        const now = corners[part]
+        corners[part] = now ? [Math.min(now[0], x), Math.min(now[1], y)] : [x, y]
+      }
+
+  const strength = regions.strength ?? 0
+  const bound = regions.bound ?? 0
+  const until = regions.until ?? 0.4
   let offset = 0
   const bands = shares.map((share, index) => {
     const from = offset
     offset += share
     return { index, from, share }
   })
+  const lineUnder = {
+    bands: `Drag the line between the parts to change their shares. The frame has the request’s shape, ${width} × ${height}.`,
+    grid: `Drag the cross to change the shares; drag one line to move it alone. The frame has the request’s shape, ${width} × ${height}.`,
+    paint: 'Paint where each one is. Ground no part covers has the whole frame’s words only. Keys: 1–4 a part, E erase, [ ] brush size.',
+  }[layout]
+  const scale = frameWidth / width
 
-  const strength = regions.strength ?? 0
-  const bound = regions.bound ?? 0
-  const until = regions.until ?? 0.4
+  const partBox = (index: number, text: string, place: CSSProperties) => (
+    <button
+      key={index}
+      type="button"
+      tabIndex={-1}
+      aria-label={`${names[index]} part: write its words`}
+      onClick={() => words.current[index]?.focus()}
+      className="absolute flex items-center justify-center overflow-hidden outline-none"
+      style={{ ...place, background: regionColor(index, 0.1) }}
+    >
+      <span className="absolute left-[10px] top-[10px]">
+        <Badge index={index} />
+      </span>
+      <span className="line-clamp-6 max-h-full overflow-hidden px-6 text-center text-[13px] leading-snug text-foreground/55">{text}</span>
+    </button>
+  )
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -298,232 +644,403 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
       <div className="flex min-h-0 flex-1 gap-4 p-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[10px]">
           <div role="toolbar" aria-label="How the frame is split" className="flex shrink-0 flex-wrap items-center gap-2">
-            {([true, false] as const).map((across) => {
-              const on = regions.across === across
-              const Icon = across ? Columns2 : Rows2
-              return (
-                <button
-                  key={String(across)}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => change({ across })}
-                  className={cn(CHIP, on ? 'border-foreground/60 bg-secondary font-semibold text-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground')}
-                >
-                  <Icon className="size-3.5" aria-hidden />
-                  {across ? 'Side by side' : 'One above the other'}
-                </button>
-              )
-            })}
-            <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-            <span className="text-xs text-muted-foreground">Parts</span>
-            {[2, 3, 4].map((number) => (
+            {KINDS.map(({ layout: kind, label, Icon }) => (
               <button
-                key={number}
+                key={kind}
                 type="button"
-                aria-pressed={count === number}
-                aria-label={`${number} parts`}
-                onClick={() => setCount(number)}
-                className={cn(
-                  CHIP,
-                  'w-7 justify-center px-0 tabular-nums',
-                  count === number ? 'border-foreground/60 bg-secondary font-semibold text-foreground' : 'border-input text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
+                aria-pressed={layout === kind}
+                disabled={poseBusy}
+                onClick={() => void setLayout(kind)}
+                className={cn(CHIP, layout === kind ? CHIP_ON : CHIP_OFF)}
               >
-                {number}
+                <Icon className="size-3.5" aria-hidden />
+                {label}
               </button>
             ))}
             <span aria-hidden className="mx-1 h-5 w-px bg-border" />
             <button
               type="button"
-              disabled={isEqual(shares)}
-              onClick={() => change({ ratios: equalShares(count) })}
-              className={cn(CHIP, 'border-input text-foreground hover:bg-accent')}
+              disabled={!pose || poseBusy}
+              title={pose ? 'One part for each figure of the Pose reference' : 'Put a Pose reference in the request first.'}
+              onClick={() => void fromPose()}
+              className={cn(CHIP, CHIP_OFF, !pose && 'pointer-events-auto cursor-not-allowed')}
             >
-              Make them equal
+              {poseBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <PersonStanding className="size-3.5" aria-hidden />}
+              From the pose
             </button>
+            <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+            {layout === 'bands' &&
+              ([true, false] as const).map((across) => {
+                const Icon = across ? Columns2 : Rows2
+                return (
+                  <button
+                    key={String(across)}
+                    type="button"
+                    aria-pressed={regions.across === across}
+                    disabled={poseBusy}
+                    onClick={() => change({ across })}
+                    className={cn(CHIP, regions.across === across ? CHIP_ON : CHIP_OFF)}
+                  >
+                    <Icon className="size-3.5" aria-hidden />
+                    {across ? 'Side by side' : 'One above the other'}
+                  </button>
+                )
+              })}
+            {layout !== 'grid' && (
+              <>
+                {layout === 'bands' && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
+                <span className="text-xs text-muted-foreground">Parts</span>
+                {[2, 3, 4].map((number) => (
+                  <button
+                    key={number}
+                    type="button"
+                    aria-pressed={count === number}
+                    aria-label={`${number} parts`}
+                    disabled={poseBusy}
+                    onClick={() => setCount(number)}
+                    className={cn(CHIP, 'w-7 justify-center px-0 tabular-nums', count === number ? CHIP_ON : CHIP_OFF)}
+                  >
+                    {number}
+                  </button>
+                ))}
+              </>
+            )}
+            {layout !== 'paint' && (
+              <>
+                {layout === 'bands' && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
+                <button
+                  type="button"
+                  disabled={poseBusy || (layout === 'grid' ? left === 50 && top === 50 : isEqual(shares))}
+                  onClick={() => change({ ratios: layout === 'grid' ? [0.5, 0.5] : equalShares(count) })}
+                  className={cn(CHIP, 'border-input text-foreground hover:bg-accent')}
+                >
+                  Make them equal
+                </button>
+              </>
+            )}
           </div>
+          {poseError && <p className="shrink-0 text-xs text-destructive">{poseError}</p>}
+          {layout === 'paint' && (
+            <div role="toolbar" aria-label="Paint" className="flex h-[30px] shrink-0 items-center gap-2">
+              <span className="text-xs text-muted-foreground">Paint</span>
+              {regions.prompts.map((_, index) => {
+                const on = !erasing && current === index
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={`Paint part ${index + 1}`}
+                    onClick={() => {
+                      setCurrent(index)
+                      setErasing(false)
+                    }}
+                    className="flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums text-[hsl(var(--canvas))] outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                    style={{ background: regionColor(index), boxShadow: on ? '0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--foreground))' : undefined }}
+                  >
+                    {index + 1}
+                  </button>
+                )
+              })}
+              <button type="button" aria-pressed={erasing} onClick={() => setErasing(true)} className={cn(CHIP, erasing ? CHIP_ON : CHIP_OFF)}>
+                <Eraser className="size-3.5" aria-hidden />
+                Erase
+              </button>
+              <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                Brush
+                <input
+                  type="range"
+                  min={BRUSH.min}
+                  max={BRUSH.max}
+                  value={brush}
+                  onChange={(event) => setBrush(Number(event.target.value))}
+                  aria-label="Brush size"
+                  className="w-28 accent-[hsl(var(--foreground))]"
+                />
+                <span className="w-12 tabular-nums text-foreground">{brush} px</span>
+              </label>
+              <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+              {skeleton && (
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  Show the pose
+                  <Switch checked={showPose} onCheckedChange={setShowPose} aria-label="Show the pose" />
+                </label>
+              )}
+              <button type="button" onClick={clearPaint} className="whitespace-nowrap text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline">
+                Clear the paint
+              </button>
+            </div>
+          )}
           <div ref={area} className="min-h-0 flex-1">
             <div
               ref={frame}
-              className={cn('relative overflow-hidden rounded-[6px] border border-border bg-canvas', dragging !== null && (regions.across ? 'cursor-ew-resize' : 'cursor-ns-resize'))}
+              className={cn(
+                'relative overflow-hidden rounded-[6px] border border-border bg-canvas',
+                dragging !== null && typeof dragging === 'number' && (regions.across ? 'cursor-ew-resize' : 'cursor-ns-resize'),
+                layout === 'paint' && 'cursor-none touch-none',
+              )}
               style={{ width: frameWidth, height: frameHeight }}
+              onPointerDown={layout === 'paint' ? onPaintDown : undefined}
+              onPointerMove={layout === 'paint' ? onPaintMove : undefined}
+              onPointerUp={layout === 'paint' ? onPaintUp : undefined}
+              onPointerCancel={layout === 'paint' ? onPaintUp : undefined}
+              onPointerLeave={layout === 'paint' ? () => setPointer(null) : undefined}
             >
-              {bands.map(({ index, from, share }) => (
-                <button
-                  key={index}
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={`${names[index]} part: write its words`}
-                  onClick={() => words.current[index]?.focus()}
-                  className="absolute flex items-center justify-center overflow-hidden outline-none"
-                  style={{
-                    ...(regions.across
+              {layout === 'bands' &&
+                bands.map(({ index, from, share }) =>
+                  partBox(
+                    index,
+                    regions.prompts[index],
+                    regions.across
                       ? { left: `${from}%`, width: `${share}%`, top: 0, bottom: 0, borderTop: `3px solid ${regionColor(index)}` }
-                      : { top: `${from}%`, height: `${share}%`, left: 0, right: 0, borderLeft: `3px solid ${regionColor(index)}` }),
-                    background: regionColor(index, 0.1),
-                  }}
-                >
-                  <span className="absolute left-[10px] top-[10px]">
-                    <Badge index={index} />
-                  </span>
-                  <span className="line-clamp-6 max-h-full overflow-hidden px-6 text-center text-[13px] leading-snug text-foreground/55">
-                    {regions.prompts[index]}
-                  </span>
-                </button>
-              ))}
-              {bands.slice(1).map(({ index, from }) => {
-                const grip = index - 1
-                return (
+                      : { top: `${from}%`, height: `${share}%`, left: 0, right: 0, borderLeft: `3px solid ${regionColor(index)}` },
+                  ),
+                )}
+              {layout === 'bands' &&
+                bands.slice(1).map(({ index, from }) => {
+                  const grip = index - 1
+                  return (
+                    <div
+                      key={`grip-${grip}`}
+                      role="separator"
+                      aria-orientation={regions.across ? 'vertical' : 'horizontal'}
+                      aria-valuenow={shares[grip]}
+                      aria-label={`Between part ${grip + 1} and part ${grip + 2}`}
+                      onPointerDown={onGripDown(grip)}
+                      onPointerMove={onGripMove(grip)}
+                      onPointerUp={onGripUp}
+                      onPointerCancel={onGripUp}
+                      className={cn('absolute z-10 flex touch-none items-center justify-center', regions.across ? 'cursor-ew-resize' : 'cursor-ns-resize')}
+                      style={regions.across ? { left: `calc(${from}% - 6px)`, width: 12, top: 0, bottom: 0 } : { top: `calc(${from}% - 6px)`, height: 12, left: 0, right: 0 }}
+                    >
+                      <span aria-hidden className={cn('absolute bg-foreground/70', regions.across ? 'inset-y-0 left-[5px] w-[2px]' : 'inset-x-0 top-[5px] h-[2px]')} />
+                      <span
+                        aria-hidden
+                        className="relative rounded-[3px] bg-foreground ring-2 ring-[hsl(var(--canvas))]"
+                        style={regions.across ? { width: 10, height: 44 } : { width: 44, height: 10 }}
+                      />
+                      <span
+                        className={cn(
+                          'pointer-events-none absolute whitespace-nowrap rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-xs tabular-nums',
+                          regions.across ? 'top-[calc(50%-48px)] -translate-y-full' : 'left-[calc(50%+30px)]',
+                        )}
+                      >
+                        {shares[grip]} : {shares[grip + 1]}
+                      </span>
+                    </div>
+                  )
+                })}
+              {layout === 'grid' && (
+                <>
+                  {[0, 1, 2, 3].map((index) => {
+                    const right = index % 2 === 1
+                    const bottom = index >= 2
+                    return partBox(index, regions.prompts[index] ?? '', {
+                      left: right ? `${left}%` : 0,
+                      width: `${right ? 100 - left : left}%`,
+                      top: bottom ? `${top}%` : 0,
+                      height: `${bottom ? 100 - top : top}%`,
+                      borderTop: `3px solid ${regionColor(index)}`,
+                    })
+                  })}
                   <div
-                    key={`grip-${grip}`}
                     role="separator"
-                    aria-orientation={regions.across ? 'vertical' : 'horizontal'}
-                    aria-valuenow={shares[grip]}
-                    aria-label={`Between part ${grip + 1} and part ${grip + 2}`}
-                    onPointerDown={onGripDown(grip)}
-                    onPointerMove={onGripMove(grip)}
+                    aria-orientation="vertical"
+                    aria-valuenow={left}
+                    aria-label="Between the columns"
+                    onPointerDown={onGripDown('x')}
+                    onPointerMove={onCrossMove}
                     onPointerUp={onGripUp}
                     onPointerCancel={onGripUp}
-                    className={cn('absolute z-10 flex touch-none items-center justify-center', regions.across ? 'cursor-ew-resize' : 'cursor-ns-resize')}
-                    style={
-                      regions.across
-                        ? { left: `calc(${from}% - 6px)`, width: 12, top: 0, bottom: 0 }
-                        : { top: `calc(${from}% - 6px)`, height: 12, left: 0, right: 0 }
-                    }
+                    className="absolute inset-y-0 z-10 w-3 cursor-ew-resize touch-none"
+                    style={{ left: `calc(${left}% - 6px)` }}
                   >
-                    <span aria-hidden className={cn('absolute bg-foreground/70', regions.across ? 'inset-y-0 left-[5px] w-[2px]' : 'inset-x-0 top-[5px] h-[2px]')} />
+                    <span aria-hidden className="absolute inset-y-0 left-[5px] w-[2px] bg-foreground/70" />
+                  </div>
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-valuenow={top}
+                    aria-label="Between the rows"
+                    onPointerDown={onGripDown('y')}
+                    onPointerMove={onCrossMove}
+                    onPointerUp={onGripUp}
+                    onPointerCancel={onGripUp}
+                    className="absolute inset-x-0 z-10 h-3 cursor-ns-resize touch-none"
+                    style={{ top: `calc(${top}% - 6px)` }}
+                  >
+                    <span aria-hidden className="absolute inset-x-0 top-[5px] h-[2px] bg-foreground/70" />
+                  </div>
+                  <div
+                    role="slider"
+                    aria-label="The cross of the grid"
+                    aria-valuetext={gridLine(regions)}
+                    onPointerDown={onGripDown('both')}
+                    onPointerMove={onCrossMove}
+                    onPointerUp={onGripUp}
+                    onPointerCancel={onGripUp}
+                    className="absolute z-20 size-[22px] -translate-x-1/2 -translate-y-1/2 cursor-move touch-none"
+                    style={{ left: `${left}%`, top: `${top}%` }}
+                  >
+                    <span aria-hidden className="absolute left-1 top-1 size-[14px] rounded-full bg-foreground ring-2 ring-[hsl(var(--canvas))]" />
+                  </div>
+                  {dragging !== null && typeof dragging !== 'number' && (
+                    <span
+                      className="pointer-events-none absolute z-30 whitespace-nowrap rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-xs tabular-nums"
+                      style={{ left: `calc(${left}% + 16px)`, top: `calc(${top}% + 12px)` }}
+                    >
+                      {gridLine(regions)}
+                    </span>
+                  )}
+                </>
+              )}
+              {layout === 'paint' && (
+                <>
+                  {showPose && skeleton && (
+                    <>
+                      {pose && <img alt="" src={api.referenceUrl(pose.id, 'full')} className="pointer-events-none absolute inset-0 size-full object-cover opacity-[0.22]" />}
+                      <img alt="" src={`data:image/png;base64,${skeleton}`} className="pointer-events-none absolute inset-0 size-full opacity-[0.45]" />
+                    </>
+                  )}
+                  <canvas ref={canvas} aria-label="The painted parts" className="pointer-events-none absolute inset-0 size-full" />
+                  {corners.map((corner, index) =>
+                    corner ? (
+                      <span
+                        key={index}
+                        className="pointer-events-none absolute"
+                        style={{ left: `calc(${(corner[0] / (paint?.width ?? 1)) * 100}% + 6px)`, top: `calc(${(corner[1] / (paint?.height ?? 1)) * 100}% + 6px)` }}
+                      >
+                        <Badge index={index} />
+                      </span>
+                    ) : null,
+                  )}
+                  {pointer && (
                     <span
                       aria-hidden
-                      className="relative rounded-[3px] bg-foreground ring-2 ring-[hsl(var(--canvas))]"
-                      style={regions.across ? { width: 10, height: 44 } : { width: 44, height: 10 }}
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                      style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%`, width: brush * scale, height: brush * scale, border: '1.5px solid hsl(var(--foreground))' }}
                     />
-                    <span
-                      className={cn(
-                        'pointer-events-none absolute whitespace-nowrap rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-xs tabular-nums',
-                        regions.across ? 'top-[calc(50%-48px)] -translate-y-full' : 'left-[calc(50%+30px)]',
-                      )}
-                    >
-                      {shares[grip]} : {shares[grip + 1]}
-                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+          <p className="shrink-0 text-xs text-muted-foreground">{lineUnder}</p>
+        </div>
+        <HintScope>
+          <div className="flex w-[300px] shrink-0 flex-col">
+            <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+              {regions.prompts.map((text, index) => {
+                const problem = partProblem(regions, index, family, sampling)
+                const against = regions.negatives[index] ?? ''
+                const showAgainst = againstOpen[index] || !!against
+                const empty = !text.trim() && !(regions.cards?.[index]?.length)
+                const unpainted = layout === 'paint' && !!paint && (painted[index] ?? 0) < LEAST_PAINTED
+                return (
+                  <div
+                    key={index}
+                    className={cn('relative flex shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg border bg-background p-2 pl-3', empty || unpainted ? 'border-destructive' : 'border-border')}
+                  >
+                    <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />
+                    <div className="flex items-center gap-2">
+                      <Badge index={index} />
+                      <span className="text-[13px] font-bold">{names[index]}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{partShares[index] ?? 0}%</span>
+                    </div>
+                    <Hinted hint={{ name: `${names[index]}: its words`, entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
+                      <textarea
+                        ref={(element) => {
+                          words.current[index] = element
+                        }}
+                        rows={3}
+                        aria-label={`Words of part ${index + 1}, ${names[index]}`}
+                        maxLength={MAX_WORDS}
+                        className={AREA}
+                        value={text}
+                        spellCheck={false}
+                        placeholder="Who is here: hair, eyes, clothes"
+                        onChange={(event) => setPart(index, 'prompts', event.target.value)}
+                      />
+                    </Hinted>
+                    {unpainted && <p className="text-xs leading-snug text-destructive">Part {index + 1} has nothing painted.</p>}
+                    {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
+                    {showAgainst ? (
+                      <Hinted hint={{ name: 'Not in this part', entry: fields?.region_negative }}>
+                        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                          Not in this part
+                          <textarea
+                            rows={1}
+                            maxLength={MAX_WORDS}
+                            className={AREA}
+                            value={against}
+                            spellCheck={false}
+                            onChange={(event) => setPart(index, 'negatives', event.target.value)}
+                          />
+                        </label>
+                      </Hinted>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAgainstOpen((now) => Object.assign([...now], { [index]: true }))}
+                        className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                      >
+                        <Plus className="size-3.5" aria-hidden />
+                        Words this part must not have
+                      </button>
+                    )}
                   </div>
                 )
               })}
-            </div>
-          </div>
-          <p className="shrink-0 text-xs text-muted-foreground">
-            Drag the line between the parts to change their shares. The frame has the request’s shape, {width} × {height}.
-          </p>
-        </div>
-        <HintScope>
-        <div className="flex w-[300px] shrink-0 flex-col">
-        <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-          {regions.prompts.map((text, index) => {
-            const problem = partProblem(regions, index, family, sampling)
-            const against = regions.negatives[index] ?? ''
-            const showAgainst = againstOpen[index] || !!against
-            return (
-              <div
-                key={index}
-                className={cn('relative flex flex-col gap-1.5 overflow-hidden rounded-lg border bg-background p-2 pl-3', !text.trim() ? 'border-destructive' : 'border-border')}
-              >
-                <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />
-                <div className="flex items-center gap-2">
-                  <Badge index={index} />
-                  <span className="text-[13px] font-bold">{names[index]}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">{shares[index]}%</span>
-                </div>
-                <Hinted hint={{ name: `${names[index]}: its words`, entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
-                <textarea
-                  ref={(element) => {
-                    words.current[index] = element
-                  }}
-                  rows={3}
-                  aria-label={`Words of part ${index + 1}, ${names[index]}`}
-                  maxLength={MAX_WORDS}
-                  className={AREA}
-                  value={text}
-                  spellCheck={false}
-                  placeholder="Who is here: hair, eyes, clothes"
-                  onChange={(event) => setPart(index, 'prompts', event.target.value)}
-                />
-                </Hinted>
-                {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
-                {showAgainst ? (
-                  <Hinted hint={{ name: 'Not in this part', entry: fields?.region_negative }}>
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    Not in this part
-                    <textarea
-                      rows={1}
-                      maxLength={MAX_WORDS}
-                      className={AREA}
-                      value={against}
-                      spellCheck={false}
-                      onChange={(event) => setPart(index, 'negatives', event.target.value)}
-                    />
-                  </label>
-                  </Hinted>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAgainstOpen((now) => Object.assign([...now], { [index]: true }))}
-                    className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-                  >
-                    <Plus className="size-3.5" aria-hidden />
-                    Words this part must not have
-                  </button>
-                )}
-              </div>
-            )
-          })}
-          <hr className="border-border" />
-          <Hinted className="flex flex-col gap-1" hint={{ name: 'How firmly each part holds', value: strength.toFixed(2), entry: fields?.region_strength }}>
-            <SliderField
-              label="How firmly each part holds"
-              value={strength}
-              min={0}
-              max={2}
-              step={0.05}
-              format={(value) => value.toFixed(2)}
-              onChange={(value) => change({ strength: value })}
-            />
-            <p className="text-xs leading-snug text-muted-foreground">Against the whole frame’s words inside it. 0 is usually right.</p>
-          </Hinted>
-          {dit ? (
-            <p className="text-xs leading-snug text-muted-foreground">Keeping the parts apart is not used with {familyName(family)} models.</p>
-          ) : (
-            <>
-              <Hinted className="flex flex-col gap-1" hint={{ name: 'Keep the parts apart', value: bound.toFixed(1), entry: fields?.region_bound }}>
+              <hr className="border-border" />
+              <Hinted className="flex flex-col gap-1" hint={{ name: 'How firmly each part holds', value: strength.toFixed(2), entry: fields?.region_strength }}>
                 <SliderField
-                  label="Keep the parts apart"
-                  value={bound}
+                  label="How firmly each part holds"
+                  value={strength}
                   min={0}
-                  max={10}
-                  step={0.5}
-                  format={(value) => value.toFixed(1)}
-                  onChange={(value) => change({ bound: value })}
-                />
-                <p className="text-xs leading-snug text-muted-foreground">
-                  {bound > 0 ? 'Above about 2 it can make panels and extra people.' : 'Off. Strong values made panels and extra people.'}
-                </p>
-              </Hinted>
-              {bound > 0 && (
-                <Hinted hint={{ name: 'For how much of the steps', value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
-                <SliderField
-                  label="For how much of the steps"
-                  value={until}
-                  min={0}
-                  max={1}
+                  max={2}
                   step={0.05}
-                  format={(value) => `${Math.round(value * 100)}%`}
-                  onChange={(value) => change({ until: value })}
+                  format={(number) => number.toFixed(2)}
+                  onChange={(number) => change({ strength: number })}
                 />
-                </Hinted>
+                <p className="text-xs leading-snug text-muted-foreground">Against the whole frame’s words inside it. 0 is usually right.</p>
+              </Hinted>
+              {dit ? (
+                <p className="text-xs leading-snug text-muted-foreground">Keeping the parts apart is not used with {familyName(family)} models.</p>
+              ) : (
+                <>
+                  <Hinted className="flex flex-col gap-1" hint={{ name: 'Keep the parts apart', value: bound.toFixed(1), entry: fields?.region_bound }}>
+                    <SliderField
+                      label="Keep the parts apart"
+                      value={bound}
+                      min={0}
+                      max={10}
+                      step={0.5}
+                      format={(number) => number.toFixed(1)}
+                      onChange={(number) => change({ bound: number })}
+                    />
+                    <p className="text-xs leading-snug text-muted-foreground">
+                      {bound > 0 ? 'Above about 2 it can make panels and extra people.' : 'Off. Strong values made panels and extra people.'}
+                    </p>
+                  </Hinted>
+                  {bound > 0 && (
+                    <Hinted hint={{ name: 'For how much of the steps', value: `${Math.round(until * 100)}%`, entry: fields?.region_bound }}>
+                      <SliderField
+                        label="For how much of the steps"
+                        value={until}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        format={(number) => `${Math.round(number * 100)}%`}
+                        onChange={(number) => change({ until: number })}
+                      />
+                    </Hinted>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </div>
-        <HintStrip />
-        </div>
+            </div>
+            <HintStrip />
+          </div>
         </HintScope>
       </div>
     </div>

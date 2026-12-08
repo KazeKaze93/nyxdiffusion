@@ -152,6 +152,10 @@ export const api = {
   referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
   deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
   referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
+  /** Regions made from the figures of a Pose reference (handoff 17 §2.3): the map at a quarter
+   * of the frame, how many parts, the bones at half the frame (PNG, base64) and maybe a note. */
+  regionsFromPose: (ref: string, width: number, height: number) =>
+    post<{ map: string; figures: number; skeleton: string; note?: string }>('/regions/from-pose', { ref, width, height }),
   recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm } | null }) =>

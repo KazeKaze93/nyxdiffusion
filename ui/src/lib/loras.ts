@@ -1,4 +1,5 @@
 import type { CheckpointDefaults, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
+import { regionsWords } from '@/lib/regions'
 
 /* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
  * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
@@ -278,7 +279,7 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
     `${request.steps} steps`,
     `CFG ${request.cfg}`,
     request.sampler,
-    regionCount ? `regions ${regionCount}` : '',
+    request.regions ? regionsWords(request.regions, false) : regionCount ? `regions ${regionCount}` : '',
     secondModelWords(request),
   ]
     .filter(Boolean)

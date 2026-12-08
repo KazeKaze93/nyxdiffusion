@@ -15,6 +15,7 @@ import { SamplingOptions } from '@/components/SamplingOptions'
 import { Select } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
+import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { clearable, requestBlock, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
@@ -340,7 +341,7 @@ export function RequestStrip() {
     `CFG ${request.cfg}`,
     request.sampler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
-    request.regions ? `regions ${request.regions.prompts.length}, ${request.regions.across ? 'side by side' : 'one above the other'}` : '',
+    request.regions ? regionsWords(request.regions) : '',
     secondModelWords(request),
   ]
     .filter(Boolean)

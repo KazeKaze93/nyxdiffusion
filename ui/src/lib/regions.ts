@@ -52,12 +52,64 @@ export const isEqual = (ratios: number[]) => {
   return shares.every((value, index) => value === equalShares(shares.length)[index])
 }
 
+/** The kind of the regions: bands when they do not say. */
+export const layoutOf = (regions: Regions) => regions.layout ?? 'bands'
+
+/** A grid's parts, in the order the server takes them. */
+export const GRID_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right']
+
+/** The parts' names, whatever the kind. */
+export function namesOf(regions: Regions): string[] {
+  const count = regions.prompts.length
+  const layout = layoutOf(regions)
+  if (layout === 'grid') return GRID_NAMES.slice(0, count)
+  if (layout === 'paint') return Array.from({ length: count }, (_, index) => `Part ${index + 1}`)
+  return partNames(count, regions.across !== false)
+}
+
+/** A grid's shares as whole percents: [left column, top row]. */
+export function gridPercents(regions: Regions): [number, number] {
+  const [left = 0.5, top = 0.5] = regions.ratios
+  return [Math.round(left * 100), Math.round(top * 100)]
+}
+
+/** A grid's shares as they are said: `50 : 50 across · 55 : 45 down` (joined by `joint`). */
+export function gridLine(regions: Regions, joint = ' · ') {
+  const [left, top] = gridPercents(regions)
+  return `${left} : ${100 - left} across${joint}${top} : ${100 - top} down`
+}
+
+/** Each part's share of the frame in whole percents, for bands and a grid (a painted part's comes from its map). */
+export function areaPercents(regions: Regions): number[] {
+  if (layoutOf(regions) === 'grid') {
+    const [left, top] = gridPercents(regions)
+    return [left * top, (100 - left) * top, left * (100 - top), (100 - left) * (100 - top)].map((value) => Math.round(value / 100))
+  }
+  return percents(regions.ratios)
+}
+
 /** Two parts side by side at 50 : 50, no words: what `Split the frame` makes. */
 export const newRegions = (): Regions => ({ across: true, ratios: [50, 50], prompts: ['', ''], negatives: ['', ''], strength: 0, bound: 0, until: 0.4 })
 
-/** The split as the panel's row says it: `Side by side · 50 : 50`. */
-export const splitLine = (regions: Regions) =>
-  `${regions.across ? 'Side by side' : 'One above the other'} · ${percents(regions.ratios).join(' : ')}`
+/** The split as the panel's row says it: `Side by side · 50 : 50`, `Grid · 50 : 50 across, 55 : 45 down`, `Painted · 3 parts`. */
+export function splitLine(regions: Regions) {
+  const layout = layoutOf(regions)
+  if (layout === 'grid') return `Grid · ${gridLine(regions, ', ')}`
+  if (layout === 'paint') return `Painted · ${regions.prompts.length} parts`
+  return `${regions.across ? 'Side by side' : 'One above the other'} · ${percents(regions.ratios).join(' : ')}`
+}
+
+/** The regions in the settings sentence: `regions 4, grid`, `regions 3, painted`; bands as `regions 2, side by side`. */
+export function regionsWords(regions: Regions, bandsWord = true) {
+  const layout = layoutOf(regions)
+  const count = regions.prompts.length
+  if (layout === 'grid') return `regions ${count}, grid`
+  if (layout === 'paint') return `regions ${count}, painted`
+  return bandsWord ? `regions ${count}, ${regions.across ? 'side by side' : 'one above the other'}` : `regions ${count}`
+}
+
+/** A part's cards, by position. */
+export const partCards = (regions: Regions, index: number) => regions.cards?.[index] ?? []
 
 const LORA = /<lora:[^>]*>/i
 const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
@@ -73,12 +125,31 @@ export function partProblem(regions: Regions, index: number, family: string, sam
   return ''
 }
 
+/** The share of the map each part (1 to 4) has painted, by the map's text: filled in by the
+ * editor and the panel as they read a map (lib/paintmap.ts), so the line under the button can
+ * say what the server would refuse. A map not read yet holds nothing back. */
+export const paintedShares = new Map<string, number[]>()
+
+/** The first painted part with too little painted (regions.LEAST_PAINTED), or -1. */
+export function unpaintedPart(regions: Regions): number {
+  if (layoutOf(regions) !== 'paint' || !regions.map) return -1
+  const shares = paintedShares.get(regions.map)
+  if (!shares) return -1
+  return regions.prompts.findIndex((_, index) => (shares[index] ?? 0) < 0.005)
+}
+
 /** Why the request cannot be made as it is because of its regions, in one line; '' when it can. */
 export function regionsBlock(request: SheetRequest | null, family: string): string {
   const regions = request?.regions
   if (!regions) return ''
-  const empty = regions.prompts.findIndex((words) => !words.trim())
+  // A part with cards and no words is fine.
+  const empty = regions.prompts.findIndex((words, index) => !words.trim() && !partCards(regions, index).length)
   if (empty >= 0) return `Part ${empty + 1} has no words.`
+  if (layoutOf(regions) === 'paint') {
+    if (!regions.map) return 'The parts are not painted yet.'
+    const thin = unpaintedPart(regions)
+    if (thin >= 0) return `Part ${thin + 1} has nothing painted.`
+  }
   const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family, request.sampling))
   if (wrong >= 0) return `Part ${wrong + 1} cannot be made: see under its words.`
   if (request.refs.some((pick) => pick.kind !== 'pose')) return 'Regions go with a Pose reference only.'

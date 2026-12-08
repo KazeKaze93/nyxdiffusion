@@ -4,7 +4,8 @@ import { Check, Tag } from 'lucide-react'
 import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { useClosing } from '@/lib/closing'
-import { percents, regionColor } from '@/lib/regions'
+import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
+import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture, Regions, Sheet } from '@/types'
@@ -22,6 +23,26 @@ const STRIP = 40
 /** Free room wanted at each side of the fitted picture for the panels to stand there. */
 const SIDE_ROOM = 336
 
+/** Each part of a picture's regions as the outline of its mask, in its colour: bands, a grid
+ * and painted parts alike (handoff 17 §5). */
+function PartOutlines({ regions, width, height }: { regions: Regions; width: number; height: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const painted = layoutOf(regions) === 'paint' ? regions.map : undefined
+  useEffect(() => {
+    let live = true
+    const size = mapSize(width || 1024, height || 1024)
+    const draw = (map: PaintMap | null) => {
+      if (live && map && canvas.current) drawMap(canvas.current, map, 0, 1)
+    }
+    if (painted) readMap(painted).then(draw)
+    else draw(mapFromSplit(regions, size.width, size.height))
+    return () => {
+      live = false
+    }
+  }, [regions, painted, width, height])
+  return <canvas ref={canvas} className="absolute inset-0 size-full" />
+}
+
 /** One picture in a pane. Every pane is moved by the same lens, so two pictures side by side
  * always show the same spot at the same size. Nothing is drawn over the picture, except the
  * parts of its regions while the pointer is over the section that tells of them (`parts`). */
@@ -29,7 +50,6 @@ function Pane({ id, lens, onSize, parts }: { id: string; lens: Lens; onSize?: (w
   const picture = useRef<HTMLImageElement>(null)
   const transform = `translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`
   const image = picture.current
-  let edges = 0
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas">
       <img
@@ -49,21 +69,7 @@ function Pane({ id, lens, onSize, parts }: { id: string; lens: Lens; onSize?: (w
           className="pointer-events-none absolute"
           style={{ left: image.offsetLeft, top: image.offsetTop, width: image.offsetWidth, height: image.offsetHeight, transform, transformOrigin: 'center' }}
         >
-          {percents(parts.ratios).map((share, index) => {
-            const from = edges
-            edges += share
-            return (
-              <span
-                key={index}
-                className="absolute"
-                style={
-                  parts.across !== false
-                    ? { left: `${from}%`, width: `${share}%`, top: 0, height: 3, background: regionColor(index) }
-                    : { top: `${from}%`, height: `${share}%`, left: 0, width: 3, background: regionColor(index) }
-                }
-              />
-            )
-          })}
+          <PartOutlines regions={parts} width={image.naturalWidth} height={image.naturalHeight} />
         </div>
       )}
     </div>
@@ -156,6 +162,7 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
             <ul className="flex flex-wrap gap-1">
               {drawn.map((card, index) => (
                 <li key={`${index}:${card.source}\n${card.name}`} title={card.source} className="flex h-6 items-center rounded-md border border-input px-2 text-xs">
+                  {card.region !== undefined && `${card.region + 1} · `}
                   {card.category} → {cardTitle(card.name)}
                 </li>
               ))}

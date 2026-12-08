@@ -148,12 +148,25 @@ export interface CheckpointDefaults {
   line?: string
 }
 
-/** A frame split into two to four parts side by side or one above the other, each with words of its own. */
+/** The kinds of regions (handoff 17 §2.1): bands, a 2 × 2 grid, or parts painted by hand. */
+export type RegionLayout = 'bands' | 'grid' | 'paint'
+
+/** A frame split into two to four parts, each with words of its own: bands side by side or one
+ * above the other, a 2 × 2 grid, or painted parts. */
 export interface Regions {
-  /** Side by side (true) or one above the other. */
+  /** Bands when left out. */
+  layout?: RegionLayout
+  /** Bands: side by side (true) or one above the other. */
   across: boolean
-  /** One share for each part, in their order: any positive numbers, the page keeps whole percents. */
+  /** Bands: one share for each part, in their order: any positive numbers, the page keeps whole
+   * percents. A grid: [the left column's share, the top row's share], 0.1 to 0.9. Paint: unused. */
   ratios: number[]
+  /** Paint: the map, a grayscale PNG in base64 at a quarter of the request's size (lib/paintmap.ts). */
+  map?: string
+  /** Each part's cards, by position; left out when no part has any. */
+  cards?: CardRef[][]
+  /** A picture's parts' words as written, before their cards were put in. */
+  own?: { prompts: string[]; negatives: string[] }
   prompts: string[]
   negatives: string[]
   /** 0..2: how firmly each part holds against the whole frame's words inside it. */
@@ -433,7 +446,7 @@ export interface Picture {
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
-    drawn?: { category: string; name: string; source: string }[]
+    drawn?: { category: string; name: string; source: string; region?: number }[]
     /** A comic page kept from Letter: where it is saved, to open it again as a page. */
     page?: { project: string; number: number }
     /** The tool that made this version ('letter' for the Letter station). */
