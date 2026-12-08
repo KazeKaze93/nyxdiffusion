@@ -26,7 +26,7 @@ from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import detail
-from .library import KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
+from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxxworks"
@@ -179,7 +179,6 @@ EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
-ADJUSTED = "adjust"      # params["fixed"] of a version Adjust made
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
 MAX_FINISH = 64           # pictures finished by one job
