@@ -13,6 +13,8 @@ export const FLOOR = 10
 export const DIT = new Set(['anima', 'zimage', 'flux2klein'])
 export const FAMILY_NAMES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2 Klein' }
 export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
+/** Families whose pictures `How firmly each part holds` breaks: not used with them (comfy._joint_regional). */
+export const NO_STRENGTH = new Set(['anima'])
 
 /** A part's colour, by its place (0 is part 1). */
 export const regionColor = (index: number, alpha = 1) => `hsl(var(--region-${(index % MOST_PARTS) + 1}) / ${alpha})`
@@ -156,11 +158,12 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   return ''
 }
 
-/** The regions as they are sent: a diffusion transformer has no keeping apart. */
+/** The regions as they are sent: a diffusion transformer has no keeping apart, and Anima no
+ * holding firmly. */
 export function regionsToSend(regions: Regions, family: string): Regions {
   if (!DIT.has(family)) return regions
   const { bound: _bound, until: _until, ...rest } = regions
-  return rest
+  return NO_STRENGTH.has(family) ? { ...rest, strength: 0 } : rest
 }
 
 /** Which part a word of another part's own came from (1-based), or 0. */

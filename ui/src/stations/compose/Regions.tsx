@@ -9,6 +9,7 @@ import {
   FLOOR,
   MAX_WORDS,
   MOST_PARTS,
+  NO_STRENGTH,
   areaPercents,
   equalShares,
   familyName,
@@ -1011,18 +1012,22 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 )
               })}
               <hr className="border-border" />
-              <Hinted className="flex flex-col gap-1" hint={{ name: 'How firmly each part holds', value: strength.toFixed(2), entry: fields?.region_strength }}>
-                <SliderField
-                  label="How firmly each part holds"
-                  value={strength}
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  format={(number) => number.toFixed(2)}
-                  onChange={(number) => change({ strength: number })}
-                />
-                <p className="text-xs leading-snug text-muted-foreground">Against the whole frame’s words inside it. 0 is usually right.</p>
-              </Hinted>
+              {NO_STRENGTH.has(family) ? (
+                <p className="text-xs leading-snug text-muted-foreground">How firmly each part holds is not used with {familyName(family)} models.</p>
+              ) : (
+                <Hinted className="flex flex-col gap-1" hint={{ name: 'How firmly each part holds', value: strength.toFixed(2), entry: fields?.region_strength }}>
+                  <SliderField
+                    label="How firmly each part holds"
+                    value={strength}
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    format={(number) => number.toFixed(2)}
+                    onChange={(number) => change({ strength: number })}
+                  />
+                  <p className="text-xs leading-snug text-muted-foreground">Against the whole frame’s words inside it. 0 is usually right.</p>
+                </Hinted>
+              )}
               {dit ? (
                 <p className="text-xs leading-snug text-muted-foreground">Keeping the parts apart is not used with {familyName(family)} models.</p>
               ) : (

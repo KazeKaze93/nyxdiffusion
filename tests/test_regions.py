@@ -290,6 +290,38 @@ class RegionsTest(unittest.TestCase):
         same = regions.JointRegions(regions.split(4, 2, [1, 1]), {0: regions.text_owners([4, 2, 2])}, picture_tokens=8)
         self.assertEqual((same.form_of(0, 8, 8), same.form_of(0, 16, 16)), (None, "joint"))
 
+    def test_anima_does_not_hold_its_regions_firmly(self):
+        # On Anima, leaning a picture token towards its region's words breaks the picture;
+        # FLUX.2 and Z-Image take it. The strength given is kept for them and dropped for Anima.
+        from unittest import mock
+
+        from nyxxworks.comfy import ComfyHost
+
+        class Patcher(object):
+            def __init__(self):
+                self.model = mock.Mock(diffusion_model=object())
+                self.model_options = {}
+
+            def clone(self):
+                return self
+
+        def conditioning(text):
+            return [[torch.zeros(1, 2, 8), {}]]
+
+        given = {"layout": "bands", "across": True, "ratios": [1, 1], "prompts": ["red hair", "blue hair"],
+                 "negatives": ["", ""], "strength": 0.5, "bound": 2.0, "until": 0.4}
+        made = {}
+        real = regions.JointRegions
+
+        def record(*args, **kwargs):
+            made["strength"] = kwargs.get("strength")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(regions, "JointRegions", side_effect=record):
+            for family, strength in (("anima", 0.0), ("zimage", 0.5), ("flux2klein", 0.5)):
+                ComfyHost._joint_regional(family, Patcher(), conditioning("a"), conditioning(""), given, 64, 64, conditioning)
+                self.assertEqual(made["strength"], strength, family)
+
     def test_picture_and_text_see_each_other_by_region(self):
         found = self.joint()
         bias = found.bias(0, "joint", "cpu", torch.float32)[0, 0]       # (17, 17): text 9, then picture 8

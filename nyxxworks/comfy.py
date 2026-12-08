@@ -904,8 +904,12 @@ class ComfyHost(Host):
         if family == "zimage":
             multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
             tokens += (-tokens) % multiple
+        # Anima reads its words in a cross-attention of its own: there, leaning a picture token
+        # towards its region's words (strength) breaks the picture into smears even at 0.25,
+        # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
+        strength = 0.0 if family == "anima" else given["strength"]
         made = regions.JointRegions(regions.masks(given, columns, rows),
-                                    {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=given["strength"])
+                                    {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=strength)
         patched = model.clone()
         made.apply(patched)
         return patched, positive, negative
