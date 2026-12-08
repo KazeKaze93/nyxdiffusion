@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { layoutRects, MAX_ZOOM, PAGE_PRESETS, readingOrder, TEMPLATES, UPSCALE_WARN, viewCrop } from '../pageLayout'
 import { useStore } from '../store'
@@ -40,7 +40,7 @@ function OpenPages() {
             if (shown !== 'saved') void api.savedPages().then((listed) => setSaved(listed.pages)).catch(() => setSaved([]))
             setShown(shown === 'saved' ? null : 'saved')
           }}
-          title="Pages saved with Save: open one to change it"
+          title="Pages saved with Keep: open one to change it"
         >
           Saved pages
         </Button>
@@ -53,7 +53,7 @@ function OpenPages() {
           {saved === null ? (
             <p className="p-2 text-[11px] text-cl-muted">Looking…</p>
           ) : saved.length === 0 ? (
-            <p className="p-2 text-[11px] text-cl-muted">No saved pages yet: Save keeps each page so it can be opened again.</p>
+            <p className="p-2 text-[11px] text-cl-muted">No saved pages yet: Keep saves each page so it can be opened again.</p>
           ) : (
             saved.map((entry) => (
               <button key={`${entry.project}/${entry.number}`} type="button" className={row} onClick={() => void store.openSaved(entry.project, entry.number)}>
@@ -110,7 +110,8 @@ function OpenPages() {
 }
 
 /** The images put aside for the page: a click puts one into the picked panel (or the first empty
- * one), a drag puts it into the panel it is dropped on. Below them, the newest images of the outputs folder. */
+ * one), a drag puts it into the panel it is dropped on. Below them, the pictures in work in the
+ * tray (NyxxWorks, handoff 16), open from the start, each numbered with the panel it is in. */
 function Images() {
   const tray = useStore((state) => state.page.tray)
   const panels = useStore((state) => state.page.panels)
@@ -119,8 +120,19 @@ function Images() {
   const hasGallery = useStore((state) => (state.hostImage?.count ?? 0) > 0)
   const store = useStore.getState()
   const files = useRef<HTMLInputElement>(null)
-  const [showRecent, setShowRecent] = useState(false)
+  const [showRecent, setShowRecent] = useState(true)
   const used = new Set(Object.values(panels).map((fill) => fill.session))
+  const page = useStore((state) => state.page)
+  // Which panel each picture is in, by its path, numbered as the panels are on the canvas.
+  const inPanel = new Map<string, number>()
+  readingOrder(layoutRects(page).rects, page.gutter).forEach((id, index) => {
+    const path = panels[id]?.path
+    if (path && !inPanel.has(path)) inPanel.set(path, index + 1)
+  })
+  // The list is open from the start: it is loaded once, when the section comes.
+  useEffect(() => {
+    void useStore.getState().loadRecent()
+  }, [])
   return (
     <>
       <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">Images</div>
@@ -139,9 +151,9 @@ function Images() {
             if (!showRecent) void store.loadRecent()
             setShowRecent(!showRecent)
           }}
-          title="The newest images of the outputs folder"
+          title="The pictures in work"
         >
-          Recent outputs
+          In work
         </Button>
         <input
           ref={files}
@@ -193,7 +205,7 @@ function Images() {
       {showRecent && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <Label>Recent outputs: click to use, or drag onto a panel</Label>
+            <Label>In work: click to use, or drag onto a panel</Label>
             <Button variant="quiet" onClick={() => void store.loadRecent()} title="Look for new images">
               Refresh
             </Button>
@@ -201,25 +213,33 @@ function Images() {
           {recent === null ? (
             <p className="text-[11px] text-cl-muted">Looking…</p>
           ) : recent.length === 0 ? (
-            <p className="text-[11px] text-cl-muted">No images in the outputs folder yet.</p>
+            <p className="text-[11px] text-cl-muted">Nothing in work: pick pictures on a sheet first.</p>
           ) : (
             <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
-              {recent.map((entry) => (
-                <button
-                  key={entry.path}
-                  type="button"
-                  draggable
-                  title={`${entry.folder}/${entry.name}`}
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(OUTPUT_DRAG, entry.path)
-                    event.dataTransfer.effectAllowed = 'copy'
-                  }}
-                  onClick={() => void store.openRecent(entry.path)}
-                  className={`${THUMB} border-cl-border hover:border-cl-muted`}
-                >
-                  <img src={api.outputThumbUrl(entry.path)} alt={entry.name} loading="lazy" draggable={false} className="h-full w-full object-cover" />
-                </button>
-              ))}
+              {recent.map((entry) => {
+                const number = inPanel.get(entry.path)
+                return (
+                  <button
+                    key={entry.path}
+                    type="button"
+                    draggable
+                    title={entry.name}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(OUTPUT_DRAG, entry.path)
+                      event.dataTransfer.effectAllowed = 'copy'
+                    }}
+                    onClick={() => void store.openRecent(entry.path)}
+                    className={`${THUMB} border-cl-border hover:border-cl-muted`}
+                  >
+                    <img src={api.outputThumbUrl(entry.path)} alt={entry.name} loading="lazy" draggable={false} className="h-full w-full object-cover" />
+                    {number !== undefined && (
+                      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-cl-bg/80 px-1 text-[11px] leading-4 text-cl-text" aria-label={`In panel ${number}`}>
+                        {number}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>
