@@ -787,6 +787,38 @@ def _apply_sharpen(image, settings, ctx):
 register("sharpen", 51, "Sharpen", ("amount", "radius", "edges"), _clean_sharpen, _apply_sharpen, lambda s: s["amount"] == 0)
 
 
+# ------------------------------------------------------------ fine detail (52)
+
+FINE_LO = 1.5  # the band's inner blur, px of the full picture
+FINE_HI = 6.0  # its outer blur
+FINE_HOLD = 0.03  # band swings well above this (drawn lines, edges) are held back
+FINE_UP = 1.5  # gain to the right
+FINE_DOWN = 1.0  # gain to the left
+
+
+def _clean_fine_detail(given):
+    _only(given, ("amount",), "Fine detail")
+    return {"amount": _signed(given, "amount", "Fine detail")}
+
+
+def fine_detail(image, amount, scale):
+    # type: (np.ndarray, float, float) -> np.ndarray
+    """Contrast of the 4-16 px band of luma; large swings (drawn lines) are held back."""
+    level = luma(image)
+    band = _blur(level, max(0.3, FINE_LO * scale)) - _blur(level, max(0.3, FINE_HI * scale))
+    held = band / (1.0 + (band / FINE_HOLD) ** 2)
+    gain = FINE_UP if amount > 0 else FINE_DOWN
+    return _relight(image, level, level + gain * (amount / 100.0) * held)
+
+
+def _apply_fine_detail(image, settings, ctx):
+    return fine_detail(image, settings["amount"], ctx["scale"])
+
+
+register("fine_detail", 52, "Fine detail", ("amount",), _clean_fine_detail, _apply_fine_detail,
+         lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ bloom (70)
 
 def _clean_bloom(given):
@@ -965,9 +997,9 @@ register("grain", 81, "Grain", ("amount", "size", "colour"), _clean_grain, _appl
 
 # ------------------------------------------------------------ parts (60)
 
-PART_FIELDS = ("brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen")
+PART_FIELDS = ("brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen", "fine_detail")
 PART_LABELS = {"brightness": "Brightness", "contrast": "Contrast", "temperature": "Temperature", "tint": "Tint",
-               "saturation": "Saturation", "clarity": "Clarity", "sharpen": "Sharpen"}
+               "saturation": "Saturation", "clarity": "Clarity", "sharpen": "Sharpen", "fine_detail": "Fine detail"}
 MASK_KINDS = ("brush", "gradient", "luminance")
 
 
@@ -1108,6 +1140,8 @@ def adjust_part(image, sliders, ctx):
         out = clarity(out, sliders["clarity"])
     if sliders["sharpen"]:
         out = sharpen(out, sliders["sharpen"], 1.0, 30, ctx["scale"])
+    if sliders["fine_detail"]:
+        out = fine_detail(out, sliders["fine_detail"], ctx["scale"])
     return out
 
 
@@ -1327,6 +1361,7 @@ SLIDERS = {
     "lut": ("strength", "pick"),
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
+    "fine_detail": ("amount",),
     "bloom": ("amount", "threshold", "spread"),
     "glow": ("strength", "reach", "hue", "colour", "point"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),

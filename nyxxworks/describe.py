@@ -259,6 +259,11 @@ TOOLS["adjust"] = {
         "radius": ("How wide the sharpened edges are, in pixels of the full picture.", "Small for fine detail."),
         "edges": ("Keeps flat areas, skin and sky, from being sharpened.", "Keeps noise from growing."),
     },
+    "fine_detail": {
+        "amount": ("Contrast of fine detail, between Sharpen and Clarity: more texture to the right; "
+                   "to the left skin and surfaces get smoother while drawn lines stay.",
+                   "Below 0 for skin; above 0 for fabric, bark, stone."),
+    },
     "haze": {
         "amount": ("Above 0 the picture fades as through mist, its blacks lifting; below 0 the mist it has is taken away.",
                    "Below 0 for a washed-out picture; above 0 for distance or a soft, faded look."),
@@ -297,6 +302,7 @@ TOOLS["adjust"] = {
         "saturation": ("More vivid or greyer.", ""),
         "clarity": ("Crisper or softer.", ""),
         "sharpen": ("Sharper edges.", ""),
+        "fine_detail": ("More or less fine texture; lines stay.", ""),
     },
     "mask": {
         "brush": ("A part painted by hand.", "A face, an object."),
