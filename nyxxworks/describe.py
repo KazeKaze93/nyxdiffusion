@@ -240,6 +240,15 @@ TOOLS["adjust"] = {
     "clarity": {
         "amount": ("Contrast between nearby areas in the midtones: crisper to the right, softer to the left.", "Texture and depth; less for skin."),
     },
+    "denoise": {
+        "luminance": ("Smooths grainy noise in light and dark while keeping edges.",
+                      "Grain from enlarging or from a camera; keep it low on line art."),
+        "colour": ("Smooths blotches of colour that are noise.", "Coloured specks in dark areas."),
+    },
+    "jpeg": {
+        "amount": ("Smooths the 8 × 8 blocks and the halos around edges of a picture saved as a JPEG.",
+                   "Pictures from the web. One enlarged since it was a JPEG has no blocks left to find; only its halos are smoothed."),
+    },
     "sharpen": {
         "amount": ("How strongly edges are sharpened.", "After enlarging."),
         "radius": ("How wide the sharpened edges are, in pixels of the full picture.", "Small for fine detail."),
