@@ -163,7 +163,7 @@ export function Curve() {
           <circle key={index} cx={(x / 255) * WIDTH} cy={HEIGHT - (y / 255) * HEIGHT} r="4" fill="hsl(var(--card))" stroke={STROKES[channel]} strokeWidth="1.5" />
         ))}
       </svg>
-      <p className="text-[11px] text-muted-foreground">click to add a point, drag it, double-click to remove</p>
+      <p className="text-[11px] text-muted-foreground">Click to add a point, drag it, double-click to remove</p>
     </div>
   )
 }
