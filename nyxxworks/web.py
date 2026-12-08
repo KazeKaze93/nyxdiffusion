@@ -56,6 +56,54 @@ MIX_LIMITS = (0.05, 0.95)
 # The share of the steps after which a sheet's pass goes on with a second checkpoint (request["switch"]).
 SWITCH_LIMITS = (0.1, 0.9)
 
+# The page's words for the sampling options' settings (sampling.OPTIONS keys them as the nodes do).
+SAMPLING_SETTING_LABELS = {
+    "hypertile": {"tile_size": "Tile size", "swap_size": "Swap size", "max_depth": "Max depth", "scale_depth": "Scale depth"},
+    "freeu": {"b1": "b1", "b2": "b2", "s1": "s1", "s2": "s2"},
+    "fresca": {"scale_low": "Low", "scale_high": "High", "freq_cutoff": "Cut-off"},
+    "sag": {"scale": "Scale", "blur_sigma": "Blur"},
+    "pag": {"scale": "Scale"},
+    "apg": {"eta": "Eta", "norm_threshold": "Norm threshold", "momentum": "Momentum"},
+    "tcfg": {},
+    "deepshrink": {"block_number": "Block", "downscale_factor": "Downscale factor", "start_percent": "Start", "end_percent": "End",
+                   "downscale_after_skip": "Downscale after skip", "downscale_method": "Down method", "upscale_method": "Up method"},
+    "perpneg": {"neg_scale": "Negative scale"},
+    "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
+}
+
+
+def sampling_table():
+    # type: () -> List[Dict[str, Any]]
+    """The sampling options as the page lists them, in the order they go on the model: each
+    with its label, the models it works on ("unet", "dit" or "any"), the hosts ("both", or
+    "comfy" for the diffusion transformers' own), what it cannot go with ("bound": bounded
+    regions; "regions": any regions; regionLora: a LoRA in a region) and its settings with
+    the defaults and limits sampling.clean() holds them to."""
+    table = []  # type: List[Dict[str, Any]]
+    for name in sampling.ORDER:
+        _, _, settings, unet = sampling.OPTIONS[name]
+        dit = name in sampling.DIT_ONLY
+        entry = {"name": name, "label": sampling.LABELS.get(name, name), "models": "dit" if dit else ("unet" if unet else "any"),
+                 "hosts": "comfy" if dit else "both", "settings": []}  # type: Dict[str, Any]
+        if name in sampling.SELF_ATTENTION:
+            entry["clash"] = "bound"
+        elif name == "perpneg":
+            entry["clash"] = "regions"
+        if name == "hypertile":
+            entry["regionLora"] = True
+        words = SAMPLING_SETTING_LABELS.get(name, {})
+        for key, (default, low, high) in settings.items():
+            setting = {"key": key, "label": words.get(key, key.replace("_", " ").capitalize()), "default": default}  # type: Dict[str, Any]
+            if isinstance(default, bool):
+                setting["kind"] = "bool"
+            elif isinstance(default, str):
+                setting.update(kind="choice", choices=list(low or []))
+            else:
+                setting.update(kind="number", min=low, max=high, whole=isinstance(default, int))
+            entry["settings"].append(setting)
+        table.append(entry)
+    return table
+
 
 def switch_conflict(request):
     # type: (Dict[str, Any]) -> Optional[str]
@@ -636,6 +684,8 @@ class Works(object):
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
                      "modelDefaults": host.model_defaults(),
+                     # The sampling options, their settings and limits (sampling_table).
+                     "sampling": sampling_table(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
                      # The line of models each checkpoint belongs to, where its note or its files say it.
