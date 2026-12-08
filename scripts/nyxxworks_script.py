@@ -649,6 +649,25 @@ try:
                               "max": float(given.get("maximum", 1.0)), "default": given.get("value"), "integer": step >= 1.0})
             return specs
 
+        def pose_points(self, image, resolution):
+            """What the preprocessor the Pose reference uses finds in a picture fitted to the
+            frame: the OpenPose JSON it hands to its callback."""
+            from lib_controlnet import global_state
+            from modules.call_queue import queue_lock
+
+            pose = self._pose_model()
+            if pose is None:
+                raise RuntimeError("The host has no ControlNet model for poses any more.")
+            found = global_state.get_preprocessor(pose[0])
+            if found is None:
+                raise RuntimeError("The host's ControlNet has no %s preprocessor any more." % pose[0])
+            picture = np.ascontiguousarray(np.asarray(image.convert("RGB")))
+            got = []
+            with queue_lock:
+                found(input_image=picture, resolution=int(resolution), slider_1=None, slider_2=None, slider_3=None,
+                      json_pose_callback=got.append)
+            return got
+
         def preprocess(self, image, kind, preprocessor, resolution, settings=None):
             """What a preprocessor of the host's ControlNet makes of a picture, with its own
             default settings where `settings` sets none; resolution 0: the picture's shorter

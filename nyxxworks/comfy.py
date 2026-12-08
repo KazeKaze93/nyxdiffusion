@@ -1168,6 +1168,26 @@ class ComfyHost(Host):
         raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
                            "Use a picture where the figure is large and whole, or take the pose reference out.")
 
+    def pose_points(self, image, resolution):
+        return self._run(lambda: self._pose_points(image, resolution))
+
+    def _pose_points(self, image, resolution):
+        """What the DWPose node finds in a picture fitted to the frame, as the Pose reference
+        reads it (_skeleton): with its finder of people first, then with the whole picture
+        taken for one figure when that finds nobody clearly."""
+        node = (_node_mappings() or {}).get(POSE_NODE)
+        if node is None:
+            raise RuntimeError("ComfyUI can read no pose: it needs the DWPose node of comfyui_controlnet_aux.")
+        pixels = self._fitted(image, image.width, image.height)
+        found = []
+        for finder in (POSE_FILES["bbox_detector"], "None"):
+            made = node().estimate_pose(pixels, detect_hand="enable", detect_body="enable", detect_face="enable",
+                                        resolution=int(resolution), bbox_detector=finder, pose_estimator=POSE_FILES["pose_estimator"])
+            found = (made["result"] if isinstance(made, dict) else made)[1]
+            if seen_clearly(found):
+                return found
+        return found
+
     def _posed(self, positive, negative, vae, reference, width, height):
         """The conditioning made to follow the pose of a reference picture: its skeleton, read
         by the DWPose node, handed to a ControlNet for poses."""

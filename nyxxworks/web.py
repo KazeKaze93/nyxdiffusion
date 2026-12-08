@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import axes, canvas, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .cards import PLACEHOLDER, Cards, csv_files
@@ -652,6 +652,35 @@ class Works(object):
         except Exception:
             found = {}
         return dict((kind, found[kind]) for kind in controls.TYPES if kind in found)
+
+    def answer_regions_from_pose(self, body):
+        """Regions made from the figures of a Pose reference: body["ref"], the reference card,
+        and the frame's "width" and "height". The card is fitted to the frame as a Pose
+        reference is, and read by the host's pose estimator; answers {map, figures, skeleton}
+        and maybe "note" (pose_regions.build), or 400 with the sentence for the page."""
+        body = body or {}
+        image = self.references.open(str(body.get("ref") or ""))
+        if image is None:
+            return 404, {"error": "That reference card is not here any more."}
+        size = []
+        for key in ("width", "height"):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = LIMITS[key][0]
+            size.append(max(LIMITS[key][0], int(round(max(LIMITS[key][0], min(LIMITS[key][1], value)) / 8.0)) * 8))
+        width, height = size
+        from PIL import ImageOps
+
+        fitted = ImageOps.fit(image.convert("RGB"), (width, height), Image.LANCZOS)
+        resolution = pose_regions.resolution_of(width, height)
+        try:
+            frames = self.host.pose_points(fitted, resolution)
+        except RuntimeError as error:
+            return 400, {"error": str(error)}
+        try:
+            return 200, pose_regions.build(frames, width, height, resolution)
+        except ValueError as error:
+            return 400, {"error": str(error)}
 
     def answer_control_preview(self, parts):
         """What the model is shown of a card by a type's preprocessor, before a sheet: the
@@ -1902,6 +1931,7 @@ def routes(works, tools):
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),
                            ("/references/from", works.answer_reference_from),
+                           ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),
                            ("/civitai/download", works.answer_civitai_download),
