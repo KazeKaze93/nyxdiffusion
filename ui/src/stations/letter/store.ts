@@ -1350,6 +1350,9 @@ export const useStore = create<State>((set, get) => {
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [] } } : state.slots }))
       changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added) })
+      // Nor with the words of the picture Letter held: the step above keeps them for Undo.
+      set({ text: '', caption: '', sfx: '' })
+      persist()
       // The line is said once the page is built: building it sets the line of its own.
       while (composing) await new Promise((done) => setTimeout(done, 50))
       const count = pictures.length
