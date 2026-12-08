@@ -128,6 +128,8 @@ class Client(object):
                 raise RuntimeError("Civitai asks for an API key for this.")
             if error.code == 404:
                 raise LookupError("Civitai has no such thing.")
+            if error.code == 429:
+                raise RuntimeError("Civitai asks for fewer requests just now: try again in a minute.")
             raise RuntimeError("Civitai answered %s." % error.code)
         except urllib.error.URLError as error:
             raise RuntimeError("Civitai cannot be reached: %s." % getattr(error, "reason", error))

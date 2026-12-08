@@ -19,9 +19,11 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   const [chosen, setChosen] = useState<number | null>(version)
   const [example, setExample] = useState(0)
   const [long, setLong] = useState(false)
+  const [again, setAgain] = useState(0)
 
   useEffect(() => {
     const control = new AbortController()
+    setProblem('')
     api
       .civitaiModel(id, control.signal)
       .then((found) => {
@@ -30,9 +32,19 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
       })
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
-  }, [id])
+  }, [id, again])
 
-  if (problem) return <p className="text-xs text-destructive">{problem}</p>
+  if (problem) {
+    return (
+      <div className="flex flex-col items-start gap-1.5">
+        <h2 className="text-base font-bold">{name}</h2>
+        <p className="text-xs text-destructive">{problem}</p>
+        <button type="button" className={QUIET_LINK} onClick={() => setAgain((count) => count + 1)}>
+          Try again
+        </button>
+      </div>
+    )
+  }
   if (!model) {
     return (
       <>

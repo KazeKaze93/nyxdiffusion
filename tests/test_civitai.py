@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -141,6 +142,13 @@ class CivitaiTest(unittest.TestCase):
         self.assertNotIn("secretkey1234", Stand.seen[-1][0])                   # never in the address
         self.assertEqual(Stand.seen[-1][1], "Bearer secretkey1234")              # only as a header
         self.assertIsNone(self.client.search({"cursor": "2"})["next"])           # no items: the end
+
+    def test_too_many_requests_is_said_plainly(self):
+        def busy(request, timeout=None):
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, io.BytesIO(b""))
+
+        with self.assertRaisesRegex(RuntimeError, "try again in a minute"):
+            civitai.Client(opener=busy).search({})
 
     def test_search_filters_as_the_page_sends_them(self):
         # A GET query: every value a string, lists as one comma-separated text.
