@@ -12,6 +12,7 @@ import type {
   FinishHow,
   Guide,
   Job,
+  Look,
   ModelEntry,
   ModelKind,
   ModelNote,
@@ -142,6 +143,27 @@ export const api = {
   },
   /** A variant chosen: it takes the place of the picked picture in the tray. */
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
+  /** Adjust: the version `source` with the stack on it at `long` on its longer side, as a JPEG. */
+  adjustPreview: async (source: string, stack: unknown, long: number, signal?: AbortSignal) => {
+    const response = await fetch(`${BASE}/adjust/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, stack, long }),
+      signal,
+    })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
+  adjustKeep: (id: string, source: string, stack: unknown) => post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack }),
+  adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),
+  adjustNeutral: (source: string, stack: unknown, x: number, y: number) => post<{ temperature: number; tint: number }>('/adjust/neutral', { source, stack, x, y }),
+  looks: () => get<{ looks: Look[] }>('/adjust/looks'),
+  lookSave: (name: string, stack: unknown) => post<{ looks: Look[] }>('/adjust/looks/save', { name, stack }),
+  lookRename: (name: string, to: string) => post<{ looks: Look[] }>('/adjust/looks/rename', { name, to }),
+  lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
+  lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
+  adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
+  adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
   /** The reference cards, and the ways this host can follow one. */
   references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
   addReference: (file: Blob, name: string) =>

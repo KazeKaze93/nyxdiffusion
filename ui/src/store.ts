@@ -127,8 +127,8 @@ interface State {
   /** The picked picture the Fix or the Letter station is open for, or null. */
   fixing: string | null
   /** Which tool of the Fix station is on the page. */
-  fixTool: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw'
-  setFixTool: (tool: 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw') => void
+  fixTool: FixTool
+  setFixTool: (tool: FixTool) => void
   /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
@@ -141,7 +141,9 @@ interface State {
   error: string
   notice: string
   /** What `Undo` in the notice does, while that notice is on the page. */
-  noticeUndo: { notice: string; run: () => void } | null
+  noticeUndo: { notice: string; run: () => void; label?: string } | null
+  /** A job a station asked for itself: shown at once and watched. */
+  track: (job: Job) => void
   /** Empty the request of its cards, its own words and its references; the rest stays. */
   clearRequest: () => void
   /** Close the message on the page, whichever it is. */
@@ -206,6 +208,9 @@ interface State {
 }
 
 export type TileSize = 'S' | 'M' | 'L'
+
+/** The tools of the Fix station. */
+export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust'
 
 /** How far each side of a picture grows, in its pixels. */
 export interface Sides {
@@ -569,6 +574,7 @@ export const useStore = create<State>((set, get) => {
     error: '',
     notice: '',
     noticeUndo: null,
+    track: (job) => started(job),
     dismiss: () => set({ error: '', notice: '', noticeUndo: null }),
 
     clearRequest: () => {
@@ -921,7 +927,8 @@ export const useStore = create<State>((set, get) => {
       if (!id) return
       const lettered = get().station === 'letter'
       try {
-        const { tray } = await api.keep(session, id, lettered ? 'letter' : get().fixTool)
+        // Only the editors of Fix keep through here; Adjust and the variant tools have their own.
+        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2])
         set({
           tray,
           error: '',

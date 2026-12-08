@@ -8,6 +8,7 @@ import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/pa
 import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { SECTIONS } from '@/stations/adjust/sections'
 import type { Picture, Regions, Sheet } from '@/types'
 
 interface Lens {
@@ -113,6 +114,15 @@ const seedOf = (picture: Picture | undefined) => (picture ? String(picture.param
 
 /** How a picture was made, to read: its own words, its cards in their order, its settings, its
  * sheet. What the picture does not say of itself is left out. */
+/** What Adjust changed, by the names of its sections, Parts last. */
+function adjustedLine(stack: unknown) {
+  const given = (stack ?? {}) as { steps?: { op: string; on?: boolean }[]; parts?: { on?: boolean }[] }
+  const ops = (given.steps ?? []).filter((step) => step.on !== false).map((step) => step.op)
+  const names = SECTIONS.filter((section) => section.ops.some((op) => ops.includes(op))).map((section) => section.title)
+  if ((given.parts ?? []).some((part) => part.on !== false)) names.push('Parts')
+  return names.join(' · ') || 'Nothing changed'
+}
+
 function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet | undefined }) {
   const names = useStore((state) => state.options?.names)
   if (!picture) return null
@@ -171,6 +181,7 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
           </>,
         )}
       {settings && block('Settings', <p className="tabular-nums">{settings}</p>)}
+      {picture.adjusted && block('Adjusted', <p>{adjustedLine(picture.adjusted.stack)}</p>)}
       {sheet &&
         block(
           'Sheet',
