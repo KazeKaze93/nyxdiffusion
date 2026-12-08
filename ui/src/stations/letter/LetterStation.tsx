@@ -270,6 +270,23 @@ export function LetterStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing, clean])
 
+  // A page asked for from the tray (handoff 16): the dialog's pictures, or a kept page opened
+  // again. It runs after the picture above, which puts the editor on that picture first; the
+  // page then replaces what Letter's page held, as one step that Undo takes back.
+  const pending = useStore((state) => state.pending)
+  useEffect(() => {
+    if (!ready || !pending) return
+    const editor = useStore.getState()
+    editor.requestPage(null)
+    if (pending.kind === 'start') void editor.startPage(pending.pictures, pending.layoutId)
+    else
+      void editor.openSaved(pending.project, pending.number, true).then(() => {
+        // A saved page that is gone: the server's sentence goes to the message band.
+        const { error } = useStore.getState()
+        if (error) useWorks.setState({ error })
+      })
+  }, [ready, pending, fixing, clean])
+
   // What is written and placed is kept for the picture, a moment after the last change.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined

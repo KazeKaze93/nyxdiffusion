@@ -229,7 +229,7 @@ function Images() {
 }
 
 /** A template drawn small: its panels as boxes on a page. */
-function TemplateIcon({ layout }: { layout: LayoutNode }) {
+export function TemplateIcon({ layout }: { layout: LayoutNode }) {
   const { rects } = layoutRects({ layout, size: [32, 42], margin: 2, gutter: 2 })
   return (
     <svg viewBox="0 0 32 42" width="26" height="34" aria-hidden="true">

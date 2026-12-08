@@ -62,6 +62,9 @@ interface State {
   /** Whether the dialog of a draft post on Civitai is open. */
   draftOpen: boolean
   setDraftOpen: (open: boolean) => void
+  /** The tray's Make a comic page dialog. */
+  comicOpen: boolean
+  setComicOpen: (open: boolean) => void
   /** Asks the Civitai station to open its key's popover: counts up on each ask. */
   keyAsked: number
   askKey: () => void
@@ -155,7 +158,8 @@ interface State {
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
   /** Keep a lettered comic page: a new picture of its own in the library and the tray. */
-  keepPage: (session: string, name: string) => Promise<void>
+  /** Keep a comic page of Letter as a new picture; `page` says where it is saved, to open it again. */
+  keepPage: (session: string, name: string, page?: { project: string; number: number }) => Promise<boolean>
   goTo: (station: State['station']) => void
   /** Put a card into the request, or take it out. */
   toggleCard: (card: CardRef) => void
@@ -458,6 +462,8 @@ export const useStore = create<State>((set, get) => {
     },
     draftOpen: false,
     setDraftOpen: (draftOpen) => set({ draftOpen }),
+    comicOpen: false,
+    setComicOpen: (comicOpen) => set({ comicOpen }),
     shelfAsk: null,
     showOnShelf: (kind, file) => set({ shelfAsk: { kind, file }, station: 'compose', error: '', notice: '' }),
     keyAsked: 0,
@@ -875,13 +881,15 @@ export const useStore = create<State>((set, get) => {
       set({ request: { ...request, cards } })
     },
 
-    keepPage: async (session, name) => {
+    keepPage: async (session, name, page) => {
       try {
-        await api.keepPage(session, name)
+        await api.keepPage(session, name, page)
         await loadLibrary()
         set({ error: '', unkept: '', kept: get().kept + 1, notice: 'Kept: the comic page is a new picture in the tray.' })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
 
