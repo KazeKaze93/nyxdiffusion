@@ -1467,13 +1467,27 @@ class Works(object):
     def answer_keep_page(self, body, take):
         """Keep a lettered comic page: body["session"] is the Letter tool's page. A page is a new
         picture made of others, not a version of one: it is taken in as a sheet of one, picked,
-        and stands in the tray as done."""
+        and stands in the tray as done.
+
+        body["page"]: where the page is saved, {"project", "number"}, kept in params["page"] so
+        the tray can open it again as a page; the project named as the tool's export names its
+        folder. With none, the page is kept as a picture only."""
         body = body or {}
+        saved = None
+        if isinstance(body.get("page"), dict):
+            from .tools.lettering.web import _slug
+            number = body["page"].get("number")
+            if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= 999:
+                return 400, {"error": "The page number is 1 to 999."}
+            project = body["page"].get("project")
+            saved = {"project": _slug(project if isinstance(project, str) else "", "comic"), "number": number}
         image = take(str(body.get("session") or ""))
         if image is None:
             return 404, {"error": "The tool no longer has that page. Open it again."}
         name = str(body.get("name") or "comic page")[:200]
         params = {"width": image.width, "height": image.height, "prompt": "", "imported": name, "fixed": LETTERED}
+        if saved:
+            params["page"] = saved
         record = self.library.add(image.convert("RGB"), params, uuid.uuid4().hex)
         self.library.mark(record["id"], {"picked": True, "station": "done"})
         return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray()}
