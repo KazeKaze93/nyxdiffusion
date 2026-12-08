@@ -112,6 +112,9 @@ class StackTest(unittest.TestCase):
         np.testing.assert_allclose(red[..., 1:], ramp[..., 1:])
         auto = adjust.auto_levels(Image.fromarray((ramp * 255).astype(np.uint8)))
         self.assertEqual((auto["r"]["black"], auto["r"]["white"]), (51, 204))
+        # One flat colour has nothing to spread: Auto leaves it as it is, not black.
+        flat = adjust.auto_levels(Image.new("RGB", (16, 16), (120, 120, 120)))
+        self.assertEqual((flat["g"]["black"], flat["g"]["white"]), (0, 255))
 
     def test_a_red_curve_changes_red_only(self):
         image = scene()
