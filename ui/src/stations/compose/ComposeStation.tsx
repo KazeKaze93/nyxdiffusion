@@ -10,15 +10,16 @@ import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
-import { holdsToken, sliceOf, tokenLine, tokensOf } from '@/lib/tokens'
+import { namesOf, regionColor } from '@/lib/regions'
+import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
-import { requestBlock, sendable, useStore } from '@/store'
+import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { GuideEditor, GuidesBlock, newGuide } from './Guides'
 import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
-import { RegionEditor, RegionsBlock } from './Regions'
+import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { KIND_NAMES, Shelf } from './Shelf'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
@@ -201,9 +202,12 @@ const CardTile = memo(function CardTile({
   toggle,
   star,
   faded = false,
+  parts = '',
 }: {
   card: Card
   place: number
+  /** The parts of the regions it is in, as their numbers from 1 joined: '13' is parts 1 and 3. */
+  parts?: string
   toggle: (card: Card) => void
   star: (card: Card) => void
   /** Its star was taken off while the favourites are shown: it stays until the list is read again. */
@@ -261,6 +265,19 @@ const CardTile = memo(function CardTile({
           {card.title}
         </span>
         {place > 0 && <Place place={place} />}
+        {parts && (
+          <span aria-label={`In part ${parts.split('').join(' and ')}`} className="flex shrink-0 gap-[2px]">
+            {parts.split('').map((number) => (
+              <span
+                key={number}
+                className="flex size-[18px] items-center justify-center rounded-full text-[11px] font-bold leading-none tabular-nums text-[hsl(var(--canvas))]"
+                style={{ background: regionColor(Number(number) - 1) }}
+              >
+                {number}
+              </span>
+            ))}
+          </span>
+        )}
       </button>
       {/* Beside the tile's button, not in it: a click marks the card and does not choose it. */}
       <button
@@ -404,6 +421,8 @@ export function ComposeStation() {
   // The regions open in the middle column; a guide opened closes them, and the reverse.
   const [regionsOpen, setRegionsOpen] = useState(false)
   const regionCount = useStore((state) => state.request?.regions?.prompts.length ?? 0)
+  // Where a click on a card puts it while there are regions (`Cards go to`).
+  const target = useStore((state) => cardTargetOf(state))
   const blocked = useStore(requestBlock)
   /** The checkpoint whose tile the shelf opens with selected (the line hint's link). */
   const [shelfSelect, setShelfSelect] = useState('')
@@ -557,6 +576,12 @@ export function ComposeStation() {
   /** The place of each chosen card in the prompt, by pack and name. */
   const places = new Map(cards.map((card, index) => [keyOf(card), index + 1]))
   const sizes = new Map(found.groups.map((group) => [`${group.source}\n${group.category}`, group.count]))
+  // The parts each card is in, by pack and name: its badges on the tile.
+  const inParts = new Map<string, string>()
+  request.regions?.cards?.forEach((list, index) => {
+    for (const card of list) inParts.set(keyOf(card), (inParts.get(keyOf(card)) ?? '') + String(index + 1))
+  })
+  const partNames = request.regions ? namesOf(request.regions) : []
   const heldTags = composed?.negative ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
   const settings = settingsSentence(request, loaded, regionCount)
   const samplingLabels = onLabels(useStore.getState().options, request)
@@ -567,10 +592,24 @@ export function ComposeStation() {
     const now = useStore.getState().request
     if (!now) return
     const token = `{sg:${category.toLowerCase()}}`
-    const was = now.prompt
     const many = categories.get(category.toLowerCase())?.count
     const pictures = now.count
-    const notice = `${token} is in your words: each of the ${pictures} ${pictures === 1 ? 'picture' : 'pictures'} draws one of ${many ?? 'the'} ${category} cards.`
+    const part = cardTargetOf(useStore.getState())
+    const draws = `each of the ${pictures} ${pictures === 1 ? 'picture' : 'pictures'} draws one of ${many ?? 'the'} ${category} cards.`
+    if (part >= 0 && now.regions) {
+      // Into the words of the part `Cards go to` names.
+      const was = now.regions
+      const notice = `${token} is in part ${part + 1}’s words: ${draws}`
+      const run = () => {
+        const after = useStore.getState().request
+        if (after) useStore.setState({ request: { ...after, regions: after.regions ? { ...after.regions, prompts: was.prompts } : after.regions }, notice: '', noticeUndo: null })
+      }
+      setRequest({ regions: { ...was, prompts: was.prompts.map((text, index) => (index === part ? withToken(text, token) : text)) } })
+      useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
+      return
+    }
+    const was = now.prompt
+    const notice = `${token} is in your words: ${draws}`
     const run = () => {
       const after = useStore.getState().request
       if (after) useStore.setState({ request: { ...after, prompt: was }, notice: '', noticeUndo: null })
@@ -598,7 +637,7 @@ export function ComposeStation() {
           <span aria-hidden className="size-2 shrink-0" style={{ background: categoryColor(card.category) }} />
           {card.category} · {sizes.get(group) ?? ''}
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
-          <TokenChip category={card.category} words={request.prompt} put={putToken} />
+          <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
         </h3>,
       )
     }
@@ -607,6 +646,7 @@ export function ComposeStation() {
         key={keyOf(card)}
         card={card}
         place={places.get(keyOf(card)) ?? 0}
+        parts={inParts.get(keyOf(card)) ?? ''}
         toggle={toggleCard}
         star={star}
         faded={source === FAVOURITES && unstarred.has(keyOf(card))}
@@ -694,7 +734,43 @@ export function ComposeStation() {
                 {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen · the number on a chosen card is its place in the prompt
               </span>
             </div>
-            <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2" onPointerLeave={() => point(null)}>
+            {request.regions && (
+              <div role="toolbar" aria-label="Cards go to" className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
+                <span className="mr-1 shrink-0 text-xs text-muted-foreground">Cards go to</span>
+                {[-1, ...request.regions.prompts.map((_, index) => index)].map((place) => (
+                  <button
+                    key={place}
+                    type="button"
+                    aria-pressed={target === place}
+                    title={place < 0 ? 'Alt+0' : `Alt+${place + 1}`}
+                    onClick={() => useStore.getState().setCardTarget(place)}
+                    className={cn(
+                      'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      target === place ? 'border-foreground/60 bg-background font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+                    )}
+                  >
+                    {place >= 0 && <span aria-hidden className="size-[10px] rounded-full" style={{ background: regionColor(place) }} />}
+                    {place < 0 ? 'Whole frame' : partNames[place]}
+                  </button>
+                ))}
+                <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+                  A click puts a card into {target < 0 ? 'the whole frame' : `part ${target + 1} · ${partNames[target]}`}
+                </span>
+              </div>
+            )}
+            <div
+              className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2"
+              onPointerLeave={() => point(null)}
+              onKeyDown={(event) => {
+                // Alt+0 the whole frame, Alt+1 to Alt+4 a part, while the grid has focus.
+                const number = /^Digit([0-4])$/.exec(event.code)?.[1]
+                if (!event.altKey || number === undefined || !request.regions) return
+                const place = Number(number) - 1
+                if (place >= request.regions.prompts.length) return
+                event.preventDefault()
+                useStore.getState().setCardTarget(place)
+              }}
+            >
               {packs && found.total === 0 ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {source === FAVOURITES && !query.trim()
@@ -763,6 +839,39 @@ export function ComposeStation() {
               </ul>
             )}
           </div>
+          {request.regions?.cards?.some((list) => list.length) && (
+            <div className="-mt-1 flex flex-col gap-1">
+              {request.regions.cards.map((list, index) =>
+                list.length ? (
+                  <div key={index} className="flex flex-wrap items-center gap-1">
+                    <Badge index={index} size={14} />
+                    <span className="mr-1 text-xs text-muted-foreground">{partNames[index]}</span>
+                    {list.map((card) => (
+                      <button
+                        key={keyOf(card)}
+                        type="button"
+                        aria-label={`Take ${cardTitle(card.name)} out of part ${index + 1}`}
+                        title={`${packName(card.source)}. Click to take out of part ${index + 1}.`}
+                        onClick={() => {
+                          const regions = useStore.getState().request?.regions
+                          if (!regions?.cards) return
+                          const cards = regions.cards.map((own, place) => (place === index ? own.filter((entry) => !same(entry, card)) : own))
+                          setRequest({ regions: { ...regions, cards: cards.some((own) => own.length) ? cards : undefined } })
+                        }}
+                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                        style={{ borderColor: regionColor(index, 0.55) }}
+                      >
+                        <span className="truncate">{cardTitle(card.name)}</span>
+                        <span aria-hidden className="text-muted-foreground">
+                          ×
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null,
+              )}
+            </div>
+          )}
           <LorasBlock
             onBrowse={() => {
               setRegionsOpen(false)
