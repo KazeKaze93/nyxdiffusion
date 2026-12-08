@@ -111,6 +111,8 @@ export interface ModelEntry {
   weight: number | null
   notes: string
   sha256: string
+  /** The Civitai model and version its sidecar names, where it says them. */
+  civitai?: { model: number | null; version: number } | null
   base: string
   line: string
   tags: string[]
@@ -498,4 +500,107 @@ export interface Stroke {
   points: [number, number][]
   width: number
   colour?: string
+}
+
+// ------------------------------------------------------------------ Civitai (nyxxworks/civitai.py)
+
+/** A model in Civitai's search, as `civitai.summary` gives it. */
+export interface CivitaiItem {
+  id: number
+  name: string
+  type: string
+  /** The host's folder kind it downloads into; null for a kind NyxxWorks does not download. */
+  kind: ModelKind | null
+  nsfw: boolean
+  creator: string
+  tags: string[]
+  baseModel: string | null
+  picture: string
+  stats: { downloadCount?: number; thumbsUpCount?: number; favoriteCount?: number; rating?: number }
+  /** The newest version's id. */
+  latest: number | null
+}
+
+export interface CivitaiFile {
+  id: number
+  name: string
+  size: number
+  type: string
+  format: string | null
+  sha256: string
+  primary: boolean
+  url: string
+  safe: boolean
+}
+
+/** A picture of a version: how it was made, as a request takes it. */
+export interface CivitaiPicture {
+  url: string
+  width: number | null
+  height: number | null
+  nsfwLevel: number | null
+  settings: Partial<Pick<SheetRequest, 'prompt' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'width' | 'height'>> & { negative?: string }
+}
+
+export interface CivitaiVersion {
+  id: number
+  model: number
+  name: string
+  baseModel: string | null
+  triggers: string[]
+  description: string
+  files: CivitaiFile[]
+  pictures: CivitaiPicture[]
+  kind: ModelKind | null
+  modelName: string
+  modelDescription: string
+}
+
+export interface CivitaiModel extends CivitaiItem {
+  description: string
+  versions: CivitaiVersion[]
+  /** The version a pasted link named. */
+  chosen?: number | null
+}
+
+export interface CivitaiDownload {
+  id: string
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+  error: string
+  version: number
+  model: number
+  name: string
+  file: string
+  kind: ModelKind
+  folder: string
+  size: number
+  done: number
+  path: string
+}
+
+export interface CivitaiKey {
+  set: boolean
+  from: '' | 'file' | 'environment'
+  end: string
+}
+
+/** An installed model Civitai knows by its sha256. */
+export interface CivitaiInstalled {
+  file: string
+  kind: ModelKind
+  model: number | null
+  version: number | null
+  name: string | null
+  latest: number | null
+  update: boolean
+}
+
+/** What a draft post would be, as the server shows it before sending. */
+export interface DraftPreview {
+  pictures: { id: string; width: number; height: number; bytes: number; words: string }[]
+  title: string
+  detail: string
+  tags: string[]
+  words: boolean
+  token: string
 }

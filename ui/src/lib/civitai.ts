@@ -1,0 +1,205 @@
+import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, SheetRequest } from '@/types'
+
+/* The Civitai station's own reckoning (handoff 15d): the filters as Civitai takes them, the
+ * tags of a result from the models index, and an example's settings as a request. */
+
+export type Kind = 'Checkpoints' | 'LoRAs' | 'Embeddings'
+export const KINDS: Kind[] = ['Checkpoints', 'LoRAs', 'Embeddings']
+/** Civitai's model types for each kind of the station (civitai.KINDS). */
+export const TYPES: Record<Kind, string[]> = {
+  Checkpoints: ['Checkpoint'],
+  LoRAs: ['LORA', 'LoCon', 'DoRA'],
+  Embeddings: ['TextualInversion'],
+}
+/** The host's folder kind of each. */
+export const FOLDER_KIND: Record<Kind, ModelKind> = { Checkpoints: 'checkpoints', LoRAs: 'loras', Embeddings: 'embeddings' }
+export const KIND_OF: Record<ModelKind, Kind> = { checkpoints: 'Checkpoints', loras: 'LoRAs', embeddings: 'Embeddings' }
+
+/** The bases offered as chips, by Civitai's own spelling of them. */
+export const BASES = ['Illustrious', 'NoobAI', 'SDXL 1.0', 'Pony']
+export const SORTS = [
+  { value: 'Highest Rated', label: 'Highest rated' },
+  { value: 'Most Downloaded', label: 'Most downloaded' },
+  { value: 'Newest', label: 'Newest' },
+]
+export const PERIODS = [
+  { value: 'AllTime', label: 'All time' },
+  { value: 'Year', label: 'Year' },
+  { value: 'Month', label: 'Month' },
+  { value: 'Week', label: 'Week' },
+  { value: 'Day', label: 'Day' },
+]
+
+export interface Filters {
+  kinds: Kind[]
+  bases: string[]
+  sort: string
+  period: string
+  adult: boolean
+}
+
+/** What the station's filters start from: the loaded checkpoint's line chooses the bases. */
+export function defaultFilters(line: string, base: string): Filters {
+  const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : !line && base === 'SDXL' ? ['SDXL 1.0'] : []
+  return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true }
+}
+
+const FILTERS_KEY = 'nyxxworks.civitai'
+
+/** The filters kept from the last opening, or null. */
+export function storedFilters(): Filters | null {
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<Filters> | null
+    if (!kept || !Array.isArray(kept.kinds) || !Array.isArray(kept.bases)) return null
+    return {
+      kinds: kept.kinds.filter((kind): kind is Kind => KINDS.includes(kind as Kind)),
+      bases: kept.bases.filter((one): one is string => typeof one === 'string').slice(0, 10),
+      sort: SORTS.some((one) => one.value === kept.sort) ? String(kept.sort) : 'Highest Rated',
+      period: PERIODS.some((one) => one.value === kept.period) ? String(kept.period) : 'AllTime',
+      adult: kept.adult !== false,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function keepFilters(filters: Filters) {
+  try {
+    window.localStorage.setItem(FILTERS_KEY, JSON.stringify(filters))
+  } catch {
+    // Without storage the filters start from their defaults next time.
+  }
+}
+
+/** The search's query as the server takes it (all strings, lists at commas). */
+export function searchQuery(filters: Filters, words: string, cursor = ''): Record<string, string> {
+  const query: Record<string, string> = {
+    types: filters.kinds.flatMap((kind) => TYPES[kind]).join(','),
+    baseModels: filters.bases.join(','),
+    sort: filters.sort,
+    period: filters.period,
+    nsfw: filters.adult ? 'true' : 'false',
+    limit: '20',
+  }
+  if (words.trim()) query.query = words.trim()
+  if (cursor) query.cursor = cursor
+  if (!query.types) delete query.types
+  if (!query.baseModels) delete query.baseModels
+  return query
+}
+
+/** The line over the results: `LoRAs · made for Illustrious, NoobAI · highest rated · 20 shown`. */
+export function resultsLine(filters: Filters, shown: number, all: boolean): string {
+  const kinds = filters.kinds.length ? filters.kinds.join(', ') : 'Every kind'
+  const bases = filters.bases.length ? ` · made for ${filters.bases.join(', ')}` : ''
+  const sort = SORTS.find((one) => one.value === filters.sort)?.label.toLowerCase() ?? ''
+  return `${kinds}${bases} · ${sort} · ${shown} shown${all ? ' · that is all' : ''}`
+}
+
+/** A count as a few characters: 41.2k, 1.3M. */
+export function shortCount(count: number | undefined): string {
+  const value = count ?? 0
+  if (value >= 1e6) return `${(value / 1e6).toFixed(1).replace(/\.0$/, '')}M`
+  if (value >= 1e3) return `${(value / 1e3).toFixed(1).replace(/\.0$/, '')}k`
+  return String(value)
+}
+
+/** A size in bytes as a few characters: 218 MB, 6.5 GB. */
+export function shortSize(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+/** The tag on a result's picture, from the index only: nothing is sent to Civitai for it. */
+export function tileTag(item: CivitaiItem, index: ModelEntry[]): 'installed' | 'newer version' | '' {
+  const mine = index.filter((entry) => entry.civitai?.model === item.id)
+  if (!mine.length) return ''
+  return item.latest && !mine.some((entry) => entry.civitai?.version === item.latest) ? 'newer version' : 'installed'
+}
+
+/** A Civitai sampler or schedule name as this host has it, or '' when it has neither name. On
+ * ComfyUI `names` maps its own names to the A1111 family's; the A1111 family takes its own. */
+function hostName(given: string, list: string[], names: Record<string, string> | undefined): string {
+  const word = given.trim().toLowerCase()
+  const own = list.find((name) => name.toLowerCase() === word)
+  if (own) return own
+  const mapped = Object.entries(names ?? {}).find(([name, a1111]) => a1111.toLowerCase() === word && list.includes(name))
+  return mapped?.[0] ?? ''
+}
+
+/** Schedules the A1111 family once wrote at the end of a sampler's name (`DPM++ 2M Karras`). */
+const OLD_SCHEDULES = ['Karras', 'Exponential', 'SGM Uniform', 'Polyexponential', 'Simple', 'Uniform', 'Normal', 'Beta']
+
+/** An example's settings as changes of the request, and the notice that says what was taken. */
+export function exampleRequest(settings: CivitaiPicture['settings'], options: Options): { changes: Partial<SheetRequest>; notice: string } {
+  const changes: Partial<SheetRequest> = {}
+  const said: string[] = []
+  const left: string[] = []
+  if (typeof settings.prompt === 'string') {
+    changes.prompt = settings.prompt
+    said.push('words')
+  }
+  if (typeof settings.negative === 'string') {
+    changes.negative = settings.negative
+    said.push('negative')
+  }
+  if (typeof settings.steps === 'number') {
+    changes.steps = Math.round(settings.steps)
+    said.push(`${changes.steps} steps`)
+  }
+  if (typeof settings.cfg === 'number') {
+    changes.cfg = settings.cfg
+    said.push(`CFG ${settings.cfg}`)
+  }
+  let sampler = settings.sampler ?? ''
+  let scheduler = settings.scheduler ?? ''
+  if (sampler && !scheduler) {
+    const old = OLD_SCHEDULES.find((name) => sampler.endsWith(` ${name}`))
+    if (old && !hostName(sampler, options.samplers, options.names?.sampler)) {
+      scheduler = old
+      sampler = sampler.slice(0, -old.length - 1)
+    }
+  }
+  if (sampler) {
+    const name = hostName(sampler, options.samplers, options.names?.sampler)
+    if (name) {
+      changes.sampler = name
+      said.push(sampler)
+    } else left.push(`Its sampler “${sampler}” is not on this host.`)
+  }
+  if (scheduler) {
+    const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
+    if (name) {
+      changes.scheduler = name
+      said.push(scheduler)
+    } else left.push(`Its schedule “${scheduler}” is not on this host.`)
+  }
+  if (typeof settings.width === 'number' && typeof settings.height === 'number') {
+    changes.width = settings.width
+    changes.height = settings.height
+    said.push(`${settings.width} × ${settings.height}`)
+  }
+  if (typeof settings.seed === 'number') {
+    changes.seed = settings.seed
+    said.push(`seed ${settings.seed}`)
+  }
+  const notice = [`Taken from the example: ${said.join(', ') || 'nothing'}. Cards and references taken out.`, ...left.map((line) => `· ${line}`)].join(' ')
+  return { changes, notice }
+}
+
+/** The rows of an example's settings box: only what it has. */
+export function settingsRows(settings: CivitaiPicture['settings']): { label: string; value: string; long?: boolean }[] {
+  const rows: { label: string; value: string; long?: boolean }[] = []
+  if (settings.steps !== undefined) rows.push({ label: 'Steps', value: String(settings.steps) })
+  if (settings.cfg !== undefined) rows.push({ label: 'CFG', value: String(settings.cfg) })
+  if (settings.sampler) rows.push({ label: 'Sampler', value: [settings.sampler, settings.scheduler].filter(Boolean).join(', ') })
+  if (settings.width && settings.height) rows.push({ label: 'Size', value: `${settings.width} × ${settings.height}` })
+  if (settings.seed !== undefined) rows.push({ label: 'Seed', value: String(settings.seed) })
+  if (settings.prompt) rows.push({ label: 'Words', value: settings.prompt, long: true })
+  if (settings.negative) rows.push({ label: 'Negative', value: settings.negative, long: true })
+  return rows
+}
+
+/** Whether a Civitai picture is a video (handoff 15d question 5). */
+export const isVideo = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url)
