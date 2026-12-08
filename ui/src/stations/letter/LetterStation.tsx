@@ -79,8 +79,6 @@ function writeKept(picture: string, kept: Kept) {
 function TopBar({ seed }: { seed: string }) {
   const slot = useStore((state) => state.slots[state.source])
   const onPage = useStore((state) => state.source === 'page')
-  const project = useStore((state) => state.page.project)
-  const number = useStore((state) => state.page.number)
   const busy = useStore((state) => state.busy)
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
@@ -91,7 +89,18 @@ function TopBar({ seed }: { seed: string }) {
   // is worth keeping as soon as it is there: it is a new picture, lettered or not.
   const lettered = !!slot && !slot.empty && slot.version > 0
   const keepable = onPage ? !!slot : lettered
-  const pageName = `${project || 'comic'} page ${String(number).padStart(2, '0')}`
+  /** Keep on a page (handoff 16): the page is saved first, so that it opens again as a page; if
+   * that fails nothing is kept. A number held by another saved page gives way to the next free one. */
+  const keepPage = async () => {
+    const letter = useStore.getState()
+    const note = await letter.freeNumber()
+    if (!(await letter.exportPage())) return
+    const { page, slots } = useStore.getState()
+    if (!slots.page) return
+    const name = `${page.project || 'comic'} page ${String(page.number).padStart(2, '0')}`
+    const kept = await useWorks.getState().keepPage(slots.page.session, name, { project: page.project, number: page.number })
+    if (kept && note) useStore.setState({ status: note, warning: false })
+  }
   useToolBar({
     seed: onPage ? '' : seed,
     undo,
@@ -102,7 +111,7 @@ function TopBar({ seed }: { seed: string }) {
     redoHint: 'Redo (Ctrl+Shift+Z)',
     keep: () => {
       if (!slot) return
-      if (onPage) void useWorks.getState().keepPage(slot.session, pageName)
+      if (onPage) void keepPage()
       else tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
     },
     canKeep: keepable && !busy,
