@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, Tag } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { Check, ChevronDown, Tag } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
+import { SplitView } from '@/components/SplitView'
 import { useClosing } from '@/lib/closing'
 import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
 import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
-import type { Picture, Regions, Sheet } from '@/types'
+import type { Picture, Regions, Sheet, Version } from '@/types'
 
 interface Lens {
   zoom: number
@@ -47,7 +48,22 @@ function PartOutlines({ regions, width, height }: { regions: Regions; width: num
 /** One picture in a pane. Every pane is moved by the same lens, so two pictures side by side
  * always show the same spot at the same size. Nothing is drawn over the picture, except the
  * parts of its regions while the pointer is over the section that tells of them (`parts`). */
-function Pane({ id, lens, onSize, parts }: { id: string; lens: Lens; onSize?: (width: number, height: number) => void; parts?: Regions | null }) {
+function Pane({
+  id,
+  lens,
+  onSize,
+  parts,
+  tag,
+  tagAt = 'left',
+}: {
+  id: string
+  lens: Lens
+  onSize?: (width: number, height: number) => void
+  parts?: Regions | null
+  /** A name in the pane's top corner (handoff 25). */
+  tag?: ReactNode
+  tagAt?: 'left' | 'right'
+}) {
   const picture = useRef<HTMLImageElement>(null)
   const transform = `translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`
   const image = picture.current
@@ -73,7 +89,170 @@ function Pane({ id, lens, onSize, parts }: { id: string; lens: Lens; onSize?: (w
           <PartOutlines regions={parts} width={image.naturalWidth} height={image.naturalHeight} />
         </div>
       )}
+      {tag && <span className={cn(TAG, tagAt === 'left' ? 'left-2' : 'right-2')}>{tag}</span>}
     </div>
+  )
+}
+
+const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-[11px]'
+
+/** The tools of Fix by the names its bar gives them. */
+const TOOLS: Record<string, string> = { anatomy: 'Anatomy', text: 'Text', repaint: 'Repaint', extend: 'Extend', redraw: 'Redraw' }
+const toolName = (tool: string) => TOOLS[tool] ?? (tool ? tool[0].toUpperCase() + tool.slice(1) : '')
+
+/** Each version's name, as the menu and the tags give it; a name met again gets `· 2`, `· 3`. */
+function versionNames(list: Version[]) {
+  const seen: Record<string, number> = {}
+  const names: Record<string, string> = {}
+  for (const version of list) {
+    const tool = toolName(version.tool)
+    const name =
+      version.made === 'draft'
+        ? 'Draft'
+        : version.made === 'finished'
+          ? 'Finished'
+          : version.made === 'fixed'
+            ? tool
+              ? `Fixed · ${tool}`
+              : 'Fixed'
+            : version.made === 'adjusted'
+              ? version.look
+                ? `Adjusted · ${version.look}`
+                : 'Adjusted'
+              : 'Lettered'
+    seen[name] = (seen[name] ?? 0) + 1
+    names[version.id] = seen[name] > 1 ? `${name} · ${seen[name]}` : name
+  }
+  return names
+}
+
+/** What made a version and its size, under its name in the menu. */
+function versionLine(version: Version) {
+  const made =
+    version.made === 'draft'
+      ? 'Made on a sheet'
+      : version.made === 'finished'
+        ? version.tool === 'enlarge'
+          ? 'Enlarged only'
+          : 'Finish'
+        : version.made === 'fixed'
+          ? `Fix · ${toolName(version.tool)}`
+          : version.made === 'adjusted'
+            ? 'Adjust'
+            : 'Letter'
+  return `${made} · ${version.width} × ${version.height}`
+}
+
+/** The version put beside the one on show when before is turned on: the one it was made from,
+ * or else the newest before it; none for the first. */
+function beforeOf(list: Version[] | undefined, here: string): string | null {
+  if (!list) return null
+  const at = list.findIndex((version) => version.id === here)
+  if (at <= 0) return null
+  const from = list[at].from
+  return list.slice(0, at).some((version) => version.id === from) ? from : list[at - 1].id
+}
+
+/** Split shows two pictures in one place: only two of one shape. Finish enlarges a picture, so
+ * a draft and its finished versions differ in size but not in shape; Extend changes the shape. */
+function oneShape(list: Version[] | undefined, one: string, other: string) {
+  const a = list?.find((version) => version.id === one)
+  const b = list?.find((version) => version.id === other)
+  if (!a || !b || !a.height || !b.height) return false
+  const shape = a.width / a.height
+  return Math.abs(shape - b.width / b.height) <= shape * 0.005
+}
+
+const MODE_KEY = 'nyxxworks.beforeMode'
+type Mode = 'side' | 'split'
+function storedMode(): Mode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'split' ? 'split' : 'side'
+  } catch {
+    return 'side'
+  }
+}
+
+/** The list of a picture's versions, to choose the one put beside it (handoff 25 §3.4). */
+function VersionMenu({
+  list,
+  names,
+  shown,
+  chosen,
+  open,
+  setOpen,
+  onChoose,
+}: {
+  list: Version[]
+  names: Record<string, string>
+  shown: string
+  chosen: string
+  open: boolean
+  setOpen: (open: boolean) => void
+  onChoose: (id: string) => void
+}) {
+  const rows = useRef<(HTMLButtonElement | null)[]>([])
+  const made = list.find((version) => version.id === shown)?.from
+  useEffect(() => {
+    if (open) rows.current[list.findIndex((version) => version.id === chosen)]?.focus()
+    // Only on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  const onKey = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    event.stopPropagation()
+    const live = rows.current.filter((row): row is HTMLButtonElement => !!row && !row.disabled)
+    const at = live.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'ArrowDown' ? Math.min(live.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1)
+    live[next]?.focus()
+  }
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(CHIP, 'min-w-0 border border-input font-semibold', open && 'bg-accent')}
+      >
+        <span className="truncate">{names[chosen] ?? 'Draft'}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Put beside it" onKeyDown={onKey} className="absolute bottom-full left-2 z-10 mb-2 flex w-[400px] flex-col gap-0.5 rounded-lg border bg-card p-2 shadow-lg">
+          <p className="px-2 pb-1 text-xs text-muted-foreground">Put beside it, in the order they were made</p>
+          {list.map((version, index) => {
+            const here = version.id === shown
+            return (
+              <button
+                key={version.id}
+                ref={(row) => {
+                  rows.current[index] = row
+                }}
+                type="button"
+                role="menuitemradio"
+                aria-checked={version.id === chosen}
+                disabled={here}
+                onClick={() => {
+                  setOpen(false)
+                  onChoose(version.id)
+                }}
+                className="flex h-[52px] w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:bg-transparent"
+              >
+                <span className="flex w-4 shrink-0 justify-center">{version.id === chosen && <Check className="size-3.5" strokeWidth={3} aria-hidden />}</span>
+                <img src={api.imageUrl(version.id, 'thumb')} alt="" draggable={false} className="h-[50px] w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn('truncate font-semibold', here && 'text-muted-foreground')}>{names[version.id]}</span>
+                  <span className="truncate text-xs tabular-nums text-muted-foreground">{versionLine(version)}</span>
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{here ? 'on the right' : version.id === made ? 'it was made from this' : ''}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -214,14 +393,47 @@ export function Viewer() {
   const [menu, setMenu] = useState(false)
   // The pointer over the section `The regions`: its parts are drawn on the picture.
   const [pointing, setPointing] = useState(false)
+  // Before and after (handoff 25): how the two are shown, the line's place in Split, the menu.
+  const [mode, setMode] = useState<Mode>(storedMode)
+  const [at, setAt] = useState(0.5)
+  const [choosing, setChoosing] = useState(false)
   const madeInside = useRef<HTMLDivElement>(null)
   const menuInside = useRef<HTMLDivElement>(null)
+  const choosingInside = useRef<HTMLDivElement>(null)
   const over = useRef(false) // a panel lies over the picture: Esc closes it first
-  over.current = made || menu
+  over.current = made || menu || choosing
   const drag = useRef<{ x: number; y: number; lens: Lens } | null>(null)
   const id = viewing ? viewing.ids[viewing.index] : null
+  const versions = useStore((state) => (id ? state.versions[id] : undefined))
   useClosing(made, () => setMade(false), madeInside)
   useClosing(menu, () => setMenu(false), menuInside)
+  useClosing(choosing, () => setChoosing(false), choosingInside)
+
+  /** Side by side or Split, kept for the next time. */
+  const switchMode = () =>
+    setMode((now) => {
+      const next = now === 'split' ? 'side' : 'split'
+      try {
+        localStorage.setItem(MODE_KEY, next)
+      } catch {
+        // Kept for this opening only.
+      }
+      return next
+    })
+
+  // The versions of the picture on show, once for each picture.
+  useEffect(() => {
+    if (id) void useStore.getState().loadVersions(id)
+    setChoosing(false)
+  }, [id])
+
+  // Opened from the tray, the version before is the one the picture was made from: known once
+  // its versions are.
+  useEffect(() => {
+    const now = useStore.getState().viewing
+    if (!now || now.before !== '' || !versions || now.ids[now.index] !== id) return
+    useStore.getState().view({ ...now, before: beforeOf(versions, id ?? '') })
+  }, [versions, id])
 
   useEffect(() => {
     const onResize = () => setBox({ width: window.innerWidth, height: window.innerHeight })
@@ -248,10 +460,23 @@ export function Viewer() {
         if (over.current) return
         state.view(null)
       } else if (key === 'arrowright' || key === 'arrowleft') {
+        // The line of Split moves with them while its knob has the focus.
+        if ((event.target as HTMLElement | null)?.closest?.('[role="slider"]')) return
         const index = now.index + (key === 'arrowright' ? 1 : -1)
-        if (index >= 0 && index < now.ids.length) state.view({ ...now, index })
-      } else if (key === 'c') state.view({ ...now, beside: now.beside === null ? here : null })
-      else if (key === '0') setLens(START)
+        // Each picture has versions of its own: before is turned off.
+        if (index >= 0 && index < now.ids.length) state.view({ ...now, index, before: null })
+      } else if (key === 'c') state.view({ ...now, beside: now.beside === null ? here : null, before: null })
+      else if (key === 'b') {
+        if (now.before || now.before === '') state.view({ ...now, before: null })
+        else {
+          const before = beforeOf(state.versions[here], here)
+          if (!before) return
+          state.view({ ...now, before, beside: null })
+        }
+      } else if (key === 's') {
+        if (!now.before || now.beside !== null || !oneShape(state.versions[here], now.before, here)) return
+        switchMode()
+      } else if (key === '0') setLens(START)
       else if (picture && (key === 'p' || key === ' ')) void state.mark(here, { picked: !picture.picked })
       else if (picture && key === 'x') void state.mark(here, { rejected: !picture.rejected })
       else if (picture && key === 'm') void state.moreLike(here)
@@ -280,6 +505,19 @@ export function Viewer() {
   const current = find(id)
   const beside = viewing.beside !== null && viewing.beside !== id ? viewing.beside : null
   const kept = beside ? find(beside) : undefined
+  // Before and after: the versions of the picture on show, and the one put beside it.
+  const list = versions ?? []
+  const names = versionNames(list)
+  const shownVersion = list.find((version) => version.id === id)
+  const firstBefore = beforeOf(versions, id)
+  const before =
+    !beside && viewing.before && viewing.before !== id && list.some((version) => version.id === viewing.before) ? viewing.before : null
+  const pending = !beside && viewing.before === ''
+  const fits = !!before && oneShape(versions, before, id)
+  const split = !!before && fits && mode === 'split'
+  const two = !!beside || (!!before && !split)
+  const toggleBefore = () => view(before || pending ? { ...viewing, before: null } : { ...viewing, before: firstBefore, beside: null })
+  const chooseBefore = (chosen: string) => view({ ...viewing, before: chosen, beside: null })
   // A finished, fixed or lettered picture is not on a sheet: what is known of it is its draft's.
   const draft = current ?? tray.find((entry) => entry.final === id || entry.id === id) ?? kept
   const sheet = draft ? sheets.find((entry) => entry.id === draft.sheet) : undefined
@@ -287,15 +525,21 @@ export function Viewer() {
 
   // The size of the picture: as the page knows it, or as the file says once it is there.
   const size =
-    loaded && loaded.id === id ? { width: loaded.width, height: loaded.height } : current ? { width: current.width, height: current.height } : null
+    loaded && loaded.id === id
+      ? { width: loaded.width, height: loaded.height }
+      : current
+        ? { width: current.width, height: current.height }
+        : shownVersion
+          ? { width: shownVersion.width, height: shownVersion.height }
+          : null
   const fitted = (width: number, height: number) => (size ? Math.min(width / size.width, height / size.height, 1) : 1)
   // Room at both sides of the picture fitted to the whole window: the panels stand there. A
   // finished picture whose file is not there yet has the proportions of its draft.
   const shape = size ?? (draft ? { width: draft.width, height: draft.height } : null)
   const whole = fitted(box.width, box.height)
   const side =
-    !beside && !!shape && (box.width - (size ? size.width * whole : (box.height * shape.width) / shape.height)) / 2 >= SIDE_ROOM
-  const fit = side ? whole : fitted(beside ? (box.width - 1) / 2 : box.width, box.height - STRIP)
+    !beside && !before && !pending && !!shape && (box.width - (size ? size.width * whole : (box.height * shape.width) / shape.height)) / 2 >= SIDE_ROOM
+  const fit = side ? whole : fitted(two ? (box.width - 1) / 2 : box.width, box.height - STRIP)
   const scale = fit * lens.zoom
   const one = Math.abs(scale - 1) < 0.005
   const of = size ? ` of ${size.width} × ${size.height}` : ''
@@ -329,7 +573,10 @@ export function Viewer() {
   const seed = seedOf(draft)
   const pick = () => current && void mark(id, { picked: !current.picked })
   const reject = () => current && void mark(id, { rejected: !current.rejected })
-  const compare = () => view({ ...viewing, beside: viewing.beside === null ? id : null })
+  const compare = () => view({ ...viewing, beside: viewing.beside === null ? id : null, before: null })
+  // The tray's newest version is named so on its tag.
+  const newest = tray.some((entry) => entry.final === id)
+  const shownName = names[id] ? (newest ? `${names[id]} · the newest` : names[id]) : newest ? 'The newest' : ''
   const oneButton = (
     <button
       type="button"
@@ -341,9 +588,10 @@ export function Viewer() {
     </button>
   )
   // In the bar, the words of M and C go first when the room is short, then "How it was made".
-  const room = beside ? box.width / 2 : box.width
-  const words = room >= (beside ? 700 : 1180)
-  const madeInBar = !beside && box.width >= 980
+  const paired = !!beside || !!before
+  const room = paired ? box.width / 2 : box.width
+  const words = room >= (paired ? 700 : 1180)
+  const madeInBar = !paired && box.width >= 980
 
   const stage = (
     <div
@@ -355,8 +603,30 @@ export function Viewer() {
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      {beside !== null && <Pane id={beside} lens={lens} />}
-      <Pane id={id} lens={lens} onSize={(width, height) => setLoaded({ id, width, height })} parts={pointing && !beside ? draft?.params.regions : null} />
+      {split && before ? (
+        <SplitView
+          before={api.imageUrl(before, 'full')}
+          after={api.imageUrl(id, 'full')}
+          at={at}
+          onAt={setAt}
+          leftTag={`Before · ${names[before]}`}
+          rightTag={shownName}
+          transform={`translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`}
+        />
+      ) : (
+        <>
+          {beside !== null && <Pane id={beside} lens={lens} />}
+          {before && <Pane id={before} lens={lens} tag={`Before · ${names[before]}`} />}
+          <Pane
+            id={id}
+            lens={lens}
+            onSize={(width, height) => setLoaded({ id, width, height })}
+            parts={pointing && !paired ? draft?.params.regions : null}
+            tag={before ? shownName : undefined}
+            tagAt="right"
+          />
+        </>
+      )}
       {side && (
         <>
           <aside
@@ -400,6 +670,18 @@ export function Viewer() {
               <Key>C</Key>
               Keep beside the next ones
             </button>
+            {firstBefore && (
+              <>
+                <button type="button" onClick={toggleBefore} className={ROW}>
+                  <Key>B</Key>
+                  Put the version before beside it
+                </button>
+                <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
+                  <Key>S</Key>
+                  Side by side or Split, with the version before
+                </p>
+              </>
+            )}
             {current && (
               <>
                 <hr className="my-2 border-border" />
@@ -449,7 +731,7 @@ export function Viewer() {
   )
 
   /** The check's chip in the bar: a click opens the section `The regions` where `How it was made` opens. */
-  const chip = draft?.params.region_check && !beside && (
+  const chip = draft?.params.region_check && !paired && (
     <button
       type="button"
       title="The regions: how each part held"
@@ -483,6 +765,18 @@ export function Viewer() {
         <Key>C</Key>
         {(words || finished) && (beside ? 'Stop comparing' : 'Keep beside')}
       </button>
+      {firstBefore && (
+        <button
+          type="button"
+          onClick={toggleBefore}
+          aria-pressed={!!before}
+          title={before ? 'Take the version before away' : 'Put the version before beside it'}
+          className={cn(CHIP, before && 'bg-accent font-semibold')}
+        >
+          <Key>B</Key>
+          Before
+        </button>
+      )}
       {draft && madeInBar && (
         <div ref={madeInside} className="flex">
           <button type="button" aria-expanded={made} onClick={() => setMade(!made)} className={cn(CHIP, made && 'bg-accent')}>
@@ -569,7 +863,51 @@ export function Viewer() {
       {stage}
       {!side && (
         <div data-panel className="relative flex h-10 shrink-0 bg-card text-[13px]">
-          {beside ? (
+          {before ? (
+            <>
+              <div ref={choosingInside} className="flex min-w-0 flex-1 items-center gap-2 border-r px-3">
+                <span className="shrink-0 text-[11px] text-muted-foreground">Before</span>
+                <VersionMenu list={list} names={names} shown={id} chosen={before} open={choosing} setOpen={setChoosing} onChoose={chooseBefore} />
+                <span role="group" aria-label="How the two are shown" className="flex shrink-0 items-center gap-1">
+                  <span className="flex rounded-md border border-input p-0.5">
+                    {(['side', 'split'] as const).map((item) => {
+                      const on = item === 'split' ? split : !split
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          aria-pressed={on}
+                          disabled={item === 'split' && !fits}
+                          title={item === 'split' && !fits ? 'Split needs two pictures of one size: this one was extended' : undefined}
+                          onClick={() => !on && switchMode()}
+                          className={cn(
+                            'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
+                            on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {item === 'split' ? 'Split' : 'Side by side'}
+                        </button>
+                      )
+                    })}
+                  </span>
+                  <Key>S</Key>
+                </span>
+                <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                  {lens.zoom === 1 ? `fits the window, ${Math.round(scale * 100)}%` : one ? '1 : 1' : `${Math.round(scale * 100)}%`}
+                </span>
+                {oneButton}
+              </div>
+              <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
+                <span className="shrink-0 font-semibold">{names[id] ?? (finished ? 'Finished' : position)}</span>
+                <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                  {seed && `seed ${seed}`}
+                  {of && ` · ${size?.width} × ${size?.height}`}
+                </span>
+                <State picture={current} small />
+                {actions}
+              </div>
+            </>
+          ) : beside ? (
             <>
               <div className="flex min-w-0 flex-1 items-center gap-3 border-r px-3">
                 <span className="shrink-0 font-semibold">{finished ? 'Draft' : 'Kept'}</span>
