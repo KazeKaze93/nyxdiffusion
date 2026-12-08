@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
+import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
@@ -106,6 +107,7 @@ export default function App() {
       <Tray />
       <Viewer />
       {ready && <DraftPost />}
+      {ready && <ComicPage />}
     </div>
   )
 }

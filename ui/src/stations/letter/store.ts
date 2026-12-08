@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { api, type NewSession } from './api'
 import { tellHost, type NodeState } from './bridge'
 import { boxOf, bubbleShapes, turned, type Box } from './geometry'
-import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel } from './pageLayout'
+import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel, TEMPLATES } from './pageLayout'
 import { firstLook, LOOKS } from './regionKinds'
 import type { BubbleTemplate, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, RecentImage, Pin, Region, RegionKind, RegionLook, SectionId, Settings, Shape, Slot, Source, Tool } from './types'
 
@@ -57,6 +57,10 @@ interface State {
   panel: string | null
   /** The newest images of the host's outputs folder, once asked for. */
   recent: RecentImage[] | null
+  /** Where the page being built was saved or opened from last; null for a page never saved. */
+  savedAs: { project: string; number: number } | null
+  /** A page asked for from outside the editor (the tray's dialog, a kept page), done once the station is ready. */
+  pending: PendingPage | null
 
   start:(embedded: boolean) => Promise<void>
   setSource: (source: Source) => void
@@ -130,7 +134,15 @@ interface State {
   splitPanel: (id: string, axis: 'rows' | 'cols') => void
   mergePanel: (id: string) => void
   /** Write the lettered page into the host's outputs/comic-pages/<project>/page_NN.png. */
-  exportPage: () => Promise<void>
+  exportPage: () => Promise<boolean>
+  /** Ask for a page from outside the editor: the station starts it when it is ready. */
+  requestPage: (pending: PendingPage | null) => void
+  /** A new page of the chosen layout with these pictures of the tray in its panels, in reading
+   * order: one step that undo takes back. Name, number and size of the page stay as they are. */
+  startPage: (pictures: { id: string; path: string; name: string }[], layoutId: string) => Promise<void>
+  /** Before a Keep: the page's number, moved on to the next free one when another saved page holds it.
+   * Gives the line that says so, or '' when the number stays. */
+  freeNumber: () => Promise<string>
   /** Put a voice box or a form into a box drawn on the image and open the field for its text. */
   addBox: (kind: 'voice' | 'card', box: Box) => void
   /** A bubble, voice box or form in a panel of the page, for the placement engine to place once it has its text. */
@@ -142,7 +154,8 @@ interface State {
   /** The panel of the page an area is in, by the middle of its box. */
   panelOf: (region: Region) => string | null
   /** Open a page saved by the editor (by its project and number). */
-  openSaved: (project: string, number: number) => Promise<void>
+  /** Open a page saved by the editor (by its project and number). `undoable`: the page it replaces comes back with undo. */
+  openSaved: (project: string, number: number, undoable?: boolean) => Promise<void>
   /** Open a page of a spec file; its texts are placed by the engine. */
   openSpec: (path: string, page: string | null) => Promise<void>
 }
@@ -199,6 +212,16 @@ function sameImage(a: PageImage, b: PageImage) {
 }
 
 /** New images first; what was there stays after them, at most MAX_TRAY in all. */
+/** A page asked for from outside the editor: a new one of pictures of the tray, or a saved one opened again. */
+export type PendingPage =
+  | { kind: 'start'; pictures: { id: string; path: string; name: string }[]; layoutId: string }
+  | { kind: 'saved'; project: string; number: number }
+
+/** A project's folder name, as the tool's export names it (web._slug). */
+export const folderName = (project: string) => project.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'comic'
+
+const pad = (number: number) => String(number).padStart(2, '0')
+
 function withTray(tray: PageImage[], added: PageImage[]): PageImage[] {
   const plain = added.map(({ session, width, height, name, path, origin }) => ({ session, width, height, name, path, origin }))
   return [...plain, ...tray.filter((image) => !plain.some((other) => sameImage(image, other)))].slice(0, MAX_TRAY)
@@ -449,7 +472,7 @@ export const useStore = create<State>((set, get) => {
   }
 
   /** A page opened from a file replaces the one being built: a new start, with nothing to take back. */
-  const openPage = async (opened: OpenedPage, place: boolean) => {
+  const openPage = async (opened: OpenedPage, place: boolean, undoable = false) => {
     const now = get()
     const doc: PageDoc = { ...NEW_PAGE, ...opened.page, tray: withTray(now.page.tray, opened.tray), debug: now.page.debug } as PageDoc
     // A font this editor does not have would draw nothing different: the editor's own is used then.
@@ -458,7 +481,10 @@ export const useStore = create<State>((set, get) => {
     const regions = opened.lettering.regions.map((region) =>
       region.template && !region.shapes.length ? { ...region, shapes: bubbleShapes(region.template) } : region,
     )
-    past = []
+    if (undoable) {
+      past.push(liveEntry())
+      if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
+    } else past = []
     future = []
     syncHistoryFlags()
     set((state) => ({
@@ -520,6 +546,8 @@ export const useStore = create<State>((set, get) => {
     pageInfo: [],
     panel: null,
     recent: null,
+    savedAs: null,
+    pending: null,
 
     start:async (embedded) => {
       try {
@@ -1270,12 +1298,72 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    openSaved: async (project, number) => {
+    openSaved: async (project, number, undoable = false) => {
       set({ busy: true, error: null })
       try {
-        await openPage(await api.loadPage(project, number), false)
+        await openPage(await api.loadPage(project, number), false, undoable)
+        set({ savedAs: { project: get().page.project, number: get().page.number } })
       } catch (error) {
         fail(error)
+      }
+    },
+
+    requestPage: (pending) => set({ pending }),
+
+    startPage: async (pictures, layoutId) => {
+      const template = TEMPLATES.find((entry) => entry.id === layoutId) ?? TEMPLATES[0]
+      if (get().source !== 'page') get().setSource('page')
+      set({ busy: true, error: null })
+      const opened: (PageImage | null)[] = []
+      const problems: string[] = []
+      for (const picture of pictures) {
+        const known = get().page.tray.find((image) => image.path === picture.path)
+        if (known) {
+          opened.push(known)
+          continue
+        }
+        try {
+          const done = await api.openOutput(picture.path)
+          opened.push({ session: done.session, width: done.width, height: done.height, name: picture.name, path: picture.path })
+        } catch (error) {
+          // The others go in; its panel stays empty and the line says why.
+          opened.push(null)
+          problems.push(error instanceof Error ? error.message : String(error))
+        }
+      }
+      const { page } = get()
+      const order = readingOrder(layoutRects({ ...page, layout: template.layout }).rects, page.gutter)
+      const panels: Record<string, PanelFill> = {}
+      opened.forEach((image, index) => {
+        if (image && order[index]) panels[order[index]] = { ...image }
+      })
+      const added = opened.filter((image): image is PageImage => image !== null)
+      set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
+      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added) })
+      // A new page starts with no text: undo brings back the page and what was written on it.
+      savedLettering = null
+      set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [] } } : state.slots }))
+      const count = pictures.length
+      const line = `A page of ${count} ${count === 1 ? 'picture' : 'pictures'}. Write on it, then Keep.`
+      set({ status: [line, ...problems].join(' · '), warning: problems.length > 0 })
+    },
+
+    freeNumber: async () => {
+      const { page, savedAs } = get()
+      if (savedAs && savedAs.project === page.project && savedAs.number === page.number) return ''
+      const project = folderName(page.project)
+      try {
+        const { pages } = await api.savedPages()
+        const used = new Set(pages.filter((entry) => entry.project === project).map((entry) => entry.number))
+        if (!used.has(page.number)) return ''
+        let number = page.number
+        while (used.has(number) && number < 999) number += 1
+        if (used.has(number)) return ''
+        // Not a step of the page: the next build is not asked for, the export uses the number as it is.
+        set((state) => ({ page: { ...state.page, number } }))
+        return `Kept as ${page.project || 'comic'} page ${pad(number)}: page ${pad(page.number)} is another page.`
+      } catch {
+        return ''
       }
     },
 
@@ -1291,16 +1379,18 @@ export const useStore = create<State>((set, get) => {
 
     exportPage: async () => {
       const slot = get().slots.page
-      if (!slot) return
+      if (!slot) return false
       const { project, number, debug } = get().page
       try {
         // The page itself, and what the editor needs to open it again.
         const saved = await api.exportPage(slot.session, project, number, debug, get().page, { pins: slot.pins, regions: slot.regions })
         const extra = (saved.files.length > 1 ? `, debug files in _debug` : '') + (saved.edit ? ', and the page to open again' : '')
         const notes = saved.warnings.length ? ` · ${saved.warnings.join(' · ')}` : ''
-        set({ status: `${saved.replaced ? 'Replaced' : 'Saved'} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null })
+        set({ status: `${saved.replaced ? 'Replaced' : 'Saved'} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null, savedAs: { project, number } })
+        return true
       } catch (error) {
         fail(error)
+        return false
       }
     },
   }

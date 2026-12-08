@@ -434,6 +434,8 @@ export interface Picture {
     own?: { prompt: string; negative: string }
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
     drawn?: { category: string; name: string; source: string }[]
+    /** A comic page kept from Letter: where it is saved, to open it again as a page. */
+    page?: { project: string; number: number }
     /** The tool that made this version ('letter' for the Letter station). */
     fixed?: string
     /** For a picture made with regions: what the check after the sheet found; none where no tagger was on disk. */

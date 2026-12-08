@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronRight, Folder, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -8,6 +8,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { hideLayer, inLayer } from '@/lib/layer'
+import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { DetailStep, Job, Picture } from '@/types'
@@ -860,6 +861,21 @@ export function Tray() {
             {cut.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />}
             {cut.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent" />}
           </div>
+          {!inTool && (
+            <button
+              type="button"
+              disabled={!tray.some(pageable)}
+              title={tray.some(pageable) ? undefined : 'Nothing in work to put on a page'}
+              onClick={() => useStore.getState().setComicOpen(true)}
+              className={cn(
+                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+                DISABLED,
+              )}
+            >
+              <LayoutPanelTop className="size-3" aria-hidden />
+              Make a comic page…
+            </button>
+          )}
           {!inTool && (
             <button
               type="button"
