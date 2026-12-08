@@ -205,6 +205,57 @@ class AdjustRoutesTest(unittest.TestCase):
         fresh.answer_look_save({"name": "Dusk cat", "stack": {"v": 1, "steps": [{"op": "clarity", "amount": 5}]}})
         self.assertIn("Its look is in Adjust’s Looks: Dusk cat 2.", fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
 
+    def test_cleaning_runs_on_the_full_picture_once_and_the_preview_matches_the_keep(self):
+        works = self.works
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 7, "width": 768, "height": 960}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        # Noise of its own pixels, so the cleaning has work to do.
+        path = works.library.path(picture["id"])
+        with Image.open(path) as found:
+            plane = np.asarray(found.convert("RGB"), dtype=np.float32)
+        noise = np.random.RandomState(3).normal(0.0, 8.0, plane.shape)
+        Image.fromarray(np.clip(plane + noise, 0, 255).round().astype(np.uint8)).save(path, "PNG")
+        clean = {"v": 1, "steps": [{"op": "denoise", "luminance": 60, "colour": 60}, {"op": "jpeg", "amount": 50}], "parts": []}
+        calls = []
+        real = web.adjust.cleaned
+
+        def counted(image, stack):
+            calls.append(image.size)
+            return real(image, stack)
+        web.adjust.cleaned = counted
+        try:
+            status, data, _ = works.answer_adjust_preview({"source": picture["id"], "stack": clean, "long": 400})
+            self.assertEqual(status, 200)
+            self.assertEqual(calls, [(768, 960)])  # on the full picture, not the copy
+            # A later slider moved: the cleaned copy is reused.
+            later = dict(clean, steps=clean["steps"] + [{"op": "white_balance", "temperature": 20}])
+            works.answer_adjust_preview({"source": picture["id"], "stack": later, "long": 400})
+            self.assertEqual(len(calls), 1)
+            # A cleaning slider moved: cleaned again.
+            stronger = dict(clean, steps=[{"op": "denoise", "luminance": 80, "colour": 60}, {"op": "jpeg", "amount": 50}])
+            works.answer_adjust_preview({"source": picture["id"], "stack": stronger, "long": 400})
+            self.assertEqual(len(calls), 2)
+            # No cleaning step: the picture is never cleaned.
+            works.answer_adjust_preview({"source": picture["id"], "stack": WARM, "long": 400})
+            self.assertEqual(len(calls), 2)
+        finally:
+            web.adjust.cleaned = real
+        status, body = works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": clean})
+        self.assertEqual(status, 200, body)
+        with Image.open(works.library.path(body["picture"]["id"])) as kept:
+            kept = kept.convert("RGB")
+            kept.thumbnail((400, 400), Image.LANCZOS)
+            kept = np.asarray(kept, dtype=np.float32)
+        with Image.open(io.BytesIO(data)) as shown:
+            shown = np.asarray(shown.convert("RGB"), dtype=np.float32)
+        self.assertEqual(kept.shape, shown.shape)
+        self.assertLess(float(np.abs(kept - shown).mean()), 2.0)
+        noisy = Image.fromarray(np.clip(plane + noise, 0, 255).round().astype(np.uint8))
+        noisy.thumbnail((400, 400), Image.LANCZOS)
+        self.assertGreater(float(np.abs(np.asarray(noisy, dtype=np.float32) - kept).mean()), float(np.abs(kept - shown).mean()))
+
     def test_the_routes_are_there(self):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
         self.assertEqual(found[("POST", "/adjust/preview")], "made")

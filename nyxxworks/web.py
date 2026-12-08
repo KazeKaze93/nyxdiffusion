@@ -1893,11 +1893,14 @@ class Works(object):
                 return source, made.get("stack")
         return version_id, None
 
-    def _copy(self, source, long_side):
-        # type: (str, int) -> Optional[Tuple[Image.Image, Tuple[int, int], Any]]
+    def _copy(self, source, long_side, cleaning=None):
+        # type: (str, int, Optional[List[Dict[str, Any]]]) -> Optional[Tuple[Image.Image, Tuple[int, int], Any]]
         """(a copy of a version at most long_side on its longer side, its full size, its seed),
-        kept among the last COPIES: a drag sends many previews of one picture."""
-        key = (source, long_side)
+        kept among the last COPIES: a drag sends many previews of one picture. cleaning is a
+        checked stack's steps below adjust.CLEAN_END: they go on the full picture before it is
+        shrunk, so only a drag of one of them pays the full-size cost."""
+        cleaning = cleaning or []
+        key = (source, long_side, json.dumps(cleaning, sort_keys=True))
         with self._copies_lock:
             if key in self._copies:
                 self._copies.move_to_end(key)
@@ -1907,6 +1910,8 @@ class Works(object):
         if record is None or image is None:
             return None
         full = image.size
+        if cleaning:
+            image = adjust.cleaned(image, {"v": 1, "steps": cleaning, "parts": []})
         if max(full) > long_side:
             image.thumbnail((long_side, long_side), Image.LANCZOS)
         found = (image, full, record["params"].get("seed"))
@@ -1916,6 +1921,12 @@ class Works(object):
                 self._copies.popitem(last=False)
         return found
 
+    @staticmethod
+    def _cleaning(stack):
+        # type: (Dict[str, Any]) -> List[Dict[str, Any]]
+        """A checked stack's steps that clean the source (slots below adjust.CLEAN_END)."""
+        return [step for step in stack["steps"] if adjust.OPS[step["op"]].slot < adjust.CLEAN_END]
+
     def answer_adjust_preview(self, body):
         """The picture of body["source"] (a library version) with body["stack"] on it, at
         body["long"] (400 to 1600) on its longer side, as a JPEG."""
@@ -1923,12 +1934,16 @@ class Works(object):
         long_side = body.get("long")
         if isinstance(long_side, bool) or not isinstance(long_side, (int, float)) or long_side != long_side:
             long_side = 1200
-        found = self._copy(str(body.get("source") or ""), int(max(400, min(1600, long_side))))
+        try:
+            stack = adjust.clean_stack(body.get("stack"))
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        found = self._copy(str(body.get("source") or ""), int(max(400, min(1600, long_side))), self._cleaning(stack))
         if found is None:
             return 404, {"error": "That picture is not in the library."}
         image, full, seed = found
         try:
-            made = adjust.render(image, body.get("stack"), seed, full_size=full)
+            made = adjust.render(image, stack, seed, full_size=full)
         except adjust.Refused as error:
             return 400, {"error": str(error)}
         out = io.BytesIO()
@@ -1961,7 +1976,7 @@ class Works(object):
         with Image.open(path) as found:
             text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
             image = found.convert("RGB")
-        made = adjust.render(image, stack, version["params"].get("seed"))
+        made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
         params = dict(carried(version["params"]), fixed=ADJUSTED, adjust={"from": source, "stack": stack})
         return self.library.add(made, params, record["sheet"], text, parent=record["id"], kind="final")
 
@@ -1995,7 +2010,11 @@ class Works(object):
         """The temperature and tint that make the patch at body["x"], body["y"] (0 to 1) of
         body["source"] grey, read after body["stack"]'s steps before white balance."""
         body = body or {}
-        found = self._copy(str(body.get("source") or ""), 1600)
+        try:
+            stack = adjust.clean_stack(body.get("stack") or adjust.empty())
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        found = self._copy(str(body.get("source") or ""), 1600, self._cleaning(stack))
         if found is None:
             return 404, {"error": "That picture is not in the library."}
         where = [body.get(key) for key in ("x", "y")]
@@ -2003,7 +2022,7 @@ class Works(object):
             return 400, {"error": "Pick a point of the picture."}
         image, full, seed = found
         try:
-            temperature, tint = adjust.neutral_at(image, body.get("stack") or adjust.empty(), seed, where[0], where[1], full_size=full)
+            temperature, tint = adjust.neutral_at(image, stack, seed, where[0], where[1], full_size=full)
         except adjust.Refused as error:
             return 400, {"error": str(error)}
         return 200, {"temperature": temperature, "tint": tint}
