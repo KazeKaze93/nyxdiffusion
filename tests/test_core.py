@@ -675,6 +675,35 @@ class FixTest(Temp):
         self.assertEqual(works.answer_promote({"id": picture["id"], "variant": variant})[0], 200)
         self.assertEqual(last(), "fixed")
 
+    def test_redrawn_and_extended_pictures_count_as_fixed(self):
+        works = Works(FakeHost(), self.folder)
+        picture = self.picked(works)
+        made = Image.new("RGB", (256, 320), (1, 2, 3))
+
+        def tray():
+            entry = works.answer_library()[1]["tray"][0]
+            return entry["last"], entry["reached"]
+
+        def keep_variant(answer):
+            self.assertEqual(answer[0], 200, answer[1])
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            variant = works.answer_jobs()[1]["jobs"][-1]["pictures"][0]
+            self.assertEqual(works.answer_promote({"id": picture["id"], "variant": variant})[0], 200)
+
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(tray(), ("finished", "finished"))
+        keep_variant(works.answer_redraw({"id": picture["id"], "prompt": "a dog at night", "count": 1, "seed": 3}))
+        self.assertEqual(tray(), ("fixed", "fixed"))
+        works.answer_finish({"ids": [picture["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos"}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(tray(), ("finished", "finished"))
+        keep_variant(works.answer_extend({"id": picture["id"], "sides": {"right": 64}, "count": 1, "seed": 4}))
+        self.assertEqual(tray(), ("fixed", "fixed"))
+        # Lettered after an extend: it had come as far as fixed.
+        works.answer_keep({"session": "s", "id": picture["id"], "tool": "letter"}, lambda session: made)
+        self.assertEqual(tray(), ("lettered", "fixed"))
+
     def test_keeping_is_refused_for_what_is_not_there(self):
         works = Works(FakeHost(), self.folder)
         picture = self.picked(works)
