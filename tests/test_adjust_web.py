@@ -60,6 +60,8 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual((status, kind), (200, "image/jpeg"))
         with Image.open(io.BytesIO(data)) as shown:
             self.assertEqual(shown.size, (256, 320))  # never enlarged
+            from PIL import JpegImagePlugin
+            self.assertEqual(JpegImagePlugin.get_sampling(shown), 0)  # colour at full resolution
         status, body = self.works.answer_adjust_preview({"source": picture["id"], "stack": {"v": 1, "steps": [{"op": "lut"}]}})
         self.assertEqual((status, body), (400, {"error": 'Adjust has no step called "lut".'}))
         broken = {"v": 1, "steps": [], "parts": [{"name": "P", "mask": {"kind": "brush", "map": "AAAA"}}]}

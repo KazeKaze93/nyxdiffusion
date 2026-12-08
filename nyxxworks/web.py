@@ -1932,7 +1932,8 @@ class Works(object):
         except adjust.Refused as error:
             return 400, {"error": str(error)}
         out = io.BytesIO()
-        made.save(out, "JPEG", quality=92)
+        # Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
+        made.save(out, "JPEG", quality=92, subsampling=0)
         return 200, out.getvalue(), "image/jpeg"
 
     def _adjust_target(self, body):
