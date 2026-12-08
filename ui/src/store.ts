@@ -45,6 +45,10 @@ import type {
 interface State {
   options: Options | null
   request: SheetRequest | null
+  /** Where a click on a card puts it (handoff 17 §4.1): -1 the whole frame, else a part of the
+   * regions. Not kept: after a reload it is the whole frame. */
+  cardTarget: number
+  setCardTarget: (target: number) => void
   finish: FinishHow | null
   /** How different "more like this" is, 0 to 1. */
   likeness: number
@@ -161,7 +165,7 @@ interface State {
   /** Keep a comic page of Letter as a new picture; `page` says where it is saved, to open it again. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) => Promise<boolean>
   goTo: (station: State['station']) => void
-  /** Put a card into the request, or take it out. */
+  /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
@@ -284,6 +288,13 @@ export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
   const model = state.request?.model || state.options?.model || ''
   return state.options?.modelDefaults?.[model]?.family ?? ''
 }
+
+/** The most cards of one part (regions.MOST_CARDS). */
+export const MOST_PART_CARDS = 20
+
+/** Where a click on a card goes: the part `Cards go to` names while it is there, else the whole frame (-1). */
+export const cardTargetOf = (state: Pick<State, 'cardTarget' | 'request'>) =>
+  state.cardTarget >= 0 && state.cardTarget < (state.request?.regions?.prompts.length ?? 0) ? state.cardTarget : -1
 
 /** The request as it is sent: a model of a family of its own takes no guides, and its regions
  * are not kept apart in the early steps. The LoRA chips go back into the words, at their end. */
@@ -422,6 +433,8 @@ export const useStore = create<State>((set, get) => {
   return {
     options: null,
     request: null,
+    cardTarget: -1,
+    setCardTarget: (cardTarget) => set({ cardTarget }),
     finish: null,
     likeness: 0.25,
     sheets: [],
@@ -875,6 +888,16 @@ export const useStore = create<State>((set, get) => {
       const request = get().request
       if (!request) return
       const same = (entry: CardRef) => entry.source === card.source && entry.name === card.name
+      const target = cardTargetOf(get())
+      if (target >= 0 && request.regions) {
+        const regions = request.regions
+        const lists = regions.prompts.map((_, index) => regions.cards?.[index] ?? [])
+        const mine = lists[target]
+        if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: `A part holds up to ${MOST_PART_CARDS} cards.` })
+        lists[target] = mine.some(same) ? mine.filter((entry) => !same(entry)) : [...mine, { source: card.source, name: card.name }]
+        const cards = lists.some((list) => list.length) ? lists : undefined
+        return set({ request: { ...request, regions: { ...regions, cards } } })
+      }
       const cards = request.cards.some(same)
         ? request.cards.filter((entry) => !same(entry))
         : [...request.cards, { source: card.source, name: card.name }]
@@ -1261,4 +1284,9 @@ useStore.subscribe((state, before) => {
   } catch {
     // Without storage the page opens by the sheets it finds.
   }
+})
+
+// `Cards go to` goes back to the whole frame when the part it names is taken out or the regions go off.
+useStore.subscribe((state) => {
+  if (state.cardTarget >= 0 && cardTargetOf(state) < 0) useStore.setState({ cardTarget: -1 })
 })

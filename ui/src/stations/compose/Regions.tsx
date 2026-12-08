@@ -37,6 +37,7 @@ import {
   resizeMap,
   type PaintMap,
 } from '@/lib/paintmap'
+import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RegionLayout, Regions } from '@/types'
@@ -963,6 +964,21 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                         onChange={(event) => setPart(index, 'prompts', event.target.value)}
                       />
                     </Hinted>
+                    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      {!!regions.cards?.[index]?.length && (
+                        <span className="min-w-0 truncate">Cards: {regions.cards[index].map((card) => cardTitle(card.name)).join(', ')}</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          useStore.getState().setCardTarget(index)
+                          onBack()
+                        }}
+                        className="shrink-0 whitespace-nowrap underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                      >
+                        {regions.cards?.[index]?.length ? 'Choose in the grid' : 'Choose cards in the grid'}
+                      </button>
+                    </p>
                     {unpainted && <p className="text-xs leading-snug text-destructive">Part {index + 1} has nothing painted.</p>}
                     {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
                     {showAgainst ? (
