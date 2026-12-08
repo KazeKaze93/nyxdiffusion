@@ -2,7 +2,9 @@
 import base64
 import io
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 import cv2
@@ -11,7 +13,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import adjust  # noqa: E402
+from nyxxworks import adjust, luts  # noqa: E402
 from nyxxworks.adjust import Refused  # noqa: E402
 
 CTX = {"seed": 7, "full": (64, 48), "scale": 1.0}
@@ -54,6 +56,7 @@ NEUTRAL = [
     {"op": "hsl", "ranges": {"red": {}, "blue": {"hue": 0}}},
     {"op": "saturation"},
     {"op": "split_toning", "shadows": {"hue": 215}, "highlights": {"hue": 40}},
+    {"op": "lut", "strength": 60},
     {"op": "clarity"},
     {"op": "sharpen", "radius": 2.0, "edges": 50},
     {"op": "bloom"},
@@ -239,6 +242,66 @@ class DenoiseAndJpegTest(unittest.TestCase):
             self.assertEqual(str(caught.exception), sentence)
 
 
+def warm_cube():
+    """The bytes of a 17-point .cube: a warm grade, written here."""
+    axis = np.linspace(0.0, 1.0, 17, dtype=np.float32)
+    blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
+    table = np.stack([red ** 0.8, green, blue * 0.8], axis=-1)
+    rows = "\n".join("%.6f %.6f %.6f" % tuple(row) for row in table.reshape(-1, 3))
+    return ('TITLE "Warm"\nLUT_3D_SIZE 17\n' + rows + "\n").encode("ascii")
+
+
+class LutStepTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxxworks-lut-")
+        self.store = luts.Luts(self.folder)
+        self.entry = self.store.add(warm_cube(), "warm.cube")[0]
+        adjust.use_luts(self.store)
+
+    def tearDown(self):
+        adjust.use_luts(None)
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def stack(self, **settings):
+        return {"v": 1, "steps": [dict({"op": "lut", "lut": self.entry["id"], "name": "Warm"}, **settings)], "parts": []}
+
+    def test_the_lut_is_put_on_by_render_at_its_strength(self):
+        image = sky()
+        plane = np.asarray(image, np.float32) / 255
+        made = np.asarray(adjust.render(image, self.stack(), 3), np.float32) / 255
+        wanted = np.stack([plane[..., 0] ** 0.8, plane[..., 1], plane[..., 2] * 0.8], axis=-1)
+        self.assertLess(float(np.abs(made - wanted).mean()), 1.0 / 255)
+        half = np.asarray(adjust.render(image, self.stack(strength=50), 3), np.float32) / 255
+        self.assertLess(float(np.abs(half - (plane + wanted) / 2).mean()), 1.0 / 255)
+        self.assertIsNone(adjust.lut_missing(adjust.clean_stack(self.stack())))
+
+    def test_off_or_at_strength_0_it_is_not_looked_up(self):
+        adjust.use_luts(None)
+        image = sky()
+        for stack in (self.stack(strength=0), dict(self.stack(), steps=[dict(self.stack()["steps"][0], on=False)])):
+            self.assertIsNone(adjust.lut_missing(adjust.clean_stack(stack)))
+            np.testing.assert_array_equal(np.asarray(adjust.render(image, stack, 3)), np.asarray(adjust.render(image, adjust.empty(), 3)))
+
+    def test_a_missing_lut_is_named(self):
+        gone = {"v": 1, "steps": [{"op": "lut", "lut": "0123456789abcdef", "name": "Teal and orange"}], "parts": []}
+        sentence = "The LUT “Teal and orange” is not here: take its .cube file in again, or turn it off."
+        self.assertEqual(adjust.lut_missing(adjust.clean_stack(gone)), sentence)
+        with self.assertRaises(Refused) as caught:
+            adjust.render(sky(), gone, 3)
+        self.assertEqual(str(caught.exception), sentence)
+        gone["steps"][0]["name"] = ""
+        self.assertEqual(adjust.lut_missing(adjust.clean_stack(gone)), "The LUT is not here: take its .cube file in again, or turn it off.")
+
+    def test_lut_refusals(self):
+        for step, sentence in (({"op": "lut", "strength": 101}, "LUT strength is 0 to 100."),
+                               ({"op": "lut", "lut": "../x"}, "The LUT could not be read."),
+                               ({"op": "lut", "name": 5}, "The LUT could not be read."),
+                               ({"op": "lut", "size": 33}, 'LUT has no setting "size".')):
+            with self.assertRaises(Refused) as caught:
+                adjust.clean_stack({"v": 1, "steps": [step], "parts": []})
+            self.assertEqual(str(caught.exception), sentence)
+
+
 class HazeAndGlowTest(unittest.TestCase):
     def test_haze_added_lifts_the_blacks_and_lowers_the_contrast(self):
         image = scene()
@@ -374,10 +437,10 @@ class StackTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": NEUTRAL, "parts": []})))
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack(adjust.empty())))
 
-    def test_the_registry_has_the_ops_of_iterations_18_to_21_in_their_slots(self):
+    def test_the_registry_has_the_ops_of_iterations_18_to_22_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (71, "glow"), (72, "vignette"),
+                          (42, "split_toning"), (43, "lut"), (50, "clarity"), (51, "sharpen"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
 
     def test_white_balance_warms_and_keeps_a_grey_bright(self):
@@ -493,7 +556,7 @@ class StackTest(unittest.TestCase):
             ({"steps": [{"op": "curve", "channels": {"all": [[0, 0]]}}]}, "A curve has 2 to 16 points."),
             ({"steps": [{"op": "curve", "channels": {"all": [[0, 0]] * 17}}]}, "A curve has 2 to 16 points."),
             ({"steps": [{"op": "curve", "channels": {"all": [[10, 0], [10, 50]]}}]}, "A curve's points go from left to right."),
-            ({"steps": [{"op": "lut"}]}, 'Adjust has no step called "lut".'),
+            ({"steps": [{"op": "hald"}]}, 'Adjust has no step called "hald".'),
             ({"steps": [{"op": "clarity"}, {"op": "clarity"}]}, "Clarity is there twice."),
             ({"steps": [{"op": "clarity", "radius": 2}]}, 'Clarity has no setting "radius".'),
             ({"steps": [{"op": "levels", "channels": {"all": {"black": 100, "white": 101}}}]}, "Black must be at least 2 below white."),

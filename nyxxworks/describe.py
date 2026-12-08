@@ -237,6 +237,11 @@ TOOLS["adjust"] = {
         "highlights_amount": ("How much of that colour the light tones take.", ""),
         "balance": ("Where the two meet: to the left more of the picture counts as light, to the right as dark.", ""),
     },
+    "lut": {
+        "strength": ("How much of the LUT’s look goes on the picture: 100 is all of it.", "Below 100 to soften a strong film look."),
+        "pick": ("A colour look from a .cube file, as made in Resolve, Premiere or Photoshop.",
+                 "LUTs for ordinary pictures (Rec.709 / sRGB). A log or camera LUT makes the picture look washed out or too strong."),
+    },
     "clarity": {
         "amount": ("Contrast between nearby areas in the midtones: crisper to the right, softer to the left.", "Texture and depth; less for skin."),
     },

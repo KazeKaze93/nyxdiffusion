@@ -62,8 +62,8 @@ class AdjustRoutesTest(unittest.TestCase):
             self.assertEqual(shown.size, (256, 320))  # never enlarged
             from PIL import JpegImagePlugin
             self.assertEqual(JpegImagePlugin.get_sampling(shown), 0)  # colour at full resolution
-        status, body = self.works.answer_adjust_preview({"source": picture["id"], "stack": {"v": 1, "steps": [{"op": "lut"}]}})
-        self.assertEqual((status, body), (400, {"error": 'Adjust has no step called "lut".'}))
+        status, body = self.works.answer_adjust_preview({"source": picture["id"], "stack": {"v": 1, "steps": [{"op": "hald"}]}})
+        self.assertEqual((status, body), (400, {"error": 'Adjust has no step called "hald".'}))
         broken = {"v": 1, "steps": [], "parts": [{"name": "P", "mask": {"kind": "brush", "map": "AAAA"}}]}
         self.assertEqual(self.works.answer_adjust_preview({"source": picture["id"], "stack": broken})[1]["error"],
                          "The painted mask could not be read: paint it again.")
