@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
+import { SectionHead } from '@/components/ui/controls'
 import { SplitView } from '@/components/SplitView'
-import { useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -71,21 +72,16 @@ function SectionBox({ section }: { section: Section }) {
   const present = steps.filter((step) => section.ops.includes(step.op))
   const changed = present.length > 0
   const off = changed && present.every((step) => step.on === false)
-  const Chevron = open ? ChevronDown : ChevronRight
   const { Body } = section
   return (
     <section className="flex flex-col gap-2 border-t pb-2.5 pt-2">
-      <div className="flex h-[22px] items-center gap-1.5 text-[13px] font-semibold">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => useAdjust.getState().toggleSection(section.id)}
-          className={cn('flex items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60', off && 'text-muted-foreground')}
-        >
-          <Chevron className="size-3.5" aria-hidden />
-          {section.title}
-        </button>
-        <span className="ml-auto flex items-center gap-2 font-normal">
+      <SectionHead
+        title={section.title}
+        open={open}
+        muted={off}
+        onToggle={() => useAdjust.getState().toggleSection(section.id)}
+        aside={
+          <>
           {changed && <i className="size-1.5 rounded-full bg-foreground" title="changed" />}
           <button
             type="button"
@@ -112,8 +108,9 @@ function SectionBox({ section }: { section: Section }) {
               Reset
             </button>
           )}
-        </span>
-      </div>
+          </>
+        }
+      />
       {open && <Body />}
     </section>
   )
@@ -215,7 +212,7 @@ function readPixels(image: HTMLImageElement) {
 // ------------------------------------------------------------ the station
 
 function Refusal({ picture, words }: { picture: Picture | undefined; words: string }) {
-  useToolBar({ seed: String(picture?.params.seed ?? ''), keep: () => undefined, canKeep: false, close: () => useStore.getState().closeFix() })
+  useToolBar({ seed: String(picture?.params.seed ?? ''), size: sizeOf(picture), keep: () => undefined, canKeep: false, close: () => useStore.getState().closeFix() })
   return <p className="m-auto max-w-md text-center text-sm text-muted-foreground">{words}</p>
 }
 
@@ -617,6 +614,7 @@ function Adjusting({ picture }: { picture: Picture }) {
   useUnkept('Adjust has changes you have not kept', differs ? wired : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
+    size: sizeOf(picture),
     undo: () => useAdjust.getState().undo(),
     redo: () => useAdjust.getState().redo(),
     canUndo,
@@ -743,7 +741,7 @@ function Adjusting({ picture }: { picture: Picture }) {
               <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">S</kbd>
             </span>
             <span className="text-[11px] text-muted-foreground">
-              or hold \ · the preview is worked out on a smaller copy; Keep makes it at full size{size ? `, ${size.width} × ${size.height}` : ''}
+              or hold \ · the preview is worked out on a smaller copy; Keep makes it at full size.
             </span>
           </div>
         </div>

@@ -180,11 +180,11 @@ test('criterion 11: the sampling axis, one option at several values and several 
   const values = page.getByLabel('Across: values, one per line')
   await values.fill('off\n1.5\n3\n200')
   await expect(page.getByText('200 is out of 0 to 100.').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Make the sheet' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
   await values.fill('off\n1.5\n3\n6')
   await expect(page.getByText('From 0 to 100, or off and on. off is the picture without it.')).toBeVisible()
   let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Make the sheet: 4 = 4 pictures' }).click()
+  await page.getByRole('button', { name: 'Make a sheet of 4' }).click()
   let body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', option: 'pag', setting: 'scale', values: 'off\n1.5\n3\n6' })
   await settled(page.request)
@@ -202,7 +202,7 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await expect(page.getByText('“Nothing” is not a sampling option.').first()).toBeVisible()
   await named.fill('-\nFreeU\nPAG')
   sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/matrix') && asking.method() === 'POST')
-  await page.getByRole('button', { name: 'Make the sheet: 3 = 3 pictures' }).click()
+  await page.getByRole('button', { name: 'Make a sheet of 3' }).click()
   body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', values: '-\nFreeU\nPAG' })
   await settled(page.request)

@@ -17,7 +17,7 @@ const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const HINTS: Record<string, string> = {
-  text: 'One piece of prompt on each line. A line with only - adds nothing: the picture to compare the others with.',
+  text: 'Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.',
   cfg: 'One CFG value on each line.',
   steps: 'One number of steps on each line.',
   sampler: 'One sampler on each line, by its name.',
@@ -36,7 +36,7 @@ const NO_OPTIONS: SamplingOption[] = []
 
 const KIND_LABELS: Record<string, string> = {
   none: 'None: one row',
-  text: 'Text added to the prompt',
+  text: 'Words added',
   cfg: 'CFG',
   steps: 'Steps',
   sampler: 'Sampler',
@@ -208,7 +208,7 @@ function AxisField({
         <div className="flex flex-col gap-1.5">
           <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: '' })}>
             {optional && <option value="none">None: one row</option>}
-            <option value="text">Text added to the prompt</option>
+            <option value="text">Words added</option>
             {categories.map((entry) => (
               <option key={entry.name} value={`cards:${entry.name}`}>
                 Chosen cards: {entry.name} ({entry.count}), one at a time
@@ -486,7 +486,7 @@ export function CompareStation() {
     .map((form) => samplingAxisProblem(form, options.sampling ?? [], listed))
     .find(Boolean)
   const problem = !composed?.prompt.trim()
-    ? 'The request is empty: write a prompt on Pick or choose cards on Compose.'
+    ? 'The request is empty: write its words on Pick or choose cards on Compose.'
     : noLora
       ? 'Choose which LoRA’s weight changes.'
       : samplingProblem
@@ -615,7 +615,7 @@ export function CompareStation() {
           onClick={() => void makeMatrix(asking())}
           title={problem || 'Every picture is made with the same seed'}
         >
-          {problem ? 'Make the sheet' : `Make the sheet: ${across}${axisY.kind === 'none' ? '' : ` × ${down}`} = ${total} ${total === 1 ? 'picture' : 'pictures'}`}
+          {problem ? 'Make a sheet' : `Make a sheet of ${total}${axisY.kind === 'none' ? '' : ` · ${across} × ${down}`}`}
         </Button>
         {/* Under the button, so that the button stays under the pointer that pressed it. */}
         {job && (
@@ -648,7 +648,7 @@ export function CompareStation() {
             <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
               <p className="max-w-md">
                 No sheets with axes yet. Say on the left what changes across and what changes down, and press{' '}
-                <span className="text-foreground">Make the sheet</span>.
+                <span className="text-foreground">Make a sheet</span>.
               </p>
             </div>
           ) : (

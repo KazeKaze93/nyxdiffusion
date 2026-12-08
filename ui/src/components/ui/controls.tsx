@@ -1,6 +1,5 @@
 import * as React from 'react'
 import {
-  Collapsible as CollapsiblePrimitive,
   Select as SelectPrimitive,
   Slider as SliderPrimitive,
   Switch as SwitchPrimitive,
@@ -203,6 +202,44 @@ export function ToggleGroup<T extends string>({
 }
 
 /** A titled part of the side panel that folds away. */
+/** The heading of a part of a tool's panel, as Adjust draws it (handoff 29): sentence case,
+ * 13 px semibold, the chevron on the left, down when open and right when shut. `aside` lies at
+ * the right of the heading; `muted` greys the title (a section that is off). */
+export function SectionHead({
+  title,
+  open,
+  onToggle,
+  aside,
+  muted = false,
+  controls,
+}: {
+  title: React.ReactNode
+  open: boolean
+  onToggle: () => void
+  aside?: React.ReactNode
+  muted?: boolean
+  /** The id of the body the heading opens and shuts. */
+  controls?: string
+}) {
+  const Chevron = open ? ChevronDown : ChevronRight
+  return (
+    <div className="flex h-[22px] items-center gap-1.5 text-[13px] font-semibold">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={onToggle}
+        className={cn('flex min-w-0 items-center gap-1.5 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60', muted && 'text-muted-foreground')}
+      >
+        <Chevron className="size-3.5 shrink-0" aria-hidden />
+        {title}
+      </button>
+      {aside && <span className="ml-auto flex min-w-0 items-center gap-2 font-normal">{aside}</span>}
+    </div>
+  )
+}
+
+/** A part of a tool's panel that folds away under its heading (SectionHead). */
 export function Section({
   title,
   defaultOpen = true,
@@ -214,17 +251,17 @@ export function Section({
   children: React.ReactNode
   aside?: React.ReactNode
 }) {
+  const [open, setOpen] = React.useState(defaultOpen)
+  const id = React.useId()
   return (
-    <CollapsiblePrimitive.Root defaultOpen={defaultOpen} className="border-b">
-      <div className="flex items-center gap-2 pr-3">
-        <CollapsiblePrimitive.Trigger className="group flex flex-1 items-center gap-1.5 px-3 py-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:text-foreground">
-          <ChevronRight className="size-3.5 transition-transform group-data-[state=open]:rotate-90" />
-          {title}
-        </CollapsiblePrimitive.Trigger>
-        {aside}
-      </div>
-      <CollapsiblePrimitive.Content className="space-y-3 px-3 pb-3">{children}</CollapsiblePrimitive.Content>
-    </CollapsiblePrimitive.Root>
+    <section className="flex flex-col gap-2 border-t px-3 pb-2.5 pt-2 first:border-t-0">
+      <SectionHead title={title} open={open} onToggle={() => setOpen(!open)} aside={aside} controls={id} />
+      {open && (
+        <div id={id} className="space-y-3 pb-1">
+          {children}
+        </div>
+      )}
+    </section>
   )
 }
 

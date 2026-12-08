@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
+import { detailsOn, finishingSentence } from '@/lib/loras'
 import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
@@ -237,6 +238,12 @@ export function TopBar() {
       {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
     </button>
   )
+  const [more, setMore] = useState(false)
+  const SIDES: ['recipes' | 'stats' | 'civitai', string, string][] = [
+    ['recipes', 'Recipes', 'The way of working kept as files: use again, hand to others'],
+    ['stats', 'Statistics', 'Which cards and settings get picked, and which never do'],
+    ['civitai', 'Civitai', 'Find models on Civitai, download them, post drafts'],
+  ]
   const tools: { id: FixTool; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
     { id: 'text', label: 'Text', hint: 'Replace the gibberish text on clothes, signs and equipment' },
@@ -286,14 +293,49 @@ export function TopBar() {
       )}
       {options && (
         <span className="ml-auto flex min-w-0 items-center pl-3">
-          {side('recipes', 'Recipes', 'The way of working kept as files: use again, hand to others')}
-          {side('stats', 'Statistics', 'Which cards and settings get picked, and which never do')}
-          {side('civitai', 'Civitai', 'Find models on Civitai, download them, post drafts')}
+          {inTool ? (
+            // In a tool the bar holds the picture's line, Keep and Close: what is kept of the way
+            // of working folds into one menu, so that nothing in the bar is cut at 1280.
+            <Popover.Root open={more} onOpenChange={setMore}>
+              <Popover.Trigger asChild>
+                <button type="button" title="Recipes, Statistics, Civitai" className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
+                  More
+                  <ChevronDown className="size-3.5" aria-hidden />
+                  {downloading && <span aria-label="downloading" className="ml-0.5 size-1.5 rounded-full bg-foreground" />}
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 flex w-44 flex-col rounded-lg border bg-card p-1 shadow-lg outline-none">
+                  {SIDES.map(([id, label, hint]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={hint}
+                      onClick={() => {
+                        setMore(false)
+                        goTo(id)
+                      }}
+                      className="flex h-8 items-center rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                    >
+                      {label}
+                      {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
+                    </button>
+                  ))}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          ) : (
+            SIDES.map(([id, label, hint]) => <span key={id} className="contents">{side(id, label, hint)}</span>)
+          )}
           {inTool ? (
             bar && (
-              // What every tool has, in the same place: the seed, undo and redo, Keep, and Close last.
+              // What every tool has, in the same place: the seed and size, undo and redo, Keep, and Close last.
               <span className="ml-2 flex min-w-0 items-center gap-1.5">
-                {bar.seed && <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">seed {bar.seed}</span>}
+                {(bar.seed || bar.size) && (
+                  <span className="mr-1 shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                    {[bar.seed && `seed ${bar.seed}`, bar.size].filter(Boolean).join(' · ')}
+                  </span>
+                )}
                 {bar.undo && (
                   <button type="button" aria-label="Undo" title={bar.undoHint ?? 'Undo (Ctrl+Z)'} disabled={!bar.canUndo} onClick={bar.undo} className={ICON}>
                     <Undo2 className="size-4" aria-hidden />
@@ -439,15 +481,14 @@ function Finishing({ waiting }: { waiting: number }) {
     </label>
     </Hinted>
   )
-  const on = detail.filter((step) => stepOf(step.name).on).map((step) => step.name)
-  const sentence = [
-    `${finish.upscaler || 'the host’s own'} × ${finish.scale}`,
-    only ? 'enlarge only' : `strength ${finish.denoise}`,
-    detail.length ? (finish.detail && on.length ? `details: ${on.join(', ')}` : 'details off') : '',
-    posable && finish.pose && !only ? 'pose kept' : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const sentence = finishingSentence({
+    upscaler: finish.upscaler,
+    scale: finish.scale,
+    denoise: finish.denoise,
+    enlargeOnly: only,
+    details: detailsOn(finish, detail),
+    poseKept: posable && !!finish.pose,
+  })
   return (
     <div ref={inside} className="flex min-w-0 shrink items-center gap-2">
       <button

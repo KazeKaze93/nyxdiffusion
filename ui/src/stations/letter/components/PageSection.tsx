@@ -368,7 +368,7 @@ export function PageSection() {
             <input
               type="color"
               value={page.background}
-              aria-label="Page background color"
+              aria-label="Page background colour"
               // The picker reports every move; the page is built once it is closed.
               onChange={(event) => setDraft({ ...draft, background: event.target.value })}
               onBlur={() => {
@@ -511,7 +511,7 @@ export function PageSection() {
                 }}
               />
               <p className={`text-[11px] leading-snug ${upscale !== null && upscale > UPSCALE_WARN ? 'text-cl-warning' : 'text-cl-muted'}`}>
-                {fill.name}, {fill.width} × {fill.height}. Upscale {upscale?.toFixed(2)}x
+                {fill.name}, {fill.width} × {fill.height}. Upscale ×{upscale?.toFixed(2)}
                 {upscale !== null && upscale > UPSCALE_WARN ? ': above 1.5x the panel looks soft. Zoom out or use a larger image.' : '.'}
               </p>
             </>

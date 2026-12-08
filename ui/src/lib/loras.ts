@@ -219,6 +219,39 @@ export function otherBase(entry: ModelEntry, against: { base: string; line: stri
   return ''
 }
 
+// ------------------------------------------------------------------ the finishing sentence
+
+/** How finishing is said everywhere on the page, as the tray says it:
+ * `Lanczos × 1.5 · strength 0.4 · details: face, hands`. A part not given is left out;
+ * `details` is the names of the steps that are on, or `'off'`. */
+export function finishingSentence(how: {
+  upscaler?: string
+  scale?: number
+  denoise?: number
+  enlargeOnly?: boolean
+  details?: string[] | 'off'
+  poseKept?: boolean
+}): string {
+  return [
+    how.scale !== undefined ? `${how.upscaler || 'the host’s upscaler'} × ${how.scale}` : how.upscaler || '',
+    how.enlargeOnly ? 'enlarge only' : how.denoise !== undefined ? `strength ${how.denoise}` : '',
+    how.details === 'off' ? 'details off' : how.details?.length ? `details: ${how.details.join(', ')}` : '',
+    how.poseKept && !how.enlargeOnly ? 'pose kept' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** The detail steps a finishing has on: undefined when the host has none, `'off'` when it is off. */
+export function detailsOn(
+  finish: { detail?: boolean; steps?: Record<string, { on?: boolean }> },
+  steps: { name: string }[],
+): string[] | 'off' | undefined {
+  if (!steps.length) return undefined
+  const on = steps.filter((step) => finish.steps?.[step.name]?.on ?? true).map((step) => step.name)
+  return finish.detail && on.length ? on : 'off'
+}
+
 // ------------------------------------------------------------------ a checkpoint's own settings
 
 /** A checkpoint's own settings as the line under `Model` says them: only what it has, in the
@@ -226,6 +259,7 @@ export function otherBase(entry: ModelEntry, against: { base: string; line: stri
 export function ownSettingsLine(own: CheckpointDefaults, options: Options): { line: string; missing: string[] } {
   const parts: string[] = []
   const missing: string[] = []
+  if (own.width !== undefined && own.height !== undefined) parts.push(`${own.width} × ${own.height}`)
   if (own.steps !== undefined) parts.push(`${own.steps} steps`)
   if (own.cfg !== undefined) parts.push(`CFG ${own.cfg}`)
   if (own.sampler) {
@@ -236,15 +270,13 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
     if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)
     else missing.push(`Its schedule “${own.scheduler}” is not on this host; the form keeps its own.`)
   }
-  if (own.width !== undefined && own.height !== undefined) parts.push(`${own.width} × ${own.height}`)
-  const finishing: string[] = []
-  if (own.scale !== undefined) finishing.push(`× ${own.scale}`)
-  if (own.denoise !== undefined) finishing.push(`at ${own.denoise}`)
-  if (own.upscaler) {
-    if (options.upscalers.includes(own.upscaler)) finishing.push(`with ${own.upscaler}`)
-    else missing.push(`Its upscaler “${own.upscaler}” is not on this host; finishing keeps its own.`)
+  let upscaler = own.upscaler
+  if (upscaler && !options.upscalers.includes(upscaler)) {
+    missing.push(`Its upscaler “${upscaler}” is not on this host; finishing keeps its own.`)
+    upscaler = undefined
   }
-  if (finishing.length) parts.push(`finishes ${finishing.join(' ')}`)
+  const finishing = finishingSentence({ upscaler, scale: own.scale, denoise: own.denoise })
+  if (finishing) parts.push(`finishes ${finishing}`)
   return { line: parts.join(' · '), missing }
 }
 

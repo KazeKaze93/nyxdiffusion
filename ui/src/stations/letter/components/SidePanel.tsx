@@ -7,7 +7,7 @@ import { BubblesField } from './BubblesField'
 import { MarksBar } from './MarksBar'
 import { firstLook, inked, KINDS, LOOKS, painted, STRENGTH } from '../regionKinds'
 import type { BubbleShape, BubbleTail, Region, RegionKind, RegionLook, SectionId, Tool } from '../types'
-import { Button, ColorField, Icon, IconButton, Section, Segmented, Select, Slider, Toggle } from './controls'
+import { Button, ColorField, Icon, IconButton, Section, Segmented, Select, Slider, Toggle, shown } from './controls'
 import { PageSection } from './PageSection'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -39,7 +39,7 @@ const ALL_TEXT: SliderSpec[] = [
 const BUBBLE_GLOW: SliderSpec = {
   key: 'caption_bubble_glow',
   label: 'Bubble glow',
-  hint: "A glow of the outline's color round the caption's bubble: none to strong",
+  hint: "A glow of the outline's colour round the caption's bubble: none to strong",
   min: 0,
   max: 1,
   step: 0.05,
@@ -99,7 +99,7 @@ const FILLS: { value: Region['fill']; label: string }[] = [
   { value: 'light', label: 'Light bubble' },
   { value: 'dark', label: 'Dark bubble' },
   { value: 'black', label: 'Black' },
-  { value: 'gray', label: 'Gray message' },
+  { value: 'gray', label: 'Grey message' },
   { value: 'blue', label: 'Blue message' },
   { value: 'soft', label: 'Soft patch' },
 ]
@@ -194,7 +194,7 @@ function AreasPanel() {
           <ShapeSelect value={stamp.shape} onChange={(shape) => setStamp({ shape })} />
           <div className="grid grid-cols-2 gap-2">
             <Select label="Tail" value={stamp.tail} options={BUBBLE_TAILS} onChange={(tail) => setStamp({ tail: tail as BubbleTail })} />
-            <Select label="Bubble color" value={stamp.fill} options={['light', 'dark', 'black', 'gray', 'blue', 'soft']} onChange={(fill) => setStamp({ fill: fill as Exclude<Region['fill'], 'none'> })} />
+            <Select label="Bubble colour" value={stamp.fill} options={['light', 'dark', 'black', 'gray', 'blue', 'soft']} onChange={(fill) => setStamp({ fill: fill as Exclude<Region['fill'], 'none'> })} />
           </div>
         </>
       )}
@@ -283,7 +283,7 @@ function AreasPanel() {
             )}
             {inked(region.kind) && (
               <ColorField
-                label={region.kind === 'mark' ? 'Mark color' : 'Color'}
+                label={region.kind === 'mark' ? 'Mark colour' : 'Colour'}
                 hint={region.kind === 'mark' ? 'auto: white with a dark outline' : 'auto: black'}
                 value={region.color ?? 'auto'}
                 onDraft={(next) => changeRegion(region.id, { color: next === 'auto' ? undefined : next }, false)}
@@ -392,7 +392,7 @@ function Check({ name, label }: { name: string; label: string }) {
   return <Toggle checked={value} onChange={(next) => setSetting(name, next)} label={label} />
 }
 
-const GRADIENT_HINT = 'The color the letters fade to, top to bottom (bubbles and caption share it). auto: one color, no gradient'
+const GRADIENT_HINT = 'The colour the letters fade to, top to bottom (bubbles and caption share it). auto: one colour, no gradient'
 
 function Color({ name, label, hint }: { name: string; label: string; hint?: string }) {
   const value = useStore((state) => String(state.settings[name] ?? 'auto'))
@@ -400,7 +400,7 @@ function Color({ name, label, hint }: { name: string; label: string; hint?: stri
   return (
     <ColorField
       label={label}
-      hint={hint ?? `${label}: left to the script, or a color of your own`}
+      hint={hint ?? `${label}: left to the script, or a colour of your own`}
       value={value}
       onDraft={(next) => setSetting(name, next, false)}
       onCommit={(next) => setSetting(name, next, true)}
@@ -554,7 +554,7 @@ export function SidePanel() {
         </div>
         <div className="grid grid-cols-2 gap-2">
           {list('font', 'Font', options.fonts, true)}
-          {list('bubble_colors', 'Colors', options.palettes)}
+          {list('bubble_colors', 'Colours', options.palettes)}
           {list('bubble_mood', 'Mood', options.moods)}
         </div>
         {settings.bubble_mood === 'custom' && <CustomMood />}
@@ -566,14 +566,14 @@ export function SidePanel() {
             <Sliders specs={BUBBLES} />
             {/* The outline's color goes with any Colors preset, so it does not wait for "custom". */}
             {Number(settings.bubble_stroke_width) > 0 && (
-              <Color name="bubble_stroke_color" label="Outline color" hint="auto: black on a light bubble, white on a dark one" />
+              <Color name="bubble_stroke_color" label="Outline colour" hint="auto: black on a light bubble, white on a dark one" />
             )}
             {Number(settings.bubble_glow) > 0 && (
-              <Color name="bubble_glow_color" label="Glow color" hint="auto: white, or the bubble's own color for gray and blue" />
+              <Color name="bubble_glow_color" label="Glow colour" hint="auto: white, or the bubble's own colour for grey and blue" />
             )}
             {settings.bubble_colors === 'custom' && (
               <>
-                <Color name="text_color" label="Text color (shared with Caption)" />
+                <Color name="text_color" label="Text colour (shared with Caption)" />
                 <Color name="text_color2" label="Gradient to" hint={GRADIENT_HINT} />
               </>
             )}
@@ -584,19 +584,19 @@ export function SidePanel() {
       <Section
         id="cl-caption"
         title="Caption"
-        summary={`${firstLine(fields.caption)} · ${String(settings.placement ?? '')}`}
+        summary={`${firstLine(fields.caption)} · ${shown(String(settings.placement ?? ''))}`}
         open={open.caption}
         onToggle={fold('caption')}
       >
         {field('caption', 'Caption', 'Text on the art, outside the bubbles.', 2)}
         <div className="grid grid-cols-2 gap-2">
           {list('caption_font', 'Font', [options.sameFont, ...options.fonts], true)}
-          {list('caption_colors', 'Colors', options.palettes)}
+          {list('caption_colors', 'Colours', options.palettes)}
           {list('caption_mood', 'Mood', options.moods)}
           {list('caption_extras', 'Marks around', options.extras)}
           {list('placement', 'Position', options.placements)}
           {list('caption_bubble', 'Put in a bubble', options.shapes)}
-          {drawn && list('caption_bubble_theme', 'Bubble color', options.themes)}
+          {drawn && list('caption_bubble_theme', 'Bubble colour', options.themes)}
           {drawn && list('caption_tail', 'Tail', options.tails)}
         </div>
         {settings.caption_mood === 'custom' && <CustomMood />}
@@ -611,15 +611,15 @@ export function SidePanel() {
             {drawn && (
               <>
                 <Sliders specs={[BUBBLE_GLOW]} />
-                <Color name="caption_bubble_color" label="Bubble fill" hint="auto: the bubble color above" />
-                <Color name="caption_bubble_color2" label="Fill gradient to" hint="The color the bubble's fill fades to. auto: one color" />
+                <Color name="caption_bubble_color" label="Bubble fill" hint="auto: the bubble colour above" />
+                <Color name="caption_bubble_color2" label="Fill gradient to" hint="The colour the bubble's fill fades to. auto: one colour" />
               </>
             )}
             {settings.caption_colors === 'custom' && (
               <>
-                <Color name="text_color" label="Text color (shared with Bubbles)" />
+                <Color name="text_color" label="Text colour (shared with Bubbles)" />
                 <Color name="text_color2" label="Gradient to" hint={GRADIENT_HINT} />
-                <Color name="stroke_color" label="Outline color" />
+                <Color name="stroke_color" label="Outline colour" />
               </>
             )}
           </>,
@@ -641,7 +641,7 @@ export function SidePanel() {
         {field('sfx', 'Sound effects', 'One per line: SLAP, THUD x3.', 2)}
         <div className="grid grid-cols-2 gap-2">
           {list('sfx_font', 'Font', options.fonts, true)}
-          {list('sfx_colors', 'Colors', options.palettes)}
+          {list('sfx_colors', 'Colours', options.palettes)}
           {list('sfx_mood', 'Mood', options.moods)}
           {list('sfx_extras', 'Marks around', options.extras)}
         </div>
@@ -650,10 +650,10 @@ export function SidePanel() {
           'sfx',
           <>
             <Sliders specs={EFFECTS} />
-            <Color name="sfx_glow_color" label="Glow color" hint="auto: the letters' own color" />
+            <Color name="sfx_glow_color" label="Glow colour" hint="auto: the letters' own colour" />
             {settings.sfx_colors === 'custom' && (
               <>
-                <Color name="sfx_color" label="Color" />
+                <Color name="sfx_color" label="Colour" />
                 <Color name="sfx_color2" label="Gradient to" hint={GRADIENT_HINT} />
               </>
             )}
@@ -680,7 +680,7 @@ export function SidePanel() {
       >
         <Check name="uppercase" label="Capital letters" />
         <Sliders specs={ALL_TEXT} />
-        <Color name="extras_color" label="Marks color" hint="The color of the marks around a caption or an effect. auto: the text's own" />
+        <Color name="extras_color" label="Marks colour" hint="The colour of the marks around a caption or an effect. auto: the text's own" />
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_48px] items-center gap-2">
           <span className="truncate text-xs text-cl-text" title="One number picks the wobble pattern, the marks around and the drawn caption bubble">
             Pattern

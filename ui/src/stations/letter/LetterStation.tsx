@@ -1,7 +1,7 @@
 import { useEffect, type DragEvent } from 'react'
 
 import { api as works } from '@/api'
-import { useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
 
@@ -76,9 +76,10 @@ function writeKept(picture: string, kept: Kept) {
 /** What is Letter's own of its top row. The name, the seed, undo and redo, Keep and Close are
  * in the top bar of the page. A switch takes the editor from the picture of the tray to a comic
  * page made of the tray's pictures, and back. */
-function TopBar({ seed }: { seed: string }) {
+function TopBar({ seed, size }: { seed: string; size: string }) {
   const slot = useStore((state) => state.slots[state.source])
   const onPage = useStore((state) => state.source === 'page')
+  const pageSize = useStore((state) => state.page.size)
   const busy = useStore((state) => state.busy)
   const showOriginal = useStore((state) => state.showOriginal)
   const showFrames = useStore((state) => state.showFrames)
@@ -103,6 +104,7 @@ function TopBar({ seed }: { seed: string }) {
   }
   useToolBar({
     seed: onPage ? '' : seed,
+    size: onPage ? `${pageSize[0]} × ${pageSize[1]}` : size,
     undo,
     redo,
     canUndo,
@@ -401,7 +403,7 @@ export function LetterStation() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-cl-bg text-cl-text" onDropCapture={takeIn}>
-      <TopBar seed={String(picture?.params.seed ?? '')} />
+      <TopBar seed={String(picture?.params.seed ?? '')} size={sizeOf(picture)} />
       <div className="flex min-h-0 flex-1">
         <ToolRail />
         <div className="flex min-w-0 flex-1 flex-col">

@@ -84,12 +84,15 @@ function OnDisk({ disk }: { disk: Disk }) {
 
 const SETTINGS: [string, string][] = [
   ['model', 'Checkpoint'],
-  ['sampler', 'Sampler'],
-  ['scheduler', 'Schedule'],
+  ['size', 'Size'],
   ['steps', 'Steps'],
   ['cfg', 'CFG'],
-  ['size', 'Size'],
+  ['sampler', 'Sampler'],
+  ['scheduler', 'Schedule'],
 ]
+
+/** A value as the page writes it: a size the core keeps as `768x1024` reads `768 × 1024`. */
+const shown = (key: string, value: unknown) => (key === 'size' ? String(value).replace(/^(\d+)\s*[x×]\s*(\d+)$/, '$1 × $2') : String(value))
 
 /** One line of a table: what it is, how often it was made, and how much of that was picked. */
 function Row({ label, hint, tally, name }: { label: string; hint?: string; tally: Tally; name?: ReactNode }) {
@@ -230,7 +233,7 @@ ${card.name}`}>
                   {single.map(([key, title]) => (
                     <div key={key} className="contents">
                       <dt className="text-xs leading-5 text-muted-foreground">{title}</dt>
-                      <dd className="min-w-0 break-words tabular-nums">{String(stats.settings[key][0].value)}</dd>
+                      <dd className="min-w-0 break-words tabular-nums">{shown(key, stats.settings[key][0].value)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -243,7 +246,7 @@ ${card.name}`}>
             {several.map(([key, title]) => (
               <Table key={key} title={title} first="Value">
                 {stats.settings[key].map((row) => (
-                  <Row key={String(row.value)} label={String(row.value)} tally={row} />
+                  <Row key={String(row.value)} label={shown(key, row.value)} tally={row} />
                 ))}
               </Table>
             ))}

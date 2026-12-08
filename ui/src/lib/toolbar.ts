@@ -2,13 +2,13 @@ import { useEffect, useRef } from 'react'
 
 import { useStore, type ToolBar } from '@/store'
 
-/** What the tool on the page puts into the one top bar: the seed of its picture, undo and redo
+/** What the tool on the page puts into the one top bar: the seed and size of its picture, undo and redo
  * when it has them, Keep and Close. The tool says it anew on every render; the bar hears of it
  * when something it shows has changed. */
 export function useToolBar(bar: ToolBar) {
   const latest = useRef(bar)
   latest.current = bar
-  const shown = [bar.seed, !!bar.undo, !!bar.redo, bar.canUndo, bar.canRedo, bar.undoHint, bar.redoHint, bar.canKeep, bar.keepHint].join('|')
+  const shown = [bar.seed, bar.size, !!bar.undo, !!bar.redo, bar.canUndo, bar.canRedo, bar.undoHint, bar.redoHint, bar.canKeep, bar.keepHint].join('|')
   useEffect(() => {
     const now = latest.current
     useStore.getState().setToolBar({
@@ -22,3 +22,6 @@ export function useToolBar(bar: ToolBar) {
   }, [shown])
   useEffect(() => () => useStore.getState().setToolBar(null), [])
 }
+
+/** A picture's size as the top bar writes it. */
+export const sizeOf = (picture: { width: number; height: number } | undefined) => (picture ? `${picture.width} × ${picture.height}` : '')

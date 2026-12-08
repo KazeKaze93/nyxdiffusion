@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
-import { useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore as useWorks } from '@/store'
@@ -25,19 +25,12 @@ const TONES = {
 
 function StatusBar() {
   const status = useStore((state) => state.status)
-  const session = useStore((state) => state.session)
   const tone = TONES[status.tone]
   const Icon = tone.icon
   return (
     <footer className="flex h-8 shrink-0 items-center gap-2 border-t bg-card px-3 text-xs">
       <Icon className={cn('size-3.5 shrink-0', tone.className)} />
       <span className={cn('truncate', status.tone === 'info' ? 'text-muted-foreground' : tone.className)}>{status.text}</span>
-      {session && (
-        <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-          {session.name ? `${session.name} · ` : ''}
-          {session.width} × {session.height}
-        </span>
-      )}
     </footer>
   )
 }
@@ -99,6 +92,7 @@ export function TextStation() {
   const steps = useStore((state) => state.session?.history ?? 0)
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
+    size: sizeOf(picture),
     undo: () => void useStore.getState().undo(),
     canUndo: steps > 0,
     undoHint: 'Go back to the image before the last “Use as the image”',

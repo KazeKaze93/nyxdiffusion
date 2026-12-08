@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
+import { shortModel } from '@/components/CardMark'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
@@ -182,7 +183,7 @@ const KEYS: [string, string][] = [
   ['V or a double click', 'opens it large'],
   ['M', 'makes more like it'],
   ['Left and right arrows', 'go from picture to picture'],
-  ['Ctrl+Enter in the prompt', 'makes a sheet'],
+  ['Ctrl+Enter in the words', 'makes a sheet'],
 ]
 
 const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
@@ -211,7 +212,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       )}
     >
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <Labeled label="Prompt" aside={<ClearButton />}>
+      <Labeled label="Words" aside={<ClearButton />}>
         {(id) => (
           <TagDrop>
             <textarea
@@ -247,7 +248,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       )}
       <LoraField />
       <ChipList />
-      <Labeled label="Negative prompt">
+      <Labeled label="Negative">
         {(id) => (
           <textarea
             id={id}
@@ -335,11 +336,14 @@ export function RequestStrip() {
   const running = active(jobs)
   const job = running[0]
   const limits = options.limits.count
+  const model = request.model || options.model
   const settings = [
+    model ? shortModel(model) : '',
     `${request.width} × ${request.height}`,
     `${request.steps} steps`,
     `CFG ${request.cfg}`,
     request.sampler,
+    request.scheduler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
     request.regions ? regionsWords(request.regions) : '',
     secondModelWords(request),
@@ -441,9 +445,9 @@ export function RequestStrip() {
             className={DISABLED}
             onClick={() => void makeSheet()}
             disabled={(!request.prompt.trim() && !request.cards.length) || !!blocked}
-            title={blocked || 'Ctrl+Enter in the prompt'}
+            title={blocked || 'Ctrl+Enter in the words'}
           >
-            Make a sheet
+            Make a sheet of {request.count}
           </Button>
       <div ref={keysInside} className="flex shrink-0">
         <button type="button" aria-label="Keys" aria-expanded={keys} title="The keys of this page" onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
@@ -647,6 +651,7 @@ export function Sheets() {
   const keep = useStore((state) => state.keep)
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
+  const count = useStore((state) => state.request?.count ?? 4)
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet.
   const asked = active(jobs)
@@ -732,7 +737,7 @@ export function Sheets() {
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         <p>
-          No sheets yet. Write a prompt and press <span className="text-foreground">Make a sheet</span>.
+          No sheets yet. Write what the pictures should show and press <span className="text-foreground">Make a sheet of {count}</span>.
         </p>
       </div>
     )

@@ -722,7 +722,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
               { value: 'result', label: 'Result', hint: 'The image with the new text (O)' },
               {
                 value: 'compare',
-                label: 'Compare',
+                label: 'Side by side',
                 hint: 'Before on the left, after on the right: drag the divider across the text',
               },
             ]}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown, Tag } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
@@ -320,6 +320,7 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
   const drawn = params.drawn ?? []
   const settings = [
     params.model ? modelName(params.model) : '',
+    params.width && params.height ? `${params.width} × ${params.height}` : `${picture.width} × ${picture.height}`,
     params.steps ? `${params.steps} steps` : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
     named('sampler'),
@@ -758,7 +759,6 @@ export function Viewer() {
                 <CardPictureAction id={id} cards={draft?.params.cards ?? []} />
                 {tagger && (
                   <button type="button" onClick={() => void putTags({ id })} title="Read its booru tags and put them at the end of Compose's own words" className={ROW}>
-                    <Tag className="size-3 shrink-0" aria-hidden />
                     Take its tags
                   </button>
                 )}
@@ -891,7 +891,6 @@ export function Viewer() {
                         void putTags({ id })
                       }}
                     >
-                      <Tag className="size-3 shrink-0" aria-hidden />
                       Take its tags
                     </button>
                   )}

@@ -101,7 +101,7 @@ test('criterion 11: Use these settings fills Compose, takes cards out, and Undo 
   await page.getByRole('option', { name: 'Watercolor Look' }).click()
   await page.getByRole('button', { name: 'Use these settings' }).click()
   await expect(page.locator('header [aria-current]')).toHaveText('Compose')
-  await expect(notice(page)).toContainText('Taken from the example: words, negative, 28 steps, CFG 5, Euler a, Karras, 832 × 1216, seed 1180244.')
+  await expect(notice(page)).toContainText('Taken from the example: words, negative, 832 × 1216, 28 steps, CFG 5, Euler a, Karras, seed 1180244.')
   await expect(words).toHaveValue('a lighthouse at dusk')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(words).toHaveValue('my own words')

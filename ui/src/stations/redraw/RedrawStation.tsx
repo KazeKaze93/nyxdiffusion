@@ -5,7 +5,7 @@ import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { cardTitle, tokensOf } from '@/lib/tokens'
-import { useToolBar } from '@/lib/toolbar'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -152,6 +152,7 @@ export function RedrawStation() {
   useUnkept('Redraw has variants you have not kept', variants.length ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
+    size: sizeOf(picture),
     keep: () => void keep(),
     canKeep: !!shown && !running,
     keepHint: 'Keep the variant on show: it takes the place of this picture in the tray',
@@ -243,7 +244,7 @@ export function RedrawStation() {
         </Labeled>
         <div className="flex flex-col gap-1">
           <Range
-            label="How much is redrawn"
+            label="Strength"
             hint="Low keeps the picture and changes its light and colours; high draws the scene anew by the words"
             value={strength}
             min={limits?.limits.strength[0] ?? 0.1}
@@ -265,7 +266,7 @@ export function RedrawStation() {
           onChange={setCount}
         />
         <p className="text-[11px] leading-snug text-muted-foreground">Its regions, references and guides are left out; its sampling options and checkpoint mix go on.</p>
-        <div className="mt-auto flex flex-col gap-1.5">
+        <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
               <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
@@ -279,8 +280,8 @@ export function RedrawStation() {
             </div>
           )}
           {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
-          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-            Redraw: {count} {count === 1 ? 'variant' : 'variants'}
+          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+            Redraw · {count} {count === 1 ? 'variant' : 'variants'}
           </Button>
           {!prompt.trim() ? (
             <p className="text-[11px] text-muted-foreground">Write what the picture should show.</p>

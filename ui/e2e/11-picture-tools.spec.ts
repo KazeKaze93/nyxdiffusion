@@ -35,8 +35,8 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
   await expect(field).toHaveValue('a lighthouse on a cliff')
-  const main = panel(page).getByRole('button', { name: /^Redraw: \d+ variants?$/ })
-  await expect(main).toHaveText('Redraw: 4 variants')
+  const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
+  await expect(main).toHaveText('Redraw · 4 variants')
 
   // 3. Empty words: disabled, with its line.
   await field.fill('')
@@ -73,7 +73,7 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   await expect(panel(page)).toContainText('Its cards as drawn for it: light → Torchlight.')
   await expect(panel(page)).not.toContainText('Starts as the picture’s own words.')
 
-  const main = panel(page).getByRole('button', { name: /^Redraw: \d+ variants?$/ })
+  const main = panel(page).getByRole('button', { name: /^Redraw · \d+ variants?$/ })
   await field.fill(`${drawn}, {sg:mood}`)
   await expect(main).toBeDisabled()
   await expect(panel(page)).toContainText('Redraw does not draw cards: write the card’s words in place of {sg:mood}.')

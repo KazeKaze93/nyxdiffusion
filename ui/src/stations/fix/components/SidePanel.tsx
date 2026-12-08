@@ -1,6 +1,8 @@
-import { Play, Square } from 'lucide-react'
+import { Square } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { DISABLED } from '@/components/Shell'
+import { cn } from '@/lib/utils'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { POSES, copyAgain, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
@@ -16,7 +18,7 @@ function ToolSection() {
   if (tool === 'mask') {
     return (
       <Section title="Mask">
-        <SliderField label="Brush" value={tools.brush} min={4} max={400} step={1} format={(v) => `${v}px`} onChange={(brush) => setTools({ brush })} />
+        <SliderField label="Brush" value={tools.brush} min={4} max={400} step={1} format={(v) => `${v} px`} onChange={(brush) => setTools({ brush })} />
         <SwitchField label="Eraser (or hold Alt)" checked={tools.erase} onChange={(erase) => setTools({ erase })} />
         <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>Large area: erase fully</Button>
         <p className="text-xs text-muted-foreground">For an extra arm or leg: the painted place is repainted at full strength. Name what is behind it in Background below (a wall, the sky, a sleeve).</p>
@@ -49,7 +51,7 @@ function ToolSection() {
           min={3}
           max={tools.preset === 'limb' ? 400 : 200}
           step={1}
-          format={(v) => `${v}px`}
+          format={(v) => `${v} px`}
           onChange={(width) => setTools({ width })}
         />
       </Section>
@@ -174,7 +176,7 @@ function ModelSection() {
           <SliderField label="Tilt (pitch)" hint="Tilts the model towards or away from the viewer." value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch })} />
         </>
       )}
-      <p className="text-xs text-muted-foreground">The model is drawn as the draft in the skin's color. With a Guide (depth, skeleton, outline) it is followed by a ControlNet too.</p>
+      <p className="text-xs text-muted-foreground">The model is drawn as the draft in the skin's colour. With a Guide (depth, skeleton, outline) it is followed by a ControlNet too.</p>
     </Section>
   )
 }
@@ -207,7 +209,7 @@ function EyeSection() {
     <Section title="Eye">
       {!eyes.length && (
         <p className="text-xs text-muted-foreground">
-          Drag from the inner corner of the bad eye (by the nose) to its outer corner, then do the same over the healthy eye: its colors are used, and the two are compared to rank the variants.
+          Drag from the inner corner of the bad eye (by the nose) to its outer corner, then do the same over the healthy eye: its colours are used, and the two are compared to rank the variants.
         </p>
       )}
       {eyes.map((e, i) => (
@@ -220,14 +222,14 @@ function EyeSection() {
             onValueChange={(v) => setEye(e.id, { redraw: v === 'redraw' })}
             items={[
               { value: 'redraw', label: 'Redraw', hint: 'Drawn anew from the Template' },
-              { value: 'healthy', label: 'Healthy', hint: 'Left as it is; its colors are used for the redrawn one' },
+              { value: 'healthy', label: 'Healthy', hint: 'Left as it is; its colours are used for the redrawn one' },
             ]}
           />
         </div>
       ))}
       {eye && (
         <>
-          <SliderField label="Iris size" value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v}px`} onChange={(radius) => setEye(eye.id, { radius })} />
+          <SliderField label="Iris size" value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v} px`} onChange={(radius) => setEye(eye.id, { radius })} />
           <SliderField label="Upper lid over the iris" hint="How much of the iris the upper lid hides." value={eye.cover} min={0} max={0.9} step={0.05} format={pct} onChange={(cover) => setEye(eye.id, { cover })} />
           <SliderField label="Lower lid over the iris" value={eye.lower} min={0} max={0.9} step={0.05} format={pct} onChange={(lower) => setEye(eye.id, { lower })} />
         </>
@@ -251,19 +253,14 @@ function RunSection() {
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
-  const run = useStore((s) => s.run)
-  const marks = useStore((s) => s.marks)
-  const busy = useStore((s) => s.busy)
   const limits = options?.limits ?? {}
-  const running = !!run?.run && !run.done
   const hasBackground = draft?.plan.some((p) => p.role === 'background')
-  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
   const node = useStore((s) => s.node)
 
   if (node) {
     // ComfyUI: the prompts, the seed and the sampler are the node's own widgets.
     return (
-      <Section title="Model pass">
+      <Section title="Pass of the model">
         {draft && (
           <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
             {draft.plan.map((p, i) => (
@@ -274,15 +271,15 @@ function RunSection() {
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Anatomy Fix runs these passes with the workflow's model, its prompt, background and sampler settings; Anatomy Fix Draft gives the draft, the mask and the strength map to a pass of your own. Close the editor and queue the workflow: what you set here is kept in the node.
+          Anatomy Fix runs these passes with the workflow's model, its words, background and sampler settings; Anatomy Fix Draft gives the draft, the mask and the strength map to a pass of your own. Close the editor and queue the workflow: what you set here is kept in the node.
         </p>
       </Section>
     )
   }
 
   return (
-    <Section title="Model pass">
-      <Field label="Prompt">
+    <Section title="Pass of the model">
+      <Field label="Words">
         <Textarea value={prompts.prompt} onChange={(e) => setPrompts({ prompt: e.target.value })} rows={3} />
       </Field>
       <Field label="Background" hint="What lies behind the erased place, and nothing else: sky, a wall, a sleeve. Name it, above all for a large area. Empty: a plain background prompt; hands, people and bare skin are kept out either way.">
@@ -306,7 +303,7 @@ function RunSection() {
         </Field>
       </div>
       {options && options.samplers.length > 0 && <SamplerField value={model.sampler} samplers={options.samplers} onChange={(sampler) => setModel({ sampler })} />}
-      <SliderField label="Resolution" hint="The side of the square the model works on around the mask." value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v}px`} onChange={(resolution) => setModel({ resolution })} />
+      <SliderField label="Resolution" hint="The side of the square the model works on around the mask." value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v} px`} onChange={(resolution) => setModel({ resolution })} />
       {options?.canSoften && (
         <SwitchField label="Soft edges" hint="Repaint each pixel as strongly as the Strength view shows, with the host's soft inpainting, so the drawn parts fade into the picture at their edges." checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
       )}
@@ -323,22 +320,43 @@ function RunSection() {
           {draft.judge === 'likeness' && <div>Variants are sorted by how alike the copies stay to their fragment.</div>}
         </div>
       )}
-      {!options?.canInpaint && options?.host === 'comfyui' && (
-        <p className="text-xs text-muted-foreground">In ComfyUI the node runs the passes with the workflow's model: close the editor and queue the workflow. What you set here is kept in the node.</p>
-      )}
-      {!options?.canInpaint && options?.host !== 'comfyui' && <p className="text-xs text-warning">The model pass is not available in this host.</p>}
-      <div className="flex gap-2">
-        {running ? (
-          <Button className="flex-1" variant="secondary" onClick={() => void stopRun()}>
-            <Square /> Stop ({run?.made ?? 0}/{run?.count ?? 0})
-          </Button>
-        ) : (
-          <Button className="flex-1" disabled={!canRun} onClick={() => void runVariants()}>
-            <Play /> Run {model.count} variant{model.count === 1 ? '' : 's'}
-          </Button>
-        )}
-      </div>
     </Section>
+  )
+}
+
+/** The run button, at the bottom of the panel as in every tool, with its reason under it. */
+function RunButton() {
+  const options = useStore((s) => s.options)
+  const model = useStore((s) => s.model)
+  const run = useStore((s) => s.run)
+  const marks = useStore((s) => s.marks)
+  const busy = useStore((s) => s.busy)
+  const node = useStore((s) => s.node)
+  if (node) return null
+  const running = !!run?.run && !run.done
+  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
+  const reason = !options?.canInpaint
+    ? options?.host === 'comfyui'
+      ? "In ComfyUI the node runs the passes with the workflow's model: close the editor and queue the workflow. What you set here is kept in the node."
+      : 'The pass of the model is not available in this host.'
+    : isEmpty(marks)
+      ? 'Mark what to fix on the picture first.'
+      : busy
+        ? 'Waiting for the draft.'
+        : ''
+  return (
+    <div className="flex flex-col gap-1.5 border-t p-3">
+      {running ? (
+        <Button className="h-9 w-full" variant="secondary" onClick={() => void stopRun()}>
+          <Square /> Stop ({run?.made ?? 0}/{run?.count ?? 0})
+        </Button>
+      ) : (
+        <Button className={cn('h-9 w-full', DISABLED)} disabled={!canRun} onClick={() => void runVariants()}>
+          Fix · {model.count} {model.count === 1 ? 'variant' : 'variants'}
+        </Button>
+      )}
+      {reason && !running && <p className="text-[11px] leading-snug text-muted-foreground">{reason}</p>}
+    </div>
   )
 }
 
@@ -351,7 +369,7 @@ function GuideSection() {
   const models = options?.controlnets ?? []
   if (!models.length) {
     return (
-      <Section title="Guide (ControlNet)" defaultOpen={false}>
+      <Section title="Guide" defaultOpen={false}>
         <p className="text-xs text-muted-foreground">
           Not available: this host has no ControlNet models. The Guide uses the ControlNet built into Forge and reForge, with an SDXL ControlNet model in models/ControlNet: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.
         </p>
@@ -363,7 +381,7 @@ function GuideSection() {
   const model = kind !== 'none' ? modelFor(kind, guide.model, models) : ''
   const guideWords = usePage.getState().options?.descriptions?.tools.anatomy?.guide
   return (
-    <Section title="Guide (ControlNet)" defaultOpen={false}>
+    <Section title="Guide" defaultOpen={false}>
       <p className="text-xs text-muted-foreground">Drawn from the same marks: no need to draw anything again.</p>
       <Hinted hint={{ name: 'Guide', value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
       <ToggleGroup
@@ -403,7 +421,7 @@ function LookSection() {
   return (
     <>
       <Section title="Draft" defaultOpen={false}>
-        <Field label="Color" hint="The drawn fingers' or limb's color. Sampled next to the bones, or picked: a sleeve and a bare arm are not one color.">
+        <Field label="Colour" hint="The drawn fingers' or limb's colour. Sampled next to the bones, or picked: a sleeve and a bare arm are not one colour.">
           <div className="flex items-center gap-2">
             <input
               type="color"
@@ -421,7 +439,7 @@ function LookSection() {
             )}
           </div>
         </Field>
-        <SliderField label="Outline" hint="A drawn line around the fingers, in pixels: for anime and other line art. 0 for none." value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v}px` : 'none')} onChange={(outline) => setLook({ outline })} />
+        <SliderField label="Outline" hint="A drawn line around the fingers, in pixels: for anime and other line art. 0 for none." value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : 'none')} onChange={(outline) => setLook({ outline })} />
         <SliderField label="Roundness" value={look.shading} min={0} max={1} step={0.05} format={pct} onChange={(shading) => setLook({ shading })} />
         <SliderField label="Surface light" hint="How much of the hand's own light and shadow shows on the drawn fingers." value={look.surface} min={0} max={1} step={0.05} format={pct} onChange={(surface) => setLook({ surface })} />
         <SliderField label="Crease depth" hint="How dark the Split crease is." value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
@@ -475,6 +493,7 @@ export function SidePanel() {
           <LookSection />
           <RunSection />
         </div>
+        <RunButton />
         <HintStrip className="mx-3 mb-2" />
       </aside>
     </HintScope>

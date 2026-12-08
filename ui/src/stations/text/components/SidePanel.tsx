@@ -19,6 +19,7 @@ import {
 import { useStore } from '@/stations/text/store'
 import type { Effect, Search } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
+import { DISABLED } from '@/components/Shell'
 import { Field, Input, Section, Select, SliderField, SwitchField, Textarea, Tooltip } from '@/components/ui/controls'
 import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
@@ -379,7 +380,7 @@ function Letters() {
 
   return (
     <Section title="Letters">
-      <Field label="Preset" hint="The whole look (font, colors, outline, material and the rest) saved under a name">
+      <Field label="Preset" hint="The whole look (font, colours, outline, material and the rest) saved under a name">
         <Presets />
       </Field>
       <Field label="Font">
@@ -422,7 +423,7 @@ function Letters() {
         </div>
       )}
       <div className="flex items-end gap-3">
-        <Field label="Color">
+        <Field label="Colour">
           <label
             className={cn(
               'flex h-8 w-24 cursor-pointer items-center gap-2 rounded-md border border-input px-2',
@@ -440,25 +441,25 @@ function Letters() {
         </Field>
         <div className="flex-1 pb-1.5">
           <SwitchField
-            label="Old letters' color"
-            hint="Every line keeps the color its old letters had. Picking a color turns this off."
+            label="Old letters' colour"
+            hint="Every line keeps the colour its old letters had. Picking a colour turns this off."
             checked={look.ownColor}
             onChange={(ownColor) => setLook({ ownColor })}
           />
         </div>
       </div>
       <SwitchField
-        label="Second color"
-        hint="The lower part of each line in a second color, as on signs and logos"
+        label="Second colour"
+        hint="The lower part of each line in a second colour, as on signs and logos"
         checked={look.twoColors}
         onChange={(twoColors) => setLook({ twoColors })}
       />
       {look.twoColors && (
         <div className="grid grid-cols-[auto_1fr] items-end gap-3">
-          <ColorField label="Lower color" value={look.color2} onChange={(color2) => setLook({ color2 })} />
+          <ColorField label="Lower colour" value={look.color2} onChange={(color2) => setLook({ color2 })} />
           <SliderField
             label="Sharp / smooth"
-            hint="0: the two colors meet at the middle of the line; 100%: one runs into the other"
+            hint="0: the two colours meet at the middle of the line; 100%: one runs into the other"
             value={look.split}
             onChange={(split) => setLook({ split })}
             min={0}
@@ -722,9 +723,9 @@ function ModelPass() {
 
   if (options && !options.canBlend) {
     return (
-      <Section title="Model pass">
+      <Section title="Pass of the model">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          In ComfyUI the model pass belongs to the workflow: feed the node's <b>image</b> and <b>mask</b> outputs to an
+          In ComfyUI the pass of the model belongs to the workflow: feed the node's <b>image</b> and <b>mask</b> outputs to an
           inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.
         </p>
       </Section>
@@ -735,7 +736,7 @@ function ModelPass() {
   const controlnets = options?.controlnets ?? []
   const guide = model.guide && controlnets.includes(model.guide) ? model.guide : OFF
   return (
-    <Section title="Model pass">
+    <Section title="Pass of the model">
       <SliderField
         label="Denoising strength"
         hint="0.25 to 0.35 keeps the letters readable; higher brings the gibberish back"
@@ -781,7 +782,7 @@ function ModelPass() {
         max={4}
         step={1}
       />
-      <Field label="Prompt" hint="Taken from the image when it carries one. An empty prompt works too.">
+      <Field label="Words" hint="Taken from the image when it carries them. Empty works too.">
         <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder="Empty works too" />
       </Field>
       <SwitchField
@@ -790,7 +791,7 @@ function ModelPass() {
         checked={model.cleanPrompt}
         onChange={(cleanPrompt) => setModel({ cleanPrompt })}
       />
-      <Field label="Negative prompt">
+      <Field label="Negative">
         <Textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2} />
       </Field>
       <Hinted hint={{ name: 'Sampler', value: model.sampler, entry: samplerWords?.[model.sampler] }}>
@@ -837,6 +838,7 @@ export function SidePanel() {
   const items = useStore((state) => state.items)
   const blending = useStore((state) => state.blending)
   const blend = useStore((state) => state.blend)
+  const variants = useStore((state) => state.model.variants)
   const ready = !!session && items.some((item) => item.text.trim() || item.erase)
 
   return (
@@ -852,12 +854,16 @@ export function SidePanel() {
         <ModelPass />
       </div>
       {options?.canBlend !== false && (
-        <div className="border-t p-3">
-          <Button size="lg" className="w-full" disabled={!ready || blending} onClick={() => void blend()}>
-            {blending ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            Blend in with the model
+        <div className="flex flex-col gap-1.5 border-t p-3">
+          <Button className={cn('h-9 w-full', DISABLED)} disabled={!ready || blending} onClick={() => void blend()} title="Ctrl+Enter">
+            {blending && <LoaderCircle className="animate-spin" />}
+            Blend in · {variants} {variants === 1 ? 'variant' : 'variants'}
           </Button>
-          <p className="mt-1.5 text-center text-[11px] text-muted-foreground">Ctrl + Enter</p>
+          {!ready && (
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {session ? 'Type new text for a line, or erase one, first.' : 'Open an image first.'}
+            </p>
+          )}
         </div>
       )}
       <HintStrip className="mx-3 mb-2" />

@@ -144,6 +144,11 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     changes.negative = settings.negative
     said.push('negative')
   }
+  if (typeof settings.width === 'number' && typeof settings.height === 'number') {
+    changes.width = settings.width
+    changes.height = settings.height
+    said.push(`${settings.width} × ${settings.height}`)
+  }
   if (typeof settings.steps === 'number') {
     changes.steps = Math.round(settings.steps)
     said.push(`${changes.steps} steps`)
@@ -174,11 +179,6 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
       changes.scheduler = name
       said.push(scheduler)
     } else left.push(`Its schedule “${scheduler}” is not on this host.`)
-  }
-  if (typeof settings.width === 'number' && typeof settings.height === 'number') {
-    changes.width = settings.width
-    changes.height = settings.height
-    said.push(`${settings.width} × ${settings.height}`)
   }
   if (typeof settings.seed === 'number') {
     changes.seed = settings.seed

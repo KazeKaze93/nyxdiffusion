@@ -42,7 +42,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   await expect(field(page, 'Right')).toHaveValue('416')
   await expect(field(page, 'Top')).toHaveValue('0')
   await expect(panel(page).getByRole('button', { name: '3:2', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(main).toHaveText('Extend to 1728 × 1152, 4 variants')
+  await expect(main).toHaveText('Extend to 1728 × 1152 · 4 variants')
   await expect(panel(page).getByRole('button', { name: '16:9', exact: true })).toBeDisabled()
   await expect(panel(page).getByRole('button', { name: '21:9', exact: true })).toBeDisabled()
   await expect(panel(page)).toContainText('16:9 needs 576 px on each side; one pass takes 448 at most.')
