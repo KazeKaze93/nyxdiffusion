@@ -4,6 +4,7 @@ import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucid
 import { api } from '@/api'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
+import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
 import { useClosing } from '@/lib/closing'
 import { ModelPart } from '@/components/ModelPart'
@@ -210,19 +211,21 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <Labeled label="Prompt" aside={<ClearButton />}>
         {(id) => (
-          <textarea
-            id={id}
-            rows={6}
-            autoFocus
-            className={AREA}
-            value={request.prompt}
-            spellCheck={false}
-            placeholder="What the pictures should show"
-            onChange={(event) => setRequest({ prompt: event.target.value })}
-            // A LoRA tag typed or pasted here becomes a chip when the field is left.
-            onBlur={() => useStore.getState().takeTags()}
-            onKeyDown={onKey}
-          />
+          <TagDrop>
+            <textarea
+              id={id}
+              rows={6}
+              autoFocus
+              className={AREA}
+              value={request.prompt}
+              spellCheck={false}
+              placeholder="What the pictures should show"
+              onChange={(event) => setRequest({ prompt: event.target.value })}
+              // A LoRA tag typed or pasted here becomes a chip when the field is left.
+              onBlur={() => useStore.getState().takeTags()}
+              onKeyDown={onKey}
+            />
+          </TagDrop>
         )}
       </Labeled>
       {request.cards.length + request.refs.length > 0 && (

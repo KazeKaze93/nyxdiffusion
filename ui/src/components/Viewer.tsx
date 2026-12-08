@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Tag } from 'lucide-react'
 
 import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
@@ -173,6 +173,7 @@ export function Viewer() {
   const viewing = useStore((state) => state.viewing)
   const sheets = useStore((state) => state.sheets)
   const tray = useStore((state) => state.tray)
+  const tagger = useStore((state) => !!state.options?.tagger)
   const [lens, setLens] = useState<Lens>(START)
   const [box, setBox] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [loaded, setLoaded] = useState<{ id: string; width: number; height: number } | null>(null)
@@ -233,7 +234,7 @@ export function Viewer() {
   }, [viewing !== null])
 
   if (!viewing || !id) return null
-  const { view, mark, moreLike, recipeFrom, referenceFrom } = useStore.getState()
+  const { view, mark, moreLike, recipeFrom, referenceFrom, putTags } = useStore.getState()
   const find = (picture: string) => {
     for (const sheet of sheets) {
       const found = sheet.pictures.find((entry) => entry.id === picture)
@@ -385,6 +386,12 @@ export function Viewer() {
                 >
                   Use as a reference
                 </button>
+                {tagger && (
+                  <button type="button" onClick={() => void putTags({ id })} title="Read its booru tags and put them at the end of Compose's own words" className={ROW}>
+                    <Tag className="size-3 shrink-0" aria-hidden />
+                    Take its tags
+                  </button>
+                )}
               </>
             )}
             <hr className="my-2 border-border" />
@@ -491,6 +498,20 @@ export function Viewer() {
                   >
                     Use as a reference
                   </button>
+                  {tagger && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ROW}
+                      onClick={() => {
+                        setMenu(false)
+                        void putTags({ id })
+                      }}
+                    >
+                      <Tag className="size-3 shrink-0" aria-hidden />
+                      Take its tags
+                    </button>
+                  )}
                 </>
               )}
               {draft && !madeInBar && (
