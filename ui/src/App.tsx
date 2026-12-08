@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
@@ -23,7 +23,8 @@ export default function App() {
   const ready = useStore((state) => state.options !== null)
   const station = useStore((state) => state.station)
   const fixTool = useStore((state) => state.fixTool)
-  const [over, setOver] = useState(false)
+  const over = useStore((state) => state.dragging)
+  const setOver = (dragging: boolean) => useStore.setState({ dragging })
 
   useEffect(() => {
     void useStore.getState().start()
@@ -42,7 +43,8 @@ export default function App() {
       if (event.relatedTarget === null) setOver(false)
     }
     const onDrop = (event: DragEvent) => {
-      if (!files(event)) return
+      // A words field took it for its tags (TagDrop).
+      if (!files(event) || event.defaultPrevented) return
       event.preventDefault()
       setOver(false)
       const dropped = Array.from(event.dataTransfer?.files ?? [])
@@ -94,15 +96,16 @@ export default function App() {
         {/* On Pick the line runs along the request strip instead, on Compare along its sheet area. */}
         {ready && station !== 'pick' && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
         <Message />
+        {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
+        {over && (
+          <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">
+            <span className="text-sm font-semibold">Drop here to add it as a sheet of one</span>
+          </div>
+        )}
       </div>
       <Tray />
       <Viewer />
       {ready && <DraftPost />}
-      {over && (
-        <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-primary bg-background/80 text-sm">
-          Drop a picture or a recipe file to take it in
-        </div>
-      )}
     </div>
   )
 }

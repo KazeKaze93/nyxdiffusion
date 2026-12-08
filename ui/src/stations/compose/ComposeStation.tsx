@@ -5,6 +5,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
+import { TagDrop } from '@/components/TagDrop'
 import { categoryColor } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
@@ -572,17 +573,19 @@ export function ComposeStation() {
           />
           <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
             {(id) => (
-              <textarea
-                id={id}
-                rows={3}
-                className={AREA}
-                value={request.prompt}
-                spellCheck={false}
-                placeholder="What the cards do not say: who, how many, what is happening"
-                onChange={(event) => setRequest({ prompt: event.target.value })}
-                // A LoRA tag typed or pasted here becomes a chip when the field is left.
-                onBlur={() => useStore.getState().takeTags()}
-              />
+              <TagDrop>
+                <textarea
+                  id={id}
+                  rows={3}
+                  className={AREA}
+                  value={request.prompt}
+                  spellCheck={false}
+                  placeholder="What the cards do not say: who, how many, what is happening"
+                  onChange={(event) => setRequest({ prompt: event.target.value })}
+                  // A LoRA tag typed or pasted here becomes a chip when the field is left.
+                  onBlur={() => useStore.getState().takeTags()}
+                />
+              </TagDrop>
             )}
           </Labeled>
           <Labeled label="Negative prompt">

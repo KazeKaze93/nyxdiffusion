@@ -170,6 +170,11 @@ interface State {
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
   takeIn: (file: File) => Promise<void>
+  /** A file is being dragged over the page. */
+  dragging: boolean
+  /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
+   * picture of the library opens Compose too. */
+  putTags: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
@@ -330,6 +335,27 @@ export const modelOf = (state: Pick<State, 'request' | 'options'>) => state.requ
 
 const POLL_MS = 700
 let timer: number | null = null
+
+/** Whether the tagger has read a picture in this page yet: its first read loads the model. */
+export let tagsRead = false
+
+/** A tag as compared: no case, spaces and underscores alike, escapes left out. */
+const tagKey = (tag: string) => tag.replace(/\\/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** The words with the tags they lack put in at the end, after ", ". */
+export function withTags(words: string, tags: string) {
+  const have = new Set(words.split(',').map(tagKey).filter(Boolean))
+  const fresh: string[] = []
+  for (const tag of tags.split(',').map((entry) => entry.trim()).filter(Boolean)) {
+    const key = tagKey(tag)
+    if (have.has(key)) continue
+    have.add(key)
+    fresh.push(tag)
+  }
+  if (!fresh.length) return { text: words, added: 0 }
+  const base = words.replace(/[\s,]+$/, '')
+  return { text: base ? `${base}, ${fresh.join(', ')}` : fresh.join(', '), added: fresh.length }
+}
 
 /** At most three names, then how many more. */
 const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
@@ -965,6 +991,33 @@ export const useStore = create<State>((set, get) => {
         const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
         const said = error instanceof Error ? error.message : String(error)
         return skipped.length ? `${said} ${namedFew(skipped)}.` : said
+      }
+    },
+
+    dragging: false,
+    putTags: async (from) => {
+      try {
+        const { words } = await api.tagsOf(from)
+        tagsRead = true
+        const request = get().request
+        if (!request) return
+        const { text, added } = withTags(request.prompt, words)
+        const library = !(from instanceof Blob)
+        const notice = added ? `${added} ${added === 1 ? 'tag' : 'tags'} put in at the end of your words.` : 'The words have all its tags already.'
+        const was = request.prompt
+        const run = () => {
+          const now = get().request
+          if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
+        }
+        set({
+          ...(library ? { station: 'compose' as const, viewing: null } : {}),
+          request: { ...request, prompt: text },
+          error: '',
+          notice,
+          noticeUndo: added ? { notice, run } : null,
+        })
+      } catch (error) {
+        fail(error)
       }
     },
 
