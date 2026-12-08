@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Dialog, Popover } from 'radix-ui'
-import { Loader2 } from 'lucide-react'
+import { EyeOff, Loader2 } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { DISABLED } from '@/components/Shell'
+import { Select } from '@/components/ui/controls'
+import { pictureFrom, shortModel } from '@/components/CardMark'
+import { counted, DISABLED, roughly } from '@/components/Shell'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Card, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
+import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -19,65 +21,31 @@ const LONG_RUN = 200
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
 
-/** A day as `8 Dec`. */
-const day = (iso?: string) => {
-  const date = iso ? new Date(iso) : null
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''
-}
-
-const shortModel = (name: string) =>
-  name
-    .replace(/\s*\[[0-9a-f]+\]$/, '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop()
-    ?.replace(/\.(safetensors|ckpt)$/, '') ?? ''
-
-/** Where the picture a card shows is from, in words. `full` adds how a made one was made. */
-export function pictureFrom(card: Card, full = false) {
-  if (card.picture === 'stylegrid') return 'Style Grid’s picture'
-  if (card.picture === 'chosen') return `chosen from a picture of ${day(card.pictureAt)}`
-  if (card.picture === 'made') {
-    const how = full
-      ? [card.pictureModel && shortModel(card.pictureModel), card.pictureSeed !== undefined && `seed ${card.pictureSeed}`, 'the base words of then']
-          .filter(Boolean)
-          .join(', ')
-      : ''
-    return `made for it, ${day(card.pictureAt)}${how ? `, ${how}` : ''}`
-  }
-  return 'no picture'
-}
-
 export const ordinal = (n: number) => {
   const tens = n % 100
   const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
   return `${n}${suffix}`
 }
 
-/** A time in seconds, said roughly. */
-export const roughly = (seconds: number) => {
-  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 90) return `${minutes} min`
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-}
-
-/** The run of card pictures waiting or going on, if any. */
+/** The run of card pictures waiting, going on or paused for a sheet, if any. */
 export const useCardRun = () =>
-  useStore((state) => state.jobs.find((job) => job.kind === 'card_pictures' && (job.state === 'running' || job.state === 'waiting')) ?? null)
+  useStore(
+    (state) =>
+      state.jobs.find((job) => job.kind === 'card_pictures' && (job.state === 'running' || job.state === 'waiting' || job.state === 'paused')) ?? null,
+  )
 
 /** What a tile says while a run has it: `Making…` for the one being made, `Waiting · 2nd` for those to come. */
 export function runPlace(job: Job | null, card: CardRef): { making: boolean; waiting: string } | null {
   if (!job?.cards) return null
   const index = job.cards.findIndex((entry) => same(entry, card))
   if (index < 0) return null
-  const at = job.state === 'running' ? job.done : 0
+  const at = job.state === 'running' || job.state === 'paused' ? job.done : 0
   if (index < at) return null
   if (index === at && job.state === 'running') return { making: true, waiting: '' }
   return { making: false, waiting: `Waiting · ${ordinal(index - at + 1)}` }
 }
 
-/** The page's tiles read their pictures again after any change made here or in the large view. */
+/** The page's tiles and marks read their pictures again after any change made here or in the large view. */
 export const picturesChanged = () => useStore.setState((state) => ({ cardPictureStamp: state.cardPictureStamp + 1 }))
 
 /** A notice of a change to a card's picture, with Undo. */
@@ -107,12 +75,13 @@ export async function chooseCardPicture(card: CardRef, picture: string, title: s
 
 const fail = (error: unknown) => useStore.setState({ error: error instanceof Error ? error.message : String(error) })
 
-/** Start a run of card pictures with the request's model and sampling. */
-async function startRun(cards: CardRef[], base: string, negative: string, seed: number, category: string) {
+/** Start a run of card pictures with the model kept for them (`model`; null: the request's,
+ * for a run before any was kept). `label` names the run in the queue. */
+async function startRun(cards: CardRef[], base: string, negative: string, seed: number, label: string, model: CardPictureModel | null) {
   const request = useStore.getState().request
   if (!request) return
   try {
-    const { job } = await api.makePictures({ cards, base, negative, seed, category, request })
+    const { job } = await api.makePictures({ cards, base, negative, seed, label, model, request })
     useStore.setState((state) => ({ error: '', jobs: [...state.jobs.filter((entry) => entry.id !== job.id), job] }))
     useStore.getState().watchJobs()
   } catch (error) {
@@ -122,7 +91,7 @@ async function startRun(cards: CardRef[], base: string, negative: string, seed: 
 
 const newSeed = () => Math.floor(Math.random() * 2 ** 31)
 
-/** The card's menu, beside its tile (`anchor`): make, choose, Style Grid's, remove. */
+/** The card's menu, beside its tile (`anchor`): make, choose, Style Grid's, hide, remove. */
 export function CardMenu({
   card,
   anchor,
@@ -132,7 +101,7 @@ export function CardMenu({
   card: Card | null
   anchor: DOMRect | null
   onClose: () => void
-  /** Make its picture with the dialog first (no base words kept yet). */
+  /** Make its picture with the dialog first (no base words or model kept yet). */
   onMake: (card: Card) => void
 }) {
   const [count, setCount] = useState<number | null>(null)
@@ -148,7 +117,7 @@ export function CardMenu({
       .then((answer) => live && setCount(answer.pictures.length))
       .catch(() => live && setCount(0))
     api
-      .pictureSettings(useStore.getState().request?.model ?? '')
+      .pictureSettings('')
       .then((answer) => live && setEach(answer.each))
       .catch(() => undefined)
     return () => {
@@ -157,36 +126,26 @@ export function CardMenu({
   }, [card])
   const time = each > 0 ? `about ${roughly(each)}` : ''
   const shows = card?.picture ?? ''
+  const hidden = !!card?.hidden && !!card.stylegrid
 
   const make = async () => {
     if (!card) return
     onClose()
     try {
-      const settings = await api.pictureSettings(useStore.getState().request?.model ?? '')
-      if (!settings.kept) return onMake(card)
-      await startRun([card], settings.base, settings.negative, newSeed(), card.title)
+      // With the kept base words and model; the first time, the dialog asks for them.
+      const settings = await api.pictureSettings('')
+      if (!settings.kept || !settings.model || settings.missing) return onMake(card)
+      await startRun([card], settings.base, settings.negative, newSeed(), card.title, settings.model)
     } catch (error) {
       fail(error)
     }
   }
-  const useStyleGrid = async () => {
-    if (!card) return
+  const change = async (doing: () => Promise<unknown>, notice: string) => {
     onClose()
     try {
-      await api.useStyleGridPicture(card)
+      await doing()
       picturesChanged()
-      noticeWithUndo(`${card.title} shows Style Grid’s picture now.`)
-    } catch (error) {
-      fail(error)
-    }
-  }
-  const remove = async () => {
-    if (!card) return
-    onClose()
-    try {
-      await api.removePicture(card)
-      picturesChanged()
-      noticeWithUndo(`Removed the picture of ${card.title}.`)
+      noticeWithUndo(notice)
     } catch (error) {
       fail(error)
     }
@@ -208,7 +167,11 @@ export function CardMenu({
           >
             {card && (
               <div role="menu" aria-label={`The picture of ${card.title}`} className="flex flex-col gap-0.5">
-                {shows && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>}
+                {hidden && !shows ? (
+                  <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">Style Grid’s picture is hidden</p>
+                ) : (
+                  shows && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
+                )}
                 <button type="button" role="menuitem" className={ITEM} onClick={() => void make()}>
                   <span className="flex-1">{card.made ? 'Make a new one' : 'Make its picture'}</span>
                   {time && <span className="text-xs text-muted-foreground">{time}</span>}
@@ -227,20 +190,56 @@ export function CardMenu({
                     <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
                   </button>
                 )}
-                {card.stylegrid && shows !== 'stylegrid' && (
-                  <button type="button" role="menuitem" className={ITEM} onClick={() => void useStyleGrid()}>
-                    Use Style Grid’s picture
+                {hidden ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={ITEM}
+                    onClick={() => void change(() => api.showPicture(card), `${card.title} shows Style Grid’s picture again.`)}
+                  >
+                    Show Style Grid’s picture again
                   </button>
+                ) : (
+                  card.stylegrid &&
+                  shows !== 'stylegrid' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM}
+                      onClick={() => void change(() => api.useStyleGridPicture(card), `${card.title} shows Style Grid’s picture now.`)}
+                    >
+                      Use Style Grid’s picture
+                    </button>
+                  )
+                )}
+                {shows === 'stylegrid' && (
+                  <>
+                    <hr className="my-1 border-border" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={cn(ITEM, 'items-center')}
+                      onClick={() => void change(() => api.hidePicture(card), `Hid Style Grid’s picture of ${card.title}.`)}
+                    >
+                      <EyeOff className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      Hide this picture
+                    </button>
+                  </>
                 )}
                 {(shows === 'chosen' || shows === 'made') && (
                   <>
                     <hr className="my-1 border-border" />
-                    <button type="button" role="menuitem" className={cn(ITEM, 'text-destructive')} onClick={() => void remove()}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={cn(ITEM, 'text-destructive')}
+                      onClick={() => void change(() => api.removePicture(card), `Removed the picture of ${card.title}.`)}
+                    >
                       Remove this picture
                     </button>
                   </>
                 )}
-                {!shows && <p className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">It has no picture yet</p>}
+                {!shows && !hidden && <p className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">It has no picture yet</p>}
               </div>
             )}
           </Popover.Content>
@@ -328,64 +327,136 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
   )
 }
 
-/** All the cards of one pack's category, page by page. */
-async function cardsOf(source: string, category: string): Promise<Card[]> {
+/** Every card an answer of /cards/find gives, page by page, in its order: by pack, then by
+ * category as the pack lists them. */
+async function allCards(source: string, category: string, words: string, favourites = false): Promise<Card[]> {
   const cards: Card[] = []
   for (;;) {
-    const answer = await api.findCards(source, category, '', cards.length)
-    cards.push(...answer.cards.filter((card) => card.category === category))
-    if (!answer.cards.length || cards.length >= answer.total) return cards
+    const answer = await api.findCards(source, category, words, cards.length, favourites)
+    cards.push(...answer.cards.filter((card) => !category || card.category === category))
+    if (!answer.cards.length || favourites || cards.length >= answer.total) return cards
   }
 }
 
-export type MakeAsk = { source: string; category: string; card?: Card }
+/** What the dialog makes pictures for: a category (its heading), one card (its menu, the first
+ * time), a pack, the favourites, or the results of a search. */
+export type MakeAsk =
+  | { kind: 'category'; source: string; category: string }
+  | { kind: 'card'; card: Card }
+  | { kind: 'pack'; source: string; name: string }
+  | { kind: 'favourites' }
+  | { kind: 'search'; words: string; source: string; category: string; favourites: boolean }
 
-/** `Make pictures for <category>`: which cards, the base words, the cost, then the run. With
- * `card`, for that one card only. */
+const titleOf = (ask: MakeAsk) =>
+  ask.kind === 'category'
+    ? ask.category
+    : ask.kind === 'card'
+      ? ask.card.title
+      : ask.kind === 'pack'
+        ? ask.name
+        : ask.kind === 'favourites'
+          ? 'your favourites'
+          : `“${ask.words}”`
+
+/** The run's label in the queue: the category, the card, the pack, `Favourites` or `“<words>”`. */
+const labelOf = (ask: MakeAsk) => (ask.kind === 'favourites' ? 'Favourites' : titleOf(ask))
+
+const cardsFor = (ask: MakeAsk): Promise<Card[]> =>
+  ask.kind === 'card'
+    ? Promise.resolve([ask.card])
+    : ask.kind === 'category'
+      ? allCards(ask.source, ask.category, '')
+      : ask.kind === 'pack'
+        ? allCards(ask.source, '', '')
+        : ask.kind === 'favourites'
+          ? allCards('', '', '', true)
+          : allCards(ask.source, ask.category, ask.words, ask.favourites)
+
+/** The model of the request, as the kept model for card pictures starts the first time. */
+const requestModel = (): CardPictureModel => {
+  const { request, options } = useStore.getState()
+  return {
+    checkpoint: request?.model || options?.model || '',
+    sampler: request?.sampler ?? '',
+    scheduler: request?.scheduler ?? '',
+    steps: request?.steps ?? 20,
+    cfg: request?.cfg ?? 5,
+  }
+}
+
+const NUMBER =
+  'h-8 w-[64px] rounded-md border border-input bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+
+/** `Make pictures for <category | pack | your favourites | “words”>`: which cards, the base
+ * words, the model kept for card pictures, the cost, then the run. */
 export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () => void }) {
-  const request = useStore((state) => state.request)
-  const loaded = useStore((state) => state.options?.model ?? '')
+  const options = useStore((state) => state.options)
   const [cards, setCards] = useState<Card[] | null>(null)
   const [settings, setSettings] = useState<CardPictureSettings | null>(null)
   const [which, setWhich] = useState<'without' | 'all'>('without')
   const [base, setBase] = useState('')
   const [negative, setNegative] = useState('')
   const [seed, setSeed] = useState(0)
-  const model = request?.model || loaded
+  const [model, setModel] = useState<CardPictureModel | null>(null)
+  const [sure, setSure] = useState(false)
 
   useEffect(() => {
     setCards(null)
     setSettings(null)
+    setSure(false)
     if (!ask) return
     setSeed(newSeed())
     let live = true
-    void Promise.all([ask.card ? Promise.resolve([ask.card]) : cardsOf(ask.source, ask.category), api.pictureSettings(request?.model ?? '')])
+    void Promise.all([cardsFor(ask), api.pictureSettings('')])
       .then(([found, kept]) => {
         if (!live) return
         setCards(found)
         setSettings(kept)
         setBase(kept.base)
         setNegative(kept.negative)
+        setModel(kept.model ?? requestModel())
         setWhich(found.some((card) => !card.picture) ? 'without' : 'all')
       })
       .catch(fail)
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask])
+
+  // The size and the measured speed follow the checkpoint chosen here.
+  const checkpoint = model?.checkpoint ?? ''
+  useEffect(() => {
+    if (!ask || !checkpoint) return
+    let live = true
+    api
+      .pictureSettings(checkpoint)
+      .then((answer) => live && setSettings((now) => (now ? { ...now, width: answer.width, height: answer.height, each: answer.each } : answer)))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [ask, checkpoint])
 
   const without = useMemo(() => (cards ?? []).filter((card) => !card.picture), [cards])
   const fromStyleGrid = (cards ?? []).filter((card) => card.picture === 'stylegrid').length
   const chosenByHand = (cards ?? []).filter((card) => card.picture === 'chosen').length
-  const going = which === 'without' && !ask?.card ? without : (cards ?? [])
+  const one = ask?.kind === 'card'
+  const going = which === 'without' && !one ? without : (cards ?? [])
   const n = going.length
-  const kept = [fromStyleGrid && `${fromStyleGrid} from Style Grid stay under them`, chosenByHand && `${chosenByHand} chosen by hand stay as they are`].filter(Boolean)
-  const name = ask?.card ? ask.card.title : ask?.category ?? ''
+  const long = n > LONG_RUN
+  const kept = [fromStyleGrid && `${counted(fromStyleGrid)} from Style Grid stay under them`, chosenByHand && `${counted(chosenByHand)} chosen by hand stay as they are`].filter(
+    Boolean,
+  )
+  const models = options?.models ?? []
+  // The host's name of the kept checkpoint: an A1111-family host writes its hash after it once loaded.
+  const onHost = models.find((name) => name === checkpoint) ?? models.find((name) => shortModel(name) === shortModel(checkpoint))
+  const gone = !!checkpoint && !onHost
+  const time = settings && settings.each > 0 ? roughly(settings.each * n) : ''
+  const set = (change: Partial<CardPictureModel>) => setModel((now) => (now ? { ...now, ...change } : now))
 
   const make = () => {
-    if (!ask || !n) return
-    void startRun(going, base, negative, seed, ask.card ? ask.card.title : ask.category)
+    if (!ask || !n || !model || gone) return
+    void startRun(going, base, negative, seed, labelOf(ask), model)
     onClose()
   }
 
@@ -396,27 +467,27 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
         <Dialog.Content
           aria-describedby={undefined}
           onKeyDown={(event) => event.stopPropagation()}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[480px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-[10px] border bg-card p-4 shadow-lg outline-none"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[500px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Make pictures for {name}</Dialog.Title>
-          {!cards || !settings ? (
+          <Dialog.Title className="text-[15px] font-bold">Make pictures for {ask ? titleOf(ask) : ''}</Dialog.Title>
+          {!cards || !settings || !model ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" aria-hidden /> Reading the cards…
             </p>
           ) : (
             <>
-              {!ask?.card && (
+              {!one && (
                 <div role="radiogroup" aria-label="Which cards" className="flex flex-col gap-1.5 text-[13px]">
                   {without.length > 0 && (
                     <label className="flex items-start gap-2">
                       <input type="radio" name="which" className="mt-1" checked={which === 'without'} onChange={() => setWhich('without')} />
-                      <span>The {without.length} without a picture</span>
+                      <span>The {counted(without.length)} without a picture</span>
                     </label>
                   )}
                   <label className="flex items-start gap-2">
                     <input type="radio" name="which" className="mt-1" checked={which === 'all'} onChange={() => setWhich('all')} />
                     <span>
-                      All {cards.length}, the made ones made again
+                      All {counted(cards.length)}, the made ones made again
                       {kept.length > 0 && <span className="text-muted-foreground"> ({kept.join('; ')})</span>}
                     </span>
                   </label>
@@ -430,30 +501,87 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 Held back
                 <input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
               </label>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                With the request’s model and sampling: {shortModel(model) || 'the loaded model'}, {request?.sampler}, {request?.steps} steps, CFG {request?.cfg}. At{' '}
-                {settings.width} × {settings.height}, no finishing, one seed for all (
-                <input
-                  type="number"
-                  aria-label="Seed"
-                  min={0}
-                  className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
-                  value={seed}
-                  onChange={(event) => setSeed(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-                />
-                ) so the cards compare. Kept in NyxxWorks’ data, never in the pack or in Style Grid’s folder.
-              </p>
-              <div className="rounded-[6px] bg-secondary px-3 py-2 text-xs">
-                {n} {n === 1 ? 'picture' : 'pictures'} ·{' '}
-                {settings.each > 0 ? `about ${roughly(settings.each * n)} at the last measured speed` : 'time unknown until the first one is made'}
-                {n > LONG_RUN && <p className="mt-1 text-muted-foreground">This is a long run: you can stop it at any time from the queue.</p>}
+              <div role="group" aria-label="Model for card pictures" className="flex flex-col gap-1.5">
+                <span className="text-xs text-muted-foreground">Model for card pictures · kept for every run, apart from the request</span>
+                <div className="flex items-center gap-2">
+                  <Select
+                    label="Checkpoint"
+                    className="h-8 min-w-0 flex-1 bg-background px-2"
+                    value={onHost ?? ''}
+                    placeholder={gone ? shortModel(checkpoint) : 'Choose a model'}
+                    options={models}
+                    renderOption={(name) => shortModel(name)}
+                    onValueChange={(name) => set({ checkpoint: name })}
+                  />
+                  <Select
+                    label="Sampler"
+                    className="h-8 w-[140px] shrink-0 bg-background px-2"
+                    value={model.sampler}
+                    options={options?.samplers ?? []}
+                    onValueChange={(sampler) => set({ sampler })}
+                  />
+                  <input
+                    type="number"
+                    aria-label="Steps"
+                    title="Steps"
+                    className={NUMBER}
+                    min={options?.limits.steps?.[0]}
+                    max={options?.limits.steps?.[1]}
+                    value={model.steps}
+                    onChange={(event) => event.target.value !== '' && set({ steps: Math.max(1, Math.round(Number(event.target.value) || 1)) })}
+                  />
+                  <input
+                    type="number"
+                    aria-label="CFG"
+                    title="CFG"
+                    step={0.5}
+                    className={NUMBER}
+                    min={options?.limits.cfg?.[0]}
+                    max={options?.limits.cfg?.[1]}
+                    value={model.cfg}
+                    onChange={(event) => event.target.value !== '' && set({ cfg: Number(event.target.value) || 0 })}
+                  />
+                </div>
+                {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} is not here any more: choose another model for card pictures.</p>}
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Steps {model.steps} · CFG {model.cfg} · at {settings.width} × {settings.height} · one seed for all (
+                  <input
+                    type="number"
+                    aria-label="Seed"
+                    min={0}
+                    className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
+                    value={seed}
+                    onChange={(event) => setSeed(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
+                  />
+                  ) ·{' '}
+                  <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setModel(requestModel())}>
+                    Take the request’s
+                  </button>
+                </p>
               </div>
+              <div className={cn('rounded-[6px] px-3 py-2 text-xs', long ? 'border border-warning/50 bg-warning/10' : 'bg-secondary')}>
+                <p className="font-semibold">
+                  {counted(n)} {n === 1 ? 'picture' : 'pictures'} · {time ? `about ${time} at the last measured speed` : 'time unknown until the first one is made'}
+                </p>
+                {!one && (
+                  <p className="mt-1 leading-snug text-muted-foreground">
+                    Made category by category. Sheets you ask for meanwhile are made between two cards. Stop keeps what is made; making the ones without a
+                    picture again goes on from there.
+                  </p>
+                )}
+              </div>
+              {long && (
+                <label className="flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
+                  {time ? `I know this runs for about ${time}` : `I know this is ${counted(n)} pictures`}
+                </label>
+              )}
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button size="sm" className={DISABLED} disabled={!n || !base.trim()} onClick={make}>
-                  Make {n} {n === 1 ? 'picture' : 'pictures'}
+                <Button size="sm" className={DISABLED} disabled={!n || !base.trim() || gone || !checkpoint || (long && !sure)} onClick={make}>
+                  Make {counted(n)} {n === 1 ? 'picture' : 'pictures'}
                 </Button>
               </div>
             </>
@@ -464,36 +592,8 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
   )
 }
 
-/** At S: the picture of the card rested on, beside its tile, with where it is from under it. */
-export function HoverPicture({ card, anchor }: { card: Card | null; anchor: DOMRect | null }) {
-  const open = !!card?.picture && !!anchor
-  return (
-    <Popover.Root open={open}>
-      {anchor && <Popover.Anchor virtualRef={{ current: { getBoundingClientRect: () => anchor } }} />}
-      <Popover.Portal>
-        <Popover.Content
-          side="right"
-          align="start"
-          sideOffset={8}
-          collisionPadding={8}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
-          className="pointer-events-none z-50 flex w-[192px] flex-col gap-1.5 rounded-lg border bg-card p-1.5 shadow-lg outline-none"
-        >
-          {card?.picture && (
-            <>
-              <img src={api.cardPictureUrl(card, card.pv)} alt="" decoding="async" className="h-[240px] w-[180px] rounded-[5px] object-cover" />
-              <span className="px-0.5 text-[11px] leading-snug text-muted-foreground">{pictureFrom(card)}</span>
-            </>
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  )
-}
-
-/** `Make pictures · <n> without` on a category heading. */
-export function MakeChip({ without, making, onClick }: { without: number; making: boolean; onClick: () => void }) {
+/** `Make pictures · <n> without` on a category heading; with `label`, that (the search row's chip). */
+export function MakeChip({ without, making, onClick, label }: { without: number; making: boolean; onClick: () => void; label?: string }) {
   return (
     <button
       type="button"
@@ -501,7 +601,7 @@ export function MakeChip({ without, making, onClick }: { without: number; making
       onClick={onClick}
       className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
     >
-      {making ? 'Making…' : without > 0 ? `Make pictures · ${without} without` : 'Make pictures'}
+      {making ? 'Making…' : label ?? (without > 0 ? `Make pictures · ${counted(without)} without` : 'Make pictures')}
     </button>
   )
 }

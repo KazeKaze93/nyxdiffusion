@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { CardName, useCardMarks } from '@/components/CardMark'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { cardTitle } from '@/lib/tokens'
@@ -51,6 +52,8 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
   const { useRecipe, renameRecipe, deleteRecipe } = useStore.getState()
   const [name, setName] = useState(recipe.name)
   const [sure, setSure] = useState(false)
+  // Its cards' pictures: a name with one is underlined with dots and shows it on resting.
+  const markOf = useCardMarks(recipe.request.cards)
   const rename = () => {
     const next = name.trim()
     if (next && next !== recipe.name) void renameRecipe(recipe.id, next, recipe.note)
@@ -78,7 +81,15 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="line-clamp-2 min-w-0 break-words" title={text}>
-              {text}
+              {label.startsWith('Cards (')
+                ? recipe.request.cards.map((card, index) => (
+                    <span key={`${card.source}
+${card.name}`}>
+                      {index > 0 && ' · '}
+                      <CardName card={markOf(card)}>{card.title || card.name}</CardName>
+                    </span>
+                  ))
+                : text}
             </dd>
           </div>
         ))}

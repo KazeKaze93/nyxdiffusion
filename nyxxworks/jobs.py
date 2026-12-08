@@ -3,6 +3,9 @@
 A job is asked for by the page and done by a worker thread. The page asks how far it got
 and may cancel it: a waiting job is simply dropped, a running one is told to stop and ends
 after the picture being made.
+
+A yielding job (a run of card pictures) lets the jobs asked meanwhile go first: between two of
+its steps it calls Queue.let_others_go(), is "paused" while they run, and then goes on.
 """
 import threading
 import time
@@ -11,6 +14,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 KEEP = 30  # finished jobs remembered, for the page to show what happened
+YIELDING = ("card_pictures",)  # kinds that let the jobs asked meanwhile go first
 
 
 class Job(object):
@@ -21,7 +25,7 @@ class Job(object):
         self.request = request
         self.total = int(total)
         self.done = 0
-        self.state = "waiting"   # waiting, running, done, failed, cancelled
+        self.state = "waiting"   # waiting, running, paused, done, failed, cancelled
         self.error = ""
         self.created = time.time()
         self.pictures = []       # type: List[str]  # ids of the pictures made so far
@@ -33,7 +37,8 @@ class Job(object):
         return {"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": self.done,
                 "progress": round(min(1.0, progress), 4), "error": self.error, "pictures": list(self.pictures),
                 "sheet": self.request.get("sheet", ""), "label": self.request.get("label", ""),
-                "current": self.request.get("current", ""),
+                "current": self.request.get("current", ""), "currentCategory": self.request.get("current_category", ""),
+                "each": self.request.get("each", 0),
                 # A run of card pictures names its cards, for the tiles to say which are waiting.
                 "cards": list(self.request.get("cards") or []) if self.kind == "card_pictures" else []}
 
@@ -74,6 +79,10 @@ class Queue(object):
             if job.state == "waiting":
                 job.state = "cancelled"
                 return job.describe()
+            if job.state == "paused":
+                # It ends when the jobs it let go first are done, making nothing more.
+                job.stop = True
+                return job.describe()
             running = job.state == "running"
             if running:
                 job.stop = True
@@ -97,7 +106,7 @@ class Queue(object):
 
     def busy(self):
         with self._lock:
-            return any(job.state in ("waiting", "running") for job in self._jobs)
+            return any(job.state in ("waiting", "running", "paused") for job in self._jobs)
 
     def _next(self):
         """The oldest waiting job, marked as running; waits for one. None ends the worker."""
@@ -115,15 +124,37 @@ class Queue(object):
                     return None
                 idle = not self._wake.wait(timeout=30)
 
+    def let_others_go(self, job):
+        # type: (Job) -> bool
+        """Called by a yielding job between two of its steps, on the worker thread: every job
+        waiting that does not yield itself runs now, in its order, while this one is "paused".
+        Returns whether any ran."""
+        ran = False
+        while True:
+            with self._lock:
+                other = None if job.stop else next(
+                    (entry for entry in self._jobs if entry.state == "waiting" and entry.kind not in YIELDING), None)
+                if other is None:
+                    if job.state == "paused":
+                        job.state = "running"
+                    return ran
+                job.state = "paused"
+                other.state = "running"
+            self._do(other)
+            ran = True
+
+    def _do(self, job):
+        try:
+            self._run(job)
+            job.state = "cancelled" if job.stop and job.done < job.total else "done"
+        except Exception as error:  # a failed job must not take the queue down with it
+            traceback.print_exc()
+            job.error = "%s: %s" % (type(error).__name__, error)
+            job.state = "failed"
+
     def _work(self):
         while True:
             job = self._next()
             if job is None:
                 return
-            try:
-                self._run(job)
-                job.state = "cancelled" if job.stop and job.done < job.total else "done"
-            except Exception as error:  # a failed job must not take the queue down with it
-                traceback.print_exc()
-                job.error = "%s: %s" % (type(error).__name__, error)
-                job.state = "failed"
+            self._do(job)

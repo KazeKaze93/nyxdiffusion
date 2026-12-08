@@ -10,6 +10,7 @@ import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
+import { CardMark, useCardMarks } from '@/components/CardMark'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 
@@ -305,6 +306,8 @@ function adjustedLine(stack: unknown) {
 
 function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet | undefined }) {
   const names = useStore((state) => state.options?.names)
+  // The pictures of its cards, for their marks.
+  const markOf = useCardMarks([...(picture?.params.cards ?? []), ...(picture?.params.drawn ?? [])])
   if (!picture) return null
   const params = picture.params
   /** A sampler or a schedule under the name the statistics count it by. */
@@ -339,7 +342,8 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
           'Cards, in prompt order',
           <ul className="flex flex-wrap gap-1">
             {cards.map((card) => (
-              <li key={`${card.source}\n${card.name}`} className="rounded-full border border-input px-2 py-0.5 text-xs" title={card.name}>
+              <li key={`${card.source}\n${card.name}`} className="flex h-6 items-center gap-1.5 rounded-full border border-input pl-0.5 pr-2 text-xs" title={card.name}>
+                <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} />
                 {cardTitle(card.name)}
               </li>
             ))}
@@ -351,9 +355,12 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
           <>
             <ul className="flex flex-wrap gap-1">
               {drawn.map((card, index) => (
-                <li key={`${index}:${card.source}\n${card.name}`} title={card.source} className="flex h-6 items-center rounded-md border border-input px-2 text-xs">
-                  {card.region !== undefined && `${card.region + 1} · `}
-                  {card.category} → {cardTitle(card.name)}
+                <li key={`${index}:${card.source}\n${card.name}`} title={card.source} className="flex h-6 items-center gap-1.5 rounded-md border border-input pl-0.5 pr-2 text-xs">
+                  <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? card.category} />
+                  <span>
+                    {card.region !== undefined && `${card.region + 1} · `}
+                    {card.category} → {cardTitle(card.name)}
+                  </span>
                 </li>
               ))}
             </ul>

@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -16,6 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from nyxxworks import card_pictures  # noqa: E402
 from nyxxworks.card_pictures import CardPictures, StyleGrid, key_of  # noqa: E402
 from nyxxworks.host import FakeHost  # noqa: E402
+from nyxxworks.jobs import Queue  # noqa: E402
+from nyxxworks import web as card_pictures_web  # noqa: E402
 from nyxxworks.web import Works  # noqa: E402
 
 DEMO = ('"name","prompt","negative_prompt","description","category"\r\n'
@@ -217,6 +220,62 @@ class CardPicturesTest(unittest.TestCase):
         # Nothing went into the library.
         self.assertEqual(self.works.library.records(), [])
 
+    def test_about_answers_many_cards_in_their_order(self):
+        cards = [{"source": "demo.csv", "name": "Lighting_Candle"}, {"source": "gone.csv", "name": "Old_Card"},
+                 {"source": "demo.csv", "name": "Lighting_Neon_Night"}]
+        status, answer = self.works.answer_card_pictures_about({"cards": cards})
+        self.assertEqual(status, 200)
+        self.assertEqual([(one["source"], one["name"], one["title"], one["picture"]) for one in answer["cards"]],
+                         [("demo.csv", "Lighting_Candle", "Candle", ""), ("gone.csv", "Old_Card", "Old_Card", ""),
+                          ("demo.csv", "Lighting_Neon_Night", "Neon Night", "stylegrid")])
+        self.assertTrue(answer["cards"][2]["pv"] > 0)
+        many = [{"source": "demo.csv", "name": "Lighting_Candle"}] * 600
+        self.assertEqual(len(self.works.answer_card_pictures_about({"cards": many})[1]["cards"]), card_pictures_web.MAX_CARDS_ABOUT)
+
+    def test_hiding_style_grids_picture(self):
+        card = {"source": "demo.csv", "name": "Lighting_Neon_Night"}
+        status, answer = self.works.answer_card_picture_hide(card)
+        self.assertEqual((status, answer["card"]["picture"], answer["card"]["hidden"], answer["card"]["stylegrid"]), (200, "", True, True))
+        self.assertEqual(self.works.answer_cards_find({"source": "demo.csv"})[1]["groups"][0]["without"], 3)
+        # Undo shows it again; show after hide does too.
+        self.assertEqual(self.works.answer_card_picture_undo()[1]["card"]["picture"], "stylegrid")
+        self.works.answer_card_picture_hide(card)
+        self.assertEqual(self.works.answer_card_picture_show(card)[1]["card"]["picture"], "stylegrid")
+        # A made picture still shows on a hidden card; removing it leaves a name tile.
+        self.works.answer_card_picture_hide(card)
+        self.made(card["source"], card["name"], (0, 0, 220))
+        self.assertEqual(self.works.card_pictures.about(card["source"], card["name"], self.works.cards.path("demo.csv"))["picture"], "made")
+        self.assertEqual(self.works.answer_card_picture_remove(card)[1]["card"]["picture"], "")
+        # A card Style Grid has no picture of has nothing to hide.
+        self.assertEqual(self.works.answer_card_picture_hide({"source": "demo.csv", "name": "Lighting_Candle"})[0], 400)
+
+    def test_the_kept_model_is_used_and_a_missing_one_refused(self):
+        card = [{"source": "demo.csv", "name": "Lighting_Candle"}]
+        model = {"checkpoint": "fake-b", "sampler": "Euler", "scheduler": "Automatic", "steps": 6, "cfg": 3}
+        status, answer = self.works.answer_card_pictures_make({"cards": card, "model": model, "request": {"model": "fake-a", "steps": 30}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        kept = self.works.answer_card_pictures_settings({"model": "fake-a"})[1]
+        self.assertEqual((kept["model"]["checkpoint"], kept["model"]["steps"], kept["missing"]), ("fake-b", 6, False))
+        # A run from a card's menu sends no model: the kept one is used, not the request's.
+        self.works.answer_card_pictures_make({"cards": card, "request": {"model": "fake-a", "steps": 30}})
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        record = self.works.card_pictures._data["cards"][key_of("demo.csv", "Lighting_Candle")]["made"]
+        self.assertEqual(record["model"], "fake-b")
+        # A kept checkpoint the host no longer has.
+        self.works.card_pictures.set_model(dict(model, checkpoint="gone"))
+        self.assertTrue(self.works.answer_card_pictures_settings({})[1]["missing"])
+        status, answer = self.works.answer_card_pictures_make({"cards": card})
+        self.assertEqual((status, answer["error"]), (409, "gone is not here any more: choose another model for card pictures."))
+        # An A1111-family host writes the hash after a checkpoint once loaded: the same file still.
+        titled = "sd\\fake-c.safetensors [0123abcd]"
+        self.works.host.models = lambda: ["fake-a", titled]
+        self.works.card_pictures.set_model(dict(model, checkpoint="fake-c.safetensors"))
+        self.assertFalse(self.works.answer_card_pictures_settings({})[1]["missing"])
+        self.assertEqual(self.works.answer_card_pictures_make({"cards": card})[0], 200)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        self.assertEqual(self.works.card_pictures.settings()["model"]["checkpoint"], titled)
+
 
 class StoreStartTest(unittest.TestCase):
     def test_what_was_kept_for_undo_goes_at_start(self):
@@ -230,6 +289,79 @@ class StoreStartTest(unittest.TestCase):
             self.assertFalse(os.path.isdir(os.path.join(folder, ".removed")))
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+class YieldingRunTest(unittest.TestCase):
+    """A run of card pictures lets sheets asked meanwhile go first (jobs.Queue.let_others_go)."""
+
+    def setUp(self):
+        self.log = []
+        self.at = {}  # a run's step at which to ask for sheets: {step: [names]}
+        self.queue = Queue(self.do_job)
+
+    def do_job(self, job):
+        if job.kind != "card_pictures":
+            self.log.append(job.request["name"])
+            job.done = job.total
+            return
+        for index in range(job.total):
+            if index:
+                self.queue.let_others_go(job)
+            if job.stop:
+                return
+            for name in self.at.pop(index, []):
+                self.queue.submit("sheet", {"name": name}, 1)
+            time.sleep(0.01)
+            self.log.append("card %d" % index)
+            job.done += 1
+
+    def wait(self):
+        self.assertTrue(wait_for(lambda: not self.queue.busy()))
+
+    def test_a_sheet_asked_at_card_3_goes_next(self):
+        self.at = {2: ["sheet"]}
+        run = self.queue.submit("card_pictures", {}, 10)
+        self.wait()
+        self.assertEqual(self.log[:4], ["card 0", "card 1", "card 2", "sheet"])
+        self.assertEqual(self.log[4:], ["card %d" % index for index in range(3, 10)])
+        self.assertEqual(self.queue.get(run["id"]).state, "done")
+
+    def test_two_sheets_asked_during_one_card_both_go_first(self):
+        self.at = {1: ["first", "second"]}
+        self.queue.submit("card_pictures", {}, 4)
+        self.wait()
+        self.assertEqual(self.log, ["card 0", "card 1", "first", "second", "card 2", "card 3"])
+
+    def test_stop_while_paused_makes_nothing_more(self):
+        paused = threading.Event()
+        go_on = threading.Event()
+        run_id = []
+
+        def run_one(job):
+            if job.kind == "sheet":
+                paused.set()
+                go_on.wait(5)
+                self.log.append("sheet")
+                job.done = job.total
+                return
+            self.do_job(job)
+
+        self.queue = Queue(run_one)
+        self.at = {1: ["sheet"]}
+        run_id.append(self.queue.submit("card_pictures", {}, 5)["id"])
+        self.assertTrue(paused.wait(5))
+        self.assertEqual(self.queue.get(run_id[0]).state, "paused")
+        self.queue.cancel(run_id[0])
+        go_on.set()
+        self.wait()
+        self.assertEqual(self.log, ["card 0", "card 1", "sheet"])
+        self.assertEqual(self.queue.get(run_id[0]).state, "cancelled")
+
+    def test_with_no_run_the_queue_is_first_in_first_out(self):
+        for name in ("a", "b", "c"):
+            self.queue.submit("sheet", {"name": name}, 1)
+        self.wait()
+        self.assertEqual(self.log, ["a", "b", "c"])
 
 
 if __name__ == "__main__":

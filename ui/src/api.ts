@@ -8,6 +8,8 @@ import type {
   DraftPreview,
   Card,
   CardPictureKind,
+  CardMarkInfo,
+  CardPictureModel,
   CardPictureSettings,
   CardRef,
   Composed,
@@ -34,7 +36,7 @@ import type {
 } from './types'
 
 /** What a card shows after a change to its picture. */
-export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; pictureModel?: string; pictureSeed?: number }
+export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: number }
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
@@ -246,8 +248,19 @@ export const api = {
   removePicture: (card: CardRef) => post<{ removed: string; card: CardShows }>('/cards/picture/remove', card),
   undoPicture: () => post<{ put: string[]; card: CardShows }>('/cards/picture/undo', {}),
   pictureSettings: (model: string) => get<CardPictureSettings>(`/cards/pictures/settings?model=${encodeURIComponent(model)}`),
-  makePictures: (body: { cards: CardRef[]; base: string; negative: string; seed: number; category: string; request: SheetRequest }) =>
-    post<{ job: Job }>('/cards/pictures/make', body),
+  makePictures: (body: {
+    cards: CardRef[]
+    base: string
+    negative: string
+    seed: number
+    /** The run's label: a category, a pack, `Favourites` or `“<words>”`. */
+    label: string
+    model: CardPictureModel | null
+    request: SheetRequest
+  }) => post<{ job: Job }>('/cards/pictures/make', body),
+  aboutPictures: (cards: CardRef[]) => post<{ cards: CardMarkInfo[] }>('/cards/pictures/about', { cards }),
+  hidePicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/hide', card),
+  showPicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/show', card),
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,

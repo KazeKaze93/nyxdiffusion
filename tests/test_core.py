@@ -1411,6 +1411,9 @@ class AxesTest(Temp):
                  {"source": "two.csv", "name": "SCENE_Park"}]
         pictures = self.matrix(works, request={"cards": picks}, x={"kind": "cards", "category": "SCENE"})
         self.assertEqual([p["params"]["matrix"]["xs"] for p in pictures][0], ["Park", "Park"])
+        # The headings know their cards, by pack and name; the other axis is not a card axis.
+        self.assertEqual(pictures[0]["params"]["matrix"]["xcards"], [picks[0], picks[2]])
+        self.assertNotIn("ycards", pictures[0]["params"]["matrix"])
         # The coat is in both; each scene is in one.
         self.assertEqual([p["params"]["prompt"] for p in pictures],
                          ["1girl, park, trees, blue sky, red coat, (scarf:1.2)", "1girl, red coat, (scarf:1.2), night park"])

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api } from '@/api'
+import { CardMark, useCardMarks } from '@/components/CardMark'
 import { Button } from '@/components/ui/button'
 import { FIELD, Labeled, Tile } from '@/components/Sheet'
 import { HintScope, HintStrip } from '@/components/Hint'
@@ -10,7 +11,7 @@ import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '
 import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
 import { familyOf, sendable, useStore, type MatrixAsked } from '@/store'
-import type { AxisForm, Composed, SamplingOption, Sheet } from '@/types'
+import type { AxisForm, CardRef, Composed, SamplingOption, Sheet } from '@/types'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -292,6 +293,10 @@ function MatrixBlock({
   const request = useStore((state) => state.request)
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
+  // A card axis of a sheet made since it names its cards: their marks go in the headings.
+  // Older sheets name them by title only, and keep their headings as they were.
+  const markOf = useCardMarks([...(matrix?.xcards ?? []), ...(matrix?.ycards ?? [])].filter((card): card is CardRef => !!card))
+  const markFor = (card: CardRef | null | undefined) => (card ? <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} focusable /> : null)
   if (!matrix && !shape) return null
   // Before the first picture the headings are the ones the form that asked for the sheet had.
   const columns = matrix ? matrix.xs.map(named) : Array.from({ length: shape?.across ?? 1 }, (_, x) => named(shape?.xs[x] ?? ''))
@@ -359,6 +364,7 @@ function MatrixBlock({
               className={cn('flex h-6 min-w-0 items-center bg-background text-[13px] font-semibold', size === 'large' && 'sticky top-0 z-10')}
               title={name}
             >
+              {matrix?.xcards && <span className="mr-1.5 flex shrink-0">{markFor(matrix.xcards[x])}</span>}
               <span className="truncate">{name}</span>
             </span>
           ))}
@@ -372,7 +378,10 @@ function MatrixBlock({
                 className={cn('flex justify-end rounded-[6px] bg-card p-3 text-right text-[13px] font-semibold', size === 'whole' ? 'items-center' : 'items-start')}
               >
                 {/* Large: the words stay in view for as long as any part of their row is. */}
-                <span className={cn('min-w-0 break-words', size === 'large' && 'sticky top-8')}>{name}</span>
+                <span className={cn('flex min-w-0 items-center gap-1.5 break-words', size === 'large' && 'sticky top-8')}>
+                  {matrix?.ycards && markFor(matrix.ycards[y])}
+                  <span className="min-w-0">{name}</span>
+                </span>
               </div>
             )}
             {columns.map((_, x) => {
@@ -610,7 +619,7 @@ export function CompareStation() {
         {job && (
           <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
             <span className="min-w-0 truncate">
-              {jobLine(job)}
+              {jobLine(job, jobs)}
               {waiting > 0 && <span className="text-muted-foreground"> · {waiting} waiting</span>}
             </span>
             <button

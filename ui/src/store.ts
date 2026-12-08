@@ -19,6 +19,7 @@ import { exampleRequest } from './lib/civitai'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type {
   AxisForm,
+  CardMarkInfo,
   CardRef,
   CivitaiDownload,
   CivitaiPicture,
@@ -149,6 +150,11 @@ interface State {
   noticeUndo: { notice: string; run: () => void; label?: string } | null
   /** Goes up whenever a card's picture changes, for the tiles to read theirs again. */
   cardPictureStamp: number
+  /** What the places outside the grid know of a card's picture, by `source
+name`. */
+  cardMarks: Record<string, CardMarkInfo>
+  /** Ask for the pictures of these cards, those not known yet (all of them with `again`). */
+  markCards: (cards: CardRef[], again?: boolean) => Promise<void>
   /** Start asking how the jobs are getting on (a job was asked for elsewhere). */
   watchJobs: () => void
   /** A job a station asked for itself: shown at once and watched. */
@@ -393,7 +399,7 @@ export function withTags(words: string, tags: string) {
 /** At most three names, then how many more. */
 export const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
 
-const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running')
+const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
 export const useStore = create<State>((set, get) => {
@@ -415,12 +421,15 @@ export const useStore = create<State>((set, get) => {
         const { jobs, model } = await api.jobs()
         // A job may have loaded another checkpoint: the page says which one is loaded now.
         const options = get().options
-        set(options && typeof model === 'string' && model !== options.model ? { jobs, options: { ...options, model } } : { jobs })
+        // A run of card pictures that made one more: every mark of its cards reads its picture again.
+        const moved = jobs.some((job) => job.kind === 'card_pictures' && job.done !== (before.find((was) => was.id === job.id)?.done ?? 0))
+        const stamp = moved ? { cardPictureStamp: get().cardPictureStamp + 1 } : {}
+        set(options && typeof model === 'string' && model !== options.model ? { jobs, options: { ...options, model }, ...stamp } : { jobs, ...stamp })
         if (made(jobs) !== made(before) || busy(jobs) !== busy(before)) await loadLibrary()
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
-          if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting')) continue
+          if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting' || was.state === 'paused')) continue
           if (job.state !== 'done' && job.state !== 'cancelled') continue
           const what = (job.label ?? '').replace(/^Card pictures( · )?/, '')
           const tail = what ? ` for ${what}` : ''
@@ -471,6 +480,27 @@ export const useStore = create<State>((set, get) => {
     tray: [],
     jobs: [],
     cardPictureStamp: 0,
+    cardMarks: {},
+    markCards: async (cards, again = false) => {
+      const known = get().cardMarks
+      const seen = new Set<string>()
+      const asked = cards.filter((card) => {
+        const key = `${card.source}
+${card.name}`
+        if (seen.has(key) || (!again && known[key])) return false
+        seen.add(key)
+        return true
+      })
+      for (let at = 0; at < asked.length; at += 500) {
+        try {
+          const { cards: found } = await api.aboutPictures(asked.slice(at, at + 500))
+          set((state) => ({ cardMarks: { ...state.cardMarks, ...Object.fromEntries(found.map((one) => [`${one.source}
+${one.name}`, one])) } }))
+        } catch {
+          return // the marks stay dots; asked again with the next change
+        }
+      }
+    },
     watchJobs: () => watch(),
     viewing: null,
     versions: {},

@@ -46,10 +46,10 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /jobs` | | `jobs`: each with `id`, `kind`, `state`, `total`, `done`, `progress`, `error`, `pictures`, `sheet`; and `model`, the checkpoint the host has loaded now |
-| `POST /jobs/cancel` | `job` | A waiting job is dropped; a running one ends after the picture being made |
+| `GET /jobs` | | `jobs`: each with `id`, `kind`, `state`, `total`, `done`, `progress`, `error`, `pictures`, `sheet`; and `model`, the checkpoint the host has loaded now. `state` is `waiting`, `running`, `paused`, `done`, `failed` or `cancelled`: only a `card_pictures` job pauses, between two cards, while the jobs asked meanwhile are made, then goes on by itself |
+| `POST /jobs/cancel` | `job` | A waiting job is dropped; a running one ends after the picture being made; a paused one ends where it is |
 | `POST /sheet` | `request`; or `like`: `{id, strength, count}` | Ask for a sheet. A seed of -1 is settled here. With `like`, a sheet of pictures like that one |
-| `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out. An axis is `{kind, values}` with `kind` one of `text`, `cards` (with `category`), `cfg`, `steps`, `sampler`, `lora` (with `lora`, values the weights), `sampling` (with `option` and `setting`, values numbers, `off` and `on`; or without `option`, values naming options) |
+| `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out. An axis is `{kind, values}` with `kind` one of `text`, `cards` (with `category`), `cfg`, `steps`, `sampler`, `lora` (with `lora`, values the weights), `sampling` (with `option` and `setting`, values numbers, `off` and `on`; or without `option`, values naming options). A cards axis puts `xcards` / `ycards` in each picture's `matrix`: `{source, name}` per value, `null` for a value without a card |
 | `POST /finish` | `ids`, `how` | Finish picked pictures: enlarge, go over, then the details. `how` may say `enlarge_only` (the upscaler alone) and `pose` (keep the pose references and pose guides) |
 | `POST /finish/settings` | `how` | Keep how pictures are finished with no finish, cleaned as `/finish` cleans it; `options.finish` gives it back after a reload or a new start. Answers `{finish}` |
 | `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the host runs on |
@@ -84,14 +84,17 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /cards/find` | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
 | `POST /cards/compose` | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
 | `POST /cards/favourite` | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
-| `GET /cards/picture` | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid` and `made`, and each group `without` |
+| `GET /cards/picture` | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
+| `POST /cards/pictures/about` | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
 | `GET /cards/made-with` | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
 | `POST /cards/picture/choose` | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
 | `POST /cards/picture/use-style-grid` | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
 | `POST /cards/picture/remove` | `source`, `name` | Drop the chosen or made picture on show. Undoable |
-| `POST /cards/picture/undo` | | Put back what the last choose, use-style-grid or remove changed |
-| `GET /cards/pictures/settings` | `model` | Kept base words and negative, the size for that model, seconds measured per size |
-| `POST /cards/pictures/make` | `cards`, `category`, `base`, `negative`, `seed`, `request` | A `card_pictures` job: one picture per card, the card alone over the base words (kept as the next defaults), with the model and sampling of `request`, one seed for all; jobs show `current` and `cards` |
+| `POST /cards/picture/hide` | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
+| `POST /cards/picture/show` | `source`, `name` | Show Style Grid's picture again. Undoable |
+| `POST /cards/picture/undo` | | Put back what the last choose, use-style-grid, remove, hide or show changed |
+| `GET /cards/pictures/settings` | `model` | Kept base words and negative, `model` (the kept model for card pictures: `checkpoint`, `sampler`, `scheduler`, `steps`, `cfg`; `null` before the first run) and `missing` (its checkpoint is no longer on the host), the size for `model` or else the kept checkpoint, seconds measured per size |
+| `POST /cards/pictures/make` | `cards`, `category`, `label`, `base`, `negative`, `seed`, `model`, `request` | A `card_pictures` job: one picture per card, the card alone over the base words, with `model` (else the kept one, else the request's), one seed for all. The base words and the model are kept as the next defaults. 409 when the checkpoint is not on the host. The job is named `Card pictures · <label or category>` and shows `current`, `currentCategory`, `each` (mean seconds per card so far) and `cards` |
 
 ## Reference pictures
 

@@ -413,7 +413,7 @@ export function RequestStrip() {
       {job && (
         <>
           <span className="shrink-0 text-xs tabular-nums text-foreground">
-            {jobLine(job)}
+            {jobLine(job, jobs)}
             {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} waiting</span>}
           </span>
           <Button variant="outline" size="sm" onClick={() => void cancel(job.id)}>
