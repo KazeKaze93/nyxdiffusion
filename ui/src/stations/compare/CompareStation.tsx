@@ -3,11 +3,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { FIELD, Labeled, Tile } from '@/components/Sheet'
+import { HintScope, HintStrip } from '@/components/Hint'
+import { ToggleGroup } from '@/components/ui/controls'
+import { axisChoice, listedOptions, numberSettings, samplingAxisName, samplingAxisProblem } from '@/lib/sampling'
 import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
-import { sendable, useStore, type MatrixAsked } from '@/store'
-import type { AxisForm, Composed, Sheet } from '@/types'
+import { familyOf, sendable, useStore, type MatrixAsked } from '@/store'
+import type { AxisForm, Composed, SamplingOption, Sheet } from '@/types'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -28,6 +31,95 @@ const SAMPLES: Record<string, string> = {
 
 /** No names: one array, so a selector gives the same thing each time. */
 const NO_NAMES: string[] = []
+const NO_OPTIONS: SamplingOption[] = []
+
+const KIND_LABELS: Record<string, string> = {
+  none: 'None: one row',
+  text: 'Text added to the prompt',
+  cfg: 'CFG',
+  steps: 'Steps',
+  sampler: 'Sampler',
+  lora: 'LoRA weight',
+  sampling: 'Sampling option',
+}
+
+/** The sampling options this model and host can take. */
+function useListed() {
+  const options = useStore((state) => state.options)
+  const family = useStore(familyOf)
+  return listedOptions(options, family)
+}
+
+/** The fields of a sampling axis (handoff 15c §5): one option at several values, or several options side by side. */
+function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: string }) {
+  const form = useStore((state) => state[which])
+  const all = useStore((state) => state.options?.sampling) ?? NO_OPTIONS
+  const setAxis = useStore((state) => state.setAxis)
+  const listed = useListed()
+  const several = form.which === 'several'
+  const { option, setting } = axisChoice(listed, form.option, form.setting)
+  const numbers = numberSettings(option)
+  const problem = samplingAxisProblem(form, all, listed)
+  const small = 'text-xs text-muted-foreground'
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className={small}>Which</span>
+      <ToggleGroup<'one' | 'several'>
+        value={several ? 'several' : 'one'}
+        onValueChange={(value) => setAxis(which, { which: value })}
+        items={[
+          { value: 'one', label: 'One option' },
+          { value: 'several', label: 'Several options' },
+        ]}
+        className="self-start"
+      />
+      {!several && (
+        <>
+          <label className={cn(small, 'flex flex-col gap-1')}>
+            Option
+            <select aria-label="Option" className={cn(FIELD, 'text-foreground')} value={option?.name ?? ''} onChange={(event) => setAxis(which, { option: event.target.value, setting: '' })}>
+              {listed.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {numbers.length > 0 && (
+            <label className={cn(small, 'flex flex-col gap-1')}>
+              Setting
+              <select aria-label="Setting" className={cn(FIELD, 'text-foreground')} value={setting?.key ?? ''} onChange={(event) => setAxis(which, { setting: event.target.value })}>
+                {numbers.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+      <span className={small}>{several ? 'Options, one per line' : 'Values, one per line'}</span>
+      <textarea
+        aria-label={`${label}: ${several ? 'options' : 'values'}, one per line`}
+        rows={4}
+        className={cn(AREA, problem && 'border-destructive')}
+        value={form.values}
+        spellCheck={false}
+        placeholder={several ? '-\nFreeU\nPAG' : setting ? `off\n${setting.default}\n${setting.max}` : 'off\non'}
+        onChange={(event) => setAxis(which, { values: event.target.value })}
+      />
+      <p className="text-xs leading-snug text-muted-foreground">
+        {several
+          ? 'Each is turned on beside the request’s own. - is the request as it is.'
+          : setting
+            ? `From ${setting.min} to ${setting.max}, or off and on. off is the picture without it.`
+            : 'off and on only.'}
+      </p>
+      {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
+    </div>
+  )
+}
 
 /** `Which LoRA` of a LoRA axis: the host's LoRAs, found by typing (the list is long). */
 function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
@@ -95,10 +187,22 @@ function AxisField({
 }) {
   const form = useStore((state) => state[which])
   const samplers = useStore((state) => state.options?.samplers ?? [])
+  const axes = useStore((state) => state.options?.descriptions?.axes)
+  const sampling = useStore((state) => state.options?.descriptions?.sampling)
   const setAxis = useStore((state) => state.setAxis)
+  const listed = useListed()
   const category = form.kind.startsWith('cards:') ? form.kind.slice('cards:'.length) : null
+  const base = category !== null ? 'cards' : form.kind
+  const chosen = form.kind === 'sampling' && form.which !== 'several' ? axisChoice(listed, form.option, form.setting).option : undefined
   return (
-    <Labeled label={label}>
+    <Labeled
+      label={label}
+      describe={{
+        name: label,
+        value: category !== null ? `Chosen cards: ${category}` : chosen ? `${KIND_LABELS.sampling}: ${chosen.label}` : KIND_LABELS[form.kind] ?? form.kind,
+        entry: chosen ? (sampling?.[chosen.name] ?? axes?.sampling) : axes?.[base],
+      }}
+    >
       {(id) => (
         <div className="flex flex-col gap-1.5">
           <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: '' })}>
@@ -113,9 +217,12 @@ function AxisField({
             <option value="steps">Steps</option>
             <option value="sampler">Sampler</option>
             <option value="lora">LoRA weight</option>
+            {listed.length > 0 && <option value="sampling">Sampling option</option>}
           </select>
           {form.kind === 'lora' && <WhichLora which={which} />}
-          {category !== null ? (
+          {form.kind === 'sampling' ? (
+            <SamplingAxis which={which} label={label} />
+          ) : category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {cardTitles(category).join(' · ') || 'No chosen card is of this category any more.'}
             </p>
@@ -357,12 +464,22 @@ export function CompareStation() {
   const across = countOf(axisX, inCategory)
   const down = countOf(axisY, inCategory)
   const total = across * (axisY.kind === 'none' ? 1 : down)
-  const same = axisX.kind === axisY.kind && (axisX.kind !== 'lora' || (axisX.lora ?? '') === (axisY.lora ?? ''))
+  const same =
+    axisX.kind === axisY.kind &&
+    (axisX.kind !== 'lora' || (axisX.lora ?? '') === (axisY.lora ?? '')) &&
+    (axisX.kind !== 'sampling' || ((axisX.which ?? 'one') === (axisY.which ?? 'one') && (axisX.which === 'several' || axisX.option === axisY.option)))
   const noLora = [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
+  const listed = listedOptions(options, familyOf({ request, options }))
+  const samplingProblem = [axisX, axisY]
+    .filter((form) => form.kind === 'sampling')
+    .map((form) => samplingAxisProblem(form, options.sampling ?? [], listed))
+    .find(Boolean)
   const problem = !composed?.prompt.trim()
     ? 'The request is empty: write a prompt on Pick or choose cards on Compose.'
     : noLora
       ? 'Choose which LoRA’s weight changes.'
+      : samplingProblem
+      ? samplingProblem
       : across === 0
       ? 'Give the first axis at least one value.'
       : axisY.kind !== 'none' && down === 0
@@ -395,7 +512,12 @@ export function CompareStation() {
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line && !seen.has(line.toLowerCase()) && !!seen.add(line.toLowerCase()))
-      const name = form.kind === 'lora' ? `LoRA ${form.lora ?? ''}` : ({ text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
+      const name =
+        form.kind === 'lora'
+          ? `LoRA ${form.lora ?? ''}`
+          : form.kind === 'sampling'
+            ? samplingAxisName(form, listed)
+            : ({ text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
       return { name, values }
     }
     const x = of(axisX)
@@ -456,7 +578,9 @@ export function CompareStation() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
+      <HintScope>
+      <aside className="flex w-80 shrink-0 flex-col border-r bg-card">
+      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
             <span>The request</span>
@@ -502,7 +626,10 @@ export function CompareStation() {
           {problem ||
             'Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Pick; -1 takes a new one for the whole sheet.'}
         </p>
+      </div>
+      <HintStrip className="mx-3 mb-2" />
       </aside>
+      </HintScope>
       <main className="relative flex min-w-0 flex-1 flex-col">
         <ProgressLine className="top-0 z-20" />
         <div ref={area} className="flex min-h-0 flex-1 flex-col">
