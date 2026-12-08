@@ -43,7 +43,7 @@ export interface LuminanceMask {
 }
 export type Mask = BrushMask | GradientMask | LuminanceMask
 
-export const PART_SLIDERS = ['brightness', 'contrast', 'temperature', 'tint', 'saturation', 'clarity', 'sharpen'] as const
+export const PART_SLIDERS = ['brightness', 'contrast', 'temperature', 'tint', 'saturation', 'clarity', 'sharpen', 'fine_detail'] as const
 export type PartSlider = (typeof PART_SLIDERS)[number]
 
 export interface Part {
@@ -79,6 +79,7 @@ export const SLOTS: Record<string, number> = {
   lut: 43,
   clarity: 50,
   sharpen: 51,
+  fine_detail: 52,
   bloom: 70,
   glow: 71,
   vignette: 72,
@@ -103,6 +104,7 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   lut: { strength: 100 },
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
+  fine_detail: { amount: 0 },
   bloom: { amount: 0, threshold: 80, spread: 40 },
   glow: { strength: 0, reach: 50, hue: 36, colour: 60, x: 0.5, y: 0.25 },
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50 },

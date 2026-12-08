@@ -1,6 +1,6 @@
 import { Muted, StepSlider, Sub } from '../controls'
 
-/** Detail: noise reduction and JPEG clean-up (on the full picture), then sharpening and clarity. */
+/** Detail: noise reduction and JPEG clean-up (on the full picture), then sharpening, clarity and fine detail. */
 export function Detail() {
   return (
     <>
@@ -16,6 +16,7 @@ export function Detail() {
       <StepSlider op="sharpen" field="edges" label="Edges only" min={0} max={100} />
       <Muted>Edges only keeps flat areas, skin and sky, from getting grainy.</Muted>
       <StepSlider op="clarity" field="amount" label="Clarity" min={-100} max={100} />
+      <StepSlider op="fine_detail" field="amount" label="Fine detail" min={-100} max={100} />
     </>
   )
 }

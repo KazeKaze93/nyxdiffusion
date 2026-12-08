@@ -23,6 +23,7 @@ const SLIDER_NAMES: Record<PartSlider, string> = {
   saturation: 'Saturation',
   clarity: 'Clarity',
   sharpen: 'Sharpen',
+  fine_detail: 'Fine detail',
 }
 
 export const withPart = (stack: Stack, id: string, change: (part: Part) => Part): Stack => ({
