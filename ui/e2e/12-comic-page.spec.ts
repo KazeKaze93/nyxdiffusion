@@ -89,9 +89,9 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   // Its tray panel: Open the page, Take out of work, no Fix and no Letter.
   await header(page).getByRole('button', { name: 'Close', exact: true }).click()
   await expect(current(page)).not.toHaveText('Letter')
-  const thumbs = page.locator('footer').getByRole('button', { name: /^Seed/ })
-  const order = (await library(page)).tray.map((entry) => entry.id)
-  await thumbs.nth(order.indexOf(kept.id)).hover()
+  // The kept page's thumbnail in the tray, found by its picture.
+  const thumb = page.locator('footer').getByRole('button', { name: /^Seed/ }).filter({ has: page.locator(`img[src*="${kept.id}"]`) })
+  await thumb.hover()
   const panel = page.locator('[data-tray-panel]')
   await expect(panel.getByRole('button', { name: 'Open the page' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Take out of work' })).toBeVisible()
@@ -100,7 +100,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
 
   // 7. Another page with the same project and number is kept as page 02.
   await page.getByRole('button', { name: 'Make a comic page…' }).click()
-  await expect(pictures).toHaveCount(5) // the kept page is not offered
+  await expect(pictures).toHaveCount((await library(page)).tray.filter((entry) => !entry.params.page).length) // the kept page is not offered
   await pictures.nth(3).click()
   await pictures.nth(4).click()
   await expect(dialog(page)).toContainText('Panels · for 2 pictures')
@@ -114,8 +114,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
 
   // Open the page of the first: its three panels come back.
   await header(page).getByRole('button', { name: 'Close', exact: true }).click()
-  const now = (await library(page)).tray.map((entry) => entry.id)
-  await thumbs.nth(now.indexOf(kept.id)).hover()
+  await thumb.hover()
   await panel.getByRole('button', { name: 'Open the page' }).click()
   await expect(current(page)).toHaveText('Letter')
   await expect(page.locator('footer').getByText(/^Opened comic \/ page 1/)).toBeVisible({ timeout: 30_000 })
