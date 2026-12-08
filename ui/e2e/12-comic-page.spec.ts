@@ -94,6 +94,9 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await thumb.hover()
   const panel = page.locator('[data-tray-panel]')
   await expect(panel.getByRole('button', { name: 'Open the page' })).toBeVisible()
+  // Its line names it as a comic page, with no seed (handoff 17 §7).
+  await expect(panel.locator('p').first()).toHaveText(/ · comic page$/)
+  await expect(panel.locator('p').first()).not.toContainText('seed')
   await expect(panel.getByRole('button', { name: 'Take out of work' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Fix', exact: true })).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Letter', exact: true })).toHaveCount(0)
