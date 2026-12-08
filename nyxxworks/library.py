@@ -226,6 +226,23 @@ class Library(object):
         with self._lock:
             return [dict(record) for record in self._records.values()]
 
+    def made_with(self, source, name, limit=24):
+        # type: (str, str, int) -> List[Dict[str, Any]]
+        """The pictures made with a card, (source, name) both: picked first, then the newest;
+        pictures still there only, drafts and finished ones. Each {id, picked, cards, at}."""
+        found = []
+        with self._lock:
+            for record in self._records.values():
+                if record.get("gone") or record.get("kind", "draft") not in ("draft", "final"):
+                    continue
+                cards = [card for card in (record.get("params") or {}).get("cards") or [] if isinstance(card, dict)]
+                if any(card.get("source") == source and card.get("name") == name for card in cards):
+                    found.append({"id": record["id"], "picked": bool(record.get("picked")),
+                                  "cards": [{"source": card.get("source", ""), "name": card.get("name", "")} for card in cards],
+                                  "at": record.get("created", 0)})
+        found.sort(key=lambda one: (not one["picked"], -one["at"]))
+        return found[:max(0, int(limit))]
+
     def final_of(self, picture_id):
         # type: (str) -> Optional[Dict[str, Any]]
         """The record of what was finished from a picture last by the model (enlarged and gone

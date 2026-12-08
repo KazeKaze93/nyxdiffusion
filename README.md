@@ -118,9 +118,10 @@ Most settings say what they do: point at one, and the line at the bottom of its 
 A card is one style of a pack; a pack is a styles CSV file of the A1111 family (`name`, `prompt`, `negative_prompt`, and in the packs of [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) also `description` and `category`).
 
 - On the left the models, the reference pictures, the favourite cards and the packs with their categories; in the middle the cards with a search over names, descriptions and tags; on the right the request: the chosen cards, the LoRAs, the reference pictures, the guides, the regions, your own words, and the prompt as it will be.
-- A card is a tile with its name. Tiles stand in groups by category, and a category has its color, worked out from its name the way Style Grid does it. What a card adds is read in the line under the grid, for the card under the pointer. A card that adds nothing and only holds back has a minus before its name.
+- A card is a tile with its name, and at sizes M and L (`Tiles S M L` in the search row, kept in the browser) with its picture. Tiles stand in groups by category, and a category has its color, worked out from its name the way Style Grid does it. What a card adds is read in the line under the grid, for the card under the pointer. A card that adds nothing and only holds back has a minus before its name.
 - A click chooses a card, one more takes it out. A chosen tile and its chip in the request show a number: the card's place in the prompt.
 - The star on a tile makes the card a favourite; `Favourites` in the list on the left shows them all, from every pack.
+- A card's picture is, in this order: one you chose for it, one made for it, or the thumbnail Style Grid already keeps for it (read only, never written). `Make pictures · N without` on a category's heading makes the missing ones with the request's model and sampling, a card alone over base words you set once, one seed for the run; the run shows in the queue and can be stopped. Right-click a card for `Make its picture`, `Choose from pictures made with it…`, `Use Style Grid's picture` and `Remove this picture`; the large view of a picture offers `Use as a card's picture` when it was made with cards. At size S the picture shows on a pause over the tile.
 - `One of these per picture` on a category's heading puts `{sg:category}` into your words: each picture of the sheet draws one card of that category.
 - A card is known by its pack and its name together, so the same name in two packs is two cards.
 - The prompt is put together by Style Grid's rules: your words first, then the cards in the order chosen; a card with `{prompt}` in it takes what is before it into that place; a tag said twice is said once, with the higher weight; a negative tag that the prompt also asks for is left out.
@@ -462,6 +463,7 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | What | Where |
 |---|---|
 | Pictures, their index, the last settings, recipes, reference cards, looks | `data/` inside the extension folder, or the folder `NYXXWORKS_DATA` names |
+| The cards' pictures, chosen or made | `card_pictures/` of the data folder |
 | Your own packs of cards | `styles/` of NyxxWorks, beside the ones the host has |
 | Your own fonts | `fonts/` |
 | What was written on Letter for each picture | The browser, for the last 40 pictures |
@@ -480,7 +482,7 @@ This works through the HTTP routes ([docs/API.md](docs/API.md)) and was tried li
 
 ## Limits
 
-- Compose has no previews on the cards and no editing of packs.
+- Compose has no editing of packs.
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.

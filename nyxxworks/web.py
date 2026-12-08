@@ -20,7 +20,8 @@ from PIL import Image
 from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
-from .cards import PLACEHOLDER, Cards, csv_files
+from .card_pictures import CardPictures, StyleGrid
+from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
@@ -52,6 +53,10 @@ LIMITS = {
 # "steps": what was set by hand for the steps of detailing (detail.clean_steps).
 FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+# Card pictures (card_pictures.py) are made at these sizes, then cut to 384 x 512; SD 1.5 smaller.
+CARD_PICTURE_SIZE = (768, 1024)
+CARD_PICTURE_SMALL = (512, 704)
+MAX_CARD_PICTURES = 5000   # cards in one run
 # The share of a second checkpoint mixed into the model for one pass (request["mix"]).
 MIX_LIMITS = (0.05, 0.95)
 # The share of the steps after which a sheet's pass goes on with a second checkpoint (request["switch"]).
@@ -234,6 +239,8 @@ class Works(object):
         # The packs of NyxxWorks' own folder come before the host's.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
         self.library = Library(self.folder)
+        # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
+        self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
@@ -567,6 +574,8 @@ class Works(object):
             return self._run_extend(job)
         if job.kind == "adjust":
             return self._run_adjust(job)
+        if job.kind == "card_pictures":
+            return self._run_card_pictures(job)
         request = job.request
 
         def on_image(image, params, infotext):
@@ -1432,12 +1441,191 @@ class Works(object):
                                     str(query.get("q") or "")[:200], 0, limit=None)
             cards = [card for card in found["cards"] if (card["source"], card["name"]) in liked]
             found = {"total": len(cards), "offset": 0, "groups": [], "cards": cards}
+            pictures = self.card_pictures.about_all([(card["source"], card["name"]) for card in cards], self._pack_paths())
         else:
+            # Every card of the answer is looked at for its picture: each group says how many
+            # of its cards have none, whatever part of it this page holds.
             found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
-                                    str(query.get("q") or "")[:200], offset)
-        for card in found["cards"]:
+                                    str(query.get("q") or "")[:200], 0, limit=None)
+            pictures = self.card_pictures.about_all([(card["source"], card["name"]) for card in found["cards"]], self._pack_paths())
+            without = {}  # type: Dict[Tuple[str, str], int]
+            for card, about in zip(found["cards"], pictures):
+                if not about["picture"]:
+                    key = (card["source"], card["category"])
+                    without[key] = without.get(key, 0) + 1
+            for group in found["groups"]:
+                group["without"] = without.get((group["source"], group["category"]), 0)
+            offset = max(0, offset)
+            found = dict(found, offset=offset, cards=found["cards"][offset:offset + CARDS_PAGE])
+            pictures = pictures[offset:offset + CARDS_PAGE]
+        for card, about in zip(found["cards"], pictures):
             card["favourite"] = (card["source"], card["name"]) in liked
+            card.update(about)
         return 200, found
+
+    def _pack_paths(self):
+        """path_of(source) for one answer: each pack's full path looked up once."""
+        known = {}  # type: Dict[str, str]
+
+        def path_of(source):
+            if source not in known:
+                known[source] = self.cards.path(source)
+            return known[source]
+        return path_of
+
+    # ------------------------------------------------------------ card pictures
+
+    def _card_of(self, body):
+        body = body or {}
+        source, name = str(body.get("source") or ""), str(body.get("name") or "")
+        return (source, name) if self.cards.get(source, name) else None
+
+    def card_picture_file(self, parts):
+        # type: (Dict[str, Any]) -> Optional[Tuple[str, str]]
+        """(path, media type) of the picture a card shows, or None. "v" in the query only makes
+        the address change when the picture does."""
+        card = self._card_of(parts)
+        if card is None:
+            return None
+        _, found = self.card_pictures.shown(card[0], card[1], self.cards.path(card[0]))
+        if not found or not os.path.isfile(found):
+            return None
+        kind = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif"}
+        return found, kind.get(os.path.splitext(found)[1].lower(), "image/webp")
+
+    def _card_shows(self, source, name):
+        return dict(self.card_pictures.about(source, name, self.cards.path(source)), source=source, name=name)
+
+    def answer_card_made_with(self, query):
+        card = self._card_of(query)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        return 200, {"pictures": self.library.made_with(card[0], card[1])}
+
+    def answer_card_picture_choose(self, body):
+        """A picture of the library as a card's own: body["picture"] is its id. Only a picture
+        made with that card may be."""
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        picture_id = str((body or {}).get("picture") or "")
+        record = self.library.get(picture_id)
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        # A finished or fixed version was made with the cards of the draft it comes from.
+        made, seen = [], record
+        while seen is not None and not made:
+            made = [one for one in (seen.get("params") or {}).get("cards") or [] if isinstance(one, dict)]
+            seen = self.library.get(seen["parent"]) if seen.get("parent") and seen.get("parent") != seen["id"] else None
+        if not any((one.get("source"), one.get("name")) == card for one in made):
+            return 400, {"error": "That picture was not made with this card."}
+        image = self.library.open(picture_id)
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        made_at = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(record.get("created") or time.time()))
+        self.card_pictures.put(card[0], card[1], "chosen", image, {"from": picture_id, "made": made_at}, undoable=True)
+        return 200, {"card": self._card_shows(*card)}
+
+    def answer_card_picture_use_stylegrid(self, body):
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        if not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
+            return 400, {"error": "Style Grid has no picture of this card."}
+        removed = self.card_pictures.use_stylegrid(card[0], card[1])
+        return 200, {"removed": removed, "card": self._card_shows(*card)}
+
+    def answer_card_picture_remove(self, body):
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        removed = self.card_pictures.remove(card[0], card[1], self.cards.path(card[0]))
+        if removed is None:
+            return 400, {"error": "This card has no picture of NyxxWorks' own to remove."}
+        return 200, {"removed": removed, "card": self._card_shows(*card)}
+
+    def answer_card_picture_undo(self, _body=None):
+        put = self.card_pictures.undo()
+        if put is None:
+            return 400, {"error": "There is nothing to put back."}
+        return 200, {"put": put["kinds"], "card": self._card_shows(put["source"], put["name"])}
+
+    def _card_picture_size(self, model):
+        # type: (str) -> Tuple[int, int]
+        """The size card pictures are made at: smaller for an SD 1.5 checkpoint."""
+        found = self._checkpoints_by_name().get(model or self.host.model())
+        return CARD_PICTURE_SMALL if found and found[0].get("base") == "SD 1.5" else CARD_PICTURE_SIZE
+
+    def answer_card_pictures_settings(self, query=None):
+        """{base, negative, seconds}, and with query["model"] the size pictures would be made at
+        and the seconds last measured for one picture of that size (0: not yet)."""
+        settings = self.card_pictures.settings()
+        width, height = self._card_picture_size(str((query or {}).get("model") or ""))
+        settings.update(width=width, height=height, each=settings["seconds"].get("%dx%d" % (width, height), 0))
+        return 200, settings
+
+    def answer_card_pictures_make(self, body):
+        """Make a picture for each of body["cards"]: each card alone in body["base"] and
+        body["negative"], with the model and sampling of body["request"], one body["seed"] for
+        all. The base words are kept as the next defaults. Answers the job."""
+        body = body or {}
+        cards, seen = [], set()
+        for pick in body.get("cards") if isinstance(body.get("cards"), list) else []:
+            if not isinstance(pick, dict):
+                continue
+            key = (str(pick.get("source") or ""), str(pick.get("name") or ""))
+            if key in seen or self.cards.get(*key) is None:
+                continue
+            seen.add(key)
+            cards.append({"source": key[0], "name": key[1]})
+            if len(cards) >= MAX_CARD_PICTURES:
+                break
+        if not cards:
+            return 400, {"error": "There are no cards to make pictures for."}
+        given = body.get("request") if isinstance(body.get("request"), dict) else {}
+        # The model and sampling of the request only: none of its cards, regions or references.
+        request = self.clean(dict((key, given[key]) for key in ("model", "sampler", "scheduler", "steps", "cfg") if key in given))
+        base = str(body.get("base") if isinstance(body.get("base"), str) else self.card_pictures.settings()["base"])[:MAX_TEXT]
+        negative = str(body.get("negative") if isinstance(body.get("negative"), str) else self.card_pictures.settings()["negative"])[:MAX_TEXT]
+        self.card_pictures.set_defaults(base, negative)
+        seed = body.get("seed")
+        if isinstance(seed, bool) or not isinstance(seed, (int, float)) or seed != seed or seed < 0:
+            seed = random.randrange(0, 2 ** 31)
+        request["width"], request["height"] = self._card_picture_size(request.get("model") or "")
+        request.update(seed=int(min(seed, LIMITS["seed"][1])), base=base, negative=negative, cards=cards, count=1,
+                       label="Card pictures · %s" % str(body.get("category") or "")[:80] if body.get("category") else "Card pictures",
+                       current="")
+        request.pop("refs", None)
+        return 200, {"job": self.queue.submit("card_pictures", request, len(cards))}
+
+    def _run_card_pictures(self, job):
+        # type: (Job) -> None
+        """Make the pictures of a card_pictures job, one card at a time: what is made is kept
+        as the card's "made" picture; nothing goes into the library."""
+        request = job.request
+        size = "%dx%d" % (request["width"], request["height"])
+        for card in request["cards"]:
+            if job.stop:
+                return
+            found = self.cards.get(card["source"], card["name"])
+            if found is None:
+                job.done += 1
+                continue
+            request["current"] = found["title"]
+            composed = self.cards.compose(request["base"], request["negative"], [card])
+            one = dict(request, prompt=composed["prompt"][:MAX_TEXT], negative=composed["negative"][:MAX_TEXT], cards=[])
+            for key in ("base", "label", "current", "count"):
+                one.pop(key, None)
+            made = []
+            started = time.time()
+            self.host.generate(one, 1, lambda image, params, infotext: made.append(image), lambda: job.stop)
+            if made and not job.stop:
+                self.card_pictures.put(card["source"], card["name"], "made", made[0],
+                                       {"model": one.get("model") or self.host.model(), "seed": one["seed"], "base": request["base"],
+                                        "negative": request["negative"], "width": one["width"], "height": one["height"]})
+                self.card_pictures.measured(size, time.time() - started)
+                job.done += 1
+        request["current"] = ""
 
     def _card_favourites(self):
         """The favourite cards, as a set of (source, name): a card is its file and its name."""
@@ -2269,6 +2457,9 @@ def routes(works, tools):
         ("GET", "/library", "json", works.answer_library),
         ("GET", "/cards", "json", works.answer_cards),
         ("GET", "/cards/find", "json", works.answer_cards_find),
+        ("GET", "/cards/picture", "file", works.card_picture_file),
+        ("GET", "/cards/made-with", "json", works.answer_card_made_with),
+        ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
@@ -2300,6 +2491,11 @@ def routes(works, tools):
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
+                           ("/cards/picture/choose", works.answer_card_picture_choose),
+                           ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
+                           ("/cards/picture/remove", works.answer_card_picture_remove),
+                           ("/cards/picture/undo", works.answer_card_picture_undo),
+                           ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),

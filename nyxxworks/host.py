@@ -124,6 +124,14 @@ class Host(object):
         own styles folder."""
         return []
 
+    def stylegrid(self):
+        # type: () -> Dict[str, Any]
+        """Where Style Grid, when it is installed beside NyxxWorks, keeps its thumbnails and how
+        it names them (card_pictures.StyleGrid): {"folders": [thumbnail folders, first first],
+        "roots": [[prefix, folder], ...] of its source ids, "bases": [folders its older keys
+        are relative to]}. Empty when it is not there. Only read: never written to."""
+        return {}
+
     def references(self, model=None):
         # type: (Any) -> List[Dict[str, str]]
         """The ways this host can follow a reference picture, as [{"kind", "with"}]: kind is

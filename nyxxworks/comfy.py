@@ -423,6 +423,25 @@ class ComfyHost(Host):
                     found.append(os.path.join(folder, name))
         return found
 
+    def stylegrid(self):
+        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them: in ComfyUI's
+        user folder under style_grid/thumbnails, a card's key naming its pack by the folder it
+        is in (data, imports or samples)."""
+        try:
+            import folder_paths
+            nodes = [os.path.join(root, "sd-comfyui-style-organizer") for root in folder_paths.get_folder_paths("custom_nodes")]
+            data = os.path.join(folder_paths.get_user_directory(), "style_grid")
+        except Exception:
+            return {}
+        home = next((one for one in nodes if os.path.isdir(one)), None)
+        if not home:
+            return {}
+        imports = os.path.join(data, "imports")
+        samples = os.path.join(home, "samples")
+        return {"folders": [os.path.join(data, "thumbnails")],
+                "roots": [["data", data], ["imports", imports], ["samples", samples]],
+                "bases": [data, imports, samples]}
+
     def _pose_model(self):
         # type: () -> Optional[str]
         """The ControlNet file to follow a pose with: the first with "openpose" in its name."""

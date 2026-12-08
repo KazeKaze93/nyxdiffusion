@@ -279,6 +279,43 @@ export interface Card extends CardRef {
   negative: string
   /** Marked a favourite (the card lists of /cards/find say it). */
   favourite?: boolean
+  /** The picture its tile shows, the first it has: chosen by hand, made for it, Style Grid's; '' none. */
+  picture?: CardPictureKind
+  /** A version of that picture for its address: it changes when the picture does. */
+  pv?: number
+  /** The day that picture was made (of the picture chosen, or made for it), ISO. */
+  pictureAt?: string
+  /** A made picture's model and seed. */
+  pictureModel?: string
+  pictureSeed?: number
+  /** Style Grid has a picture of it too. */
+  stylegrid?: boolean
+  /** It has a picture made for it, on show or under a chosen one. */
+  made?: boolean
+}
+
+export type CardPictureKind = '' | 'chosen' | 'made' | 'stylegrid'
+
+/** A picture of the library made with a card (GET /cards/made-with). */
+export interface MadeWith {
+  id: string
+  picked: boolean
+  cards: CardRef[]
+  /** When it was made, seconds. */
+  at: number
+}
+
+/** How card pictures are made (GET /cards/pictures/settings). */
+export interface CardPictureSettings {
+  base: string
+  negative: string
+  /** The base words were set by a run once. */
+  kept: boolean
+  seconds: Record<string, number>
+  width: number
+  height: number
+  /** Seconds one picture of that size took last; 0: not measured yet. */
+  each: number
 }
 
 export interface Pack {
@@ -504,7 +541,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures'
   /** What the job does, in words, when it says so itself. */
   label?: string
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -515,6 +552,9 @@ export interface Job {
   error: string
   pictures: string[]
   sheet: string
+  /** A card-pictures run: the title of the card being made, and its cards in order. */
+  current?: string
+  cards?: CardRef[]
 }
 
 /** The big view: the pictures it steps through, where it is, and the one held beside it. */

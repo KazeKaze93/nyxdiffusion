@@ -205,6 +205,51 @@ try:
                 pass
             return found
 
+        def stylegrid(self):
+            # Style Grid's thumbnails, read only, with the rules of its own stylegrid/config.py
+            # and source_ids.py: its data under <--data-dir>/style_grid when the host names one,
+            # else in its own folder; a card's key names its pack by the folder it is in.
+            home = None
+            try:
+                from modules import extensions
+                for one in extensions.extensions:
+                    if os.path.isfile(os.path.join(one.path, "stylegrid", "thumbnails.py")):
+                        home = one.path
+                        break
+            except Exception:
+                home = None
+            if not home:
+                return {}
+            folders = []
+            data = getattr(getattr(shared, "cmd_opts", None), "data_path", None)
+            data = data.strip() if isinstance(data, str) and data.strip() else None
+            if data:
+                folders.append(os.path.join(data, "style_grid", "thumbnails"))
+            folders.append(os.path.join(home, "data", "thumbnails"))
+            parents = []
+            try:
+                for path in shared.prompt_styles.all_styles_files:
+                    parent = os.path.abspath(str(path.parent))
+                    if parent not in parents:
+                        parents.append(parent)
+            except Exception:
+                pass
+            fixed = [os.path.join(home, "styles"), os.path.join(home, "samples"), os.path.abspath(data or os.getcwd())]
+            roots = [["styles", fixed[0]], ["samples", fixed[1]], ["webui", fixed[2]]]
+            same = lambda one, two: os.path.normcase(os.path.normpath(one)) == os.path.normcase(os.path.normpath(two))  # noqa: E731
+            others = [parent for parent in parents + [os.path.abspath(os.getcwd())] if not any(same(parent, one) for one in fixed)]
+            unique = []
+            for parent in others:
+                if not any(same(parent, one) for one in unique):
+                    unique.append(parent)
+            for parent in unique:
+                base = os.path.basename(parent)
+                if len([one for one in unique if os.path.basename(one) == base]) > 1:
+                    import hashlib
+                    base = base + "~" + hashlib.md5(os.path.normcase(parent).encode("utf-8")).hexdigest()[:6]
+                roots.append(["shared/" + base, parent])
+            return {"folders": folders, "roots": roots, "bases": [os.path.join(home, "styles")] + parents}
+
         # How a reference picture is followed with what Forge and reForge have built in. A pose
         # needs a ControlNet model for poses. The other two need none: they are the host's
         # "reference_only" preprocessor, which reads the picture through the checkpoint itself,

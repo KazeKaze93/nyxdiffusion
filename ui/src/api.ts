@@ -7,6 +7,8 @@ import type {
   CivitaiModel,
   DraftPreview,
   Card,
+  CardPictureKind,
+  CardPictureSettings,
   CardRef,
   Composed,
   FinishHow,
@@ -14,6 +16,7 @@ import type {
   Job,
   Look,
   Lut,
+  MadeWith,
   ModelEntry,
   ModelKind,
   ModelNote,
@@ -29,6 +32,9 @@ import type {
   Stroke,
   Version,
 } from './types'
+
+/** What a card shows after a change to its picture. */
+export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; pictureModel?: string; pictureSeed?: number }
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
@@ -227,9 +233,21 @@ export const api = {
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
   findCards: (source: string, category: string, query: string, offset: number, favourites = false) =>
-    get<{ total: number; offset: number; cards: Card[]; groups?: { source: string; category: string; count: number }[] }>(
+    get<{ total: number; offset: number; cards: Card[]; groups?: { source: string; category: string; count: number; without?: number }[] }>(
       `/cards/find?source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}&offset=${offset}${favourites ? '&favourites=1' : ''}`,
     ),
+  /** The picture a card's tile shows; `pv` changes the address when the picture changes. */
+  cardPictureUrl: (card: CardRef, pv?: number) =>
+    `${BASE}/cards/picture?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}&v=${pv ?? 0}`,
+  madeWith: (card: CardRef) =>
+    get<{ pictures: MadeWith[] }>(`/cards/made-with?source=${encodeURIComponent(card.source)}&name=${encodeURIComponent(card.name)}`),
+  choosePicture: (card: CardRef, picture: string) => post<{ card: CardShows }>('/cards/picture/choose', { ...card, picture }),
+  useStyleGridPicture: (card: CardRef) => post<{ removed: string[]; card: CardShows }>('/cards/picture/use-style-grid', card),
+  removePicture: (card: CardRef) => post<{ removed: string; card: CardShows }>('/cards/picture/remove', card),
+  undoPicture: () => post<{ put: string[]; card: CardShows }>('/cards/picture/undo', {}),
+  pictureSettings: (model: string) => get<CardPictureSettings>(`/cards/pictures/settings?model=${encodeURIComponent(model)}`),
+  makePictures: (body: { cards: CardRef[]; base: string; negative: string; seed: number; category: string; request: SheetRequest }) =>
+    post<{ job: Job }>('/cards/pictures/make', body),
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
