@@ -94,6 +94,8 @@ export const CURVE_NEUTRAL: Point[] = [
 
 /** The neutral value of each plain number setting, by op; what is not here is a nested one. */
 export const NEUTRAL: Record<string, Record<string, number>> = {
+  denoise: { luminance: 0, colour: 0 },
+  jpeg: { amount: 0 },
   white_balance: { temperature: 0, tint: 0 },
   haze: { amount: 0 },
   saturation: { saturation: 0, vibrance: 0 },
@@ -107,7 +109,7 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   grain: { amount: 0, size: 1, colour: 0 },
 }
 /** The setting whose 0 makes the whole step change nothing, by op (the others shape it only). */
-const MAIN: Record<string, string> = { haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
+const MAIN: Record<string, string> = { jpeg: 'amount', haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
 
 export const stepOf = (stack: Stack, op: string): Step | undefined => stack.steps.find((step) => step.op === op)
 
@@ -245,6 +247,7 @@ export const same = (a: Stack, b: Stack) => JSON.stringify(wire(a)) === JSON.str
 export function stepChanges(step: Step) {
   const main = MAIN[step.op]
   if (main) return !!step[main]
+  if (step.op === 'denoise') return ['luminance', 'colour'].some((key) => !!step[key])
   if (step.op === 'split_toning') return ['shadows', 'highlights'].some((which) => !!(step[which] as { amount?: number } | undefined)?.amount)
   return true
 }
