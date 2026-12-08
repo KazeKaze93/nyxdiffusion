@@ -373,6 +373,10 @@ export interface FinishHow {
   pose?: boolean
   /** The upscaler alone, no pass of the model; details, when on, still run. */
   enlarge_only?: boolean
+  /** Go over it in 1024 px tiles (NyxxWorks' own MultiDiffusion), for a card short of memory. */
+  tiles?: boolean
+  /** In a finished picture's record: why it was finished the plain way though tiles were asked. */
+  tiles_not?: string
 }
 
 /** One step of going over the details: whether it is done, how sure its detector must be, and how strongly a place is repainted. */
@@ -517,6 +521,8 @@ export interface Picture {
     adjust?: { from: string; stack: unknown }
     /** For a picture made with regions: what the check after the sheet found; none where no tagger was on disk. */
     region_check?: RegionCheck
+    /** A finished picture: how it was finished. */
+    finish?: Partial<FinishHow>
   }
   picked: boolean
   rejected: boolean
@@ -585,6 +591,10 @@ export interface Job {
   /** A card-pictures run's mean seconds per picture so far; 0 before the first. */
   each?: number
   cards?: CardRef[]
+  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why. */
+  notes?: { plain?: number; why?: string[] }
+  /** A finish that goes over its pictures in tiles. */
+  tiles?: boolean
 }
 
 /** The big view: the pictures it steps through, where it is, and the one held beside it. */
@@ -611,6 +621,8 @@ export interface Version {
   height: number
   /** The version it was made from; '' for the draft. */
   from: string
+  /** A finished version: how it was finished. */
+  finish?: Partial<FinishHow>
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints

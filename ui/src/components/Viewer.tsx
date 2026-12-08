@@ -6,6 +6,7 @@ import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
 import { useClosing } from '@/lib/closing'
 import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/paintmap'
+import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
 import { layoutOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -304,8 +305,11 @@ function adjustedLine(stack: unknown) {
   return names.join(' · ') || 'Nothing changed'
 }
 
-function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet | undefined }) {
+const NO_STEPS: { name: string }[] = []
+
+function Made({ picture, sheet, finished }: { picture: Picture | undefined; sheet: Sheet | undefined; finished?: Version }) {
   const names = useStore((state) => state.options?.names)
+  const steps = useStore((state) => state.options?.detail ?? NO_STEPS)
   // The pictures of its cards, for their marks.
   const markOf = useCardMarks([...(picture?.params.cards ?? []), ...(picture?.params.drawn ?? [])])
   if (!picture) return null
@@ -315,6 +319,7 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
     const value = params[key] ?? ''
     return names?.[key]?.[value] ?? value
   }
+  const how = finished?.finish && finished.finish.scale !== undefined ? finished.finish : null
   const words = (params.own?.prompt ?? params.prompt ?? '').trim()
   const cards = params.cards ?? []
   const drawn = params.drawn ?? []
@@ -369,6 +374,22 @@ function Made({ picture, sheet }: { picture: Picture | undefined; sheet: Sheet |
           </>,
         )}
       {settings && block('Settings', <p className="tabular-nums">{settings}</p>)}
+      {how &&
+        block(
+          'Finished',
+          <p className="tabular-nums">
+            {finishingSentence({
+              upscaler: how.upscaler,
+              scale: how.scale,
+              denoise: how.denoise,
+              enlargeOnly: how.enlarge_only,
+              tiles: how.tiles,
+              details: detailsOn(how, steps),
+              poseKept: how.pose,
+            })}
+            {how.tiles_not && <span className="text-muted-foreground"> · not in tiles: it has {plainWhy(how.tiles_not)}</span>}
+          </p>,
+        )}
       {picture.adjusted && block('Adjusted', <p>{adjustedLine(picture.adjusted.stack)}</p>)}
       {sheet &&
         block(
@@ -564,6 +585,8 @@ export function Viewer() {
   const list = versions ?? []
   const names = versionNames(list)
   const shownVersion = list.find((version) => version.id === id)
+  // How it was finished: the version on show when it is a finished one, else the newest finished.
+  const finishedVersion = shownVersion?.made === 'finished' ? shownVersion : [...list].reverse().find((version) => version.made === 'finished')
   const firstBefore = beforeOf(versions, id)
   const before =
     !beside && viewing.before && viewing.before !== id && list.some((version) => version.id === viewing.before) ? viewing.before : null
@@ -701,7 +724,7 @@ export function Viewer() {
             <hr className="border-border" />
             <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
               <RegionsSection picture={draft} onPoint={setPointing} />
-              <Made picture={draft} sheet={sheet} />
+              <Made picture={draft} sheet={sheet} finished={finishedVersion} />
             </div>
           </aside>
           <aside data-panel aria-label="What can be done" className="absolute bottom-0 right-5 top-0 flex w-[300px] flex-col gap-0.5 bg-[hsl(var(--canvas)/0.85)] py-5">
@@ -844,7 +867,7 @@ export function Viewer() {
               className="scroll-thin absolute bottom-full right-2 z-10 mb-2 flex max-h-[calc(100vh-80px)] w-[320px] flex-col gap-4 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg"
             >
               <RegionsSection picture={draft} onPoint={setPointing} />
-              <Made picture={draft} sheet={sheet} />
+              <Made picture={draft} sheet={sheet} finished={finishedVersion} />
             </div>
           )}
         </div>
@@ -899,7 +922,7 @@ export function Viewer() {
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
                   <RegionsSection picture={draft} onPoint={setPointing} />
-                  <Made picture={draft} sheet={sheet} />
+                  <Made picture={draft} sheet={sheet} finished={finishedVersion} />
                 </div>
               )}
             </div>

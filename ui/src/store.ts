@@ -9,6 +9,7 @@ import {
   newChip,
   overSteps,
   ownFormValues,
+  plainWhy,
   shortName,
   takeChips,
   triggersOf,
@@ -442,6 +443,16 @@ export const useStore = create<State>((set, get) => {
         // A run of card pictures that has ended says so: the tiles show what it made.
         for (const job of jobs) {
           const was = before.find((entry) => entry.id === job.id)
+          // A finish in tiles that took some the plain way says which and why; else nothing more.
+          const plain = job.notes?.plain ?? 0
+          if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
+            const why = [...new Set((job.notes?.why ?? []).map(plainWhy))].join(', ')
+            set({
+              notice: `Finished ${job.done}. ${plain} ${plain === 1 ? 'was' : 'were'} finished the plain way: ${plain === 1 ? 'it has' : 'they have'} ${why}.`,
+              noticeUndo: null,
+            })
+            continue
+          }
           if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting' || was.state === 'paused')) continue
           if (job.state !== 'done' && job.state !== 'cancelled') continue
           const what = (job.label ?? '').replace(/^Card pictures( · )?/, '')

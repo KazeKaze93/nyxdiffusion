@@ -93,7 +93,7 @@ test('Enlarge only: greyed fields and the sentence, and still on after a reload 
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  await expect(dialog).toContainText('Strength and Keep the pose do nothing with Enlarge only.')
+  await expect(dialog).toContainText('Strength, tiles and Keep the pose do nothing with Enlarge only.')
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   await expect(sentence(page)).not.toHaveAccessibleName(/strength/)
   // 15e follow-up 1: kept half a second after the change, with no finish.

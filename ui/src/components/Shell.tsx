@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
-import { detailsOn, finishingSentence } from '@/lib/loras'
+import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
@@ -87,7 +87,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? ' · the card pictures wait' : ''
   if (waits) return `${job.label || JOB_WORDS[job.kind] || 'Picture'}${job.label ? ':' : ''} ${Math.min(job.done + 1, job.total)} of ${job.total}${waits}`
   if (job.label) return `${job.label}: ${Math.min(job.done + 1, job.total)} of ${job.total}`
-  return `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}`
+  return `${JOB_WORDS[job.kind] ?? 'Picture'} ${Math.min(job.done + 1, job.total)} of ${job.total}${job.tiles ? ' · in tiles' : ''}`
 }
 
 /** The disabled look of a main button: never a dimmed orange one. */
@@ -431,7 +431,9 @@ const FIELD = 'w-full rounded-md border border-input bg-background px-2 text-[13
 const enlarged = (side: number, scale: number) => Math.max(64, Math.round((side * scale) / 8) * 8)
 
 const ENLARGE_ONLY = 'The upscaler alone, no pass of the model: seconds, and nothing of the picture changes. Details still run.'
-const IDLE_LINE = 'Strength and Keep the pose do nothing with Enlarge only.'
+const IDLE_LINE = 'Strength, tiles and Keep the pose do nothing with Enlarge only.'
+const IN_TILES =
+  'The model goes over the picture one 1024 px piece at a time. For a card that runs out of memory at 2× and more. It makes nothing better, and where two pieces disagree a figure can come out half seen.'
 
 /** How the picked pictures are finished, as one sentence that opens the settings, and the button that does it. */
 function Finishing({ waiting }: { waiting: number }) {
@@ -441,6 +443,7 @@ function Finishing({ waiting }: { waiting: number }) {
   // `Keep the pose` only where the host can follow a pose at all.
   const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
+  const tray = useStore((state) => state.tray)
   // Two plain values: a selector that makes an object anew each time would never settle.
   const width = useStore((state) => state.request?.width ?? 0)
   const height = useStore((state) => state.request?.height ?? 0)
@@ -481,11 +484,23 @@ function Finishing({ waiting }: { waiting: number }) {
     </label>
     </Hinted>
   )
+  // In tiles: a finished picture of 1024 or less on both sides is one piece; the picked pictures
+  // that cannot go in tiles are finished the plain way (the server judges; this reads ahead).
+  const onePiece = width > 0 && height > 0 && enlarged(width, finish.scale) <= 1024 && enlarged(height, finish.scale) <= 1024
+  const going = tray.filter((picture) => !picture.final)
+  const plain = going.map((picture) => plainWay(picture.params, posable && !!finish.pose)).filter(Boolean)
+  const reasons = [...new Set(plain)]
+  const plainLine = !plain.length
+    ? ''
+    : reasons.length === 1
+      ? `${plain.length} of the ${going.length} picked ${plain.length === 1 ? 'has' : 'have'} ${reasons[0]}: ${plain.length === 1 ? 'it is' : 'they are'} finished the plain way.`
+      : `${plain.length} of the ${going.length} picked are finished the plain way: ${reasons.join(', ')}.`
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
     scale: finish.scale,
     denoise: finish.denoise,
     enlargeOnly: only,
+    tiles: !!finish.tiles,
     details: detailsOn(finish, detail),
     poseKept: posable && !!finish.pose,
   })
@@ -564,7 +579,23 @@ function Finishing({ waiting }: { waiting: number }) {
               <Switch id="finish-enlarge-only" className="mt-0.5" checked={only} onCheckedChange={(checked) => setFinish({ enlarge_only: checked })} />
             </div>
           </Hinted>
-          {only && !posable && <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>}
+          <Hinted hint={{ name: 'Go over it in tiles', value: finish.tiles ? 'on' : 'off', entry: { summary: IN_TILES, source: 'named' } }}>
+            <div className={cn('flex items-start justify-between gap-3', only && 'opacity-45')}>
+              <label htmlFor="finish-tiles" className="min-w-0 text-[13px]">
+                <span className="font-medium">Go over it in tiles</span>
+                <span className="block text-[11px] leading-snug text-muted-foreground">{IN_TILES}</span>
+              </label>
+              <Switch id="finish-tiles" className="mt-0.5" disabled={only} checked={!!finish.tiles} onCheckedChange={(checked) => setFinish({ tiles: checked })} />
+            </div>
+          </Hinted>
+          {only ? (
+            <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>
+          ) : (
+            <>
+              {onePiece && <p className="-mt-1 text-[11px] text-muted-foreground">The finished picture is one piece: nothing changes.</p>}
+              {finish.tiles && plainLine && <p className="-mt-1 text-[11px] leading-snug text-warning">{plainLine}</p>}
+            </>
+          )}
           {detail.length > 0 && (
             <>
               <hr className="border-border" />
@@ -630,7 +661,6 @@ function Finishing({ waiting }: { waiting: number }) {
                 </label>
                 <Switch id="finish-pose" className="mt-0.5" disabled={only} checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
               </div>
-              {only && <p className="-mt-1 text-[11px] text-muted-foreground">{IDLE_LINE}</p>}
             </>
           )}
           {/* What was not set by hand follows the host's own settings (its hires fix and ADetailer tabs). */}

@@ -229,17 +229,41 @@ export function finishingSentence(how: {
   scale?: number
   denoise?: number
   enlargeOnly?: boolean
+  tiles?: boolean
   details?: string[] | 'off'
   poseKept?: boolean
 }): string {
   return [
     how.scale !== undefined ? `${how.upscaler || 'the host’s upscaler'} × ${how.scale}` : how.upscaler || '',
     how.enlargeOnly ? 'enlarge only' : how.denoise !== undefined ? `strength ${how.denoise}` : '',
+    how.tiles && !how.enlargeOnly ? 'in tiles' : '',
     how.details === 'off' ? 'details off' : how.details?.length ? `details: ${how.details.join(', ')}` : '',
     how.poseKept && !how.enlargeOnly ? 'pose kept' : '',
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+/** Why a picture is finished the plain way though tiles are asked, in a few words, or ''. As
+ * the server's `tiled.conflict()` judges it, read from what the picture was made with; the
+ * server stays the judge. */
+export function plainWay(params: { regions?: { prompts?: string[] } | null; sampling?: Record<string, unknown> | null; refs?: { kind?: string }[]; controls?: { type?: string }[] }, poseKept: boolean): string {
+  const regions = params.regions
+  if (regions && Object.keys(regions).length) {
+    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? 'a LoRA in a region' : 'regions'
+  }
+  if (params.sampling && 'hypertile' in params.sampling) return 'HyperTile'
+  if (poseKept && ((params.refs ?? []).some((pick) => pick.kind === 'pose') || (params.controls ?? []).some((unit) => unit.type === 'pose'))) return 'a pose kept'
+  return ''
+}
+
+/** The server's sentence of why a picture went the plain way, in the same few words. */
+export function plainWhy(sentence: string): string {
+  if (/LoRA in a region/i.test(sentence)) return 'a LoRA in a region'
+  if (/HyperTile/i.test(sentence)) return 'HyperTile'
+  if (/pose/i.test(sentence)) return 'a pose kept'
+  if (/regions/i.test(sentence)) return 'regions'
+  return sentence
 }
 
 /** The detail steps a finishing has on: undefined when the host has none, `'off'` when it is off. */
