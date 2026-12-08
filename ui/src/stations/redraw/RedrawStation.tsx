@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
+import { cardTitle, tokensOf } from '@/lib/tokens'
 import { useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -25,6 +26,20 @@ function typing(target: EventTarget | null) {
 /** The words a picture was made with as they were written: apart from its cards when the form
  * said so, else the whole prompt; LoRA tags included either way. */
 const ownWords = (picture: Picture | undefined) => picture?.params.own?.prompt ?? picture?.params.prompt ?? ''
+
+/** Whether its own words hold a {sg:...} or {sgd:...} token: Redraw goes over this picture, so its
+ * field then starts from the words as drawn for it (the prompt, tokens already resolved). */
+const drewCards = (picture: Picture | undefined) => tokensOf(ownWords(picture)).length > 0
+
+/** The words Redraw's field starts from, and goes back to. */
+const startWords = (picture: Picture | undefined) => (drewCards(picture) ? (picture?.params.prompt ?? '') : ownWords(picture))
+
+/** The cards drawn for a picture in one line: up to three, then how many more. */
+function drawnLine(picture: Picture | undefined) {
+  const drawn = picture?.params.drawn ?? []
+  const named = drawn.slice(0, 3).map((card) => `${card.category} → ${cardTitle(card.name)}`)
+  return `Its cards as drawn for it: ${named.join(', ')}${drawn.length > 3 ? ` and ${drawn.length - 3} more` : ''}.`
+}
 
 function Range({
   label,
@@ -76,7 +91,8 @@ export function RedrawStation() {
   const jobs = useStore((state) => state.jobs)
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const source = picture ? picture.final || picture.id : null
-  const own = ownWords(picture)
+  const own = startWords(picture)
+  const fromDrawn = drewCards(picture)
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [prompt, setPrompt] = useState(own)
@@ -98,7 +114,7 @@ export function RedrawStation() {
     setShown(null)
     setJobId(null)
     setAsked(0)
-    setPrompt(ownWords(useStore.getState().tray.find((entry) => entry.id === useStore.getState().fixing)))
+    setPrompt(startWords(useStore.getState().tray.find((entry) => entry.id === useStore.getState().fixing)))
     if (!source) return
     const image = new Image()
     image.onload = () => setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -114,7 +130,9 @@ export function RedrawStation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variants.length])
 
-  const ready = !!size && prompt.trim().length > 0 && !running
+  // /fix/redraw does not draw cards: a token typed into the field would reach the model as written.
+  const token = tokensOf(prompt)[0]?.text ?? ''
+  const ready = !!size && prompt.trim().length > 0 && !token && !running
 
   const run = async () => {
     if (!ready) return
@@ -211,8 +229,9 @@ export function RedrawStation() {
           {(id) => (
             <div className="flex flex-col gap-1">
               <textarea id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(event) => setPrompt(event.target.value)} />
+              {token && <p className="text-xs leading-snug text-destructive">Redraw does not draw cards: write the card’s words in place of {token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-[11px] text-muted-foreground">
-                <span>Starts as the picture’s own words.</span>
+                <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : 'Starts as the picture’s own words.'}</span>
                 {prompt !== own && (
                   <button type="button" onClick={() => setPrompt(own)} className="underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60">
                     Back to its own words
@@ -263,7 +282,11 @@ export function RedrawStation() {
           <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
             Redraw: {count} {count === 1 ? 'variant' : 'variants'}
           </Button>
-          {!prompt.trim() && <p className="text-[11px] text-muted-foreground">Write what the picture should show.</p>}
+          {!prompt.trim() ? (
+            <p className="text-[11px] text-muted-foreground">Write what the picture should show.</p>
+          ) : (
+            token && <p className="text-[11px] text-muted-foreground">Redraw does not draw cards.</p>
+          )}
         </div>
       </aside>
     </div>
