@@ -164,6 +164,9 @@ interface State {
   makeSheet: () => Promise<void>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
+  /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
+   * the job started, else the server's sentence. */
+  finishFolder: (folder: string, prompt: string) => Promise<string>
   takeIn: (file: File) => Promise<void>
   cancel: (job: string) => Promise<void>
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
@@ -325,6 +328,9 @@ export const modelOf = (state: Pick<State, 'request' | 'options'>) => state.requ
 
 const POLL_MS = 700
 let timer: number | null = null
+
+/** At most three names, then how many more. */
+const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
 
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
@@ -925,6 +931,24 @@ export const useStore = create<State>((set, get) => {
         started((await api.finish(ids, finish)).job)
       } catch (error) {
         fail(error)
+      }
+    },
+
+    finishFolder: async (folder, prompt) => {
+      const finish = get().finish
+      if (!finish) return ''
+      try {
+        const { job, pictures, skipped } = await api.finishFolder(folder, finish, prompt)
+        const left = skipped.length ? ` · ${skipped.length} skipped: ${namedFew(skipped)}.` : ''
+        set({ error: '', notice: `${pictures} ${pictures === 1 ? 'picture' : 'pictures'} went in as one sheet on Pick.${left}`, noticeUndo: null })
+        started(job)
+        // The new sheet is on Pick as any sheet is.
+        void loadLibrary().catch(fail)
+        return ''
+      } catch (error) {
+        const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
+        const said = error instanceof Error ? error.message : String(error)
+        return skipped.length ? `${said} ${namedFew(skipped)}.` : said
       }
     },
 
