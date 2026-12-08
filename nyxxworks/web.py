@@ -105,6 +105,31 @@ def sampling_table():
     return table
 
 
+def has_tokens(request):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a request's words, or the words of one of its regions, have Style Grid tokens."""
+    given = request.get("regions") or {}
+    texts = [request.get("prompt"), request.get("negative")] + list(given.get("prompts") or []) + list(given.get("negatives") or [])
+    return any(wildcards.has_tokens(text) for text in texts)
+
+
+def regions_as_written(given):
+    # type: (Any) -> Any
+    """A picture's regions with each part's words as they were written, before its cards were
+    put into them, for the form and for recipes. Regions that do not have their words apart
+    (a picture made like another) have the cards' words in them already: no cards twice."""
+    if not isinstance(given, dict):
+        return given
+    if not isinstance(given.get("own"), dict):
+        return dict((key, value) for key, value in given.items() if key != "cards")
+    own = given["own"]
+    made = dict((key, value) for key, value in given.items() if key != "own")
+    for key in ("prompts", "negatives"):
+        if isinstance(own.get(key), list):
+            made[key] = own[key]
+    return made
+
+
 def switch_conflict(request):
     # type: (Dict[str, Any]) -> Optional[str]
     """Why a request cannot go on with a second checkpoint part-way, or None. What NyxxWorks
@@ -247,8 +272,9 @@ class Works(object):
         found = controls.clean(given.get("controls"), self._control_types(), lambda card: self.references.path(card) is not None)
         if found:
             request["controls"] = found
-        # Regions of the frame with words of their own: bands, a 2 × 2 grid or painted parts.
-        found = regions.clean(given.get("regions"))
+        # Regions of the frame with words of their own: bands, a 2 × 2 grid or painted parts,
+        # each part with cards of its own, cleaned as the request's are.
+        found = regions.clean(given.get("regions"), self.cards.clean)
         if found is not None:
             request["regions"] = found
         # Options of the host's own extensions (sampling.py); all off unless asked for.
@@ -538,7 +564,7 @@ class Works(object):
                     return
                 self.host.generate(self._with_references(self._drawn(cell, int(cell["seed"]), number)), 1, on_image, lambda: job.stop)
             return
-        if wildcards.has_tokens(request.get("prompt")) or wildcards.has_tokens(request.get("negative")):
+        if has_tokens(request):
             # Style Grid's {sg:...} tokens: each picture draws its own cards, so one at a time.
             for index in range(job.total):
                 if job.stop:
@@ -552,14 +578,49 @@ class Works(object):
         # type: (Dict[str, Any], int, int) -> Dict[str, Any]
         """A request with Style Grid's {sg:...} tokens of its words replaced by the cards drawn
         for picture index of a sheet of seed (nyxxworks.wildcards), the cards in "drawn".
-        The negative takes the cards the prompt drew. As it was when it has no tokens."""
-        if not (wildcards.has_tokens(request.get("prompt")) or wildcards.has_tokens(request.get("negative"))):
+        The negative takes the cards the prompt drew. The words of each region are drawn the
+        same way, for the same seed and index, a part's negative taking what its own words drew;
+        their cards are in "drawn" with "region": the part's number. As it was when it has no
+        tokens."""
+        if not has_tokens(request):
             return request
         by_category = self.cards.by_category()
-        prompt, picks = wildcards.resolve(str(request.get("prompt") or ""), by_category, "prompt", seed, index)
-        negative, _ = wildcards.resolve(str(request.get("negative") or ""), by_category, "negative_prompt", seed, index, paired=picks)
-        drawn = [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
-        return dict(request, prompt=prompt, negative=negative, drawn=drawn)
+
+        def draw(text, against):
+            words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
+            negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
+            return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
+
+        prompt, negative, drawn = draw(request.get("prompt"), request.get("negative"))
+        made = dict(request, prompt=prompt, negative=negative)
+        given = request.get("regions")
+        if given:
+            prompts, negatives = [], []
+            for number, text in enumerate(given["prompts"]):
+                words, against, picks = draw(text, given["negatives"][number])
+                prompts.append(words)
+                negatives.append(against)
+                drawn.extend(dict(pick, region=number) for pick in picks)
+            made["regions"] = dict(given, prompts=prompts, negatives=negatives)
+        made["drawn"] = drawn
+        return made
+
+    def _composed_regions(self, request):
+        # type: (Dict[str, Any]) -> None
+        """Each region's words and negative put together with the cards of its part, as the
+        request's own are with its cards; what the parts had as written goes into the regions'
+        "own" ({"prompts", "negatives"}). Nothing changes when no part has cards."""
+        given = request.get("regions")
+        if not given or not given.get("cards"):
+            return
+        made = dict(given, own={"prompts": list(given["prompts"]), "negatives": list(given["negatives"])})
+        prompts, negatives = [], []
+        for number, text in enumerate(given["prompts"]):
+            composed = self.cards.compose(text, given["negatives"][number], given["cards"][number])
+            prompts.append(composed["prompt"][:MAX_TEXT])
+            negatives.append(composed["negative"][:MAX_TEXT])
+        made["prompts"], made["negatives"] = prompts, negatives
+        request["regions"] = made
 
     def _with_references(self, request):
         # type: (Dict[str, Any]) -> Dict[str, Any]
@@ -747,6 +808,7 @@ class Works(object):
             self._remember(request=request)
             request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+            self._composed_regions(request)
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
         why = lora_steps_problem(request) or switch_conflict(request)
@@ -783,6 +845,7 @@ class Works(object):
         if total > axes.MAX_CELLS:
             return 400, {"error": "That is %d pictures; a sheet with axes has %d at most." % (total, axes.MAX_CELLS)}
         self._remember(request=request)
+        self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
         request.pop("count")
@@ -1028,6 +1091,10 @@ class Works(object):
                 value = [dict(pick, card=names.get(pick["id"], "")) for pick in value]
             elif key == "controls":
                 value = [dict(unit, card=names.get(unit["ref"], "")) for unit in value]
+            elif key == "regions" and value.get("cards"):
+                # Each part's cards whole, as the request's own are.
+                value = dict(value, cards=[[card for card in (self.cards.get(pick["source"], pick["name"]) for pick in picks) if card]
+                                           for picks in value["cards"]])
             kept[key] = value
         return kept
 
@@ -1062,6 +1129,7 @@ class Works(object):
             given.update(prompt=own.get("prompt"), negative=own.get("negative"))
         else:
             given["cards"] = []  # the prompt of the picture has the cards' words in it already
+        given["regions"] = regions_as_written(params.get("regions"))
         recipe = {"kind": recipes.MARK, "name": body.get("name") or "Seed %s" % params.get("seed", ""),
                   "note": body.get("note"), "request": self._recipe_request(self.clean(given))}
         final = self.library.final_of(record["id"])
@@ -1069,6 +1137,30 @@ class Works(object):
             recipe["finish"] = self.clean_finish(final["params"].get("finish"))
         saved = self.recipes.save(recipe)
         return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def _recipe_cards(self, prompt, negative, cards, loose):
+        # type: (str, str, Any, List[str]) -> Tuple[str, str, List[Dict[str, str]]]
+        """A recipe's cards made ready for this host: the words and the picks. A card this host
+        does not have, or has with other words, has its words written into the texts, so the
+        prompt is the one the recipe was written for; its name is added to `loose`."""
+        picks = []
+        for card in cards if isinstance(cards, list) else []:
+            if not isinstance(card, dict) or not isinstance(card.get("name"), str):
+                continue
+            mine = self.cards.get(card.get("source") or "", card["name"])
+            if mine is not None and (mine["prompt"], mine["negative"]) == (card.get("prompt"), card.get("negative")):
+                picks.append({"source": card["source"], "name": card["name"]})
+                continue
+            loose.append(card.get("title") or card["name"])
+            for field in ("prompt", "negative"):
+                piece, current = str(card.get(field) or ""), (prompt if field == "prompt" else negative)
+                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else \
+                    ", ".join(part for part in (current.strip().strip(",").strip(), piece.strip()) if part)
+                if field == "prompt":
+                    prompt = merged
+                else:
+                    negative = merged
+        return prompt, negative, picks
 
     def answer_recipe_use(self, body):
         """A recipe made ready for this host: body["id"]. Answers with the request and the way
@@ -1079,23 +1171,20 @@ class Works(object):
             return 404, {"error": "There is no such recipe."}
         notes = []
         given = dict(recipe["request"])
-        prompt, negative, picks, loose = given.get("prompt", ""), given.get("negative", ""), [], []
-        for card in given.get("cards") or []:
-            mine = self.cards.get(card["source"], card["name"])
-            if mine is not None and (mine["prompt"], mine["negative"]) == (card["prompt"], card["negative"]):
-                picks.append({"source": card["source"], "name": card["name"]})
-                continue
-            # A card this host does not have, or has with other words: its words go into the
-            # texts, so the prompt is the one the recipe was written for.
-            loose.append(card.get("title") or card["name"])
-            for field in ("prompt", "negative"):
-                piece, current = card[field], (prompt if field == "prompt" else negative)
-                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else \
-                    ", ".join(part for part in (current.strip().strip(",").strip(), piece.strip()) if part)
-                if field == "prompt":
-                    prompt = merged
-                else:
-                    negative = merged
+        loose = []
+        prompt, negative, picks = self._recipe_cards(given.get("prompt", ""), given.get("negative", ""), given.get("cards"), loose)
+        parts = given.get("regions")
+        if isinstance(parts, dict) and isinstance(parts.get("cards"), list) and isinstance(parts.get("prompts"), list):
+            # Each part's cards the same way, into that part's words.
+            parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(parts.get("negatives") or []))
+            parts["negatives"] += [""] * (len(parts["prompts"]) - len(parts["negatives"]))
+            chosen = []
+            for number, cards in enumerate(parts["cards"][:len(parts["prompts"])]):
+                parts["prompts"][number], parts["negatives"][number], mine = self._recipe_cards(
+                    str(parts["prompts"][number] or ""), str(parts["negatives"][number] or ""), cards, loose)
+                chosen.append(mine)
+            parts["cards"] = chosen
+            given["regions"] = parts
         if loose:
             notes.append("Cards that are not in your packs, written into the texts instead: %s." % ", ".join(loose))
         given.update(prompt=prompt, negative=negative, cards=picks)

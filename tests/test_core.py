@@ -1633,6 +1633,62 @@ class RecipesTest(Temp):
         self.assertEqual([(entry["id"], entry["name"], entry["note"]) for entry in listed], [(recipe["id"], "Autumn", "")])
         self.assertEqual(works.answer_recipe_delete({"id": recipe["id"]})[1]["recipes"], [])
 
+    def test_the_cards_and_tokens_of_a_region_reach_that_region_only(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        regions = {"prompts": ["red hair", "blue hair, {sg:scene}"], "negatives": ["", "short hair"], "ratios": [1, 1],
+                   "cards": [[{"source": "one.csv", "name": "CLOTHES_Coat"}, {"source": "one.csv", "name": "nope"}], []]}
+        pictures = self.sheet(works, prompt="2girls", count=3, regions=regions)
+        for picture in pictures:
+            given = picture["params"]["regions"]
+            # The coat is in the first part's words, and its negative in the first part's negative.
+            self.assertEqual(given["prompts"][0], "red hair, red coat, (scarf:1.2)")
+            self.assertEqual(given["negatives"][0], "trees")
+            self.assertNotIn("coat", given["prompts"][1] + picture["params"]["prompt"])
+            self.assertEqual(given["cards"], [[{"source": "one.csv", "name": "CLOTHES_Coat"}], []])
+            # The words as written are kept, the token too.
+            self.assertEqual(given["own"], {"prompts": ["red hair", "blue hair, {sg:scene}"], "negatives": ["", "short hair"]})
+            # The token of the second part is drawn for each picture and listed with its part.
+            drawn = picture["params"]["drawn"]
+            self.assertEqual(len(drawn), 1)
+            self.assertEqual((drawn[0]["category"], drawn[0]["region"]), ("scene", 1))
+            card = works.cards.get(drawn[0]["source"], drawn[0]["name"])
+            self.assertEqual(given["prompts"][1], "blue hair, " + card["prompt"])
+            self.assertNotIn("{sg:", given["prompts"][1])
+        # The form and recipes get the parts' words as written and their cards apart.
+        recipe = works.answer_recipe_from({"id": pictures[0]["id"]})[1]["recipe"]
+        kept = recipe["request"]["regions"]
+        self.assertEqual(kept["prompts"], ["red hair", "blue hair, {sg:scene}"])
+        self.assertEqual([[card["prompt"] for card in part] for part in kept["cards"]], [["red coat, (scarf:1.2)"], []])
+        use = works.answer_recipe_use({"id": recipe["id"]})[1]
+        self.assertEqual(use["request"]["regions"]["cards"], [[{"source": "one.csv", "name": "CLOTHES_Coat"}], []])
+        self.assertEqual(use["request"]["regions"]["prompts"], ["red hair", "blue hair, {sg:scene}"])
+        # A sheet with axes puts the parts' cards in as well.
+        status, answer = works.answer_matrix({"request": {"prompt": "2girls", "seed": 3, "regions": regions},
+                                              "x": {"kind": "cfg", "values": "3\n7"}})
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        made = [picture for sheet in works.answer_library()[1]["sheets"] if sheet["id"] == answer["sheet"] for picture in sheet["pictures"]]
+        self.assertEqual(len(made), 2)
+        self.assertTrue(all(picture["params"]["regions"]["prompts"][0] == "red hair, red coat, (scarf:1.2)" for picture in made))
+
+    def test_a_recipe_keeps_a_painted_map_of_regions(self):
+        import base64
+        from PIL import Image
+
+        works = Works(FakeHost(), self.folder, self.packs())
+        image = Image.new("L", (512, 512), 0)
+        for number, box in enumerate([(0, 0, 256, 512), (256, 0, 512, 256), (256, 256, 512, 512)]):
+            image.paste(number + 1, box)
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        painted = base64.b64encode(buffer.getvalue()).decode("ascii")
+        regions = {"layout": "paint", "prompts": ["a", "b", "c"], "map": painted}
+        status, saved = works.answer_recipe_save({"name": "Painted", "request": {"prompt": "3girls", "regions": regions}})
+        self.assertEqual(status, 200)
+        kept = saved["recipe"]["request"]["regions"]
+        self.assertEqual((kept["layout"], kept["map"]), ("paint", painted))
+        self.assertEqual(works.answer_recipe_use({"id": saved["recipe"]["id"]})[1]["request"]["regions"]["map"], painted)
+
     def test_a_recipe_of_a_picture_has_its_words_its_cards_and_its_seed(self):
         works = Works(FakeHost(), self.folder, self.packs())
         pictures = self.sheet(works, prompt="1girl", cards=self.PICKS, steps=22)

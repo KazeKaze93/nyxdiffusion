@@ -34,6 +34,10 @@ NAMES = ("sampler", "scheduler", "model")
 # in the recipe, so on another NyxxWorks they are left out unless it has the same cards.
 EXTRAS = ("regions", "sampling", "mix", "switch", "controls", "refs")
 MAX_EXTRA = 20000  # characters of each, as JSON
+# Regions may hold a painted map (the page keeps it at a quarter of the picture's size, a PNG of
+# a few flat colours, some kilobytes) and each part's cards whole: they have a budget of their
+# own, well under MAX_FILE, so a recipe file is never refused for its map.
+MAX_REGIONS = 256 * 1024
 CARD_TEXT = ("source", "name", "title", "category", "prompt", "negative")
 
 
@@ -75,7 +79,7 @@ def clean(given):
     kept["cards"] = cards
     for key in EXTRAS:
         value = request.get(key)
-        if isinstance(value, (dict, list)) and value and len(json.dumps(value)) <= MAX_EXTRA:
+        if isinstance(value, (dict, list)) and value and len(json.dumps(value)) <= (MAX_REGIONS if key == "regions" else MAX_EXTRA):
             kept[key] = value
     recipe["request"] = kept
     finish = given.get("finish")

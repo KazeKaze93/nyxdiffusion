@@ -18,7 +18,7 @@ and ComfyUI share, put on a clone of the model for one pass.
 Plain torch, nothing of a host: made and tested on its own (tests/test_regions.py).
 """
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 BASE = -1   # a token of the base prompt: seen everywhere
 PAD = -2    # a filler token: seen nowhere
@@ -27,6 +27,7 @@ FAR = -10000.0  # the bias of what is not to be seen; finite, so that a softmax 
 
 MOST_REGIONS = 4
 MAX_WORDS = 4000
+MOST_CARDS = 20          # cards of one part
 LAYOUTS = ("bands", "grid", "paint")
 MAP_SIDE = 2048           # the longest side of a painted map, in pixels
 MAP_BYTES = 512 * 1024    # a painted map's PNG, decoded from base64
@@ -95,13 +96,15 @@ def problem(given):
     return ""
 
 
-def clean(given):
-    # type: (Any) -> Optional[Dict[str, Any]]
+def clean(given, clean_cards=None):
+    # type: (Any, Optional[Callable[[Any], List[Dict[str, str]]]]) -> Optional[Dict[str, Any]]
     """The regions of a request, usable, or None for none: {"layout": "bands", "grid" or
     "paint", "across": columns (True) or rows, "ratios": [one number per region] (bands) or
     [the left column's share, the top row's share] (grid), "map": the painted parts (paint, see
     read_map), "prompts": [words per region], "negatives": [...], "strength": 0..2,
-    "bound": 0..10, "until": share of the steps (0..1) bounding lasts}."""
+    "bound": 0..10, "until": share of the steps (0..1) bounding lasts}; with "cards": one list
+    of {"source", "name"} per part when any part has cards, cleaned by `clean_cards` (the
+    library's Cards.clean: cards no pack has are left out), at most MOST_CARDS a part."""
     if not isinstance(given, dict) or not isinstance(given.get("prompts"), list):
         return None
     prompts = [str(text)[:MAX_WORDS] for text in given["prompts"][:MOST_REGIONS] if isinstance(text, str)]
@@ -133,6 +136,11 @@ def clean(given):
             "until": number("until", 0.0, 1.0, 0.4)}
     if layout == "paint":
         made["map"] = given["map"]
+    if clean_cards is not None and isinstance(given.get("cards"), list):
+        lists = given["cards"][:count]
+        cards = [clean_cards(lists[number] if number < len(lists) else [])[:MOST_CARDS] for number in range(count)]
+        if any(cards):
+            made["cards"] = cards
     return made
 
 
