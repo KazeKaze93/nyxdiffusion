@@ -298,12 +298,13 @@ export function LetterStation() {
       const now = held
       const { text, caption, sfx, slots } = useStore.getState()
       const own = slots.own
-      if (now && now.ready && own) {
+      // Only the picture's own words: those written on a comic page are the page's.
+      if (now && now.ready && own && useStore.getState().source === 'own') {
         writeKept(now.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions })
       }
     }
     const stop = useStore.subscribe((state) => {
-      if (!held || !held.ready || !state.slots.own) return
+      if (!held || !held.ready || !state.slots.own || state.source !== 'own') return
       clearTimeout(timer)
       waiting = true
       timer = setTimeout(keep, 500)
