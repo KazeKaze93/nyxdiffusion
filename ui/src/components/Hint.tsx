@@ -30,8 +30,13 @@ export function HintScope({ children }: { children: ReactNode }) {
   const hints = useRef(new Map<string, Hint>()).current
   const [hover, setHover] = useState('')
   const [focus, setFocus] = useState('')
-  const [, setTick] = useState(0)
-  const scope = useMemo<Scope>(() => ({ hints, hover, focus, setHover, setFocus, touch: () => setTick((tick) => tick + 1) }), [hints, hover, focus])
+  // A new scope on every touch, so the strip reads the changed hint (the map itself stays the same).
+  const [tick, setTick] = useState(0)
+  const scope = useMemo<Scope>(
+    () => ({ hints, hover, focus, setHover, setFocus, touch: () => setTick((count) => count + 1) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hints, hover, focus, tick],
+  )
   return <HintContext.Provider value={scope}>{children}</HintContext.Provider>
 }
 
@@ -114,13 +119,13 @@ export function HintStrip({ className }: { className?: string }) {
 }
 
 /** The lines under a value's name in an open list: what it is, and what was measured of it.
- * A value the catalog could only say "not described" of has its line in italics, nothing more. */
+ * A value the catalog could only say "not described" of has that line in italics; nothing else differs. */
 export function ListDetail({ entry }: { entry?: Description | null }) {
   if (!entry) return null
   return (
     <>
       <span className={cn('text-[11px] leading-snug text-muted-foreground', entry.source === 'unknown' && 'italic')}>{entry.summary}</span>
-      {entry.measured && entry.source !== 'unknown' && (
+      {entry.measured && (
         <span className="text-[11px] leading-snug tabular-nums text-muted-foreground">measured: {entry.measured}</span>
       )}
     </>

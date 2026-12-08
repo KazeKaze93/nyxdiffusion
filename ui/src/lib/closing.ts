@@ -13,7 +13,8 @@ export function useClosing(open: boolean, close: () => void, inside: RefObject<H
       if (inside.current && !inside.current.contains(target)) close()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
+      // Esc in a list open inside the panel closes that list alone.
+      if (event.key === 'Escape' && !document.querySelector('[role="listbox"][data-keeps-panels]')) close()
     }
     window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('keydown', onKey)

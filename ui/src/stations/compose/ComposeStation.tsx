@@ -634,7 +634,7 @@ export function ComposeStation() {
             <button
               type="button"
               aria-expanded={form}
-              aria-label={`The settings of the next sheet: ${settings}. Press to change them.`}
+              aria-label={`The settings of the next sheet: ${settings}${samplingLabels ? ` · ${samplingLabels}` : ''}. Press to change them.`}
               title="The model, the size and the rest of the next sheet"
               onClick={(event) => {
                 // The sampling options' part of the sentence opens the form at them.
