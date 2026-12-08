@@ -22,6 +22,15 @@ BRUSH = {"name": "Face", "mask": {"kind": "brush", "map": ""}, "adjust": {"brigh
 GRADIENT = {"name": "Sky", "mask": {"kind": "gradient", "from": [0.5, 0.0], "to": [0.5, 0.5]}, "adjust": {"brightness": -30}}
 
 
+def warm_cube():
+    """The bytes of a 9-point .cube: a warm grade (blue x 0.8), written here."""
+    axis = np.linspace(0.0, 1.0, 9, dtype=np.float32)
+    blue, green, red = np.meshgrid(axis, axis, axis, indexing="ij")
+    table = np.stack([red, green, blue * 0.8], axis=-1)
+    rows = "\n".join("%.6f %.6f %.6f" % tuple(row) for row in table.reshape(-1, 3))
+    return ('TITLE "Warm"\nLUT_3D_SIZE 9\n' + rows + "\n").encode("ascii")
+
+
 def wait_for(condition, seconds=10.0):
     end = time.time() + seconds
     while time.time() < end:
@@ -205,6 +214,59 @@ class AdjustRoutesTest(unittest.TestCase):
         fresh.answer_look_save({"name": "Dusk cat", "stack": {"v": 1, "steps": [{"op": "clarity", "amount": 5}]}})
         self.assertIn("Its look is in Adjust’s Looks: Dusk cat 2.", fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
 
+    def test_a_lut_is_taken_in_used_kept_and_deleted_with_undo(self):
+        works = self.works
+        status, body = works.answer_lut_add(warm_cube(), "warm.cube")
+        self.assertEqual(status, 200, body)
+        entry = body["lut"]
+        self.assertEqual((entry["name"], entry["kind"], entry["size"], body["already"]), ("Warm", "3d", 9, False))
+        self.assertEqual([lut["id"] for lut in works.answer_luts()[1]["luts"]], [entry["id"]])
+        again = works.answer_lut_add(warm_cube(), "copy.cube")[1]
+        self.assertEqual((again["lut"]["id"], again["already"], len(again["luts"])), (entry["id"], True, 1))
+        self.assertEqual(works.answer_lut_add(b"TITLE \"x\"\n", "x.cube"),
+                         (400, {"error": "That file is not a .cube LUT: it has no LUT_3D_SIZE or LUT_1D_SIZE line."}))
+        # Used: the preview and Keep put it on.
+        picture = self.picked()
+        stack = {"v": 1, "steps": [{"op": "lut", "lut": entry["id"], "name": "Warm"}], "parts": []}
+        self.assertEqual(works.answer_adjust_preview({"source": picture["id"], "stack": stack, "long": 400})[0], 200)
+        status, body = works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack})
+        self.assertEqual(status, 200, body)
+        kept = self.pixels(body["picture"]["id"]).astype(np.float32)
+        source = self.pixels(picture["id"]).astype(np.float32)
+        self.assertLess(float(kept[..., 2].mean()), float(source[..., 2].mean()) - 5)  # blue x 0.8
+        # A look uses it: it is not deleted; without the look it is, and Undo brings it back.
+        works.answer_look_save({"name": "Dusk", "stack": stack})
+        self.assertEqual(works.answer_lut_delete({"id": entry["id"]}),
+                         (400, {"error": "The look “Dusk” uses this LUT: change or delete the look first."}))
+        works.answer_look_delete({"name": "Dusk"})
+        status, body = works.answer_lut_delete({"id": entry["id"]})
+        self.assertEqual((status, body["deleted"]["id"], body["luts"]), (200, entry["id"], []))
+        self.assertEqual(works.answer_lut_delete({"id": entry["id"]}), (404, {"error": "There is no such LUT."}))
+        # Missing: Keep, every picture in work and the preview say which.
+        sentence = "The LUT “Warm” is not here: take its .cube file in again, or turn it off."
+        self.assertEqual(works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack}), (400, {"error": sentence}))
+        self.assertEqual(works.answer_adjust_every({"look": {"name": "Dusk", "stack": stack}}), (400, {"error": sentence}))
+        self.assertEqual(works.answer_adjust_preview({"source": picture["id"], "stack": stack}), (400, {"error": sentence}))
+        status, body = works.answer_lut_restore({"id": entry["id"]})
+        self.assertEqual((status, [lut["id"] for lut in body["luts"]]), (200, [entry["id"]]))
+        self.assertEqual(works.answer_lut_restore({"id": entry["id"]}), (404, {"error": "There is no such LUT."}))
+        self.assertEqual(works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack})[0], 200)
+
+    def test_a_recipe_whose_look_has_a_lut_not_here_says_so(self):
+        picture = self.picked()
+        entry = self.works.answer_lut_add(warm_cube(), "warm.cube")[1]["lut"]
+        stack = {"v": 1, "steps": [{"op": "lut", "lut": entry["id"], "name": "Warm"}], "parts": []}
+        self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack})
+        recipe = self.works.answer_recipe_from({"id": picture["id"], "name": "Warm cat"})[1]["recipe"]
+        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxxworks-adjust-fresh-", dir=self.folder))
+        fresh.recipes.save(dict(recipe, id=None))
+        recipe_id = fresh.recipes.list()[0]["id"]
+        note = "Its look uses the LUT “Warm”, which is not here: take its .cube file in under Colour."
+        self.assertIn(note, fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
+        # The same file taken in there has the same id: the note is gone.
+        fresh.answer_lut_add(warm_cube(), "elsewhere.cube")
+        self.assertNotIn(note, fresh.answer_recipe_use({"id": recipe_id})[1]["notes"])
+
     def test_cleaning_runs_on_the_full_picture_once_and_the_preview_matches_the_keep(self):
         works = self.works
         works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 7, "width": 768, "height": 960}})
@@ -260,9 +322,12 @@ class AdjustRoutesTest(unittest.TestCase):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
         self.assertEqual(found[("POST", "/adjust/preview")], "made")
         for path in ("/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/looks/save", "/adjust/looks/rename",
-                     "/adjust/looks/delete", "/adjust/looks/restore", "/adjust/every", "/adjust/take-back"):
+                     "/adjust/looks/delete", "/adjust/looks/restore", "/adjust/every", "/adjust/take-back",
+                     "/adjust/luts/delete", "/adjust/luts/restore"):
             self.assertEqual(found[("POST", path)], "json", path)
         self.assertEqual(found[("GET", "/adjust/looks")], "json")
+        self.assertEqual(found[("GET", "/adjust/luts")], "json")
+        self.assertEqual(found[("POST", "/adjust/luts/add")], "bytes")
 
 
 if __name__ == "__main__":
