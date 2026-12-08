@@ -1,11 +1,14 @@
 import { Pipette } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+import { api } from '@/api'
 import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
+import type { Lut } from '@/types'
 
-import { LINK, Segmented, StepSlider, Sub, useBound, useWords } from '../controls'
+import { LINK, Muted, Segmented, StepSlider, Sub, useBound, useWords } from '../controls'
 import { RANGE_DOTS, Slider, hueColour } from '../Slider'
-import { hslOf, RANGES, stepOf, toneOf, withStep, type HslField, type HslRange, type Stack } from '../stack'
+import { hslOf, RANGES, stepOf, toneOf, withoutSteps, withStep, type HslField, type HslRange, type Stack } from '../stack'
 import { useAdjust } from '../store'
 
 const FIELDS: [HslField, string][] = [
@@ -75,7 +78,117 @@ function ToneSliders({ which, title }: { which: 'shadows' | 'highlights'; title:
   )
 }
 
-/** Colour: white balance, saturation and vibrance, the colour ranges, split toning. */
+const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const sizeOf = (lut: Lut) => (lut.kind === '3d' ? `${lut.size}³` : '1D')
+
+/** Choose a LUT: one undo step; its strength stays as it was, or 100. */
+function chooseLut(lut: Lut | null) {
+  const state = useAdjust.getState()
+  if (!lut) return state.apply(withoutSteps(state.stack, ['lut']))
+  const strength = (stepOf(state.stack, 'lut')?.strength as number | undefined) ?? 100
+  state.apply(withStep(state.stack, 'lut', { lut: lut.id, name: lut.name, strength }))
+}
+
+/** LUT (handoff 22): a .cube file taken in, chosen, its strength; deleted with Undo. */
+function LutGroup() {
+  const luts = useAdjust((state) => state.luts)
+  const step = useAdjust((state) => stepOf(state.stack, 'lut'))
+  const pick = useWords('lut', 'pick')
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api
+      .luts()
+      .then(({ luts: found }) => useAdjust.getState().setLuts(found))
+      .catch((error) => useStore.setState({ error: said(error) }))
+  }, [])
+
+  const chosenId = (step?.lut as string | undefined) ?? ''
+  const chosenName = (step?.name as string | undefined) ?? ''
+  const chosen = luts.find((lut) => lut.id === chosenId)
+  const gone = !!chosenId && !chosen
+
+  const takeIn = async (picked: File | undefined) => {
+    if (!picked) return
+    setBusy(true)
+    try {
+      const { lut, already, luts: all } = await api.lutAdd(picked, picked.name)
+      useAdjust.getState().setLuts(all)
+      chooseLut(lut)
+      useStore.setState({ error: '', notice: already ? `That LUT is here already, as ${lut.name}.` : `${lut.name} is taken in.`, noticeUndo: null })
+    } catch (error) {
+      useStore.setState({ error: said(error) })
+    } finally {
+      setBusy(false)
+      if (file.current) file.current.value = ''
+    }
+  }
+
+  const remove = async (lut: Lut) => {
+    try {
+      const { luts: left } = await api.lutDelete(lut.id)
+      const state = useAdjust.getState()
+      state.setLuts(left)
+      if (stepOf(state.stack, 'lut')?.lut === lut.id) state.apply(withoutSteps(state.stack, ['lut']))
+      const notice = `${lut.name} is deleted.`
+      const run = async () => {
+        try {
+          const { luts: back } = await api.lutRestore(lut.id)
+          useAdjust.getState().setLuts(back)
+          useStore.setState({ notice: '', noticeUndo: null })
+        } catch (error) {
+          useStore.setState({ error: said(error) })
+        }
+      }
+      useStore.setState({ error: '', notice, noticeUndo: { notice, run: () => void run() } })
+    } catch (error) {
+      useStore.setState({ error: said(error) })
+    }
+  }
+
+  return (
+    <>
+      <Sub
+        aside={
+          <button type="button" className={LINK} disabled={busy} title={pick?.summary} onClick={() => file.current?.click()}>
+            {busy ? 'Taking in…' : 'Take in a .cube…'}
+          </button>
+        }
+      >
+        LUT
+      </Sub>
+      <input ref={file} type="file" accept=".cube" className="hidden" onChange={(event) => void takeIn(event.target.files?.[0])} />
+      <select
+        aria-label="LUT"
+        title={pick ? [pick.summary, pick.use].filter(Boolean).join(' ') : undefined}
+        className={FIELD}
+        value={chosenId}
+        onChange={(event) => chooseLut(luts.find((lut) => lut.id === event.target.value) ?? null)}
+      >
+        <option value="">None</option>
+        {luts.map((lut) => (
+          <option key={lut.id} value={lut.id}>
+            {lut.name} · {sizeOf(lut)}
+          </option>
+        ))}
+        {gone && <option value={chosenId}>{chosenName || 'A LUT'} (not here)</option>}
+      </select>
+      {chosenId && <StepSlider op="lut" field="strength" label="Strength" min={0} max={100} />}
+      {chosen && (
+        <Muted>
+          <button type="button" className={LINK} onClick={() => void remove(chosen)}>
+            Delete this LUT
+          </button>
+        </Muted>
+      )}
+      {gone && <Muted>It is not here: take its .cube file in again.</Muted>}
+    </>
+  )
+}
+
+/** Colour: white balance, saturation and vibrance, the colour ranges, split toning, a LUT. */
 export function Colour() {
   const field = useAdjust((state) => state.hslField)
   const flash = useAdjust((state) => state.flash)
@@ -118,6 +231,7 @@ export function Colour() {
       <ToneSliders which="shadows" title="Shadows" />
       <ToneSliders which="highlights" title="Highlights" />
       <StepSlider op="split_toning" field="balance" label="Balance" min={-100} max={100} />
+      <LutGroup />
     </>
   )
 }

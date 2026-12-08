@@ -13,6 +13,7 @@ import type {
   Guide,
   Job,
   Look,
+  Lut,
   ModelEntry,
   ModelKind,
   ModelNote,
@@ -164,6 +165,14 @@ export const api = {
   lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
   adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
+  /** The LUTs taken in; one taken in from a .cube file; deleted, and put back. */
+  luts: () => get<{ luts: Lut[] }>('/adjust/luts'),
+  lutAdd: (file: Blob, name: string) =>
+    fetch(`${BASE}/adjust/luts/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+      unwrap<{ lut: Lut; already: boolean; luts: Lut[] }>(response),
+    ),
+  lutDelete: (id: string) => post<{ deleted: Lut; luts: Lut[] }>('/adjust/luts/delete', { id }),
+  lutRestore: (id: string) => post<{ lut: Lut; luts: Lut[] }>('/adjust/luts/restore', { id }),
   /** The reference cards, and the ways this host can follow one. */
   references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
   addReference: (file: Blob, name: string) =>

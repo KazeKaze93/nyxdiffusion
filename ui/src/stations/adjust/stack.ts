@@ -100,6 +100,7 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   haze: { amount: 0 },
   saturation: { saturation: 0, vibrance: 0 },
   split_toning: { balance: 0 },
+  lut: { strength: 100 },
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
   bloom: { amount: 0, threshold: 80, spread: 40 },
@@ -247,6 +248,7 @@ export const same = (a: Stack, b: Stack) => JSON.stringify(wire(a)) === JSON.str
 export function stepChanges(step: Step) {
   const main = MAIN[step.op]
   if (main) return !!step[main]
+  if (step.op === 'lut') return !!step.lut && ((step.strength as number | undefined) ?? 100) > 0
   if (step.op === 'denoise') return ['luminance', 'colour'].some((key) => !!step[key])
   if (step.op === 'split_toning') return ['shadows', 'highlights'].some((which) => !!(step[which] as { amount?: number } | undefined)?.amount)
   return true

@@ -20,7 +20,7 @@ export interface Section {
 
 export const SECTIONS: Section[] = [
   { id: 'tone', title: 'Tone', ops: ['levels', 'haze', 'curve'], Body: Tone },
-  { id: 'colour', title: 'Colour', ops: ['white_balance', 'saturation', 'hsl', 'split_toning'], Body: Colour },
+  { id: 'colour', title: 'Colour', ops: ['white_balance', 'saturation', 'hsl', 'split_toning', 'lut'], Body: Colour },
   { id: 'detail', title: 'Detail', ops: ['denoise', 'jpeg', 'sharpen', 'clarity'], Body: Detail },
   { id: 'light', title: 'Light', ops: ['vignette', 'bloom', 'glow'], Body: Light },
   { id: 'texture', title: 'Texture', ops: ['aberration', 'grain'], Body: Texture },

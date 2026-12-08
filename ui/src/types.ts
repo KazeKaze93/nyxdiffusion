@@ -642,3 +642,12 @@ export interface Look {
   stack: unknown
   created: number
 }
+
+/** A LUT taken in from a .cube file; a LUT step names it by id. */
+export interface Lut {
+  id: string
+  name: string
+  kind: '3d' | '1d'
+  size: number
+  created: number
+}
