@@ -156,7 +156,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
     window.moved = moved
     window.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: moved }))
   })()`)
-  await expect(page.getByText(/^No tagger on disk: a picture dropped here is added as a sheet/)).toBeVisible()
+  await expect(page.getByText(/^No tagger on disk: a picture dropped here is read, as anywhere on the page/)).toBeVisible()
   await expect(page.locator('[data-tag-target]')).toHaveCount(0)
   await page.evaluate(`(() => {
     const field = document.querySelector('textarea[placeholder^="What the cards do not say"]')

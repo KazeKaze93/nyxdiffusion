@@ -52,7 +52,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
       {children}
       {dragging && !tagger && (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          No tagger on disk: a picture dropped here is added as a sheet. Put a WD tagger’s folder (model.onnx and selected_tags.csv) into a Taggers folder
+          No tagger on disk: a picture dropped here is read, as anywhere on the page. Put a WD tagger’s folder (model.onnx and selected_tags.csv) into a Taggers folder
           beside the models to read its tags.
         </p>
       )}
