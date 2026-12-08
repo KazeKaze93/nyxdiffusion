@@ -27,23 +27,97 @@ FAR = -10000.0  # the bias of what is not to be seen; finite, so that a softmax 
 
 MOST_REGIONS = 4
 MAX_WORDS = 4000
+LAYOUTS = ("bands", "grid", "paint")
+MAP_SIDE = 2048           # the longest side of a painted map, in pixels
+MAP_BYTES = 512 * 1024    # a painted map's PNG, decoded from base64
+LEAST_PAINTED = 0.005     # a painted part's share of the map, at least
+GRID_LIMITS = (0.1, 0.9)  # a grid's column and row shares
+
+
+def _number(value):
+    # type: (Any) -> Optional[float]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    return float(value)
+
+
+def read_map(text):
+    # type: (Any) -> Any
+    """A painted map (a PNG as base64, mode L or P, each pixel its part's number, 0 for ground)
+    as a PIL image in mode L, or None when it cannot be read or is too large."""
+    import base64
+    import io
+
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        data = base64.b64decode(text, validate=True)
+    except Exception:
+        return None
+    if len(data) > MAP_BYTES:
+        return None
+    try:
+        from PIL import Image
+        image = Image.open(io.BytesIO(data))
+        if image.format != "PNG" or image.mode not in ("L", "P") or max(image.size) > MAP_SIDE:
+            return None
+        # P keeps its indices as the values; L is the values themselves.
+        return image.point(lambda value: value) if image.mode == "L" else Image.frombytes("L", image.size, image.tobytes())
+    except Exception:
+        return None
+
+
+def painted_shares(image, count):
+    # type: (Any, int) -> List[float]
+    """Each part's share of a painted map's pixels."""
+    histogram = image.histogram()
+    total = float(image.width * image.height) or 1.0
+    return [histogram[number] / total for number in range(1, count + 1)]
+
+
+def problem(given):
+    # type: (Any) -> str
+    """Why the regions of a request cannot be used, in a sentence for the page, or "" when they
+    can (or when there are none: clean() says so)."""
+    if not isinstance(given, dict) or not isinstance(given.get("prompts"), list):
+        return ""
+    count = len([text for text in given["prompts"][:MOST_REGIONS] if isinstance(text, str)])
+    layout = given.get("layout")
+    if layout == "grid" and count != 4:
+        return "A grid has four parts."
+    if layout == "paint" and count >= 2:
+        image = read_map(given.get("map"))
+        if image is None:
+            return "The painted parts could not be read: paint them again."
+        for number, share in enumerate(painted_shares(image, count), 1):
+            if share < LEAST_PAINTED:
+                return "Part %d has nothing painted." % number
+    return ""
 
 
 def clean(given):
     # type: (Any) -> Optional[Dict[str, Any]]
-    """The regions of a request, usable, or None for none: {"across": columns (True) or rows,
-    "ratios": [one number per region], "prompts": [words per region], "negatives": [...],
-    "strength": 0..2, "bound": 0..10, "until": share of the steps (0..1) bounding lasts}."""
+    """The regions of a request, usable, or None for none: {"layout": "bands", "grid" or
+    "paint", "across": columns (True) or rows, "ratios": [one number per region] (bands) or
+    [the left column's share, the top row's share] (grid), "map": the painted parts (paint, see
+    read_map), "prompts": [words per region], "negatives": [...], "strength": 0..2,
+    "bound": 0..10, "until": share of the steps (0..1) bounding lasts}."""
     if not isinstance(given, dict) or not isinstance(given.get("prompts"), list):
         return None
     prompts = [str(text)[:MAX_WORDS] for text in given["prompts"][:MOST_REGIONS] if isinstance(text, str)]
-    if len(prompts) < 2:
+    if len(prompts) < 2 or problem(given):
         return None
     count = len(prompts)
+    layout = given.get("layout") if given.get("layout") in LAYOUTS else "bands"
     ratios = given.get("ratios") if isinstance(given.get("ratios"), list) else []
-    ratios = [float(value) for value in ratios[:count] if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0]
-    if len(ratios) != count:
-        ratios = [1.0] * count
+    if layout == "grid":
+        shares = [_number(value) for value in ratios[:2]]
+        ratios = [round(max(GRID_LIMITS[0], min(GRID_LIMITS[1], value)), 3) if value is not None else 0.5 for value in shares]
+        ratios += [0.5] * (2 - len(ratios))
+    else:
+        ratios = [float(value) for value in ratios[:count] if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0]
+        if len(ratios) != count:
+            ratios = [1.0] * count
     negatives = given.get("negatives") if isinstance(given.get("negatives"), list) else []
     negatives = [str(text)[:MAX_WORDS] if isinstance(text, str) else "" for text in negatives[:count]]
     negatives += [""] * (count - len(negatives))
@@ -54,9 +128,55 @@ def clean(given):
             return fallback
         return round(max(low, min(high, float(value))), 3)
 
-    return {"across": given.get("across") is not False, "ratios": ratios, "prompts": prompts, "negatives": negatives,
+    made = {"layout": layout, "across": given.get("across") is not False, "ratios": ratios, "prompts": prompts, "negatives": negatives,
             "strength": number("strength", 0.0, 2.0, 0.0), "bound": number("bound", 0.0, 10.0, 0.0),
             "until": number("until", 0.0, 1.0, 0.4)}
+    if layout == "paint":
+        made["map"] = given["map"]
+    return made
+
+
+def masks(given, width, height, feather=0.06):
+    # type: (Dict[str, Any], int, int, float) -> Any
+    """The masks of a request's regions at width × height, whatever their kind, as split()
+    gives them: a tensor (regions, height, width) in 0..1 with soft borders. Every user of the
+    regions takes their masks from here.
+    - bands: split();
+    - grid: a column split times a row split, top left, top right, bottom left, bottom right;
+    - paint: the map at this size (nearest neighbour), each part 1 where it is painted, its
+      border softened by a Gaussian of `feather` × the shorter side. Ground no part covers is 0
+      in every mask: the base words speak there alone."""
+    import torch
+
+    layout = given.get("layout") or "bands"
+    if layout == "grid":
+        left, top = (list(given.get("ratios") or []) + [0.5, 0.5])[:2]
+        columns = split(width, height, [left, 1.0 - left], True, feather)
+        rows = split(width, height, [top, 1.0 - top], False, feather)
+        return torch.stack([rows[0] * columns[0], rows[0] * columns[1], rows[1] * columns[0], rows[1] * columns[1]])
+    if layout == "paint":
+        from PIL import Image, ImageFilter
+
+        image = read_map(given.get("map"))
+        count = len(given.get("prompts") or [])
+        if image is None:
+            raise ValueError("The painted parts could not be read: paint them again.")
+        image = image.resize((max(1, int(width)), max(1, int(height))), Image.NEAREST)
+        radius = feather * min(width, height) / 2.0
+        made = []
+        for number in range(1, count + 1):
+            part = image.point(lambda value, number=number: 255 if value == number else 0)
+            if radius >= 0.5:
+                part = part.filter(ImageFilter.GaussianBlur(radius))
+            made.append(torch.frombuffer(bytearray(part.tobytes()), dtype=torch.uint8).reshape(part.height, part.width).float() / 255.0)
+        return torch.stack(made)
+    return split(width, height, given.get("ratios") or [1.0], given.get("across", True), feather)
+
+
+def hard_masks(given, width, height):
+    # type: (Dict[str, Any], int, int) -> Any
+    """The regions' masks with no soft border, for telling which part a place belongs to."""
+    return masks(given, width, height, feather=0.0) > 0.5
 
 
 def spans(ratios):
@@ -76,14 +196,13 @@ def owner_of(mask, given):
     # type: (Any, Dict[str, Any]) -> int
     """The region a place of a picture belongs to: the one its mask (a PIL image, white where
     the place is) overlaps most. -1 when it overlaps none."""
+    import torch
+
     width, height = mask.size
+    place = torch.frombuffer(bytearray(mask.convert("L").tobytes()), dtype=torch.uint8).reshape(height, width) > 127
     best, owner = 0, -1
-    for number, (start, end) in enumerate(spans(given.get("ratios") or [])):
-        if given.get("across", True):
-            box = (int(start * width), 0, max(int(start * width) + 1, int(end * width)), height)
-        else:
-            box = (0, int(start * height), width, max(int(start * height) + 1, int(end * height)))
-        inside = sum(mask.convert("L").crop(box).point(lambda value: 1 if value > 127 else 0).histogram()[1:])
+    for number, part in enumerate(hard_masks(given, width, height)):
+        inside = int((part & place).sum())
         if inside > best:
             best, owner = inside, number
     return owner

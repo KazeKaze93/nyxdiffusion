@@ -789,7 +789,7 @@ class ComfyHost(Host):
         until = None
         if given["bound"] > 0 and given["until"] < 1.0:
             until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
-        masks = regions.split(max(1, width // 8), max(1, height // 8), given["ratios"], given["across"])
+        masks = regions.masks(given, max(1, width // 8), max(1, height // 8))
         made = regions.Regions(masks, positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
         made.apply(patched, patched.model.diffusion_model)
         if loras:
@@ -904,7 +904,7 @@ class ComfyHost(Host):
         if family == "zimage":
             multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
             tokens += (-tokens) % multiple
-        made = regions.JointRegions(regions.split(columns, rows, given["ratios"], given["across"]),
+        made = regions.JointRegions(regions.masks(given, columns, rows),
                                     {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=given["strength"])
         patched = model.clone()
         made.apply(patched)

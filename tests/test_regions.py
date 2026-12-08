@@ -150,9 +150,92 @@ class RegionsTest(unittest.TestCase):
         self.assertIsNone(regions.clean(None))
         self.assertIsNone(regions.clean({"prompts": ["only one"]}))
         found = regions.clean({"prompts": ["a", "b", 3], "ratios": [2, "x"], "negatives": ["n"], "strength": 9, "bound": -1, "across": False})
-        self.assertEqual(found, {"across": False, "ratios": [1.0, 1.0], "prompts": ["a", "b"], "negatives": ["n", ""],
+        self.assertEqual(found, {"layout": "bands", "across": False, "ratios": [1.0, 1.0], "prompts": ["a", "b"], "negatives": ["n", ""],
                                  "strength": 2.0, "bound": 0.0, "until": 0.4})
         self.assertEqual(len(regions.clean({"prompts": ["x"] * 9})["prompts"]), regions.MOST_REGIONS)
+
+    @staticmethod
+    def painted(width, height, boxes):
+        """A painted map as the page sends it: each box (part, left, top, right, bottom) filled with the part's number."""
+        import base64
+        import io
+
+        from PIL import Image, ImageDraw
+
+        image = Image.new("L", (width, height), 0)
+        draw = ImageDraw.Draw(image)
+        for number, left, top, right, bottom in boxes:
+            draw.rectangle([left, top, right - 1, bottom - 1], fill=number)
+        buffer = io.BytesIO()
+        image.save(buffer, "PNG")
+        return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+    def test_each_kind_of_regions_gives_its_masks(self):
+        from PIL import Image, ImageDraw
+
+        bands = regions.clean({"prompts": ["a", "b", "c"], "ratios": [1, 1, 2]})
+        self.assertEqual(tuple(regions.masks(bands, 40, 20).shape), (3, 20, 40))
+
+        grid = regions.clean({"layout": "grid", "prompts": ["tl", "tr", "bl", "br"], "ratios": [0.25, 0.75, 9]})
+        self.assertEqual(grid["ratios"], [0.25, 0.75])
+        made = regions.masks(grid, 80, 40)
+        self.assertEqual(tuple(made.shape), (4, 40, 80))
+        # The top-left cell covers the top-left corner and nothing of the bottom right.
+        self.assertGreater(float(made[0, 2, 2]), 0.99)
+        self.assertLess(float(made[0, 38, 78]), 0.01)
+        self.assertGreater(float(made[3, 38, 78]), 0.99)
+        # The column split at a quarter of the width, the row split at three quarters of the height.
+        self.assertGreater(float(made[1, 5, 30]), 0.9)
+        self.assertGreater(float(made[2, 35, 5]), 0.9)
+
+        # A painted map: part 1 on the left, part 2 on the right, ground in the middle.
+        painted = regions.clean({"layout": "paint", "prompts": ["one", "two"], "ratios": [5, 5],
+                                 "map": self.painted(20, 10, [(1, 0, 0, 6, 10), (2, 14, 0, 20, 10)])})
+        self.assertEqual(painted["layout"], "paint")
+        made = regions.masks(painted, 40, 20, feather=0.0)
+        self.assertEqual(tuple(made.shape), (2, 20, 40))
+        self.assertEqual(float(made[0, 10, 2]), 1.0)
+        self.assertEqual(float(made[1, 10, 37]), 1.0)
+        self.assertEqual(float(made[0, 10, 37]), 0.0)
+        # Ground no part covers is 0 in every mask.
+        self.assertEqual(float(made[:, 10, 20].sum()), 0.0)
+        soft = regions.masks(painted, 40, 20)
+        self.assertTrue(0.0 < float(soft[0, 10, 12]) < 1.0)   # the border is softened
+
+        def place(box, size):
+            mask = Image.new("L", size, 0)
+            ImageDraw.Draw(mask).rectangle(box, fill=255)
+            return mask
+
+        # owner_of finds the right part in a grid and in a painted map.
+        self.assertEqual(regions.owner_of(place([60, 32, 70, 38], (80, 40)), grid), 3)
+        self.assertEqual(regions.owner_of(place([2, 2, 10, 10], (80, 40)), grid), 0)
+        self.assertEqual(regions.owner_of(place([30, 5, 38, 15], (40, 20)), painted), 1)
+        self.assertEqual(regions.owner_of(place([18, 5, 21, 15], (40, 20)), painted), -1)
+
+    def test_regions_that_cannot_be_used_are_refused_with_a_reason(self):
+        self.assertEqual(regions.problem({"layout": "grid", "prompts": ["a", "b", "c"]}), "A grid has four parts.")
+        self.assertIsNone(regions.clean({"layout": "grid", "prompts": ["a", "b", "c"]}))
+        self.assertEqual(regions.problem({"layout": "paint", "prompts": ["a", "b"], "map": "not a png"}),
+                         "The painted parts could not be read: paint them again.")
+        # Part 2 has a single pixel of 400: under half a percent.
+        thin = self.painted(20, 20, [(1, 0, 0, 10, 20), (2, 15, 0, 16, 1)])
+        self.assertEqual(regions.problem({"layout": "paint", "prompts": ["a", "b"], "map": thin}), "Part 2 has nothing painted.")
+        self.assertIsNone(regions.clean({"layout": "paint", "prompts": ["a", "b"], "map": thin}))
+        self.assertEqual(regions.problem({"prompts": ["a", "b"]}), "")
+        self.assertEqual(regions.problem(None), "")
+
+    def test_the_region_check_reads_grid_cells_and_painted_parts(self):
+        from nyxxworks import region_check
+
+        grid = regions.clean({"layout": "grid", "prompts": ["tl", "tr", "bl", "br"], "ratios": [0.5, 0.5]})
+        self.assertEqual(region_check.boxes(100, 60, grid), [(0, 0, 50, 30), (50, 0, 100, 30), (0, 30, 50, 60), (50, 30, 100, 60)])
+        self.assertEqual(region_check.owner((75, 45), 100, 60, grid), 3)
+        painted = regions.clean({"layout": "paint", "prompts": ["one", "two"],
+                                 "map": self.painted(20, 10, [(1, 0, 0, 6, 10), (2, 14, 2, 20, 8)])})
+        self.assertEqual(region_check.boxes(20, 10, painted), [(0, 0, 6, 10), (14, 2, 20, 8)])
+        self.assertEqual(region_check.owner((10, 5), 20, 10, painted), -1)
+        self.assertEqual(region_check.owner((16, 5), 20, 10, painted), 1)
 
     def test_details_get_the_words_of_the_region_they_are_in(self):
         from PIL import Image, ImageDraw
