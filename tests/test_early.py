@@ -157,6 +157,44 @@ class EarlyTest(unittest.TestCase):
         self.assertEqual([picture.get("early") for picture in self.pictures(works)], [None, None, None])
 
 
+class PrepareTest(unittest.TestCase):
+    """The finish of a sheet's pictures got ready while they are looked at."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def host(self):
+        host = FakeHost()
+        host.preparing = True
+        return host
+
+    def test_after_a_sheet_its_pictures_are_got_ready_the_way_the_last_were_finished(self):
+        host = self.host()
+        works = Works(host, self.folder)
+        works.answer_finish_settings({"how": {"scale": 1.75}})
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(host.prepared, [(40, 1.75), (41, 1.75), (42, 1.75)])
+        kinds = [job["kind"] for job in works.answer_jobs()[1]["jobs"]]
+        self.assertEqual(kinds, ["sheet", "prepare"])
+
+    def test_half_way_pictures_are_got_ready_once_whole_and_the_picked_first(self):
+        host = self.host()
+        works = Works(host, self.folder)
+        works._go_on_later = lambda ids: None
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertFalse(hasattr(host, "prepared"))  # none was whole
+        ids = [picture["id"] for picture in works.answer_library()[1]["sheets"][0]["pictures"]]
+        works.answer_mark({"id": ids[1], "picked": True})
+        works._run_go_on(Job("go_on", {"ids": ids}, 3))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([seed for seed, _ in host.prepared], [41, 40, 42])
+
+
 class StepTest(unittest.TestCase):
     def test_a_sheet_stops_at_about_half_of_its_steps(self):
         self.assertEqual([early_step(steps) for steps in (25, 20, 10, 3, 2, 1)], [13, 10, 5, 2, 1, 1])

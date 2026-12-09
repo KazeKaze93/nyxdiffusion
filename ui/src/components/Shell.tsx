@@ -40,7 +40,8 @@ const TRAY_TOOL = 44
 /** The jobs not finished, the one being made first: a run of card pictures that lets a sheet go
  * first is paused behind it. */
 export const active = (jobs: Job[]) => {
-  const open = jobs.filter((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
+  // Getting the finish ready ahead is quiet: it gives way to anything asked for, and leaving loses nothing.
+  const open = jobs.filter((job) => job.kind !== 'prepare' && (job.state === 'waiting' || job.state === 'running' || job.state === 'paused'))
   return [...open.filter((job) => job.state === 'running'), ...open.filter((job) => job.state !== 'running')]
 }
 
@@ -69,6 +70,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   adjust: 'Adjusting',
   card_pictures: 'Card picture',
   go_on: 'Carrying on',
+  prepare: 'Getting finishing ready',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
