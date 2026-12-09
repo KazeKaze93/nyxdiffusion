@@ -1,4 +1,4 @@
-"""ControlNet units in a request (nyxxworks/controls.py and the core's routes for them)."""
+"""ControlNet units in a request (nyxdiffusion/controls.py and the core's routes for them)."""
 import io
 import os
 import shutil
@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import controls  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works, switch_conflict  # noqa: E402
+from nyxdiffusion import controls  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works, switch_conflict  # noqa: E402
 
 OFFERED = {"depth": {"preprocessors": ["depth_anything"], "models": ["depth-xl", "union-promax"], "modes": ["balanced", "prompt"]},
            "inpaint": {"preprocessors": [], "models": ["union-promax"], "modes": ["balanced"]}}
@@ -130,7 +130,7 @@ class RoutesTest(unittest.TestCase):
             import torch
         except ImportError:
             self.skipTest("needs torch")
-        from nyxxworks.controls import masked_control
+        from nyxdiffusion.controls import masked_control
 
         class Net(object):
             def control_merge(self, control, control_prev, output_dtype):

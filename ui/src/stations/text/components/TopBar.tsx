@@ -38,7 +38,7 @@ export function TopBar() {
   const hasResult = resultVersion !== null
 
   return (
-    // In NyxxWorks the name, undo, Keep and Close are in the top bar of the page.
+    // In NyxDiffusion the name, undo, Keep and Close are in the top bar of the page.
     <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-card px-3">
       <div className={cn('flex items-center gap-2', !session && 'pointer-events-none opacity-40')}>
         <ToggleGroup

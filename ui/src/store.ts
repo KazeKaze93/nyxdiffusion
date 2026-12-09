@@ -220,7 +220,7 @@ name`. */
   models: Partial<Record<ModelKind, ModelEntry[]>>
   /** Read the models of a kind (again, with `fresh`). */
   readModels: (kind: ModelKind, fresh?: boolean) => Promise<ModelEntry[]>
-  /** Change NyxxWorks' own note on a model; gives the note as kept, or null when that failed. */
+  /** Change NyxDiffusion's own note on a model; gives the note as kept, or null when that failed. */
   noteModel: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) => Promise<ModelNote | null>
   /** Put a LoRA into the request as a chip, at the end; nothing when it is in already. */
   addChip: (name: string) => void
@@ -274,7 +274,7 @@ export interface MatrixAsked {
   yname: string
   ys: string[]
 }
-const TILE_KEY = 'nyxxworks.tiles'
+const TILE_KEY = 'nyxdiffusion.tiles'
 const storedTiles = (): TileSize => {
   try {
     const value = window.localStorage.getItem(TILE_KEY)
@@ -292,7 +292,7 @@ const FINISH_SAVE_MS = 500
 let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
-const STATION_KEY = 'nyxxworks.station'
+const STATION_KEY = 'nyxdiffusion.station'
 const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai']
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {

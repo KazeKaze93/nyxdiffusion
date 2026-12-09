@@ -3,7 +3,7 @@ import { regionsWords } from '@/lib/regions'
 
 /* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
  * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
- * server's: nyxxworks/lora_steps.py and nyxxworks/comfy.py `split_loras`. */
+ * server's: nyxdiffusion/lora_steps.py and nyxdiffusion/comfy.py `split_loras`. */
 
 /** A LoRA tag of the A1111 family: the name, then everything after its first colon. */
 const TAG = /<lora:([^:>]+)(?::([^>]*))?>/gi

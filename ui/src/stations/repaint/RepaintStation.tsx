@@ -61,8 +61,8 @@ function Range({
 }
 
 /** Kept across reloads: the last colours used (newest first, six at most) and the two switches. */
-const COLOURS_KEY = 'nyxxworks.repaint.colours'
-const SWITCHES_KEY = 'nyxxworks.repaint.switches'
+const COLOURS_KEY = 'nyxdiffusion.repaint.colours'
+const SWITCHES_KEY = 'nyxdiffusion.repaint.switches'
 const MOST_COLOURS = 6
 function stored<T>(key: string, fallback: T, valid: (value: unknown) => value is T): T {
   try {

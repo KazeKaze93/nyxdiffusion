@@ -76,7 +76,7 @@ function OnDisk({ disk }: { disk: Disk }) {
       </dl>
       <p className="text-xs leading-snug text-muted-foreground">
         Drafts of sheets older than the {disk.keep} newest are deleted on their own.
-        {disk.inside && ' To keep the pictures when the extension is removed, keep the folder outside it (NYXXWORKS_DATA).'}
+        {disk.inside && ' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).'}
       </p>
     </section>
   )

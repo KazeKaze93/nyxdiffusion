@@ -16,7 +16,7 @@ const panel = (page: Page) => page.locator('aside')
 
 test('a guide is added from a card, set, previewed on release and sent with the sheet', async ({ page, request }) => {
   for (const name of ['guide card', 'mask card']) {
-    const answer = await request.post(`/nyxxworks/references/add?name=${encodeURIComponent(name)}.png`, { data: CARD })
+    const answer = await request.post(`/nyxdiffusion/references/add?name=${encodeURIComponent(name)}.png`, { data: CARD })
     expect(answer.ok()).toBe(true)
   }
   await open(page)
@@ -77,7 +77,7 @@ test('a guide is added from a card, set, previewed on release and sent with the 
 
   // The sheet carries the guide as it is on the screen.
   await panel(page).getByLabel('Your own words').fill('a lighthouse')
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await page.getByRole('button', { name: /^Make a sheet of / }).click()
   const body = (await sent).postDataJSON() as { request: { controls: { type: string; preprocessor: string; weight: number; mode: string }[] } }
   expect(body.request.controls).toHaveLength(1)
@@ -104,9 +104,9 @@ test('Clear takes the guides out and Undo brings them back; four is the most', a
 test('Repaint: two brushes, a colour from the picker, undo in order, and what is sent', async ({ page, request }) => {
   await makeSheet(request, 'a lighthouse at dusk', 1)
   const picture = (await sheets(request))[0].pictures[0]
-  expect((await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
   await open(page)
-  await page.evaluate("window.localStorage.removeItem('nyxxworks.repaint.colours')") // no recent colours yet
+  await page.evaluate("window.localStorage.removeItem('nyxdiffusion.repaint.colours')") // no recent colours yet
   await goTo(page, 'Fix')
   await page.getByRole('button', { name: 'Repaint', exact: true }).click()
 
@@ -140,7 +140,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await page.getByLabel('What should be here').fill('a blue flag')
   await expect(page.getByText(/Colour strokes turn into things at a strength of about 0\.9/)).toBeVisible()
   await page.getByText('Soft edges', { exact: true }).click()
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/fix/repaint'))
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/repaint'))
   await page.getByRole('button', { name: /^Repaint · \d+ variants?$/ }).click()
   const body = (await sent).postDataJSON() as { strokes: unknown[]; colours: { colour: string }[]; soft?: boolean; inpaint?: boolean }
   expect(body.strokes).toHaveLength(0)

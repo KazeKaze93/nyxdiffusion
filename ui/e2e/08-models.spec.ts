@@ -17,7 +17,7 @@ const makeButton = (page: Page) => page.getByRole('button', { name: /^Make a she
 const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /settings of the next sheet/ })
 
 async function note(request: APIRequestContext, kind: string, file: string, changes: Record<string, unknown>) {
-  const answer = await request.post('/nyxxworks/models/note', { data: { kind, file, ...changes } })
+  const answer = await request.post('/nyxdiffusion/models/note', { data: { kind, file, ...changes } })
   expect(answer.ok()).toBe(true)
 }
 
@@ -157,7 +157,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
   await panel(page).getByRole('button', { name: 'Take nothing_here out' }).click()
 
   // The sheet carries the chips as tags in the words.
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()
   const body = (await sent).postDataJSON() as { request: { prompt: string; loras?: unknown } }
   expect(body.request.prompt).toContain('<lora:detail_slider:0.8>, detailed, sharp focus')
@@ -192,7 +192,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await expect(settingsButton(page)).toContainText('then fake-b from 50%')
   await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
   await expect(panel(page)).toContainText('Not with a second model going on. Set it to None first.')
-  let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()
   let body = (await sent).postDataJSON() as { request: { switch?: unknown; mix?: unknown } }
   expect(body.request.switch).toEqual({ model: 'fake-b.safetensors', at: 0.5 })
@@ -209,7 +209,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   await page.keyboard.press('End')
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText('mixed with fake-b at 95%')
-  sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()
   body = (await sent).postDataJSON() as { request: { switch?: unknown; mix?: unknown } }
   expect(body.request.mix).toEqual({ model: 'fake-b.safetensors', ratio: 0.95 })
@@ -233,7 +233,7 @@ test('the LoRA axis: which LoRA, weights one per line, and the request it sends'
   await page.getByLabel('Which LoRA').first().fill('detail_slider')
   await expect(page.getByText('Not in the words: it is added at the end, at each weight.')).toBeVisible()
   await page.getByLabel('Across: weights, one per line').fill('0\n0.5\n1')
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/matrix') && asking.method() === 'POST')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
   await page.getByRole('button', { name: 'Make a sheet of 3' }).click()
   const body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'lora', lora: 'detail_slider', values: '0\n0.5\n1' })

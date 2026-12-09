@@ -1,11 +1,11 @@
-"""The schedules ComfyUI has only as nodes (nyxxworks/comfy.py SIGMA_SCHEDULES)."""
+"""The schedules ComfyUI has only as nodes (nyxdiffusion/comfy.py SIGMA_SCHEDULES)."""
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import comfy, describe  # noqa: E402
+from nyxdiffusion import comfy, describe  # noqa: E402
 
 EXTRAS = r"D:\SD\Packages\ComfyUI\comfy_extras"
 

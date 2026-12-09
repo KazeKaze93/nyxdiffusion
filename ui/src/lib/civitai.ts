@@ -44,7 +44,7 @@ export function defaultFilters(line: string, base: string): Filters {
   return { kinds: ['LoRAs'], bases, sort: 'Highest Rated', period: 'AllTime', adult: true }
 }
 
-const FILTERS_KEY = 'nyxxworks.civitai'
+const FILTERS_KEY = 'nyxdiffusion.civitai'
 
 /** The filters kept from the last opening, or null. */
 export function storedFilters(): Filters | null {

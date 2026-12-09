@@ -1,4 +1,4 @@
-"""What the page's choices mean (nyxxworks/describe.py), against the hosts' real lists."""
+"""What the page's choices mean (nyxdiffusion/describe.py), against the hosts' real lists."""
 import os
 import re
 import sys
@@ -6,8 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import axes, describe, sampling  # noqa: E402
-from nyxxworks.references import KINDS as REFERENCE_KINDS  # noqa: E402
+from nyxdiffusion import axes, describe, sampling  # noqa: E402
+from nyxdiffusion.references import KINDS as REFERENCE_KINDS  # noqa: E402
 
 # reForge's lists as its options gave them on 2026-12-01.
 REFORGE_SAMPLERS = [
@@ -130,9 +130,9 @@ class DescribeTest(unittest.TestCase):
 
     def test_the_tools_choices_are_all_described_and_no_more(self):
         try:
-            from nyxxworks.tools.anatomy import guide, model3d
-            from nyxxworks.tools.lettering import core as lettering, render
-            from nyxxworks.tools.textfix import core as textfix, web as textfix_web
+            from nyxdiffusion.tools.anatomy import guide, model3d
+            from nyxdiffusion.tools.lettering import core as lettering, render
+            from nyxdiffusion.tools.textfix import core as textfix, web as textfix_web
         except ImportError as error:
             self.skipTest("the tools need %s" % error)
         expected = {
@@ -141,7 +141,7 @@ class DescribeTest(unittest.TestCase):
             ("lettering", "mood"): render.MOODS, ("lettering", "fill"): lettering.BUBBLE_FILLS, ("lettering", "area"): lettering.REGION_KINDS,
         }
         # Adjust's sliders, held to its registry: every step has its group.
-        from nyxxworks import adjust
+        from nyxdiffusion import adjust
         self.assertTrue(set(adjust.OPS) <= set(adjust.SLIDERS))
         expected.update((("adjust", group), sliders) for group, sliders in adjust.SLIDERS.items())
         found = describe.catalog()["tools"]

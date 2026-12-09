@@ -1,6 +1,6 @@
 import type { OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, RenderResult, Settings, SpecEntry } from './types'
 
-const BASE = '/nyxxworks/letter'
+const BASE = '/nyxdiffusion/letter'
 
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null

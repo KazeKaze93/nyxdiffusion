@@ -2,7 +2,7 @@
 
 What a reference picture is and how it is used is in the [README](../README.md#reference-pictures). This page says, for each host and model, with what a reference is followed, which files that needs, and what came of trying it.
 
-Nothing is downloaded by NyxxWorks: every model named here has to be on disk already. What the host cannot do is not offered, and the page says with what each reference is followed.
+Nothing is downloaded by NyxDiffusion: every model named here has to be on disk already. What the host cannot do is not offered, and the page says with what each reference is followed.
 
 ## Forge and reForge, SD and SDXL checkpoints
 
@@ -23,9 +23,9 @@ The adapter is picked from the host's ControlNet models (`models/ControlNet` and
 Things to know, from trying it on reForge with an SDXL checkpoint:
 
 - Without an IP-Adapter, character and style are two strengths of the same thing, and style brings the one in the picture along.
-- The adapter has to fit the checkpoint. On a NoobAI-line checkpoint the standard adapters gave color casts and stripes instead of the style; on SDXL base they worked. NyxxWorks cannot tell the line of a checkpoint, so with a NoobAI adapter in the folder it is used for every SDXL checkpoint: take it out of the folder to use a standard one.
+- The adapter has to fit the checkpoint. On a NoobAI-line checkpoint the standard adapters gave color casts and stripes instead of the style; on SDXL base they worked. NyxDiffusion cannot tell the line of a checkpoint, so with a NoobAI adapter in the folder it is used for every SDXL checkpoint: take it out of the folder to use a standard one.
 - With `NOOB-IPA-MARK1` at weight 1 a neon night reference turned a daylight beach into dusk with pink light; at 0.6 the change was mild. The red of the reference's dress came over into the clothes both times. The linework did not visibly come over.
-- Tried and not used: `Style IPAdapter for NoobAI-XL`, an adapter made for styles alone. It is trained to read the reference at 448 pixels a side, which no preprocessor of the host does; NyxxWorks was given an encoder of its own for it, built from the host's classes. Read that way, on an ink drawing, a watercolor and a neon night scene, it brought the clothes and the things of the reference over, and neither its manner nor its palette. `NOOB-IPA-MARK1` on the style layers did better on all three, so it stays the way.
+- Tried and not used: `Style IPAdapter for NoobAI-XL`, an adapter made for styles alone. It is trained to read the reference at 448 pixels a side, which no preprocessor of the host does; NyxDiffusion was given an encoder of its own for it, built from the host's classes. Read that way, on an ink drawing, a watercolor and a neon night scene, it brought the clothes and the things of the reference over, and neither its manner nor its palette. `NOOB-IPA-MARK1` on the style layers did better on all three, so it stays the way.
 - A pose and a style reference together worked: the pose of one picture, the palette of another.
 - A style and a character reference together: the style came over and the character did not (its hair and glasses were lost). Alone, the same character reference brought the hair over.
 - On a second checkpoint of the same line the style came over the same way.
@@ -60,8 +60,8 @@ Things to know, from trying it with `anima-base-v1.0`:
 
 - A pose follows the outlines of the reference, not a skeleton: given a skeleton, the patch draws the sticks. So the outline of the whole figure comes over, its hair and clothes too; a lower weight leaves the model more room.
 - The one in a character reference came over with hair, eyes and clothes at weights from 0.6 to 1.3, alone and together with a pose reference.
-- The adapter writes its own weights into the loaded model. NyxxWorks takes them out again after each picture: a picture made without a reference afterwards was the same as before.
-- The adapter is by LuciferTC; its nodes are a part of NyxxWorks, copied unchanged, see [SOURCES.md](../SOURCES.md). They are not registered as nodes in ComfyUI.
+- The adapter writes its own weights into the loaded model. NyxDiffusion takes them out again after each picture: a picture made without a reference afterwards was the same as before.
+- The adapter is by LuciferTC; its nodes are a part of NyxDiffusion, copied unchanged, see [SOURCES.md](../SOURCES.md). They are not registered as nodes in ComfyUI.
 - Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
 
 ## ComfyUI, Z-Image and FLUX.2

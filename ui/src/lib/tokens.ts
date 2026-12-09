@@ -1,5 +1,5 @@
 /** Style Grid's {sg:...} and {sgd:...} tokens in the words, read as the server reads them
- * (nyxxworks/wildcards.py): only to say on the page what each one will draw. The server draws. */
+ * (nyxdiffusion/wildcards.py): only to say on the page what each one will draw. The server draws. */
 
 export interface Token {
   /** As written in the words. */

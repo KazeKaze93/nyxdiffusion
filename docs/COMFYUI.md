@@ -2,19 +2,19 @@
 
 The short version is in the [README](../README.md#comfyui). This page has the rest.
 
-## What NyxxWorks is there
+## What NyxDiffusion is there
 
-A page served at `/nyxxworks/ui` on ComfyUI's address. It adds no nodes for workflows. `Open NyxxWorks` in the `Extensions` menu and in the command search shows it over the graph in the same browser tab; `← comfyui` at its far left hides it, and the graph is as you left it. While NyxxWorks is shown it has the keys, so Delete or Ctrl+Z never reach the graph under it. The page also works opened on its own.
+A page served at `/nyxdiffusion/ui` on ComfyUI's address. It adds no nodes for workflows. `Open NyxDiffusion` in the `Extensions` menu and in the command search shows it over the graph in the same browser tab; `← comfyui` at its far left hides it, and the graph is as you left it. While NyxDiffusion is shown it has the keys, so Delete or Ctrl+Z never reach the graph under it. The page also works opened on its own.
 
-A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`. So a NyxxWorks job and a workflow of yours never run at once, and ComfyUI's own stop button stops a NyxxWorks pass too.
+A pass of NyxDiffusion waits its turn in ComfyUI's own queue, as one node, `NyxDiffusion (internal)`. So a NyxDiffusion job and a workflow of yours never run at once, and ComfyUI's own stop button stops a NyxDiffusion pass too.
 
-The checkpoint "loaded now" is the one NyxxWorks used last.
+The checkpoint "loaded now" is the one NyxDiffusion used last.
 
 ## Models
 
 **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
 
-**Models loaded in parts.** Such a model is a file of the `diffusion_models` folders. Its family is told by the header of the file (which tensors it has, and of what size), not by its name. Beside it NyxxWorks loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
+**Models loaded in parts.** Such a model is a file of the `diffusion_models` folders. Its family is told by the header of the file (which tensors it has, and of what size), not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
 
 | Family | Text encoder (`text_encoders`) | VAE (`vae`) | The form starts with |
 |---|---|---|---|
@@ -34,7 +34,7 @@ The checkpoint "loaded now" is the one NyxxWorks used last.
 - A LoRA of the Anima family by a `<lora:...>` tag worked. LoRAs made for SDXL do nothing with the other families.
 - The base (not distilled) Z-Image and FLUX.2 klein models were not tried: only Z-Image Turbo and the distilled klein 4B.
 - With any of the three families the Guide of the anatomy tool has no ControlNet to follow.
-- In a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxxWorks and its copies of those tools worked beside the originals.
+- In a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxDiffusion and its copies of those tools worked beside the originals.
 
 Reference pictures in ComfyUI are in [REFERENCES.md](REFERENCES.md).
 
@@ -43,11 +43,11 @@ Reference pictures in ComfyUI are in [REFERENCES.md](REFERENCES.md).
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags.
 - A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps. ComfyUI's own nodes would run all 25.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes. The anatomy tool's Guide and the text tool's guide by the letters' edges use the ControlNet models of ComfyUI's `controlnet` folders; the anatomy tool's soft edges use ComfyUI's Differential Diffusion.
-- Repaint uses the checkpoint the picture was made with. Anatomy and Text use the one NyxxWorks used last; after ComfyUI is restarted that is the first one in the list, until a sheet is made.
+- Repaint uses the checkpoint the picture was made with. Anatomy and Text use the one NyxDiffusion used last; after ComfyUI is restarted that is the first one in the list, until a sheet is made.
 
 ## Packs of cards
 
-Taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed: from `style_grid` in ComfyUI's user folder, where it keeps them, and from `styles/` of NyxxWorks. Without it, only from `styles/`.
+Taken from the ComfyUI Style Grid (`sd-comfyui-style-organizer`), when it is installed: from `style_grid` in ComfyUI's user folder, where it keeps them, and from `styles/` of NyxDiffusion. Without it, only from `styles/`.
 
 ## Detectors for details
 

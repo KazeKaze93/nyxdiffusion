@@ -9,9 +9,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.jobs import Job  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 class Host(FakeHost):

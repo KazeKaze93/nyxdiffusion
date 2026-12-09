@@ -1,4 +1,4 @@
-"""A LoRA for one region (nyxxworks/masked_lora.py), on a tiny model of plain torch layers."""
+"""A LoRA for one region (nyxdiffusion/masked_lora.py), on a tiny model of plain torch layers."""
 import os
 import sys
 import unittest
@@ -11,7 +11,7 @@ except ImportError:
     torch = None
 
 if torch is not None:
-    from nyxxworks import masked_lora, regions
+    from nyxdiffusion import masked_lora, regions
 
 
 class LoRAAdapter(object):

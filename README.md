@@ -1,4 +1,4 @@
-# NyxxWorks
+# NyxDiffusion
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
@@ -57,7 +57,7 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
-| **Recipes** | Words, cards, settings, guides and finishing as one `.nyxx.json` file that works for someone who does not have your packs. |
+| **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
 | **Civitai** | Search, a model's page, downloads into the host's folders, updates of installed models, and drafts posted from the tray. |
 | **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
@@ -77,46 +77,46 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 **AUTOMATIC1111 / Forge / reForge.** Open `Extensions` → `Install from URL`, paste the address below and press `Install`. Then restart the web UI.
 
 ```
-https://github.com/KazeKaze93/nyxxworks
+https://github.com/KazeKaze93/nyxdiffusion
 ```
 
 Or from a terminal:
 
 ```
 cd extensions
-git clone https://github.com/KazeKaze93/nyxxworks.git
+git clone https://github.com/KazeKaze93/nyxdiffusion.git
 ```
 
 **ComfyUI.**
 
 ```
 cd ComfyUI/custom_nodes
-git clone https://github.com/KazeKaze93/nyxxworks.git
+git clone https://github.com/KazeKaze93/nyxdiffusion.git
 ```
 
-Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the graph.
+Restart ComfyUI. NyxDiffusion adds no nodes: it is a page of its own beside the graph.
 
-**On its own, with ComfyUI as the engine.** NyxxWorks can also run as an app of its own: ComfyUI does the work, but its address opens NyxxWorks and there is no node graph. NyxxWorks needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`.
+**On its own, with ComfyUI as the engine.** NyxDiffusion can also run as an app of its own: ComfyUI does the work, but its address opens NyxDiffusion and there is no node graph. NyxDiffusion needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`.
 
 ```
-nyxxworks.bat --comfyui D:\ComfyUI
+nyxdiffusion.bat --comfyui D:\ComfyUI
 ```
 
-On Linux or macOS `./nyxxworks.sh`. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxxWorks uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxxWorks also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
+On Linux or macOS `./nyxdiffusion.sh`. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxDiffusion uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxDiffusion also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
 
-**Update** either one with `git pull` in the `nyxxworks` folder, then restart the host and refresh the browser page.
+**Update** either one with `git pull` in the `nyxdiffusion` folder, then restart the host and refresh the browser page.
 
 ## Quick start
 
 1. Open the page.
-   - A1111 family: press `NyxxWorks` at the end of the host's row of tabs. NyxxWorks covers the host page in the same browser tab; the button at its far left hides it again, and the host page under it is as you left it. Or open `/nyxxworks/ui` on the host's address as a page of its own; that is also there when the host runs with `--nowebui`.
-   - ComfyUI: run the command `Open NyxxWorks` (in the `Extensions` menu and in the command search): NyxxWorks covers the graph the same way. Or open `/nyxxworks/ui` on its address.
+   - A1111 family: press `NyxDiffusion` at the end of the host's row of tabs. NyxDiffusion covers the host page in the same browser tab; the button at its far left hides it again, and the host page under it is as you left it. Or open `/nyxdiffusion/ui` on the host's address as a page of its own; that is also there when the host runs with `--nowebui`.
+   - ComfyUI: run the command `Open NyxDiffusion` (in the `Extensions` menu and in the command search): NyxDiffusion covers the graph the same way. Or open `/nyxdiffusion/ui` on its address.
 2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Recipes`, `Statistics` and `Civitai` at the right. NyxxWorks opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxxWorks over the host page and loses nothing; on `/nyxxworks/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
@@ -137,16 +137,16 @@ A card is one style of a pack; a pack is a styles CSV file of the A1111 family (
 - `Make a sheet of N` makes the sheet and goes to Pick. The settings of the sheet are one line above the button; pressing it opens the same form as on Pick.
 - Style Grid's tokens work in your own words: `{sg:lighting}` draws a card of that category for each picture (the same one again for the same seed), `{sgd:lighting}` deals them like a deck over the sheet, so none comes twice before every one has come. Each picture keeps the words as drawn and the cards it drew.
 - A picture dropped on your own words, with a tagger on disk, offers `Take its tags into the words`: its booru tags are read and put at the end.
-- A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxxworks`, keeps your own words and the cards it was made with apart, so NyxxWorks on another host names them.
+- A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxdiffusion`, keeps your own words and the cards it was made with apart, so NyxDiffusion on another host names them.
 
 Where packs are found:
 
 | Host | Packs |
 |---|---|
-| A1111 family | The host's styles files and every CSV beside them in the host's folder, where Style Grid finds them; then `styles/` of NyxxWorks |
-| ComfyUI | `style_grid` in ComfyUI's user folder, where the ComfyUI Style Grid keeps them; then `styles/` of NyxxWorks |
+| A1111 family | The host's styles files and every CSV beside them in the host's folder, where Style Grid finds them; then `styles/` of NyxDiffusion |
+| ComfyUI | `style_grid` in ComfyUI's user folder, where the ComfyUI Style Grid keeps them; then `styles/` of NyxDiffusion |
 
-Packs are only read. The pack in the screenshots is a small demonstration pack, not one that comes with NyxxWorks.
+Packs are only read. The pack in the screenshots is a small demonstration pack, not one that comes with NyxDiffusion.
 
 ## Models
 
@@ -182,7 +182,7 @@ What a host and a model can follow, and with what:
 
 What the host cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
-A recipe holds no pictures: it names the reference cards it follows, and on another NyxxWorks they are followed only where the same cards are there.
+A recipe holds no pictures: it names the reference cards it follows, and on another NyxDiffusion they are followed only where the same cards are there.
 
 ### Guides
 
@@ -221,7 +221,7 @@ Where a tagger is on disk, each picture made with regions is checked: the tagger
 | **Tiles** | Three sizes, `S` `M` `L`. A sheet's heading says its time, your own words and how many were picked and rejected. |
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
 | **Looking closely** | `V` or a double click opens a picture large: see [The tray and the large view](#the-tray-and-the-large-view). |
-| **Reading a picture file** | A picture dropped on the page opens `What this file says`: its words and settings against your request and this host, read from the A1111 family's text (PNG, JPEG, WebP), a ComfyUI graph (from the sampler that starts from an empty picture) or NyxxWorks' own text. Nothing is written until you choose: `Use its settings` (with Undo), `Take` on one line, `Add it to the library`, `Use as a reference` or `Take its tags`. Several files are read one at a time and can go in as one sheet. |
+| **Reading a picture file** | A picture dropped on the page opens `What this file says`: its words and settings against your request and this host, read from the A1111 family's text (PNG, JPEG, WebP), a ComfyUI graph (from the sampler that starts from an empty picture) or NyxDiffusion's own text. Nothing is written until you choose: `Use its settings` (with Undo), `Take` on one line, `Add it to the library`, `Use as a reference` or `Take its tags`. Several files are read one at a time and can go in as one sheet. |
 | **The queue** | One job at a time, the rest wait their turn. A sheet that was asked for stands on the page at once, with a dashed tile for every picture to come, so nothing moves when they arrive. A cancelled job ends after the picture being made. |
 
 Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them. Changing the checkpoint changes it for the host too, as picking it on the host page would.
@@ -283,7 +283,7 @@ How pictures are finished is said in one line beside `Finish`; pressing it opens
 - `Keep the pose`, where the host has pose, has the finishing pass follow the request's pose references and pose guides again, each with its own settings and mask (`· pose kept` in the line). Guides of other kinds and the character and style references are not used again: they are in the picture already. It is off by default; the pass is slower with it.
 - `Finish a folder…` finishes every picture of a folder on the host's machine with these settings; the pictures come in as one new sheet on Pick. The files in the folder are only read.
 
-On the A1111 family finishing starts from what you have set up there yourself, as saved in the host's `ui-config.json` (Settings → Defaults → Apply, or the host's own saving of its page): the hires fix of txt2img gives the upscaler, how much larger, the strength, the hires steps (run as given, whatever the strength), the hires CFG and, when not "Use same", the hires sampler and schedule; the tabs of ADetailer give the steps of `Details`, in their order, each with its detector, how sure, top k (by confidence or by area), dilation, mask blur, strength, padding, size, its own steps, CFG, sampler and schedule when the tab sets them, and its own prompt and negative prompt (`[PROMPT]` stands for the picture's). What you change in the panel wins over that and is remembered; `As at first` goes back to the host's settings. ComfyUI has no such settings: there finishing starts from NyxxWorks' own numbers below.
+On the A1111 family finishing starts from what you have set up there yourself, as saved in the host's `ui-config.json` (Settings → Defaults → Apply, or the host's own saving of its page): the hires fix of txt2img gives the upscaler, how much larger, the strength, the hires steps (run as given, whatever the strength), the hires CFG and, when not "Use same", the hires sampler and schedule; the tabs of ADetailer give the steps of `Details`, in their order, each with its detector, how sure, top k (by confidence or by area), dilation, mask blur, strength, padding, size, its own steps, CFG, sampler and schedule when the tab sets them, and its own prompt and negative prompt (`[PROMPT]` stands for the picture's). What you change in the panel wins over that and is remembered; `As at first` goes back to the host's settings. ComfyUI has no such settings: there finishing starts from NyxDiffusion's own numbers below.
 
 A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
 
@@ -295,7 +295,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 | face | `face` | 0.3 | 6 | 0.3 |
 | hands | `hand` | 0.5 | 2 | 0.4 |
 
-- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxxWorks looks where the host keeps them: `models/adetailer` on the A1111 family, and the models ADetailer brings itself (`face_yolov8s.pt` and the like) where it has already fetched them into the Hugging Face cache; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
+- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxDiffusion looks where the host keeps them: `models/adetailer` on the A1111 family, and the models ADetailer brings itself (`face_yolov8s.pt` and the like) where it has already fetched them into the Hugging Face cache; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
 - Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings back the host's settings, or the numbers of the table where the host has none. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
@@ -310,10 +310,10 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 |---|---|
 | **Anatomy** | The editor of [sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix): you mark the spot and pick the tool (mask, bones, a fan of five, split, donor, eye, teeth, a posed 3D hand or foot), it draws a draft, and the model blends it in as several variants. |
 | **Text** | The editor of [sd-text-fix](https://github.com/KazeKaze93/sd-text-fix): it finds the text on clothes, signs, equipment or lettering, you click a line and type what it should say, and the model blends the new letters in. |
-| **Repaint** | NyxxWorks' own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
-| **Extend** | NyxxWorks' own: grow the picture on any side, and the model draws the new margins to fit what is there. |
-| **Redraw** | NyxxWorks' own: the whole picture gone over again with new words, as several variants. |
-| **Adjust** | NyxxWorks' own: colour and tone with no model. See [Adjust](#adjust). |
+| **Repaint** | NyxDiffusion's own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
+| **Extend** | NyxDiffusion's own: grow the picture on any side, and the model draws the new margins to fit what is there. |
+| **Redraw** | NyxDiffusion's own: the whole picture gone over again with new words, as several variants. |
+| **Adjust** | NyxDiffusion's own: colour and tone with no model. See [Adjust](#adjust). |
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
 
@@ -334,7 +334,7 @@ The repositories of the first two explain them in full.
 
 `Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. Each kept version records the version it was made from, which is what the large view shows as before. `Esc` goes back to Pick, except in Adjust, where it only puts a picker away.
 
-NyxxWorks carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
+NyxDiffusion carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
 
 ## Adjust
 
@@ -380,7 +380,7 @@ A picked picture is sent to Letter from the tray (`Letter` in the panel above a 
 
 Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
 
-Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxxWorks; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
+Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxDiffusion; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
 ## Compare: sheets with axes
 
@@ -408,7 +408,7 @@ A recipe is a way of working kept as one file: your own words, the cards, the mo
 
 - **Save** the request the forms hold now, with a name and a note. Or open a picture of a sheet large and press `Save as a recipe`: that keeps how that picture was made, its seed included.
 - **Use** fills the forms and goes to Pick. It makes nothing by itself.
-- **Download** gives the recipe as a `.nyxx.json` file to hand to someone else. **Open a recipe file**, or drop one on the page, takes one in.
+- **Download** gives the recipe as a `.nyxd.json` file to hand to someone else. **Open a recipe file**, or drop one on the page, takes one in.
 - The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. Guides and reference cards they do not have are left out, and the page names them. A sampler or a schedule that the other kind of host only calls by another name is kept, under the name of this host (`Euler a` and `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
 - A recipe file is plain JSON and is read as a description only: anything in it that a recipe does not have is dropped when it is taken in.
 
@@ -437,14 +437,14 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 ## ComfyUI
 
-NyxxWorks is a page beside the graph. A pass of NyxxWorks waits its turn in ComfyUI's own queue, as one node, `NyxxWorks (internal)`, which is not for workflows.
+NyxDiffusion is a page beside the graph. A pass of NyxDiffusion waits its turn in ComfyUI's own queue, as one node, `NyxDiffusion (internal)`, which is not for workflows.
 
 What works there: everything on the page, with the host differences said where they matter (reference pictures and guides above, the sampling options in the request form).
 
 Models:
 
 - **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
-- **Models loaded in parts**, of the families NyxxWorks knows how to put together. Such a model is a file of the `diffusion_models` folders; its family is told by the header of the file, not by its name. Beside it NyxxWorks loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
+- **Models loaded in parts**, of the families NyxDiffusion knows how to put together. Such a model is a file of the `diffusion_models` folders; its family is told by the header of the file, not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
 
   | Family | Text encoder (`text_encoders`) | VAE (`vae`) | The form starts with |
   |---|---|---|---|
@@ -464,7 +464,7 @@ What was tried with each family, the timings, and the rest of the details are in
 
 ## Both hosts on one library
 
-Give both hosts the same data folder: set the environment variable `NYXXWORKS_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
+Give both hosts the same data folder: set the environment variable `NYXDIFFUSION_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
 
 Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept. The screenshots here were taken in ComfyUI, with reForge running on the same library.
 
@@ -472,9 +472,9 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 
 | What | Where |
 |---|---|
-| Pictures, their index, the last settings, recipes, reference cards, looks | `data/` inside the extension folder, or the folder `NYXXWORKS_DATA` names |
+| Pictures, their index, the last settings, recipes, reference cards, looks | `data/` inside the extension folder, or the folder `NYXDIFFUSION_DATA` names |
 | The cards' pictures, chosen or made | `card_pictures/` of the data folder |
-| Your own packs of cards | `styles/` of NyxxWorks, beside the ones the host has |
+| Your own packs of cards | `styles/` of NyxDiffusion, beside the ones the host has |
 | Your own fonts | `fonts/` |
 | What was written on Letter for each picture | The browser, for the last 40 pictures |
 | Comic pages kept on Letter | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
@@ -482,12 +482,12 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 
-Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxxWorks throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXXWORKS_DATA` at another folder.
+Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxDiffusion throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXDIFFUSION_DATA` at another folder.
 
 ## Limits
 
 - Compose has no editing of packs.
-- AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxxWorks leaves those out.
+- AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxDiffusion leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
@@ -498,7 +498,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 
 | What you see | What to do |
 |---|---|
-| No `NyxxWorks` button on the host page | Restart the web UI after installing, then hard-refresh the page (Ctrl+F5). The page itself is at `/nyxxworks/ui` |
+| No `NyxDiffusion` button on the host page | Restart the web UI after installing, then hard-refresh the page (Ctrl+F5). The page itself is at `/nyxdiffusion/ui` |
 | The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
 | `Fix` and `Letter` at the top are grey | They work on a picked picture: pick one on a sheet first |
 | No `Details` beside `Finish` | `ultralytics` is not installed, or the host's detector folder has no file with `face`, `hand` or `ntd11` in its name |

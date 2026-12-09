@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxxworks` on the host's address, the same on both hosts. The table is `routes()` in `nyxxworks/web.py`; each route is answered by a plain function of `Works` that returns `(status, body)`.
+Everything is under `/nyxdiffusion` on the host's address, the same on both hosts. The table is `routes()` in `nyxdiffusion/web.py`; each route is answered by a plain function of `Works` that returns `(status, body)`.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
@@ -17,16 +17,16 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 | Route | What it gives |
 |---|---|
-| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `loraAliases` (other names the host takes for a LoRA in a prompt, each to its name in `loras`: the A1111 family's aliases from a LoRA's `ss_output_name`; empty on ComfyUI), `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `sampling` (the sampling options in the order they go on: `name`, `label`, `models` `unet`/`dit`/`any`, `hosts` `both`/`comfy`, `clash` `bound`/`regions`, `regionLora`, and `settings` with `key`, `label`, `kind` `number`/`bool`/`choice`, `default`, `min`, `max`, `whole`, `choices`), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `axes`, `descriptions` (what every setting means, `nyxxworks/describe.py`) |
+| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `loraAliases` (other names the host takes for a LoRA in a prompt, each to its name in `loras`: the A1111 family's aliases from a LoRA's `ss_output_name`; empty on ComfyUI), `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `sampling` (the sampling options in the order they go on: `name`, `label`, `models` `unet`/`dit`/`any`, `hosts` `both`/`comfy`, `clash` `bound`/`regions`, `regionLora`, and `settings` with `key`, `label`, `kind` `number`/`bool`/`choice`, `default`, `min`, `max`, `whole`, `choices`), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `axes`, `descriptions` (what every setting means, `nyxdiffusion/describe.py`) |
 | `GET /controls/preview` | What the model is shown of a reference card by a guide's reader, before a sheet: query `ref`, `type`, `preprocessor`, `resolution`, `settings`. A picture |
 
 ## Models
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The host's model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxxWorks' own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
+| `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The host's model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
 | `GET /models/{kind}/picture` | `file` | A model's preview picture, only from inside the host's model folders |
-| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxxWorks' own note on a model; `null` takes one away. The host's files are only read |
+| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The host's files are only read |
 
 ## Civitai
 
@@ -56,13 +56,13 @@ Everything is under `/nyxxworks` on the host's address, the same on both hosts. 
 
 A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`), and may have:
 
-- `controls`: up to four guides (ControlNet units), each a reference card with a type, reader, model, weight, the steps it acts in, and its own settings and mask (`nyxxworks/controls.py`);
-- `regions`: parts of the frame with words of their own (`nyxxworks/regions.py`);
-- `sampling`: options of the host's own extensions, all off unless named: `deepshrink`, `hypertile`, `freeu`, `sag`, `pag`, `fresca`, `apg`, `tcfg`, `slg`, `perpneg`, each `true` or its settings (`nyxxworks/sampling.py`);
-- `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only; a model of another kind (SD 1.5 into SDXL, an SDXL checkpoint into Anima) fails the job, checked by the weights' names and shapes in both files' headers (`nyxxworks/mixing.py`);
+- `controls`: up to four guides (ControlNet units), each a reference card with a type, reader, model, weight, the steps it acts in, and its own settings and mask (`nyxdiffusion/controls.py`);
+- `regions`: parts of the frame with words of their own (`nyxdiffusion/regions.py`);
+- `sampling`: options of the host's own extensions, all off unless named: `deepshrink`, `hypertile`, `freeu`, `sag`, `pag`, `fresca`, `apg`, `tcfg`, `slg`, `perpneg`, each `true` or its settings (`nyxdiffusion/sampling.py`);
+- `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only; a model of another kind (SD 1.5 into SDXL, an SDXL checkpoint into Anima) fails the job, checked by the weights' names and shapes in both files' headers (`nyxdiffusion/mixing.py`);
 - `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps.
 
-`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture (`nyxxworks/wildcards.py`); `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxxworks/lora_steps.py`).
+`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture (`nyxdiffusion/wildcards.py`); `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`).
 
 ## The library
 
@@ -73,7 +73,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /mark` | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
 | `GET /image/{id}/{size}` | | A picture; `size` is `thumb` or `full`. Never changes, so the browser may keep it |
 | `POST /import?name=&sheet=` | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
-| `POST /picture/read?name=` | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxxworks`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxxWorks' own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
+| `POST /picture/read?name=` | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
 | `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
 | `POST /folder/open` | | Open the data folder on the host's machine, only from that machine |
 
@@ -106,7 +106,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /references/from` | `id` | Keep a picture of the library as a reference card |
 | `POST /references/delete` | `id` | |
 | `GET /reference/{id}/{size}` | | A reference picture; `thumb` or `full` |
-| `POST /regions/from-pose` | `ref`, `width`, `height` | Regions from the figures of a Pose reference card, read by the host's pose estimator with the card fitted to the frame: `map`, `figures`, `skeleton` and maybe `note` (`nyxxworks/pose_regions.py`) |
+| `POST /regions/from-pose` | `ref`, `width`, `height` | Regions from the figures of a Pose reference card, read by the host's pose estimator with the card fitted to the frame: `map`, `figures`, `skeleton` and maybe `note` (`nyxdiffusion/pose_regions.py`) |
 
 ## Fix
 
@@ -120,18 +120,18 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 Every new version records what it was made from: a finish its draft, a variant of Repaint, Redraw or Extend the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
 
-The copied tools keep their own routes under their own prefixes: `/nyxxworks/anatomy/...`, `/nyxxworks/text/...` and `/nyxxworks/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
+The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/anatomy/...`, `/nyxdiffusion/text/...` and `/nyxdiffusion/letter/...`. Each is answered by the tool's own code; the tools' repositories describe them.
 
-Comic pages of Letter (`/nyxxworks/letter/page/...`) are the tool's own routes too, with these differences:
+Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own routes too, with these differences:
 
 - `GET /letter/page/recent` lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` and `page/open` take only files of the library.
 - `page/export`, `page/saved` and `page/load` keep pages in `letter/comic-pages/` of the data folder.
 - `page/specs` and `page/import` name a path on the host's machine and are answered only from that machine.
-- `POST /letter/page/keep` (`session`, `name`) is NyxxWorks' own: the page becomes a new picture of its own, a sheet of one, picked and done.
+- `POST /letter/page/keep` (`session`, `name`) is NyxDiffusion's own: the page becomes a new picture of its own, a sheet of one, picked and done.
 
 ## Adjust
 
-Photo editing with no model (`nyxxworks/adjust.py`). A grade is a `stack`: `{v, steps, parts}`, the steps of the whole picture and Parts with their masks (brush, gradient, by brightness). `source` is the library version a grade is put on.
+Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{v, steps, parts}`, the steps of the whole picture and Parts with their masks (brush, gradient, by brightness). `source` is the library version a grade is put on.
 
 | Route | Body or query | What it does |
 |---|---|---|
@@ -162,6 +162,6 @@ Photo editing with no model (`nyxxworks/adjust.py`). A grade is a `stack`: `{v, 
 | `POST /recipes/use` | `id` | The recipe made ready for this host: the request, the finishing, the axes, and `notes` on what was replaced. Changes and makes nothing |
 | `POST /recipes/rename` | `id`, `name`, `note` | |
 | `POST /recipes/delete` | `id` | |
-| `GET /recipes/{id}/file` | | The recipe as a `.nyxx.json` download |
+| `GET /recipes/{id}/file` | | The recipe as a `.nyxd.json` download |
 | `POST /recipes/import` | a recipe file | Take a recipe file in |
 | `GET /stats` | | How often each card and each value of a setting was used, picked and rejected |

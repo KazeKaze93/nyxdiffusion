@@ -16,13 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image, PngImagePlugin  # noqa: E402
 
-from nyxxworks.host import FakeHost, Host  # noqa: E402
-from nyxxworks.jobs import Queue  # noqa: E402
-from nyxxworks import library as library_module  # noqa: E402
-from nyxxworks.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
-from nyxxworks import web  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
-from nyxxworks import detail as _detail
+from nyxdiffusion.host import FakeHost, Host  # noqa: E402
+from nyxdiffusion.jobs import Queue  # noqa: E402
+from nyxdiffusion import library as library_module  # noqa: E402
+from nyxdiffusion.library import Library, clean_strokes, describe, read_parameters, stroke_mask  # noqa: E402
+from nyxdiffusion import web  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+from nyxdiffusion import detail as _detail
 
 # The steps of detailing as they are when nothing was set by hand.
 STEPS = _detail.clean_steps(None)
@@ -42,7 +42,7 @@ def wait_for(condition, seconds=10.0):
 
 class Temp(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-test-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
 
     def tearDown(self):
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -262,7 +262,7 @@ class HostSettingsTest(Temp):
     FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8s.pt", r"C:\m\ntd11_anime_segm.pt"]
 
     def test_the_hires_fix_and_the_adetailer_tabs_are_read(self):
-        from nyxxworks import a1111_config
+        from nyxdiffusion import a1111_config
 
         self.assertEqual(a1111_config.finish_defaults(self.UI),
                          {"upscaler": "4x_Example", "scale": 1.5, "denoise": 0.4, "steps": 10, "cfg": 5.0})   # "use same": left out
@@ -280,9 +280,9 @@ class HostSettingsTest(Temp):
         self.assertEqual(a1111_config._suffix(10), " 11th")
 
     def test_detailing_follows_the_tabs_and_what_was_set_by_hand_wins(self):
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
-        tabs = [dict(tab) for tab in __import__("nyxxworks.a1111_config", fromlist=["x"]).detail_tabs(self.UI, 4)]
+        tabs = [dict(tab) for tab in __import__("nyxdiffusion.a1111_config", fromlist=["x"]).detail_tabs(self.UI, 4)]
         steps = detail.plan(self.FILES, {"face": {"strength": 0.5}, "hands": {"on": False}}, tabs)
         self.assertEqual([(step["name"], step["strength"]) for step in steps], [("parts", 0.3), ("face", 0.5)])
         # A tab whose detector is not on this machine is left out.
@@ -433,7 +433,7 @@ class WorksTest(Temp):
         self.assertIsNone(works.image_file("nope", "full"))
         status, marked = works.answer_mark({"id": picture["id"], "picked": True})
         self.assertEqual((status, [p["id"] for p in marked["tray"]]), (200, [picture["id"]]))
-        # Another NyxxWorks on the same folder: the sheet, the pick and the settings are there.
+        # Another NyxDiffusion on the same folder: the sheet, the pick and the settings are there.
         again = Works(FakeHost(), self.folder)
         self.assertEqual([p["id"] for p in again.answer_library()[1]["tray"]], [picture["id"]])
         settings = again.answer_options()[1]["settings"]
@@ -494,7 +494,7 @@ class ParametersTest(unittest.TestCase):
         self.assertEqual(read_parameters("just words\nand more"), {"prompt": "just words\nand more", "negative": ""})
         self.assertEqual(read_parameters(""), {"prompt": "", "negative": ""})
 
-    def test_what_nyxxworks_writes_it_reads_back(self):
+    def test_what_nyxdiffusion_writes_it_reads_back(self):
         params = {"prompt": "a cat", "negative": "dog", "steps": 20, "sampler": "Euler", "scheduler": "Karras", "cfg": 4.5,
                   "seed": 9, "model": "m"}
         found = read_parameters(describe(params, (640, 896)))
@@ -713,24 +713,24 @@ class FixTest(Temp):
         final = works.answer_keep({"session": "s", "id": picture["id"]}, lambda session: image)[1]["picture"]
         self.assertEqual(works.answer_keep({"session": "s", "id": final["id"]}, lambda session: image)[0], 404)
 
-    def test_the_anatomy_tool_lives_under_the_name_of_nyxxworks(self):
+    def test_the_anatomy_tool_lives_under_the_name_of_nyxdiffusion(self):
         try:
             from fastapi import FastAPI
         except ImportError:
             self.skipTest("fastapi is not installed here")
-        from nyxxworks import web
+        from nyxdiffusion import web
 
         app = FastAPI()
         anatomy = web.attach_anatomy(self.folder)
         anatomy.register(app, FakeHost().anatomy())
-        self.assertEqual(anatomy.PREFIX, "/nyxxworks/anatomy")
+        self.assertEqual(anatomy.PREFIX, "/nyxdiffusion/anatomy")
         self.assertEqual(anatomy.SETTINGS_FILE, os.path.join(self.folder, "anatomy-settings.json"))
         paths = set(route.path for route in app.routes)
         for path in ("/options", "/session", "/draft", "/run", "/run/state", "/pick", "/apply", "/undo", "/settings"):
-            self.assertIn("/nyxxworks/anatomy" + path, paths)
+            self.assertIn("/nyxdiffusion/anatomy" + path, paths)
         self.assertFalse(any(path.startswith("/anatomy_fix") for path in paths))
         # The tool goes from a picture to a result with the fake model pass, and keeps its
-        # settings in NyxxWorks' folder.
+        # settings in NyxDiffusion's folder.
         buffer = io.BytesIO()
         Image.new("RGB", (256, 256), (90, 90, 90)).save(buffer, "PNG")
         status, session = anatomy.answer_upload(buffer.getvalue(), "x.png")
@@ -863,7 +863,7 @@ class FixTest(Temp):
         self.assertEqual(works.library.get(picture["id"])["params"]["mix"], {"model": "fake-b", "ratio": 0.25})
 
     def test_going_on_with_a_second_checkpoint_alone_and_only_with_what_it_keeps(self):
-        from nyxxworks.web import switch_conflict
+        from nyxdiffusion.web import switch_conflict
 
         works = Works(FakeHost(), self.folder)
         clean = works.clean
@@ -890,7 +890,7 @@ class FixTest(Temp):
         self.assertEqual(works.library.get(picture["id"])["params"]["switch"], {"model": "fake-b", "at": 0.4})
 
     def test_an_inpainting_model_is_followed_only_when_wanted_and_there(self):
-        from nyxxworks.host import inpaint_controlnet
+        from nyxdiffusion.host import inpaint_controlnet
 
         self.assertEqual(inpaint_controlnet(["OpenPoseXL2.safetensors", "diffusion_pytorch_model_promax.safetensors"]),
                          "diffusion_pytorch_model_promax.safetensors")
@@ -930,7 +930,7 @@ class FixTest(Temp):
     def test_a_folder_of_pictures_is_taken_in_as_one_sheet_and_finished(self):
         from PIL import PngImagePlugin
 
-        from nyxxworks.web import CLIENT
+        from nyxdiffusion.web import CLIENT
 
         folder = os.path.join(self.folder, "outside")
         os.makedirs(folder)
@@ -1065,7 +1065,7 @@ class FixTest(Temp):
         self.assertNotEqual(works.library.open(picture["id"]).getpixel((60, 40)), (255, 0, 0))   # the picture itself is left
 
     def test_extending_the_canvas_draws_the_new_margins_and_a_seam(self):
-        from nyxxworks import canvas
+        from nyxdiffusion import canvas
 
         asked = []
 
@@ -1141,12 +1141,12 @@ class FixTest(Temp):
         self.assertEqual(works.answer_repaint({"id": variant, "strokes": self.STROKE, "prompt": "x"})[0], 404)
         self.assertEqual(works.answer_promote({"id": "other", "variant": variant})[0], 404)
 
-    def test_the_letter_station_lives_under_the_name_of_nyxxworks(self):
+    def test_the_letter_station_lives_under_the_name_of_nyxdiffusion(self):
         try:
             from fastapi import FastAPI
         except ImportError:
             self.skipTest("fastapi is not installed here")
-        from nyxxworks import web
+        from nyxdiffusion import web
 
         app = FastAPI()
         lettering = web.attach_lettering(self.folder)
@@ -1154,7 +1154,7 @@ class FixTest(Temp):
         self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
         paths = set(route.path for route in app.routes)
         for path in ("/options", "/font", "/settings", "/session", "/image/{id}/{which}", "/render"):
-            self.assertIn("/nyxxworks/letter" + path, paths)
+            self.assertIn("/nyxdiffusion/letter" + path, paths)
         self.assertFalse(any(path.startswith("/comic_lettering") for path in paths))
         options = lettering.options_payload()
         self.assertIn("Comic Relief Bold", options["fonts"])
@@ -1170,12 +1170,12 @@ class FixTest(Temp):
         self.assertEqual(lettered.size, (512, 640))
         self.assertNotEqual(lettered.convert("RGB").tobytes(), plain.tobytes())
         self.assertIsNone(lettering.result_image("nope"))
-        # Its settings are kept in NyxxWorks' folder.
+        # Its settings are kept in NyxDiffusion's folder.
         self.assertEqual(lettering.answer_settings({"settings": {"font_size": 30}})[0], 200)
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "letter-settings.json")))
 
     def test_a_comic_page_is_made_of_the_tray_and_kept_as_a_new_picture(self):
-        from nyxxworks import web
+        from nyxdiffusion import web
 
         works = Works(FakeHost(), self.folder)
         lettering = web.attach_lettering(self.folder)
@@ -1255,26 +1255,26 @@ class FixTest(Temp):
         self.assertEqual((entry["final"], entry["clean"], entry["station"]),
                          (lettered["picture"]["id"], fixed["picture"]["id"], "done"))
 
-    def test_the_text_tool_lives_under_the_name_of_nyxxworks(self):
+    def test_the_text_tool_lives_under_the_name_of_nyxdiffusion(self):
         try:
             from fastapi import FastAPI
         except ImportError:
             self.skipTest("fastapi is not installed here")
-        from nyxxworks import web
+        from nyxdiffusion import web
 
         app = FastAPI()
         textfix = web.attach_textfix(self.folder)
         textfix.register(app, FakeHost().text())
-        self.assertEqual(textfix.PREFIX, "/nyxxworks/text")
+        self.assertEqual(textfix.PREFIX, "/nyxdiffusion/text")
         self.assertEqual(textfix.SETTINGS_FILE, os.path.join(self.folder, "text-settings.json"))
         self.assertEqual(textfix.PRESETS_FILE, os.path.join(self.folder, "text-presets.json"))
         paths = set(route.path for route in app.routes)
         for path in ("/options", "/session", "/pick", "/find", "/preview", "/blend", "/apply", "/undo", "/settings", "/font"):
-            self.assertIn("/nyxxworks/text" + path, paths)
+            self.assertIn("/nyxdiffusion/text" + path, paths)
         self.assertFalse(any(path.startswith("/text_fix") for path in paths))
-        # Its fonts are the ones that come with NyxxWorks.
+        # Its fonts are the ones that come with NyxDiffusion.
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        from nyxxworks.tools.textfix import fonts
+        from nyxdiffusion.tools.textfix import fonts
         self.assertEqual(fonts.BUNDLED_DIR, os.path.join(root, "fonts", "bundled"))
         bundled = [path for path in fonts.list_fonts().values() if path.startswith(fonts.BUNDLED_DIR)]
         self.assertGreaterEqual(len(bundled), 10)
@@ -1422,7 +1422,7 @@ class AxesTest(Temp):
         self.assertEqual(works.settings()["cards"], picks)
 
     def test_a_lora_at_several_weights(self):
-        from nyxxworks.axes import with_lora_weight
+        from nyxdiffusion.axes import with_lora_weight
 
         self.assertEqual(with_lora_weight("1girl, <lora:example_style:0.8>, smile", "example_style", 0.3),
                          "1girl, <lora:example_style:0.3>, smile")
@@ -1556,7 +1556,7 @@ class RecipesTest(Temp):
     def test_a_recipe_works_where_its_packs_and_names_are_not(self):
         works = Works(FakeHost(), self.folder, self.packs())
         name, data = works.recipe_file(self.saved(works)["id"])
-        self.assertEqual(name, "Park-in-a-coat.nyxx.json")
+        self.assertEqual(name, "Park-in-a-coat.nyxd.json")
         given = json.loads(data.decode("utf-8"))
         self.assertNotIn("id", given)
         given["request"].update(model="elsewhere.safetensors [abc123]", sampler="DPM none")
@@ -1624,7 +1624,7 @@ class RecipesTest(Temp):
         self.assertIsNone(works.recipe_file("0" * 32))
         self.assertEqual(works.answer_recipe_delete({"id": "nope"})[0], 404)
         # A file with more in it than a recipe has keeps only what a recipe has.
-        status, answer = works.answer_recipe_import(json.dumps({"kind": "nyxxworks-recipe", "name": 5, "run": "rm -rf",
+        status, answer = works.answer_recipe_import(json.dumps({"kind": "nyxdiffusion-recipe", "name": 5, "run": "rm -rf",
                                                                 "request": {"steps": "many", "cards": "none", "evil": 1}}).encode("utf-8"))
         self.assertEqual((status, answer["recipe"]["name"]), (200, "Recipe"))
         self.assertEqual(sorted(answer["recipe"]["request"]), ["cards", "negative", "prompt"])
@@ -1809,7 +1809,7 @@ class DetailTest(Temp):
              r"C:\m\person_yolov8n-seg.pt", r"C:\m\notes.txt"]
 
     def test_the_chain_takes_the_detectors_there_are_in_its_own_order(self):
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         steps = detail.plan(self.FILES)
         self.assertEqual([(step["name"], os.path.basename(step["model"])) for step in steps],
@@ -1824,7 +1824,7 @@ class DetailTest(Temp):
 
         import numpy as np
 
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         class Numbers(object):
             def __init__(self, values):
@@ -1864,7 +1864,7 @@ class DetailTest(Temp):
         self.assertEqual(asked, [("face_bbox.pt", 0.3, "RGB"), ("parts_segm.pt", 0.8, "RGB")])
 
     def test_a_step_can_be_turned_off_and_its_numbers_set_by_hand(self):
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         # Only what was set by hand is kept: the rest keeps following where the steps come from.
         self.assertEqual(detail.clean_steps(None), {})
@@ -1884,7 +1884,7 @@ class DetailTest(Temp):
         self.assertEqual(works.answer_jobs()[1]["model"], "fake-a")   # the loaded checkpoint goes along with the jobs
 
     def test_each_place_found_is_repainted_with_the_words_of_the_picture(self):
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         picture = Image.new("RGB", (64, 64), (0, 0, 0))
         looked, painted = [], []
@@ -1925,7 +1925,7 @@ class DetailTest(Temp):
 
     def detailing(self, finder=None, files=None):
         """Works on a host that has detectors, with a finder in place of the real one."""
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         class Detailed(FakeHost):
             def detectors(inner):
@@ -1996,7 +1996,7 @@ class DetailTest(Temp):
 
 class StyleAdapterTest(unittest.TestCase):
     def test_the_adapter_for_the_noobai_line_comes_before_the_standard_ones(self):
-        from nyxxworks.references import style_adapter
+        from nyxdiffusion.references import style_adapter
 
         models = ["OpenPoseXL2 [f4251cb4]", "ip-adapter-plus_sdxl_vit-h [bc449f62]", "ip-adapter_sdxl [af81326a]",
                   "ip-adapter_sdxl_vit-h [68f9f08d]", "noobIPAMARK1_mark1 [13579d81]", "styleIpadapterFor_v10 [ffe4ce87]",
@@ -2015,7 +2015,7 @@ class StyleAdapterTest(unittest.TestCase):
 
 
 class TwoHostsTest(Temp):
-    """reForge and ComfyUI can load NyxxWorks from one folder and keep one library."""
+    """reForge and ComfyUI can load NyxDiffusion from one folder and keep one library."""
 
     def picture(self, color=(10, 20, 30)):
         return Image.new("RGB", (64, 64), color)
@@ -2034,7 +2034,7 @@ class TwoHostsTest(Temp):
         self.assertFalse(os.path.exists(one.index_file + ".lock"))
 
     def test_a_lock_left_by_a_program_that_died_is_taken_over(self):
-        from nyxxworks import shared
+        from nyxdiffusion import shared
 
         library = Library(self.folder)
         with io.open(library.index_file + ".lock", "w") as handle:
@@ -2061,7 +2061,7 @@ class TwoHostsTest(Temp):
         self.assertEqual(len(Library(self.folder).records()), 24)
 
     def test_reference_cards_are_shared_too(self):
-        from nyxxworks.references import References
+        from nyxdiffusion.references import References
 
         folder = os.path.join(self.folder, "references")
         one, two = References(folder), References(folder)
@@ -2073,7 +2073,7 @@ class TwoHostsTest(Temp):
 
 class RouteTableTest(Temp):
     def table(self):
-        from nyxxworks import web
+        from nyxdiffusion import web
 
         works = Works(FakeHost(), self.folder)
         return web, works, web.routes(works, {})
@@ -2096,8 +2096,8 @@ class RouteTableTest(Temp):
             self.skipTest("fastapi is not installed here")
         app = FastAPI()
         web.add_fastapi(app, table)
-        fast = set((sorted(route.methods - set(["HEAD"]))[0], route.path) for route in app.routes if route.path.startswith("/nyxxworks"))
-        self.assertEqual(fast, set((method, "/nyxxworks" + path) for method, path, _kind, _handler in table))
+        fast = set((sorted(route.methods - set(["HEAD"]))[0], route.path) for route in app.routes if route.path.startswith("/nyxdiffusion"))
+        self.assertEqual(fast, set((method, "/nyxdiffusion" + path) for method, path, _kind, _handler in table))
         try:
             from aiohttp import web as aio
         except ImportError:
@@ -2121,7 +2121,7 @@ class ComfyPartsTest(Temp):
     """The parts of the ComfyUI host that need no ComfyUI."""
 
     def test_lora_tags_are_taken_out_of_a_prompt(self):
-        from nyxxworks.comfy import split_loras
+        from nyxdiffusion.comfy import split_loras
 
         text, tags = split_loras("1girl, <lora:Style One:0.8>, park, <lora:detail>, <LORA:style one:0.2>, trees <lora:x:abc:1>")
         self.assertEqual(text, "1girl, park, trees")
@@ -2131,7 +2131,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(split_loras(None), ("", []))
 
     def test_a_lora_is_called_by_its_file_without_folder_and_ending(self):
-        from nyxxworks.comfy import finish_size, lora_name
+        from nyxdiffusion.comfy import finish_size, lora_name
 
         self.assertEqual(lora_name("styles\\nyx\\Flat Color v2.safetensors"), "Flat Color v2")
         self.assertEqual(lora_name("a/b/c.d.pt"), "c.d")
@@ -2139,7 +2139,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(finish_size(100, 100, 1.03), (104, 104))
 
     def test_the_node_runs_what_waits_under_its_token_once(self):
-        from nyxxworks import comfy
+        from nyxdiffusion import comfy
 
         ran = []
         comfy.PENDING["abc"] = lambda: ran.append(1)
@@ -2147,10 +2147,10 @@ class ComfyPartsTest(Temp):
         self.assertEqual((node.run("abc"), node.run("abc"), node.run("nope")), ({}, {}, {}))
         self.assertEqual(ran, [1])
         self.assertNotEqual(comfy.RunNode.IS_CHANGED("abc"), comfy.RunNode.IS_CHANGED("abc"))  # never cached
-        self.assertEqual(list(comfy.NODE_CLASS_MAPPINGS), ["NyxxWorksRun"])
+        self.assertEqual(list(comfy.NODE_CLASS_MAPPINGS), ["NyxDiffusionRun"])
 
     def test_outside_comfyui_the_host_has_nothing_and_says_so(self):
-        from nyxxworks.comfy import ComfyHost
+        from nyxdiffusion.comfy import ComfyHost
 
         host = ComfyHost()
         self.assertEqual((host.model(), host.models(), host.loras(), host.samplers(), host.defaults()), ("", [], [], [], {}))
@@ -2176,7 +2176,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(Works(Named(), self.folder).clean({"sampler": "Euler a"})["sampler"], "euler_ancestral")
 
     def test_the_blocks_of_a_model_are_counted_by_the_header_of_its_file(self):
-        from nyxxworks import comfy
+        from nyxdiffusion import comfy
 
         names = ["net.blocks.%d.cross_attn.q_proj.weight" % place for place in range(28)]
         inside = ["net.llm_adapter.blocks.%d.cross_attn.q_proj.weight" % place for place in range(60)]
@@ -2187,7 +2187,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(comfy.ANIMA_DEPTH, 28)
 
     def test_a_checkpoint_is_counted_by_its_file_whichever_host_names_it(self):
-        from nyxxworks import recipes
+        from nyxdiffusion import recipes
 
         def made(model, sampler, picked=False):
             return {"kind": "draft", "picked": picked, "rejected": False, "width": 8, "height": 8,
@@ -2202,7 +2202,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(sorted((row["value"], row["made"]) for row in counted["sampler"]), [("Euler a", 3), ("euler_ancestral", 1)])
 
     def test_names_of_the_two_hosts_are_one_value_by_the_a1111_hosts_own_lists(self):
-        from nyxxworks import recipes
+        from nyxdiffusion import recipes
 
         names = recipes.same_names(
             [("Euler a", "sample_euler_ancestral"), ("Euler", "sample_euler"), ("DPM++ 2M SDE", "sample_dpmpp_2m_sde"),
@@ -2249,7 +2249,7 @@ class ComfyPartsTest(Temp):
             return answer["request"]["sampler"], answer["request"]["scheduler"], answer["notes"]
 
         def recipes_kind():
-            from nyxxworks import recipes
+            from nyxdiffusion import recipes
             return recipes.MARK
 
         # Without the table a name of the other host is only replaced, as before.
@@ -2279,7 +2279,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(Works(FakeHost(), self.folder).names(), {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}})
 
     def test_a_card_no_pack_has_is_counted_under_a_readable_name(self):
-        from nyxxworks import recipes
+        from nyxdiffusion import recipes
 
         records = [{"kind": "draft", "picked": False, "rejected": False, "width": 8, "height": 8,
                     "params": {"cards": [{"source": "gone.csv", "name": "CAMERA_Full_Body"}, {"source": "gone.csv", "name": "plain"},
@@ -2292,7 +2292,7 @@ class ComfyPartsTest(Temp):
         import json
         import struct
 
-        from nyxxworks import comfy
+        from nyxdiffusion import comfy
 
         def model_file(name, tensors, tail=b"\0" * 64):
             header = json.dumps(dict((tensor, {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}) for tensor in tensors)).encode("utf-8")
@@ -2306,7 +2306,7 @@ class ComfyPartsTest(Temp):
         other = model_file("c.safetensors", ["blocks.0.mlp.layer1.weight", "patch_embedding.weight"])
         self.assertEqual((comfy.family_of(anima), comfy.family_of(prefixed), comfy.family_of(other)), ("anima", "anima", None))
         # What can be a checkpoint of the SD family: a file with the first layer of an SD UNet.
-        from nyxxworks import shared
+        from nyxdiffusion import shared
 
         whole = model_file("sd.safetensors", ["model.diffusion_model.input_blocks.0.0.weight", "first_stage_model.decoder.conv_in.weight"])
         old_kind = os.path.join(self.folder, "old.ckpt")
@@ -2347,7 +2347,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual(Works(FakeHost(), self.folder).answer_options()[1]["modelDefaults"], {})
 
     def test_a_figure_counts_when_enough_of_its_body_is_found_for_sure(self):
-        from nyxxworks.comfy import seen_clearly
+        from nyxdiffusion.comfy import seen_clearly
 
         def person(*sure):
             points = []
@@ -2363,7 +2363,7 @@ class ComfyPartsTest(Temp):
         self.assertEqual([seen_clearly(nothing) for nothing in ([], None, [{"people": []}], [{}], ["x"], [{"people": [{}]}])], [False] * 6)
 
     def test_a_pass_over_a_picture_runs_the_share_of_steps_its_strength_is(self):
-        from nyxxworks.comfy import steps_for
+        from nyxdiffusion.comfy import steps_for
 
         self.assertEqual((steps_for(25, 1.0), steps_for(25, 0.4), steps_for(28, 0.3)), (25, 10, 8))
         self.assertEqual((steps_for(4, 0.05), steps_for(0, 0.5)), (1, 1))   # never none at all
@@ -2372,8 +2372,8 @@ class ComfyPartsTest(Temp):
         import numpy as np
         from PIL import Image
 
-        from nyxxworks.comfy import ComfyHost
-        from nyxxworks.tools.anatomy import passes
+        from nyxdiffusion.comfy import ComfyHost
+        from nyxdiffusion.tools.anatomy import passes
 
         calls = []
 
@@ -2439,7 +2439,7 @@ class ComfyPartsTest(Temp):
         self.assertIs(call["levels"], levels)
         self.assertEqual((call["guide"]["model"], call["guide"]["kind"], call["guide"]["weight"], call["guide"]["end"]),
                          ("promax.safetensors", "depth", 0.7, 0.5))
-        self.assertIsNone(call["checkpoint"])   # the one NyxxWorks used last
+        self.assertIsNone(call["checkpoint"])   # the one NyxDiffusion used last
         with self.assertRaises(RuntimeError):   # a guide with no model named must not pass for one
             tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, model, guide=passes.Guide(rgb, "depth"))
 
@@ -2480,7 +2480,7 @@ class ComfyPartsTest(Temp):
             self.skipTest("torch is not installed here")
         from PIL import Image
 
-        from nyxxworks.comfy import ComfyHost
+        from nyxdiffusion.comfy import ComfyHost
 
         class Sampling(object):
             def percent_to_sigma(self, percent):
@@ -2532,7 +2532,7 @@ class ComfyPartsTest(Temp):
             import torch
         except ImportError:
             self.skipTest("torch is not installed here")
-        from nyxxworks.comfy import _slerp
+        from nyxdiffusion.comfy import _slerp
 
         generator = torch.Generator().manual_seed(1)
         first = torch.randn([1, 4, 32, 32], generator=generator)

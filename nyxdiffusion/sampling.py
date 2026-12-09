@@ -1,0 +1,280 @@
+"""Sampling options: what the host's own extensions do to the model, applied by NyxDiffusion itself
+in its passes, on both hosts. Every option is off unless the request turns it on.
+
+Each option is one of ComfyUI's nodes, put on a clone of the model for one pass. ComfyUI has
+them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it took in ComfyUI
+0.47, keeps some in modules_forge.nodes_frozen, the others are NyxDiffusion's own copies
+(nyxdiffusion.guidance):
+
+- deepshrink: Kohya's deep shrink, the UNet's insides drawn smaller in the early steps, so a
+  picture above the model's size gets one body, not two;
+- hypertile: self-attention in the larger layers runs over tiles of the picture, faster at
+  large sizes (finishing);
+- freeu: FreeU v2, the UNet's backbone and skip features weighted anew;
+- fresca: FreSca, the guidance's low and high frequencies scaled apart;
+- sag: self-attention guidance;
+- pag: perturbed-attention guidance;
+- apg: adaptive projected guidance, CFG with less over-saturation;
+- tcfg: tangential damping of the negative;
+- perpneg: Perp-Neg, the negative's part that runs along the prompt taken out (NyxDiffusion's own,
+  on the hosts' sampling helpers);
+- slg: skip-layer guidance, guidance away from a pass with some blocks skipped (NyxDiffusion's own,
+  for the diffusion transformers on ComfyUI).
+
+A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
+or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
+its nodes.
+"""
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+# The ways the downscale node resizes, as both hosts' node lists them.
+RESIZE = ["bicubic", "nearest-exact", "bilinear", "area", "bislerp"]
+
+# name: (module of the node, its class, {setting: (default, lowest, highest)}, UNet only).
+# Limits and defaults are the nodes' own, except HyperTile's depth (see below). Numbers that
+# are whole in the node are ints here; scale_depth is the one switch.
+OPTIONS = {
+    # Depth 1, not the node's 0: depth 0 tiles only the full-size layers, and SDXL has no
+    # attention there, so at 0 HyperTile does nothing on SDXL (measured: the same picture).
+    "hypertile": ("nodes_hypertile", "HyperTile",
+                  {"tile_size": (256, 1, 2048), "swap_size": (2, 1, 128), "max_depth": (1, 0, 10), "scale_depth": (False, None, None)}, True),
+    "freeu": ("nodes_freelunch", "FreeU_V2",
+              {"b1": (1.3, 0.0, 10.0), "b2": (1.4, 0.0, 10.0), "s1": (0.9, 0.0, 10.0), "s2": (0.2, 0.0, 10.0)}, True),
+    "fresca": ("nodes_fresca", "FreSca",
+               {"scale_low": (1.0, 0.0, 10.0), "scale_high": (1.25, 0.0, 10.0), "freq_cutoff": (20, 1, 10000)}, False),
+    "sag": ("nodes_sag", "SelfAttentionGuidance", {"scale": (0.5, -2.0, 5.0), "blur_sigma": (2.0, 0.0, 10.0)}, True),
+    "pag": ("nodes_pag", "PerturbedAttentionGuidance", {"scale": (3.0, 0.0, 100.0)}, True),
+    "apg": ("nodes_apg", "APG", {"eta": (1.0, -10.0, 10.0), "norm_threshold": (5.0, 0.0, 50.0), "momentum": (0.0, -5.0, 1.0)}, False),
+    "tcfg": ("nodes_tcfg", "TCFG", {}, False),
+    # Kohya's deep shrink: the UNet's insides drawn smaller in the early steps, so a picture
+    # above the model's size gets one body, not two. A setting with a list is one of its values.
+    "deepshrink": ("nodes_model_downscale", "PatchModelAddDownscale",
+                   {"block_number": (3, 1, 32), "downscale_factor": (2.0, 0.1, 9.0), "start_percent": (0.0, 0.0, 1.0),
+                    "end_percent": (0.35, 0.0, 1.0), "downscale_after_skip": (True, None, None),
+                    "downscale_method": ("bicubic", RESIZE, None), "upscale_method": ("bicubic", RESIZE, None)}, True),
+    # NyxDiffusion's own (perp_neg_patch below): reForge's copy of the node calls a function its
+    # sample module does not have, and ComfyUI's is deprecated.
+    "perpneg": (None, "PerpNeg", {"neg_scale": (1.0, 0.0, 100.0)}, False),
+    # NyxDiffusion's own (slg_patch below), for the diffusion transformers only. ComfyUI's
+    # SkipLayerGuidanceDiT skips blocks through the "dit" replace patches, which FLUX.2 Klein
+    # reads and Anima and Z-Image do not. block -1 is the family's own (SLG_FIRST); "count"
+    # blocks from there are skipped. Scale and the end are the node's defaults; it starts at
+    # the first step, not the node's 1%, or a model of few steps (Klein's 4) has none in it.
+    "slg": (None, "SkipLayerGuidance", {"scale": (3.0, 0.0, 10.0), "block": (-1, -1, 63), "count": (3, 1, 8),
+                                        "start_percent": (0.0, 0.0, 1.0), "end_percent": (0.15, 0.0, 1.0)}, False),
+}
+
+# The order they go on the model: what changes the model's insides first, then the guidance;
+# Perp-Neg last, as it replaces how the guidance is put together.
+ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg"]
+
+# Options that replace self-attention in the UNet's middle block for a pass of their own.
+SELF_ATTENTION = ("hypertile", "sag", "pag")
+
+# Options for the diffusion transformers alone (Anima, Z-Image, FLUX.2 Klein), so ComfyUI's.
+DIT_ONLY = ("slg",)
+
+# Where skip-layer guidance starts in each family when the request does not say: where
+# skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
+# blocks; Z-Image 30, falling apart from 4 and from 14 at scale 3, whole from 7; Klein's are
+# its 20 single-stream blocks (the 4B).
+SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}
+
+
+def _setting(value, default, low, high):
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else default
+    if isinstance(default, str):
+        return value if value in (low or []) else default
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return default
+    value = max(low, min(high, value))
+    return int(round(value)) if isinstance(default, int) else round(float(value), 4)
+
+
+def clean(given):
+    # type: (Any) -> Optional[Dict[str, Any]]
+    """The sampling options of a request, usable, or None when none is on. An option is on when
+    its key is there and not false: true takes the defaults, an object sets them."""
+    if not isinstance(given, dict):
+        return None
+    found = {}  # type: Dict[str, Any]
+    for name in ORDER:
+        value = given.get(name)
+        if value is not True and not isinstance(value, dict):
+            continue
+        settings = value if isinstance(value, dict) else {}
+        found[name] = dict((key, _setting(settings.get(key), *limits)) for key, limits in OPTIONS[name][2].items())
+    return found or None
+
+
+def unet_only(options):
+    # type: (Optional[Dict[str, Any]]) -> List[str]
+    """The options that are on and work on a UNet only, not on a diffusion transformer."""
+    return [name for name in ORDER if name in (options or {}) and OPTIONS[name][3]]
+
+
+def dit_only(options):
+    # type: (Optional[Dict[str, Any]]) -> List[str]
+    """The options that are on and work on a diffusion transformer only."""
+    return [name for name in ORDER if name in (options or {}) and name in DIT_ONLY]
+
+
+def conflict(request):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """Why the request's sampling options cannot go with the rest of it, or None."""
+    options = request.get("sampling") or {}
+    if not options:
+        return None
+    given = request.get("regions") or {}
+    named = [name for name in SELF_ATTENTION if name in options]
+    if named and given.get("bound", 0) > 0:
+        # Bounded regions replace self-attention themselves.
+        return "%s cannot go together with bounded regions: turn one of them off." % _label(named[0])
+    if "perpneg" in options and given:
+        # Regions put their negatives into every pass without the words, Perp-Neg's empty one
+        # too, which is meant to have no words at all.
+        return "Perp-Neg cannot go together with regions: turn one of them off."
+    if "hypertile" in options:
+        # HyperTile cuts self-attention into tiles; a region's LoRA places its masks on the
+        # whole frame's grid and would land in the wrong places on a tile.
+        from . import masked_lora
+
+        if any(masked_lora.split_tags(text)[1] for text in given.get("prompts") or []):
+            return "HyperTile cannot go together with a LoRA in a region: turn HyperTile off for this request."
+    return None
+
+
+LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance"}
+
+
+def _label(name):
+    return LABELS.get(name, name)
+
+
+def perp_neg(x, positive, negative, empty, neg_scale, cond_scale):
+    # type: (Any, Any, Any, Any, float, float) -> Any
+    """Perp-Neg's guidance (arXiv 2304.04968): the negative's part that runs along the positive
+    is taken out, so the negative words hold back what they name and not what the prompt asks
+    for. positive, negative, empty: the model's denoised predictions; the result is the noise
+    to take away, as a sampler's CFG function gives it."""
+    import torch
+
+    pos = positive - empty
+    neg = negative - empty
+    perp = neg - (torch.mul(neg, pos).sum() / (torch.norm(pos) ** 2)) * pos
+    return x - (empty + cond_scale * (pos - perp * neg_scale))
+
+
+def perp_neg_patch(model, empty_conditioning, neg_scale, helpers):
+    # type: (Any, Any, float, Dict[str, Callable[..., Any]]) -> Any
+    """Perp-Neg on a clone of the model. empty_conditioning: the encoding of empty words, as
+    ComfyUI's nodes take a conditioning ([[tensor, {"pooled_output": ...}]]). helpers: the
+    host's own convert_cond, encode_model_conds and calc_cond_batch."""
+    patched = model.clone()
+    nothing = helpers["convert_cond"](empty_conditioning)
+
+    def cfg_function(args):
+        x, sigma = args["input"], args["sigma"]
+        inner = args["model"]
+        if args.get("uncond_denoised") is None:
+            # No negative pass (CFG 1): nothing to take a part out of.
+            return x - args["cond_denoised"]
+        encoded = helpers["encode_model_conds"](inner.extra_conds, nothing, x, x.device, "negative")
+        empty = helpers["calc_cond_batch"](inner, [encoded], x, sigma, args["model_options"])[0]
+        return perp_neg(x, args["cond_denoised"], args["uncond_denoised"], empty, neg_scale, args["cond_scale"])
+
+    patched.set_model_sampler_cfg_function(cfg_function)
+    return patched
+
+
+def slg_blocks(diffusion, family, settings):
+    # type: (Any, str, Dict[str, Any]) -> Tuple[str, List[int]]
+    """Which blocks skip-layer guidance skips: (where they are, their numbers). Where is
+    "single_block" for FLUX.2 Klein (skipped through ComfyUI's "dit" replace patches), else the
+    name of the model's own list of blocks: "blocks" (Anima), "layers" (Z-Image)."""
+    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks"}.get(family)
+    if where is None:
+        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image and FLUX.2 Klein only.")
+    total = len(getattr(diffusion, where, None) or [])
+    first = settings["block"] if settings["block"] >= 0 else SLG_FIRST[family]
+    numbers = list(range(first, first + settings["count"]))
+    if not total or numbers[-1] >= total:
+        asked = "block %d" % numbers[0] if len(numbers) == 1 else "blocks %d to %d" % (numbers[0], numbers[-1])
+        raise RuntimeError("Skip-layer guidance: this model has blocks 0 to %d; %s will not fit." % (total - 1, asked))
+    return ("single_block" if family == "flux2klein" else where), numbers
+
+
+def slg_patch(model, settings, family, helpers):
+    # type: (Any, Dict[str, Any], str, Dict[str, Callable[..., Any]]) -> Any
+    """Skip-layer guidance on a clone of the model: in a share of the steps, one more pass of the
+    words with some blocks skipped, and the guidance pushed away from what that pass gives.
+    The blocks are skipped for that pass alone: on Klein through ComfyUI's "dit" replace
+    patches, on Anima and Z-Image by a hook on each block that hands back its input, put on
+    before the pass and taken off after it. helpers: the host's calc_cond_batch and
+    set_model_options_patch_replace (as "patch_replace")."""
+    where, numbers = slg_blocks(model.get_model_object("diffusion_model"), family, settings)
+    timing = model.get_model_object("model_sampling")
+    high, low = float(timing.percent_to_sigma(settings["start_percent"])), float(timing.percent_to_sigma(settings["end_percent"]))
+    scale = settings["scale"]
+    patched = model.clone()
+
+    def handed_back(module, given, named, output):
+        return given[0] if given else output
+
+    def post_cfg(args):
+        sigma = float(args["sigma"][0])
+        if scale <= 0 or not low <= sigma <= high:
+            return args["denoised"]
+        options = args["model_options"].copy()
+        hooks = []
+        if where == "single_block":
+            for number in numbers:
+                options = helpers["patch_replace"](options, lambda given, extra: given, "dit", "single_block", number)
+        else:
+            blocks = getattr(args["model"].diffusion_model, where)
+            hooks = [blocks[number].register_forward_hook(handed_back, with_kwargs=True) for number in numbers]
+        try:
+            skipped = helpers["calc_cond_batch"](args["model"], [args["cond"]], args["input"], args["sigma"], options)[0]
+        finally:
+            for hook in hooks:
+                hook.remove()
+        return args["denoised"] + (args["cond_denoised"] - skipped) * scale
+
+    patched.set_model_sampler_post_cfg_function(post_cfg)
+    return patched
+
+
+def apply(model, options, node=None, empty=None, helpers=None, family=None):
+    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str]) -> Any
+    """The model with the options that are on, in ORDER; the model itself when none is. node is
+    the host's way to run one of its nodes: (module, class, model, settings) -> patched model.
+    For Perp-Neg, empty() gives the encoding of empty words and helpers the host's sampling
+    helpers (perp_neg_patch); for skip-layer guidance, family is the model's family
+    (slg_patch)."""
+    options = options or {}
+    for name in ORDER:
+        if name not in options:
+            continue
+        module, kind, _, _ = OPTIONS[name]
+        if name == "slg":
+            if not family or helpers is None or "patch_replace" not in helpers:
+                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein) on ComfyUI only.")
+            model = slg_patch(model, options[name], family, helpers)
+            continue
+        if module is None:
+            if empty is None or helpers is None:
+                raise RuntimeError("This host cannot apply %s." % _label(name))
+            model = perp_neg_patch(model, empty(), options[name]["neg_scale"], helpers)
+            continue
+        if node is None:
+            raise RuntimeError("This host cannot apply %s." % _label(name))
+        model = node(module, kind, model, dict(options[name]))
+    return model
+
+
+def applied(options):
+    # type: (Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]
+    """The options that are on as (label, settings), in the order they go on."""
+    return [(_label(name), options[name]) for name in ORDER if name in (options or {})]

@@ -39,7 +39,7 @@ function Empty() {
   )
 }
 
-/** The Fix station: the editor of sd-anatomy-fix, with NyxxWorks as its host. The picture comes
+/** The Fix station: the editor of sd-anatomy-fix, with NyxDiffusion as its host. The picture comes
  * from the tray; what is kept goes back to the tray in its place.
  *
  * The editor listens to the keys of the whole window. That is safe here because a station is

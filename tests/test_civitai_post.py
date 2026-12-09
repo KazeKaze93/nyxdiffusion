@@ -1,4 +1,4 @@
-"""Drafts on Civitai (nyxxworks/civitai_post.py) against a stand-in MCP server: no real network."""
+"""Drafts on Civitai (nyxdiffusion/civitai_post.py) against a stand-in MCP server: no real network."""
 import base64
 import io
 import json
@@ -12,13 +12,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import civitai, civitai_post  # noqa: E402
+from nyxdiffusion import civitai, civitai_post  # noqa: E402
 
 
 def civitai_post_key_env():
     return civitai.KEY_ENV
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 class Answer(object):
@@ -37,7 +37,7 @@ class Answer(object):
 
 
 class Stand(object):
-    """Civitai's MCP server as far as NyxxWorks uses it. Answers tool calls as events
+    """Civitai's MCP server as far as NyxDiffusion uses it. Answers tool calls as events
     (text/event-stream), the rest as JSON."""
 
     def __init__(self, fail=None):

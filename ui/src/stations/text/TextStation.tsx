@@ -35,7 +35,7 @@ function StatusBar() {
   )
 }
 
-/** The text tool of the Fix station: the editor of sd-text-fix, with NyxxWorks as its host.
+/** The text tool of the Fix station: the editor of sd-text-fix, with NyxDiffusion as its host.
  * The picture comes from the tray; what is kept goes back to the tray in its place.
  *
  * The editor listens to the keys of the whole window. That is safe here because a tool is on
@@ -54,7 +54,7 @@ export function TextStation() {
   const search = useStore((state) => state.search)
   const readOld = useStore((state) => state.readOld)
 
-  // Start: the tool's options, and NyxxWorks listening to what the editor says.
+  // Start: the tool's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
     const { init, setStatus } = useStore.getState()
     api

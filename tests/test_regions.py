@@ -1,4 +1,4 @@
-"""Regions (nyxxworks/regions.py): masks, joined contexts and attention biases, on small tensors."""
+"""Regions (nyxdiffusion/regions.py): masks, joined contexts and attention biases, on small tensors."""
 import math
 import os
 import sys
@@ -12,7 +12,7 @@ except ImportError:  # the core is tested without torch elsewhere; regions need 
     torch = None
 
 if torch is not None:
-    from nyxxworks import regions
+    from nyxdiffusion import regions
 
 
 @unittest.skipIf(torch is None, "regions need torch")
@@ -59,7 +59,7 @@ class RegionsTest(unittest.TestCase):
         self.assertTrue(bool((joined[:2, 4:9] == 0).all()))                      # no negative for region 0
         self.assertTrue(bool((joined[:2, 9:12] == -2).all()) and bool((joined[:2, 12:] == 0).all()))
         self.assertTrue(bool((joined[2:, 4:9] == 1).all()) and bool((joined[2:, 9:] == 2).all()))
-        self.assertEqual(options["nyxx_base_tokens"], 4)
+        self.assertEqual(options["nyxd_base_tokens"], 4)
         self.assertEqual(found.owners(4, 1), [-1] * 4 + [-2] * 5 + [1] * 3 + [-2] * 4)
         self.assertEqual(found.owners(4, 0), [-1] * 4 + [0] * 5 + [1] * 7)
 
@@ -80,7 +80,7 @@ class RegionsTest(unittest.TestCase):
     def test_attention_over_the_joined_context_keeps_the_regions_apart(self):
         found = self.region_set()
         heads, inner = 2, 6
-        options = {"original_shape": [1, 4, 4, 8], "cond_or_uncond": [0], "n_heads": heads, "nyxx_base_tokens": 2}
+        options = {"original_shape": [1, 4, 4, 8], "cond_or_uncond": [0], "n_heads": heads, "nyxd_base_tokens": 2}
         q = torch.zeros((1, 32, inner))
         k = torch.zeros((1, 2 + 5 + 7, inner))
         v = torch.zeros((1, 2 + 5 + 7, inner))
@@ -226,7 +226,7 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual(regions.problem(None), "")
 
     def test_the_region_check_reads_grid_cells_and_painted_parts(self):
-        from nyxxworks import region_check
+        from nyxdiffusion import region_check
 
         grid = regions.clean({"layout": "grid", "prompts": ["tl", "tr", "bl", "br"], "ratios": [0.5, 0.5]})
         self.assertEqual(region_check.boxes(100, 60, grid), [(0, 0, 50, 30), (50, 0, 100, 30), (0, 30, 50, 60), (50, 30, 100, 60)])
@@ -240,7 +240,7 @@ class RegionsTest(unittest.TestCase):
     def test_details_get_the_words_of_the_region_they_are_in(self):
         from PIL import Image, ImageDraw
 
-        from nyxxworks import detail
+        from nyxdiffusion import detail
 
         given = regions.clean({"prompts": ["red hair, blue dress", "blonde hair, black suit"], "negatives": ["", "dress"]})
         self.assertEqual(regions.spans([1, 3]), [(0.0, 0.25), (0.25, 1.0)])
@@ -295,7 +295,7 @@ class RegionsTest(unittest.TestCase):
         # FLUX.2 and Z-Image take it. The strength given is kept for them and dropped for Anima.
         from unittest import mock
 
-        from nyxxworks.comfy import ComfyHost
+        from nyxdiffusion.comfy import ComfyHost
 
         class Patcher(object):
             def __init__(self):

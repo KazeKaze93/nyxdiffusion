@@ -20,12 +20,12 @@ const sizeOf = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 102
 function sourceChip(read: FileRead) {
   if (read.format === 'a1111') return `A1111 family · ${read.container === 'jpeg' ? 'JPEG' : read.container === 'webp' ? 'WebP' : 'PNG text'}`
   if (read.format === 'comfyui') return 'ComfyUI · the graph'
-  if (read.format === 'nyxxworks') return 'NyxxWorks'
+  if (read.format === 'nyxdiffusion') return 'NyxDiffusion'
   return 'Nothing found'
 }
 
 function sourceLine(read: FileRead) {
-  if (read.format === 'a1111' || read.format === 'nyxxworks') return 'What differs from the request has Take; the rest is the same already.'
+  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return 'What differs from the request has Take; the rest is the same already.'
   if (read.format === 'comfyui' && read.comfy?.read_from) {
     const [id, kind] = read.comfy.read_from.split(' · ')
     return read.comfy.samplers > 1
@@ -223,7 +223,7 @@ export function FileReading() {
   // What Use its settings takes, and what stays.
   const stays: string[] = []
   if (found && found.settings.model && !found.host.model.here) stays.push('the loaded model stays')
-  if (found && found.format !== 'nyxxworks' && request?.cards.length) stays.push('your cards are cleared: its words hold them')
+  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push('your cards are cleared: its words hold them')
   const what = [takes.map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
 
   const onKey = (event: KeyboardEvent) => {

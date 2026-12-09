@@ -234,7 +234,7 @@ const roundPoint = (value: number) => Math.round(value * 10000) / 10000
 
 /** Whole or Split under the picture, and where Split's line stands: kept for the next time,
  * apart from the large view's own setting (handoff 25 §4.2). */
-const SPLIT_KEY = 'nyxxworks.adjustSplit'
+const SPLIT_KEY = 'nyxdiffusion.adjustSplit'
 type Splitting = { on: boolean; at: number }
 function storedSplit(): Splitting {
   try {

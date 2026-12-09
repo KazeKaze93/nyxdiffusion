@@ -43,7 +43,7 @@ interface Kept {
   pins: Slot['pins']
   regions: Region[]
 }
-const KEPT = 'nyxxworks.letter.'
+const KEPT = 'nyxdiffusion.letter.'
 const KEPT_MOST = 40 // pictures; the oldest go first
 
 function readKept(picture: string): Kept | null {
@@ -198,7 +198,7 @@ function StatusLine() {
   )
 }
 
-/** The Letter station: the editor of sd-comic-lettering, with NyxxWorks as its host. The
+/** The Letter station: the editor of sd-comic-lettering, with NyxDiffusion as its host. The
  * picture comes from the tray, in its newest version that has no lettering on it; what is kept
  * goes back to the tray in its place.
  *
@@ -213,7 +213,7 @@ export function LetterStation() {
   const own = useStore((state) => state.slots[state.source])
   useUnkept('Letter has text you have not kept', own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
 
-  // Start: the editor's options, and NyxxWorks listening to what the editor says.
+  // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
     if (!useStore.getState().options) void useStore.getState().start(false)
     return onEditorMessage((message) => {
@@ -392,7 +392,7 @@ export function LetterStation() {
   }, [])
 
   // The editor would open a dropped file in place of the picture from the tray. Here dropped
-  // pictures are read first, as anywhere else in NyxxWorks (handoff 28).
+  // pictures are read first, as anywhere else in NyxDiffusion (handoff 28).
   const takeIn = (event: DragEvent) => {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
     event.preventDefault()

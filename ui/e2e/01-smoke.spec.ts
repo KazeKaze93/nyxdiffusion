@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 import { current, goTo, notice, open, settled, sheets, station } from './helpers'
 
-// The smoke checklist (docs: "NyxxWorks — смоук и e2e", section 3), from an empty library:
-// one path through every station, as a person new to NyxxWorks would take it.
+// The smoke checklist (docs: "NyxDiffusion — смоук и e2e", section 3), from an empty library:
+// one path through every station, as a person new to NyxDiffusion would take it.
 test.describe.configure({ mode: 'serial' })
 
 test('an empty library opens on Compose', async ({ page }) => {

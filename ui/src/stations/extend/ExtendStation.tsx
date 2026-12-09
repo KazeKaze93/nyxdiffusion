@@ -34,7 +34,7 @@ const NUMBERS = ['', 'one', 'two', 'three', 'four']
 const TIMES = ['', 'as long', 'twice as long', 'three times as long', 'four times as long']
 
 /** Strength, variants and the switch, kept across reloads; the sides are not. */
-const KEPT = 'nyxxworks.extend'
+const KEPT = 'nyxdiffusion.extend'
 type Kept = { strength: number; count: number; inpaint: boolean }
 function storedKept(): Partial<Kept> {
   try {

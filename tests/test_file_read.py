@@ -1,5 +1,5 @@
-"""Reading what a picture file says (nyxxworks.file_read and POST /picture/read): the A1111
-text in PNG and EXIF, ComfyUI graphs by the empty-picture rule, NyxxWorks' own chunk, and a
+"""Reading what a picture file says (nyxdiffusion.file_read and POST /picture/read): the A1111
+text in PNG and EXIF, ComfyUI graphs by the empty-picture rule, NyxDiffusion's own chunk, and a
 route that writes nothing."""
 import io
 import json
@@ -13,10 +13,10 @@ from PIL import Image, PngImagePlugin
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import file_read  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.library import Library  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import file_read  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import Library  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 TEXT = ("1girl, solo, raincoat, <lora:example_style:0.6>, <lora:far_away:1>\n"
         "Negative prompt: lowres, bad anatomy\n"
@@ -142,6 +142,11 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(broken["format"], "comfyui")
         self.assertIsNotNone(broken["comfy"]["why"])
 
+    def test_7_the_chunk_written_before_the_rename_is_still_read(self):
+        kept = json.dumps({"v": 1, "words": "a park", "negative": "blurry"})
+        found = file_read.read(png({"parameters": TEXT, "nyxxworks": kept}))
+        self.assertEqual((found["format"], found["own_words"], found["own_negative"]), ("nyxdiffusion", "a park", "blurry"))
+
     def test_8_a_picture_with_no_text(self):
         found = file_read.read(png())
         self.assertEqual((found["format"], found["words"], found["settings"], found["raw"]), ("none", None, {}, None))
@@ -162,7 +167,7 @@ def tree(folder):
 
 class RouteTest(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="nyxxworks-read-")
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-read-")
         self.data = os.path.join(self.root, "data")
         self.styles = os.path.join(self.root, "styles")
         os.makedirs(self.styles)
@@ -214,7 +219,7 @@ class RouteTest(unittest.TestCase):
         self.assertEqual((found["take"]["model"], found["take"]["sampler"], found["take"]["scheduler"]),
                          ("fake-b.safetensors", "euler_ancestral", "karras"))
 
-    def test_7_a_nyxxworks_picture_names_its_words_and_cards(self):
+    def test_7_a_nyxdiffusion_picture_names_its_words_and_cards(self):
         library = Library(os.path.join(self.root, "elsewhere"))
         library.card_of = self.works.cards.get
         params = {"prompt": "a park, yellow raincoat, hood", "negative": "blurry", "own": {"prompt": "a park", "negative": "blurry"},
@@ -227,7 +232,7 @@ class RouteTest(unittest.TestCase):
         with io.open(library.path(record["id"]), "rb") as handle:
             data = handle.read()
         status, found = self.works.answer_picture_read(data)
-        self.assertEqual((status, found["format"]), (200, "nyxxworks"))
+        self.assertEqual((status, found["format"]), (200, "nyxdiffusion"))
         self.assertEqual(found["own_words"], "a park")
         self.assertEqual([(card["name"], card["here"], card["title"]) for card in found["cards"]],
                          [("Outfit_Raincoat", True, "Raincoat"), ("Lighting_Gone", False, "Gone")])

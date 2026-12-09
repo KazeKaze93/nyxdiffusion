@@ -1,0 +1,3004 @@
+"""The page's server side: the routes, and what stands behind them.
+
+Everything a route does is a plain function that returns (status, body), so both hosts can
+share it and the tests can call it directly. register() adds the routes to the FastAPI app
+of an A1111-family host.
+"""
+import io
+import json
+import os
+import random
+import re
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image
+
+from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from .model_index import ModelIndex
+from .model_notes import ModelNotes
+from .card_pictures import CardPictures, StyleGrid
+from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
+from .host import Host
+from .jobs import Job, Queue
+from .lora_steps import problem as lora_steps_problem
+from .references import MAX_BYTES as MAX_REFERENCE, References
+from . import detail, file_read
+from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PREFIX = "/nyxdiffusion"
+# Where the pictures and the rest are kept. NYXDIFFUSION_DATA names another folder: two hosts
+# given the same one keep one library, with no need to link the extension folder into both.
+DATA_DIR = os.environ.get("NYXDIFFUSION_DATA") or os.environ.get("NYXXWORKS_DATA") or os.path.join(BASE_DIR, "data")
+STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by hand
+
+MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color:#ddd;padding:2em'>"
+                "<h3>NyxDiffusion: the page is not built</h3><p>ui/dist/index.html is missing. Reinstall the "
+                "extension, or build the page with <code>npm run build</code> in the ui folder.</p></body></html>")
+
+DEFAULTS = {
+    "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
+    "scheduler": "Automatic", "seed": -1, "count": 8, "model": "",
+}
+LIMITS = {
+    "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
+    "count": (1, 64),
+}
+# Finishing a picked picture: enlarge it, then go over it with the model.
+# "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
+# "steps": what was set by hand for the steps of detailing (detail.clean_steps).
+FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
+FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
+# Card pictures (card_pictures.py) are made at these sizes, then cut to 384 x 512; SD 1.5 smaller.
+CARD_PICTURE_SIZE = (768, 1024)
+CARD_PICTURE_SMALL = (512, 704)
+MAX_CARD_PICTURES = 5000   # cards in one run
+MAX_CARDS_ABOUT = 500      # cards asked about at once
+# The share of a second checkpoint mixed into the model for one pass (request["mix"]).
+MIX_LIMITS = (0.05, 0.95)
+# The share of the steps after which a sheet's pass goes on with a second checkpoint (request["switch"]).
+SWITCH_LIMITS = (0.1, 0.9)
+
+# The page's words for the sampling options' settings (sampling.OPTIONS keys them as the nodes do).
+SAMPLING_SETTING_LABELS = {
+    "hypertile": {"tile_size": "Tile size", "swap_size": "Swap size", "max_depth": "Max depth", "scale_depth": "Scale depth"},
+    "freeu": {"b1": "b1", "b2": "b2", "s1": "s1", "s2": "s2"},
+    "fresca": {"scale_low": "Low", "scale_high": "High", "freq_cutoff": "Cut-off"},
+    "sag": {"scale": "Scale", "blur_sigma": "Blur"},
+    "pag": {"scale": "Scale"},
+    "apg": {"eta": "Eta", "norm_threshold": "Norm threshold", "momentum": "Momentum"},
+    "tcfg": {},
+    "deepshrink": {"block_number": "Block", "downscale_factor": "Downscale factor", "start_percent": "Start", "end_percent": "End",
+                   "downscale_after_skip": "Downscale after skip", "downscale_method": "Down method", "upscale_method": "Up method"},
+    "perpneg": {"neg_scale": "Negative scale"},
+    "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
+}
+
+
+def sampling_table():
+    # type: () -> List[Dict[str, Any]]
+    """The sampling options as the page lists them, in the order they go on the model: each
+    with its label, the models it works on ("unet", "dit" or "any"), the hosts ("both", or
+    "comfy" for the diffusion transformers' own), what it cannot go with ("bound": bounded
+    regions; "regions": any regions; regionLora: a LoRA in a region) and its settings with
+    the defaults and limits sampling.clean() holds them to."""
+    table = []  # type: List[Dict[str, Any]]
+    for name in sampling.ORDER:
+        _, _, settings, unet = sampling.OPTIONS[name]
+        dit = name in sampling.DIT_ONLY
+        entry = {"name": name, "label": sampling.LABELS.get(name, name), "models": "dit" if dit else ("unet" if unet else "any"),
+                 "hosts": "comfy" if dit else "both", "settings": []}  # type: Dict[str, Any]
+        if name in sampling.SELF_ATTENTION:
+            entry["clash"] = "bound"
+        elif name == "perpneg":
+            entry["clash"] = "regions"
+        if name == "hypertile":
+            entry["regionLora"] = True
+        words = SAMPLING_SETTING_LABELS.get(name, {})
+        for key, (default, low, high) in settings.items():
+            setting = {"key": key, "label": words.get(key, key.replace("_", " ").capitalize()), "default": default}  # type: Dict[str, Any]
+            if isinstance(default, bool):
+                setting["kind"] = "bool"
+            elif isinstance(default, str):
+                setting.update(kind="choice", choices=list(low or []))
+            else:
+                setting.update(kind="number", min=low, max=high, whole=isinstance(default, int))
+            entry["settings"].append(setting)
+        table.append(entry)
+    return table
+
+
+def has_tokens(request):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a request's words, or the words of one of its regions, have Style Grid tokens."""
+    given = request.get("regions") or {}
+    texts = [request.get("prompt"), request.get("negative")] + list(given.get("prompts") or []) + list(given.get("negatives") or [])
+    return any(wildcards.has_tokens(text) for text in texts)
+
+
+def carried(params):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """A version's params as a tool other than Adjust carries them into what it makes: without
+    Adjust's grade, which is of that version alone. Adjust opens a version as a grade of another
+    by these marks (adjust_source())."""
+    if "adjust" not in params and params.get("fixed") != ADJUSTED:
+        return params
+    return dict((key, value) for key, value in params.items()
+                if key != "adjust" and not (key == "fixed" and value == ADJUSTED))
+
+
+def regions_as_written(given):
+    # type: (Any) -> Any
+    """A picture's regions with each part's words as they were written, before its cards were
+    put into them, for the form and for recipes. Regions that do not have their words apart
+    (a picture made like another) have the cards' words in them already: no cards twice."""
+    if not isinstance(given, dict):
+        return given
+    if not isinstance(given.get("own"), dict):
+        return dict((key, value) for key, value in given.items() if key != "cards")
+    own = given["own"]
+    made = dict((key, value) for key, value in given.items() if key != "own")
+    for key in ("prompts", "negatives"):
+        if isinstance(own.get(key), list):
+            made[key] = own[key]
+    return made
+
+
+def switch_conflict(request):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """Why a request cannot go on with a second checkpoint part-way, or None. What NyxDiffusion
+    puts on the model for a pass (regions, sampling options, a mix, a LoRA over the steps, the
+    references) is on the first checkpoint only: the second would draw without it."""
+    if not request.get("switch"):
+        return None
+    from . import lora_steps
+
+    named = [("regions", "regions"), ("sampling", "sampling options"), ("mix", "a checkpoint mix"), ("refs", "reference pictures"),
+             ("controls", "ControlNet units")]
+    for key, what in named:
+        if request.get(key):
+            return "Going on with a second checkpoint does not go with %s: they are on the first one only." % what
+    try:
+        if lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))[1]:
+            return "Going on with a second checkpoint does not go with a LoRA over the steps."
+    except ValueError:
+        return None  # lora_steps_problem() says what is wrong with it
+    return None
+FINISH_OWN = ("upscaler", "scale", "denoise")  # what of finishing can be set by hand over the host's own
+# Repainting a spot by a description: how strongly the model goes over it, and how many tries.
+REPAINT = {"strength": 0.75, "count": 4}
+# Soft edges in Repaint: how wide the edge over which the repaint fades into the picture is,
+# in pixels; without soft edges it is the host's usual 8.
+SOFT_EDGE = 24
+REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
+# Redrawing a whole picture with new words (image to image): how much may change, how many tries.
+REDRAW = {"strength": 0.5, "count": 4}
+REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
+# Extending the canvas: how much of the new margins' start (the picture's stretched edge) is
+# drawn over, and how many tries.
+EXTEND = {"strength": 1.0, "count": 4}
+EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
+VARIATION = (0.02, 1.0)   # how different "more like this" may be
+VARIATION_DEFAULT = 0.25
+MAX_TEXT = 20000
+COPIES = 8               # the smaller copies Adjust's preview keeps
+COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
+MAX_FINISH = 64           # pictures finished by one job
+MAX_IMPORT = 64 * 1024 * 1024
+FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
+CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name], ...]
+# The key a route that needs to know who asks finds the client's address under. It is set by
+# the framework glue after the query or the body is read, over anything sent with that name.
+CLIENT = "\u0000client"
+
+
+def is_loopback(address):
+    # type: (str) -> bool
+    """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
+    import ipaddress
+    try:
+        found = ipaddress.ip_address(str(address or "").split("%")[0])
+    except ValueError:
+        return False
+    mapped = getattr(found, "ipv4_mapped", None)
+    return bool((mapped or found).is_loopback)
+
+
+def open_folder(path):
+    # type: (str) -> None
+    """Open a folder in the file manager of the machine this runs on."""
+    import subprocess
+    import sys
+    if os.name == "nt":
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+def wants_client(handler):
+    """Mark a route's handler as one that is given the client's address under CLIENT."""
+    def route(given):
+        return handler(given)
+    route.wants_client = True  # type: ignore[attr-defined]
+    return route
+
+
+class Works(object):
+    """One NyxDiffusion: its host, its library and its queue."""
+
+    def __init__(self, host, folder=None, styles=None):
+        # type: (Host, Optional[str], Optional[str]) -> None
+        self.host = host
+        self.folder = folder or DATA_DIR
+        styles = styles or STYLES_DIR
+        # The packs of NyxDiffusion's own folder come before the host's.
+        self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
+        self.library = Library(self.folder)
+        self.library.card_of = self.cards.get
+        # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
+        self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
+        self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
+        self.references = References(os.path.join(self.folder, "references"))
+        # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
+        self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
+        # NyxDiffusion's own notes on them: favourites, weight, chosen trigger words (model_notes.py).
+        self.model_notes = ModelNotes(os.path.join(self.folder, "model-notes.json"))
+        # Civitai: search, downloads into the host's folders, lookups by hash (civitai.py).
+        self.civitai_key = civitai.Key(os.path.join(self.folder, "civitai-key.json"))
+        self.civitai = civitai.Client(self.civitai_key.get)
+        # A downloaded model is offered at once: the host lists its folders again when one is in.
+        self.downloads = civitai.Downloads(self.civitai, host.model_folders, refreshed=host.refresh_models)
+        # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
+        self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
+        self.queue =Queue(self._run, host.progress, host.interrupt)
+        # Adjust: looks of their own, and the smaller copies a preview is worked out on.
+        self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"))
+        # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
+        self.luts = luts.Luts(os.path.join(self.folder, "luts"))
+        adjust.use_luts(self.luts)
+        self._copies = OrderedDict()  # type: OrderedDict
+        self._copies_lock = threading.Lock()
+        self._settings_file = os.path.join(self.folder, "settings.json")
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ the request
+
+    def clean(self, given):
+        # type: (Any) -> Dict[str, Any]
+        """A request with every value usable: numbers in their limits, a sampler and a
+        scheduler the host has. Sizes are multiples of 8."""
+        given = given if isinstance(given, dict) else {}
+        request = dict(DEFAULTS, **self.host.defaults())
+        for key in ("prompt", "negative"):
+            if isinstance(given.get(key), str):
+                request[key] = given[key][:MAX_TEXT]
+        for key, (low, high) in LIMITS.items():
+            value = given.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                continue
+            value = max(low, min(high, value))
+            request[key] = float(value) if key == "cfg" else int(round(value))
+        for key in ("width", "height"):
+            request[key] = max(LIMITS[key][0], int(round(request[key] / 8.0)) * 8)
+        for key, names in (("sampler", self.host.samplers()), ("scheduler", self.host.schedulers())):
+            if isinstance(given.get(key), str) and given[key] in names:
+                request[key] = given[key]
+            elif request[key] not in names:
+                request[key] = names[0] if names else ""
+        # "" is the checkpoint the host has loaded; a name the host does not have is taken as that.
+        if isinstance(given.get("model"), str) and given["model"] in self.host.models():
+            request["model"] = given["model"]
+        # The cards the request is put together from; those no pack has any more are left out.
+        request["cards"] = self.cards.clean(given.get("cards"))
+        # The reference cards to follow, each in a way this host can.
+        request["refs"] = self.references.clean(given.get("refs"), [way["kind"] for way in self.host.references(request.get("model"))])
+        # ControlNet units (nyxdiffusion.controls): in any way the host's ControlNet can.
+        found = controls.clean(given.get("controls"), self._control_types(), lambda card: self.references.path(card) is not None)
+        if found:
+            request["controls"] = found
+        # Regions of the frame with words of their own: bands, a 2 × 2 grid or painted parts,
+        # each part with cards of its own, cleaned as the request's are.
+        found = regions.clean(given.get("regions"), self.cards.clean)
+        if found is not None:
+            request["regions"] = found
+        # Options of the host's own extensions (sampling.py); all off unless asked for.
+        options = sampling.clean(given.get("sampling"))
+        if options is not None:
+            request["sampling"] = options
+        # A second checkpoint mixed into the model for this pass only, nothing saved:
+        # {"model": its name, "ratio": its share}. Left out when the host has no such model.
+        mix = given.get("mix")
+        if isinstance(mix, dict) and isinstance(mix.get("model"), str) and mix["model"] in self.host.models() \
+                and mix["model"] != request.get("model"):
+            ratio = mix.get("ratio")
+            if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or ratio != ratio:
+                ratio = 0.5
+            request["mix"] = {"model": mix["model"], "ratio": round(max(MIX_LIMITS[0], min(MIX_LIMITS[1], float(ratio))), 3)}
+        # A second checkpoint the sheet's pass goes on with from a share of its steps, as the
+        # A1111 family's refiner: {"model": its name, "at": the share}. Left out as "mix" is.
+        switch = given.get("switch")
+        if isinstance(switch, dict) and isinstance(switch.get("model"), str) and switch["model"] in self.host.models() \
+                and switch["model"] != request.get("model"):
+            at = switch.get("at")
+            if isinstance(at, bool) or not isinstance(at, (int, float)) or at != at:
+                at = 0.5
+            request["switch"] = {"model": switch["model"], "at": round(max(SWITCH_LIMITS[0], min(SWITCH_LIMITS[1], float(at))), 3)}
+        return request
+
+    def clean_finish(self, given):
+        # type: (Any) -> Dict[str, Any]
+        """How pictures are finished. The enlarging (upscaler, scale, strength) is what was set
+        by hand in the page, the keys named in "own"; what was not set by hand follows the host's
+        own settings for it (Host.finish_defaults(): the hires fix of the A1111 family), and
+        FINISH where the host has none. "pass" says what the model's pass over the picture takes
+        from the host besides: its steps, CFG, sampler and schedule."""
+        given = given if isinstance(given, dict) else {}
+        # The page says which values were set by hand. A way of finishing that does not say it
+        # (a recipe, a call made without the page) means every value it gives.
+        if isinstance(given.get("own"), list):
+            own = [key for key in FINISH_OWN if key in given["own"]]
+        else:
+            own = [key for key in FINISH_OWN if key in given]
+        try:
+            host = self.host.finish_defaults() or {}
+        except Exception:
+            host = {}
+        how = dict(FINISH)
+        for key, (low, high) in FINISH_LIMITS.items():
+            value = given.get(key) if key in own else host.get(key)
+            if not isinstance(value, bool) and isinstance(value, (int, float)) and value == value:
+                how[key] = round(max(low, min(high, float(value))), 3)
+        names = self.host.upscalers()
+        wanted = given.get("upscaler") if "upscaler" in own else host.get("upscaler")
+        how["upscaler"] = wanted if isinstance(wanted, str) and wanted in names else (names[0] if names else "")
+        how["own"] = own
+        how["pass"] = dict((key, host[key]) for key in ("steps", "cfg", "sampler", "scheduler") if host.get(key) not in (None, "", 0))
+        # Detailing is on unless it was turned off, and off where there is nothing to do it with.
+        # The picture's pose reference followed in finishing too, as the host's hires option
+        # does; off unless asked for. A character or style reference is in the picture already.
+        how["pose"] = given.get("pose") is True
+        # A tiled finish (tiled.py): the model goes over a large picture in tiles of its own
+        # size. Off unless asked for; it changes nothing where the picture is one tile.
+        how["tiles"] = given.get("tiles") is True
+        # Enlarging only: the upscaler alone, no pass of the model over the picture (detailing,
+        # when on, still goes over the parts it finds). Off unless asked for.
+        how["enlarge_only"] = given.get("enlarge_only") is True
+        how["steps"] = detail.clean_steps(given.get("steps"))
+        how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
+        return how
+
+    def checkpoint_defaults(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """The user's own defaults of each checkpoint (model_notes "defaults"), under the name
+        the host gives the checkpoint."""
+        return dict((name, dict(mine["defaults"])) for name, (_, mine) in self._checkpoints_by_name().items()
+                    if mine.get("defaults"))
+
+    def checkpoint_lines(self):
+        # type: () -> Dict[str, str]
+        """The line of models each checkpoint belongs to (NoobAI, Pony...), under the name the
+        host gives it: the one set in its own defaults, else what its files say; none where
+        neither says."""
+        made = {}
+        for name, (entry, mine) in self._checkpoints_by_name().items():
+            line = (mine.get("defaults") or {}).get("line") or entry.get("line") or ""
+            if line:
+                made[name] = line
+        return made
+
+    def _checkpoints_by_name(self):
+        # type: () -> Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]
+        """{the host's name of a checkpoint: (its index entry, its note)}. The host's name and
+        the index's file are matched by their path without the host's [hash], else by the
+        file's name alone."""
+        try:
+            entries = self.model_index.list("checkpoints")
+        except Exception:
+            return {}
+        by_path = {}
+        for entry in entries:
+            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
+            by_path[entry["file"].replace("\\", "/").lower()] = (entry, mine)
+        if not by_path:
+            return {}
+        by_name = {}
+        for path, found in by_path.items():
+            by_name.setdefault(path.rsplit("/", 1)[-1], found)
+        made = {}
+        for name in self.host.models():
+            path = re.sub(r"\s*\[[0-9a-fA-F]+\]\s*$", "", str(name)).replace("\\", "/").lower()
+            found = by_path.get(path) or by_name.get(path.rsplit("/", 1)[-1])
+            if found:
+                made[name] = found
+        return made
+
+    def finish_for(self, how, model):
+        # type: (Dict[str, Any], Any) -> Dict[str, Any]
+        """How a picture made with `model` is finished: what was set by hand as it was, the rest
+        from that checkpoint's own defaults where it has them (scale, denoise, upscaler)."""
+        mine = self.checkpoint_defaults().get(str(model or "")) or {}
+        if not mine:
+            return how
+        made = dict(how)
+        for key, (low, high) in FINISH_LIMITS.items():
+            if key not in how.get("own", []) and isinstance(mine.get(key), (int, float)):
+                made[key] = round(max(low, min(high, float(mine[key]))), 3)
+        if "upscaler" not in how.get("own", []) and mine.get("upscaler") in self.host.upscalers():
+            made["upscaler"] = mine["upscaler"]
+        return made
+
+    def _tagger(self):
+        """The tagger on disk (nyxdiffusion.tagger), kept once found; None where there is none."""
+        try:
+            folder = tagger.find(tagger.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            folder = None
+        if folder is None:
+            return None
+        kept = getattr(self, "_tagger_kept", None)
+        if kept is None or kept.folder != folder:
+            kept = self._tagger_kept = tagger.Tagger(folder)
+        return kept
+
+    def region_check(self, image, params):
+        """Whether each region's character is where its region is (nyxdiffusion.region_check),
+        read by the tagger; None where there is no tagger. A check that fails says so and the
+        picture is kept as it is."""
+        found = self._tagger()
+        if found is None:
+            return None
+        try:
+            return region_check.check(image, str(params.get("prompt") or ""), params["regions"],
+                                      lambda part: found.seen(part, region_check.GENERAL), found.vocabulary(), self._faces(image))
+        except Exception as error:
+            return {"error": str(error) or type(error).__name__}
+
+    def _faces(self, image):
+        """The face boxes the host's face detector finds in a picture, or None where it has none
+        or finds none (the check then reads each region's part of the frame)."""
+        try:
+            if not detail.available():
+                return None
+            path = next((one for one in self.host.detectors() if "face" in os.path.basename(one).lower()), None)
+            if path is None:
+                return None
+            boxes = [mask.getbbox() for _, mask in detail.find(image, path, 0.3)]
+            return [box for box in boxes if box] or None
+        except Exception:
+            return None
+
+    def answer_tags(self, data, query):
+        """Booru tags read off a picture: the picture in the body (one dropped on the page), or
+        query["id"], a picture of the library. query["general"], ["character"]: the thresholds."""
+        query = query or {}
+        found = self._tagger()
+        if found is None:
+            return 404, {"error": "No tagger is on disk: put a WD tagger's folder (model.onnx and selected_tags.csv) "
+                                  "into a Taggers folder beside the models."}
+        image = None
+        if data:
+            if len(data) > MAX_IMPORT:
+                return 400, {"error": "That file is too large."}
+            try:
+                image = Image.open(io.BytesIO(data))
+                image.load()
+            except Exception:
+                return 400, {"error": "That file is not a picture."}
+        elif query.get("id"):
+            image = self.library.open(str(query["id"]))
+        if image is None:
+            return 400, {"error": "Give a picture to read the tags of."}
+
+        def threshold(key, default):
+            try:
+                return max(0.05, min(0.99, float(query.get(key))))
+            except (TypeError, ValueError):
+                return default
+
+        return 200, found.tags(image, threshold("general", tagger.GENERAL), threshold("character", tagger.CHARACTER))
+
+    def _inpaint_model(self):
+        # type: () -> str
+        """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
+        try:
+            return str(self.host.inpaint_model() or "")
+        except Exception:
+            return ""
+
+    def detail_plan(self, settings=None):
+        # type: (Any) -> List[Dict[str, Any]]
+        """The steps of detailing this host can do now: none without detectors or ultralytics.
+        They are the host's own detailing settings where it has them (Host.detail_tabs()), else
+        detail.CHAIN. settings: what was set by hand for them; a step turned off is left out."""
+        try:
+            if not detail.available():
+                return []
+            try:
+                tabs = self.host.detail_tabs()
+            except Exception:
+                tabs = []
+            return detail.plan(self.host.detectors(), settings, tabs)
+        except Exception:
+            return []
+
+    def _saved(self):
+        try:
+            with io.open(self._settings_file, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            return saved if isinstance(saved, dict) else {}
+        except (IOError, OSError, ValueError):
+            return {}
+
+    def settings(self):
+        """The request of the last sheet, cleaned: what the form starts with."""
+        return self.clean(self._saved())
+
+    def finish_settings(self):
+        """How the last pictures were finished, cleaned."""
+        return self.clean_finish(self._saved().get("finish"))
+
+    def _remember(self, request=None, finish=None):
+        """Keep the last request or the last way of finishing; the other one stays as it was."""
+        with self._lock:
+            saved = self._saved()
+            kept = saved.get("finish")
+            if request is not None:
+                saved = dict(request)
+                if kept is not None:
+                    saved["finish"] = kept
+            if finish is not None:
+                saved["finish"] = dict(finish)
+            try:
+                temp = self._settings_file + ".tmp"
+                with io.open(temp, "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
+                os.replace(temp, self._settings_file)
+            except (IOError, OSError):
+                pass
+
+    # ------------------------------------------------------------ jobs
+
+    def _run(self, job):
+        # type: (Job) -> None
+        if job.kind == "finish":
+            return self._run_finish(job)
+        if job.kind == "repaint":
+            return self._run_repaint(job)
+        if job.kind == "redraw":
+            return self._run_redraw(job)
+        if job.kind == "extend":
+            return self._run_extend(job)
+        if job.kind == "adjust":
+            return self._run_adjust(job)
+        if job.kind == "card_pictures":
+            return self._run_card_pictures(job)
+        request = job.request
+
+        def on_image(image, params, infotext):
+            # What starts with _ was for the host only (the reference pictures themselves).
+            params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
+            if params.get("regions"):
+                found = self.region_check(image, params)
+                if found is not None:
+                    params["region_check"] = found
+            record = self.library.add(image, params, request["sheet"], infotext, parent=request.get("parent"))
+            job.pictures.append(record["id"])
+            job.done += 1
+
+        if job.kind == "matrix":
+            # A sheet with axes: one picture for each cell, each with a request of its own.
+            for number, cell in enumerate(request["cells"]):
+                if job.stop:
+                    return
+                self.host.generate(self._with_references(self._drawn(cell, int(cell["seed"]), number)), 1, on_image, lambda: job.stop)
+            return
+        if has_tokens(request):
+            # Style Grid's {sg:...} tokens: each picture draws its own cards, so one at a time.
+            for index in range(job.total):
+                if job.stop:
+                    return
+                cell = self._drawn(dict(request, seed=int(request["seed"]) + index), int(request["seed"]), index)
+                self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
+            return
+        self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
+
+    def _drawn(self, request, seed, index):
+        # type: (Dict[str, Any], int, int) -> Dict[str, Any]
+        """A request with Style Grid's {sg:...} tokens of its words replaced by the cards drawn
+        for picture index of a sheet of seed (nyxdiffusion.wildcards), the cards in "drawn".
+        The negative takes the cards the prompt drew. The words of each region are drawn the
+        same way, for the same seed and index, a part's negative taking what its own words drew;
+        their cards are in "drawn" with "region": the part's number. As it was when it has no
+        tokens."""
+        if not has_tokens(request):
+            return request
+        by_category = self.cards.by_category()
+
+        def draw(text, against):
+            words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
+            negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
+            return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
+
+        prompt, negative, drawn = draw(request.get("prompt"), request.get("negative"))
+        made = dict(request, prompt=prompt, negative=negative)
+        given = request.get("regions")
+        if given:
+            prompts, negatives = [], []
+            for number, text in enumerate(given["prompts"]):
+                words, against, picks = draw(text, given["negatives"][number])
+                prompts.append(words)
+                negatives.append(against)
+                drawn.extend(dict(pick, region=number) for pick in picks)
+            made["regions"] = dict(given, prompts=prompts, negatives=negatives)
+        made["drawn"] = drawn
+        return made
+
+    def _composed_regions(self, request):
+        # type: (Dict[str, Any]) -> None
+        """Each region's words and negative put together with the cards of its part, as the
+        request's own are with its cards; what the parts had as written goes into the regions'
+        "own" ({"prompts", "negatives"}). Nothing changes when no part has cards."""
+        given = request.get("regions")
+        if not given or not given.get("cards"):
+            return
+        made = dict(given, own={"prompts": list(given["prompts"]), "negatives": list(given["negatives"])})
+        prompts, negatives = [], []
+        for number, text in enumerate(given["prompts"]):
+            composed = self.cards.compose(text, given["negatives"][number], given["cards"][number])
+            prompts.append(composed["prompt"][:MAX_TEXT])
+            negatives.append(composed["negative"][:MAX_TEXT])
+        made["prompts"], made["negatives"] = prompts, negatives
+        request["regions"] = made
+
+    def _with_references(self, request):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """The request with the pictures of its reference cards opened for the host, in
+        "_references". A card deleted since the request was made is simply not followed."""
+        opened = []
+        for pick in request.get("refs") or []:
+            image = self.references.open(pick["id"])
+            if image is not None:
+                opened.append({"kind": pick["kind"], "weight": pick["weight"], "image": image})
+        # The ControlNet units' cards too, in "_controls": a unit whose card is gone is not followed.
+        units = []
+        for unit in request.get("controls") or []:
+            image = self.references.open(unit["ref"])
+            if image is not None:
+                # A mask card (white where the unit acts) goes along as a picture of its own.
+                mask = self.references.open(unit["mask"]) if unit.get("mask") else None
+                units.append(dict(unit, image=image, mask_image=mask) if mask is not None else dict(unit, image=image))
+        if units:
+            request = dict(request, _controls=units)
+        return dict(request, _references=opened) if opened else request
+
+    def _control_types(self):
+        # type: () -> Dict[str, Any]
+        """What each type of ControlNet unit has on the host (Host.control_types()), {} where
+        it has none."""
+        try:
+            found = self.host.control_types() or {}
+        except Exception:
+            found = {}
+        return dict((kind, found[kind]) for kind in controls.TYPES if kind in found)
+
+    def answer_regions_from_pose(self, body):
+        """Regions made from the figures of a Pose reference: body["ref"], the reference card,
+        and the frame's "width" and "height". The card is fitted to the frame as a Pose
+        reference is, and read by the host's pose estimator; answers {map, figures, skeleton}
+        and maybe "note" (pose_regions.build), or 400 with the sentence for the page."""
+        body = body or {}
+        image = self.references.open(str(body.get("ref") or ""))
+        if image is None:
+            return 404, {"error": "That reference card is not here any more."}
+        size = []
+        for key in ("width", "height"):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = LIMITS[key][0]
+            size.append(max(LIMITS[key][0], int(round(max(LIMITS[key][0], min(LIMITS[key][1], value)) / 8.0)) * 8))
+        width, height = size
+        from PIL import ImageOps
+
+        fitted = ImageOps.fit(image.convert("RGB"), (width, height), Image.LANCZOS)
+        resolution = pose_regions.resolution_of(width, height)
+        try:
+            frames = self.host.pose_points(fitted, resolution)
+        except RuntimeError as error:
+            return 400, {"error": str(error)}
+        try:
+            return 200, pose_regions.build(frames, width, height, resolution)
+        except ValueError as error:
+            return 400, {"error": str(error)}
+
+    def answer_control_preview(self, parts):
+        """What the model is shown of a card by a type's preprocessor, before a sheet: the
+        query's "ref", "type", "preprocessor" and "resolution". None when any is not one the
+        host has, or the host cannot make it."""
+        kind, preprocessor = str(parts.get("type") or ""), str(parts.get("preprocessor") or "")
+        offered = self._control_types().get(kind) or {}
+        if preprocessor not in (offered.get("preprocessors") or []):
+            return None
+        image = self.references.open(str(parts.get("ref") or ""))
+        if image is None:
+            return None
+        try:
+            resolution = int(parts.get("resolution") or 0)
+        except (TypeError, ValueError):
+            resolution = 0
+        try:
+            asked = json.loads(parts.get("settings") or "{}")
+        except ValueError:
+            asked = {}
+        settings = controls.clean_settings(asked, (offered.get("settings") or {}).get(preprocessor) or [])
+        made = self.host.preprocess(image, kind, preprocessor, max(0, min(controls.LIMITS["resolution"][1], resolution)), settings)
+        if made is None:
+            return None
+        buffer = io.BytesIO()
+        made.convert("RGB").save(buffer, "PNG")
+        return "preview.png", buffer.getvalue()
+
+    def _run_finish(self, job):
+        # type: (Job) -> None
+        asked = job.request["how"]
+        for picture_id in job.request["ids"]:
+            if job.stop:
+                return
+            record = self.library.get(picture_id)
+            image = self.library.open(picture_id)
+            if record is None or image is None:
+                job.done += 1  # deleted since it was asked for: nothing to finish
+                continue
+            given = record["params"]
+            # What was not set by hand follows the picture's checkpoint's own defaults.
+            how = self.finish_for(asked, given.get("model"))
+            if how.get("pose"):
+                poses = [pick for pick in given.get("refs") or [] if pick.get("kind") == "pose"]
+                # Pose guides too, each as it was in the request: its card, reader, model,
+                # weight, steps, mode, settings and mask. Guides of other kinds are not used
+                # again, as character and style references are not.
+                guides = [unit for unit in given.get("controls") or [] if unit.get("type") == "pose"]
+                given = self._with_references(dict(given, refs=poses, controls=guides))
+            if how.get("enlarge_only"):
+                out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
+            else:
+                if how.get("tiles"):
+                    why = tiled.conflict(given)
+                    if why:
+                        # Never refused, never skipped: this one is finished the plain way, the
+                        # others of the run go on in tiles, and its record says why.
+                        how = dict(how, tiles=False, tiles_not=why)
+                        job.notes["plain"] = int(job.notes.get("plain", 0)) + 1
+                        reasons = job.notes.setdefault("why", [])
+                        if why not in reasons:
+                            reasons.append(why)
+                out, infotext = self.host.finish(image, given, how)
+            if job.stop:
+                return  # given up half-way: not kept
+            params = dict(record["params"], finish=how)
+            if how.get("detail"):
+                try:
+                    out, params["detailed"] = detail.run(out, record["params"], self.host.repaint, self.detail_plan(how.get("steps")),
+                                                         stopped=lambda: job.stop)
+                except Exception as error:
+                    # The finished picture is not lost to a detector that failed: it is kept
+                    # as it is, and the job says what went wrong.
+                    self.library.add(out, dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
+                                     parent=picture_id, kind="final", made_from=picture_id)
+                    self.library.mark(picture_id, {"station": "fix"})
+                    raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
+                if job.stop:
+                    return
+            final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
+            # A finished picture goes on to the next station.
+            self.library.mark(picture_id, {"station": "fix"})
+            job.pictures.append(final["id"])
+            job.done += 1
+
+    # ------------------------------------------------------------ answers
+
+    def answer_options(self):
+        host = self.host
+        # A host of the A1111 family leaves its name table for the other host; the page has it
+        # too, to show a sampler under the same name as the statistics do.
+        names = self.names()
+        samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
+        plan = self.detail_plan()
+        return 200, {"names": names, "host": host.name,
+                     # Run by nyxdiffusion/standalone.py: the host has no page of its own to go back to.
+                     "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
+                     # Other names of LoRAs the host takes in a prompt: {alias: name}.
+                     "loraAliases": host.lora_aliases(),
+                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
+                     "modelDefaults": host.model_defaults(),
+                     # The sampling options, their settings and limits (sampling_table).
+                     "sampling": sampling_table(),
+                     # The user's own defaults of each checkpoint, for the form when one is picked.
+                     "checkpointDefaults": self.checkpoint_defaults(),
+                     # The line of models each checkpoint belongs to, where its note or its files say it.
+                     "checkpointLines": self.checkpoint_lines(),
+                     # The tagger that reads booru tags off a picture (/tags), "" where none is on disk.
+                     "tagger": getattr(self._tagger(), "name", ""),
+                     # What each setting and each value of these lists means, in plain words.
+                     "descriptions": describe.catalog(samplers, schedulers, upscalers,
+                                                      [os.path.basename(step["model"]) for step in plan]),
+                     "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
+                     "finishBase": self.clean_finish({}),
+                     "limits": dict((key, list(value)) for key, value in LIMITS.items()),
+                     "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
+                     "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
+                                 "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
+                                for step in plan],
+                     # ControlNet units: what each type has on this host, and the limits of a unit.
+                     "controls": {"types": self._control_types(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
+                                  "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
+                     "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
+                                     inpaintModel=self._inpaint_model()),
+                     "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
+                     "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
+                                    most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
+                     "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
+
+    def answer_sheet(self, body):
+        """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
+
+        With body["like"] = {"id", "strength", "count"} the sheet is of pictures like that one:
+        its prompt and settings, its seed, and a variation seed for each."""
+        body = body or {}
+        like = body.get("like") if isinstance(body.get("like"), dict) else None
+        if like is not None:
+            base = self.library.get(str(like.get("id") or ""))
+            if base is None:
+                return 404, {"error": "That picture is not in the library."}
+            request = self.clean(dict(base["params"], count=like.get("count", 8)))
+            if request["seed"] < 0:
+                return 400, {"error": "That picture does not say what seed it was made with."}
+            strength = like.get("strength")
+            if isinstance(strength, bool) or not isinstance(strength, (int, float)) or strength != strength:
+                strength = VARIATION_DEFAULT
+            request["variation"] = round(max(VARIATION[0], min(VARIATION[1], float(strength))), 3)
+            request["subseed"] = random.randrange(0, 2 ** 31)
+            request["parent"] = base["id"]
+        else:
+            # Regions that cannot be used are refused with the reason, not left out unsaid.
+            why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+            if why:
+                return 400, {"error": why}
+            request = self.clean(body.get("request"))
+            composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+            if not composed["prompt"].strip():
+                return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+            # What is remembered for the form is the text as written and the cards beside it;
+            # what the pictures are made with, and what they say of themselves, is the two put
+            # together. The cards stay named on each picture.
+            self._remember(request=request)
+            request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
+            request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+            self._composed_regions(request)
+            if request["seed"] < 0:
+                request["seed"] = random.randrange(0, 2 ** 31)
+        why = lora_steps_problem(request) or switch_conflict(request)
+        if why:
+            return 400, {"error": why}
+        count = request.pop("count")
+        request["sheet"] = uuid.uuid4().hex
+        return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
+                     "sheet": request["sheet"]}
+
+    def answer_matrix(self, body):
+        """Ask for a sheet varied along axes: body["request"] as for a plain sheet, body["x"]
+        and body["y"] the axes (see axes.clean_axis); "y" may be left out. Every picture has
+        the seed of the request; how many there are is what the axes give, not "count"."""
+        body = body or {}
+        why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+        if why:
+            return 400, {"error": why}
+        request = self.clean(body.get("request"))
+        limits, samplers = LIMITS, self.host.samplers()
+
+        def card_of(pick):
+            return self.cards.get(pick["source"], pick["name"])
+
+        x = axes.clean_axis(body.get("x"), request, card_of, limits, samplers, self.host.loras())
+        y = axes.clean_axis(body.get("y"), request, card_of, limits, samplers, self.host.loras())
+        if x is None and y is not None:
+            x, y = y, None
+        if x is None:
+            return 400, {"error": "Give an axis at least one value."}
+        if y is not None and (x["kind"], x["name"]) == (y["kind"], y["name"]):
+            return 400, {"error": "The two axes are the same thing. Change one of them."}
+        total = len(x["values"]) * (len(y["values"]) if y is not None else 1)
+        if total > axes.MAX_CELLS:
+            return 400, {"error": "That is %d pictures; a sheet with axes has %d at most." % (total, axes.MAX_CELLS)}
+        self._remember(request=request)
+        self._composed_regions(request)
+        if request["seed"] < 0:
+            request["seed"] = random.randrange(0, 2 ** 31)
+        request.pop("count")
+        request["sheet"] = uuid.uuid4().hex
+        cells = axes.cells(request, x, y, card_of, self.cards.compose)
+        if any(not cell["prompt"].strip() for cell in cells):
+            return 400, {"error": "Write what the pictures should show, or choose cards that say it."}
+        # The same checks as a plain sheet's, for every picture: an axis changes the words or the
+        # steps a LoRA over the steps is read against, or turn on a sampling option.
+        for cell in cells:
+            why = lora_steps_problem(cell) or switch_conflict(cell) or sampling.conflict(cell)
+            if why:
+                return 400, {"error": why}
+        return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
+                     "sheet": request["sheet"]}
+
+    # ------------------------------------------------------------ reference cards
+
+    def answer_references(self, query=None):
+        """The reference cards, and the ways this host can follow one with the model
+        query["model"] (the loaded one when none is named)."""
+        model = (query or {}).get("model") if isinstance(query, dict) else None
+        return 200, {"cards": self.references.list(), "ways": self.host.references(model if isinstance(model, str) else None)}
+
+    def answer_reference_add(self, data, name=""):
+        """Keep a picture from outside as a reference card: the bytes of the file."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_REFERENCE:
+            return 400, {"error": "That file is too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        card = self.references.add(image, os.path.splitext(os.path.basename(str(name or "")))[0])
+        return 200, {"card": card, "cards": self.references.list()}
+
+    def answer_reference_from(self, body):
+        """Keep a picture of the library as a reference card: body["id"]."""
+        record = self.library.get(str((body or {}).get("id") or ""))
+        image = self.library.open(record["id"]) if record is not None else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        seed = record["params"].get("subseed", record["params"].get("seed", ""))
+        card = self.references.add(image, "Seed %s" % seed if seed != "" else "")
+        return 200, {"card": card, "cards": self.references.list()}
+
+    def answer_reference_delete(self, body):
+        if not self.references.delete(str((body or {}).get("id") or "")):
+            return 404, {"error": "There is no such reference card."}
+        return 200, {"cards": self.references.list()}
+
+    def answer_models(self, query=None):
+        """The host's models of a kind (query["kind"]: checkpoints, loras, embeddings), with what
+        the files beside them say; query["q"] keeps those that hold every word of it.
+
+        Checkpoints and LoRAs carry "use" (recipes.model_use): how many pictures of the
+        sheets were made with them, how many of those were picked, and when one last was.
+        query["sort"]: "used", "picked", "last" (last used), "recent" (the file's date), else by
+        folder and name."""
+        query = query if isinstance(query, dict) else {}
+        kind = str(query.get("kind") or "loras")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        use = recipes.model_use(self.library.records()).get(kind) if kind in ("checkpoints", "loras") else None
+        found = []
+        for entry in self.model_index.list(kind, str(query.get("q") or "")):
+            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or ""))
+            if use is not None:
+                key = recipes.lora_key(entry["name"]) if kind == "loras" else recipes.model_file(entry["file"]).lower()
+                entry["use"] = dict(use.get(key) or {"used": 0, "picked": 0, "last": 0})
+            found.append(entry)
+        if str(query.get("favourites") or "") in ("1", "true"):
+            found = [entry for entry in found if entry["mine"].get("favourite")]
+        order = {"used": lambda entry: (-entry["use"]["used"], -entry["use"]["picked"]),
+                 "picked": lambda entry: (-entry["use"]["picked"], -entry["use"]["used"]),
+                 "last": lambda entry: -entry["use"]["last"],
+                 "recent": lambda entry: -entry.get("modified", 0)}.get(str(query.get("sort") or ""))
+        if order is not None and (use is not None or query.get("sort") == "recent"):
+            found.sort(key=order)  # stable: the same count stays in folder and name order
+        return 200, {"kind": kind, "models": found}
+
+    def answer_model_note(self, body):
+        """Change NyxDiffusion's own note on a model: body {"kind", "file", and any of "favourite",
+        "weight", "triggers", "note", "defaults"}, None taking one away. The model must be one
+        the index has."""
+        body = body if isinstance(body, dict) else {}
+        kind, file = str(body.get("kind") or ""), str(body.get("file") or "")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        entry = next((one for one in self.model_index.list(kind) if one["file"] == file), None)
+        if entry is None:
+            return 404, {"error": "There is no such model here."}
+        note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
+                                       entry.get("sha256") or "")
+        return 200, {"kind": kind, "file": file, "mine": note}
+
+    # ------------------------------------------------------------ Civitai
+
+    @staticmethod
+    def _civitai(work):
+        """An answer from Civitai, or the reason there is none."""
+        try:
+            return 200, work()
+        except LookupError as error:
+            return 404, {"error": str(error)}
+        except (ValueError, FileExistsError) as error:
+            return 400, {"error": str(error)}
+        except RuntimeError as error:
+            return 502, {"error": str(error)}
+
+    def answer_civitai_key(self, query=None):
+        return 200, self.civitai_key.shown()
+
+    def answer_civitai_key_set(self, body):
+        body = body if isinstance(body, dict) else {}
+        try:
+            return 200, self.civitai_key.set(str(body.get("key") or ""))
+        except ValueError as error:
+            return 400, {"error": str(error)}
+
+    def answer_civitai_post_preview(self, body):
+        """What a draft on Civitai would be (civitai_post.draft): the pictures as they would be
+        sent, the title, text and tags, whether the words go along, and a token of it all."""
+        return self._civitai(lambda: civitai_post.draft(self.library, civitai_post.clean(body))[0])
+
+    def answer_civitai_post(self, body):
+        """Make the draft that was shown: body as for the preview, with its token. Only ever a
+        draft; publishing is done on Civitai's site."""
+        token = str((body or {}).get("token") or "") if isinstance(body, dict) else ""
+        return self._civitai(lambda: civitai_post.send(self.civitai_mcp(), self.library, civitai_post.clean(body), token))
+    def answer_civitai_search(self, query=None):
+        """Civitai's models by the page's filters; "link" in place of them opens that model."""
+        query = query if isinstance(query, dict) else {}
+        link = civitai.link_of(query.get("link") or query.get("query") or "")
+        if link:
+            return self._civitai(lambda: {"items": [civitai.summary(self.civitai.get("/models/%d" % link["model"]))], "next": None, "link": link})
+        return self._civitai(lambda: self.civitai.search(query))
+
+    def answer_civitai_model(self, query=None):
+        query = query if isinstance(query, dict) else {}
+        link = civitai.link_of(query.get("link") or "")
+        model_id = link["model"] if link else query.get("id")
+        if not str(model_id or "").isdigit():
+            return 400, {"error": "Which model? Give its id or its link."}
+        return self._civitai(lambda: dict(self.civitai.model(int(model_id)), chosen=(link or {}).get("version")))
+
+    def answer_civitai_download(self, body):
+        body = body if isinstance(body, dict) else {}
+        if not str(body.get("version") or "").isdigit():
+            return 400, {"error": "Which version? Give its id."}
+        file_id = body.get("file")
+        return self._civitai(lambda: self.downloads.add(int(body["version"]), int(file_id) if str(file_id or "").isdigit() else None,
+                                                        str(body.get("folder") or "")))
+
+    def answer_civitai_downloads(self, query=None):
+        return 200, {"jobs": self.downloads.list()}
+
+    def answer_civitai_cancel(self, body):
+        body = body if isinstance(body, dict) else {}
+        return 200, {"cancelled": self.downloads.cancel(str(body.get("id") or ""))}
+
+    def answer_civitai_installed(self, body):
+        """The installed models of a kind that Civitai knows by their sha256, and which of them
+        have a newer version. Sends those sha256 to Civitai: only when the page asks."""
+        body = body if isinstance(body, dict) else {}
+        kind = str(body.get("kind") or "loras")
+        if kind not in model_index.KINDS:
+            return 400, {"error": "There is no such kind of model: %s." % kind}
+        return self._civitai(lambda: {"kind": kind, "models": civitai.lookup_installed(self.civitai, self.model_index.list(kind))})
+
+    def model_picture(self, kind, file):
+        # type: (str, str) -> Optional[Tuple[str, str, str]]
+        path = self.model_index.picture(kind, file)
+        if path is None:
+            return None
+        ending = os.path.splitext(path)[1].lower()
+        # A preview can be swapped for a new one under the same name: kept for an hour only.
+        return path, model_index.PICTURE_TYPES.get(ending, "application/octet-stream"), "max-age=3600"
+
+    def reference_file(self, card_id, size):
+        # type: (str, str) -> Optional[Tuple[str, str]]
+        path = self.references.path(card_id, thumb=(size == "thumb"))
+        if path is None or not os.path.isfile(path):
+            return None
+        return path, "image/jpeg" if size == "thumb" else "image/png"
+
+    # ------------------------------------------------------------ recipes and statistics
+
+    @staticmethod
+    def _recipe_extras_notes(given, request):
+        # type: (Dict[str, Any], Dict[str, Any]) -> List[str]
+        """What became of a recipe's regions, sampling options, checkpoints mixed in or switched
+        to, guides and references on this host: what is in the request, and what was left out."""
+        notes = []  # type: List[str]
+        short = recipes.model_file
+        regions_given = given.get("regions") if isinstance(given.get("regions"), dict) else {}
+        if regions_given:
+            parts = len(request["regions"]["prompts"]) if request.get("regions") else 0
+            notes.append("The regions of the frame (%d parts) are in the request." % parts if parts
+                         else "The recipe's regions could not be used here.")
+        if given.get("sampling"):
+            kept = sorted(request.get("sampling") or {})
+            dropped = sorted(key for key in given["sampling"] if key not in kept) if isinstance(given["sampling"], dict) else []
+            if kept:
+                notes.append("Sampling options in the request: %s." % ", ".join(kept))
+            if dropped:
+                notes.append("Sampling options left out: %s." % ", ".join(dropped))
+        for key, kept_text, gone_text in (("mix", "The checkpoint %s is mixed in.", "The checkpoint %s to mix in is not here: left out."),
+                                          ("switch", "The last steps go on with %s.", "The second checkpoint %s is not here: left out.")):
+            other = given.get(key)
+            if isinstance(other, dict) and other.get("model"):
+                notes.append((kept_text if request.get(key) else gone_text) % short(str(other["model"])))
+        for key, ident, label in (("refs", "id", "Reference pictures"), ("controls", "ref", "Guides")):
+            asked = given.get(key) if isinstance(given.get(key), list) else []
+            if not asked:
+                continue
+            got = [one.get(ident) for one in request.get(key) or []]
+            gone = [str(one.get("card") or "a picture") for one in asked if isinstance(one, dict) and one.get(ident) not in got]
+            if got:
+                notes.append("%s in the request: %d." % (label, len(got)))
+            if gone:
+                notes.append("%s left out, their card or model is not here: %s." % (label, ", ".join(gone)))
+        return notes
+
+    def _recipe_request(self, request):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """A cleaned request as a recipe holds it: the cards whole, and the checkpoint by its
+        name also when it is simply the one that is loaded."""
+        kept = dict((key, request[key]) for key in ("prompt", "negative") + recipes.NUMBERS + recipes.NAMES if key in request)
+        kept["model"] = request.get("model") or self.host.model()
+        kept["cards"] = [card for card in (self.cards.get(pick["source"], pick["name"]) for pick in request.get("cards") or [])
+                         if card]
+        # The rest of the request; guides and references with the name of their card, which is
+        # what is said of them where the card is not.
+        names = dict((card["id"], card.get("name") or "") for card in self.references.list())
+        for key in recipes.EXTRAS:
+            value = request.get(key)
+            if not value:
+                continue
+            if key == "refs":
+                value = [dict(pick, card=names.get(pick["id"], "")) for pick in value]
+            elif key == "controls":
+                value = [dict(unit, card=names.get(unit["ref"], "")) for unit in value]
+            elif key == "regions" and value.get("cards"):
+                # Each part's cards whole, as the request's own are.
+                value = dict(value, cards=[[card for card in (self.cards.get(pick["source"], pick["name"]) for pick in picks) if card]
+                                           for picks in value["cards"]])
+            kept[key] = value
+        return kept
+
+    def answer_recipes(self, _body=None):
+        return 200, {"recipes": self.recipes.list()}
+
+    def answer_recipe_save(self, body):
+        """Keep the way of working the page has now as a recipe: body["name"], body["note"],
+        body["request"], body["finish"], and body["axes"] as the Compare station's form holds
+        them ({"x": {"kind", "values"}, "y": ...}) or nothing."""
+        body = body or {}
+        recipe = {"kind": recipes.MARK, "name": body.get("name"), "note": body.get("note"),
+                  "request": self._recipe_request(self.clean(body.get("request"))),
+                  "finish": self.clean_finish(body.get("finish")), "axes": body.get("axes")}
+        saved = self.recipes.save(recipe)
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def answer_recipe_from(self, body):
+        """A recipe of how a picture of a sheet was made: body["id"], body["name"]. Its own
+        words and its cards when the picture has them apart, else its whole prompt; its
+        settings and its seed; and how it was finished, when it was."""
+        body = body or {}
+        record = self.library.get(str(body.get("id") or ""))
+        if record is not None and record.get("kind", "draft") != "draft":
+            record = self.library.get(record.get("parent") or "")
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        params = record["params"]
+        own = params.get("own") if isinstance(params.get("own"), dict) else None
+        given = dict(params, width=record["width"], height=record["height"], count=self.settings()["count"])
+        if own is not None:
+            given.update(prompt=own.get("prompt"), negative=own.get("negative"))
+        else:
+            given["cards"] = []  # the prompt of the picture has the cards' words in it already
+        given["regions"] = regions_as_written(params.get("regions"))
+        recipe = {"kind": recipes.MARK, "name": body.get("name") or "Seed %s" % params.get("seed", ""),
+                  "note": body.get("note"), "request": self._recipe_request(self.clean(given))}
+        final = self.library.final_of(record["id"])
+        if final is not None:
+            recipe["finish"] = self.clean_finish(final["params"].get("finish"))
+        # The grade of its newest version without lettering, when Adjust made that one.
+        clean = next((picture["clean"] for picture in self.library.tray() if picture["id"] == record["id"]), "")
+        graded = self.library.get(clean) if clean else None
+        if graded and graded["params"].get("fixed") == ADJUSTED and isinstance(graded["params"].get("adjust"), dict):
+            recipe["look"] = graded["params"]["adjust"].get("stack")
+        saved = self.recipes.save(recipe)
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def _recipe_cards(self, prompt, negative, cards, loose):
+        # type: (str, str, Any, List[str]) -> Tuple[str, str, List[Dict[str, str]]]
+        """A recipe's cards made ready for this host: the words and the picks. A card this host
+        does not have, or has with other words, has its words written into the texts, so the
+        prompt is the one the recipe was written for; its name is added to `loose`."""
+        picks = []
+        for card in cards if isinstance(cards, list) else []:
+            if not isinstance(card, dict) or not isinstance(card.get("name"), str):
+                continue
+            mine = self.cards.get(card.get("source") or "", card["name"])
+            if mine is not None and (mine["prompt"], mine["negative"]) == (card.get("prompt"), card.get("negative")):
+                picks.append({"source": card["source"], "name": card["name"]})
+                continue
+            loose.append(card.get("title") or card["name"])
+            for field in ("prompt", "negative"):
+                piece, current = str(card.get(field) or ""), (prompt if field == "prompt" else negative)
+                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else \
+                    ", ".join(part for part in (current.strip().strip(",").strip(), piece.strip()) if part)
+                if field == "prompt":
+                    prompt = merged
+                else:
+                    negative = merged
+        return prompt, negative, picks
+
+    def answer_recipe_use(self, body):
+        """A recipe made ready for this host: body["id"]. Answers with the request and the way
+        of finishing for the forms, the axes as they were kept, and in "notes" what of the
+        recipe this host does not have and what was done about it. Nothing is changed or made."""
+        recipe = self.recipes.get(str((body or {}).get("id") or ""))
+        if recipe is None:
+            return 404, {"error": "There is no such recipe."}
+        notes = []
+        given = dict(recipe["request"])
+        loose = []
+        prompt, negative, picks = self._recipe_cards(given.get("prompt", ""), given.get("negative", ""), given.get("cards"), loose)
+        parts = given.get("regions")
+        if isinstance(parts, dict) and isinstance(parts.get("cards"), list) and isinstance(parts.get("prompts"), list):
+            # Each part's cards the same way, into that part's words.
+            parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(parts.get("negatives") or []))
+            parts["negatives"] += [""] * (len(parts["prompts"]) - len(parts["negatives"]))
+            chosen = []
+            for number, cards in enumerate(parts["cards"][:len(parts["prompts"])]):
+                parts["prompts"][number], parts["negatives"][number], mine = self._recipe_cards(
+                    str(parts["prompts"][number] or ""), str(parts["negatives"][number] or ""), cards, loose)
+                chosen.append(mine)
+            parts["cards"] = chosen
+            given["regions"] = parts
+        if loose:
+            notes.append("Cards that are not in your packs, written into the texts instead: %s." % ", ".join(loose))
+        given.update(prompt=prompt, negative=negative, cards=picks)
+        wanted = given.get("model") or ""
+        short = recipes.model_file
+        match = next((name for name in self.host.models() if name == wanted), None) or \
+            next((name for name in self.host.models() if wanted and short(name) == short(wanted)), None)
+        if wanted and match is None and short(wanted) != short(self.host.model()):
+            notes.append("The checkpoint %s is not here: the one that is loaded is used." % short(wanted))
+        given["model"] = "" if match is None or match == self.host.model() else match
+        # A checkpoint mixed in or switched to is found by its name the same way.
+        for key in ("mix", "switch"):
+            other = given.get(key)
+            if isinstance(other, dict) and isinstance(other.get("model"), str):
+                found = next((name for name in self.host.models() if name == other["model"]), None) or \
+                    next((name for name in self.host.models() if short(name) == short(other["model"])), None)
+                given[key] = dict(other, model=found or other["model"])
+        # A sampler or a schedule the other kind of host calls by another name is the same one
+        # here, under this host's name, when the table of names knows the pair (names()).
+        table = self.names()
+        for key, label, have in (("sampler", "sampler", self.host.samplers()), ("scheduler", "schedule", self.host.schedulers())):
+            wanted = given.get(key)
+            if not isinstance(wanted, str) or not wanted or wanted in have:
+                continue
+            pairs = table.get(key) or {}
+            # From ComfyUI's name to the A1111 family's, or the other way round.
+            mine = next((name for name in [pairs.get(wanted)] + [other for other, same in pairs.items() if same == wanted]
+                         if name and name in have), None)
+            if mine is not None:
+                notes.append("The %s %s is called %s here." % (label, wanted, mine))
+                given[key] = mine
+        request = self.clean(given)
+        for key, label in (("sampler", "sampler"), ("scheduler", "schedule")):
+            if given.get(key) and request[key] != given[key]:
+                notes.append("The %s %s is not here: %s is used." % (label, given[key], request[key] or "the host's own"))
+        notes.extend(self._recipe_extras_notes(given, request))
+        if isinstance(recipe.get("look"), dict):
+            # The look goes into Adjust's Looks; it is not put on anything by itself.
+            name = self.looks.take_in(recipe.get("name") or "Recipe", recipe["look"])
+            if name:
+                notes.append("Its look is in Adjust’s Looks: %s." % name)
+                notes.extend(self._missing_luts(recipe["look"]))
+        finish = None
+        if "finish" in recipe:
+            finish = self.clean_finish(recipe["finish"])
+            if recipe["finish"].get("upscaler") and finish["upscaler"] != recipe["finish"]["upscaler"]:
+                notes.append("The upscaler %s is not here: %s is used." % (recipe["finish"]["upscaler"], finish["upscaler"] or "none"))
+        return 200, {"recipe": recipe, "request": request, "finish": finish, "axes": recipe.get("axes"), "notes": notes}
+
+    def answer_recipe_import(self, data):
+        """Take a recipe file in: the bytes of the file."""
+        if not data or len(data) > recipes.MAX_FILE:
+            return 400, {"error": "That file is not a recipe." if not data else "That file is too large for a recipe."}
+        try:
+            given = json.loads(data.decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError):
+            return 400, {"error": "That file is not a recipe."}
+        saved = self.recipes.save(given) if isinstance(given, dict) else None
+        if saved is None:
+            return 400, {"error": "That file is not a recipe."}
+        return 200, {"recipe": saved, "recipes": self.recipes.list()}
+
+    def answer_recipe_rename(self, body):
+        body = body or {}
+        recipe = self.recipes.get(str(body.get("id") or ""))
+        if recipe is None:
+            return 404, {"error": "There is no such recipe."}
+        for key in ("name", "note"):
+            if isinstance(body.get(key), str):
+                recipe[key] = body[key]
+        self.recipes.save(recipe, recipe["id"])
+        return 200, {"recipes": self.recipes.list()}
+
+    def answer_recipe_delete(self, body):
+        if not self.recipes.delete(str((body or {}).get("id") or "")):
+            return 404, {"error": "There is no such recipe."}
+        return 200, {"recipes": self.recipes.list()}
+
+    def recipe_file(self, recipe_id):
+        # type: (str) -> Optional[Tuple[str, bytes]]
+        """(file name, bytes) of a recipe to hand out, or None."""
+        recipe = self.recipes.get(recipe_id)
+        if recipe is None:
+            return None
+        recipe.pop("id", None)
+        return recipes.file_name(recipe), json.dumps(recipe, ensure_ascii=False, indent=2).encode("utf-8")
+
+    def names(self):
+        # type: () -> Dict[str, Dict[str, str]]
+        """Which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise
+        (recipes.same_names). A host of the A1111 family knows it from its own lists, and it is
+        written into names.json of the data folder each time it differs from what is there.
+        ComfyUI knows nothing of the kind: there the table is read from that file, which is
+        there once a host of the A1111 family has run on the same data folder. With no file,
+        nothing is known to be the same and every name is counted as it is."""
+        path = os.path.join(self.folder, "names.json")
+        kept = {}  # type: Dict[str, Dict[str, str]]
+        try:
+            with io.open(path, encoding="utf-8") as handle:
+                read = json.load(handle)
+            if isinstance(read, dict):
+                kept = dict((key, dict((str(name), str(label)) for name, label in read[key].items()))
+                            for key in ("sampler", "scheduler") if isinstance(read.get(key), dict))
+        except (OSError, ValueError):
+            kept = {}
+        try:
+            own = self.host.names()
+        except Exception:
+            own = {}
+        if own and own != kept:
+            try:
+                temp = path + ".tmp"
+                with io.open(temp, "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps(own, ensure_ascii=False, indent=1, sort_keys=True))
+                os.replace(temp, path)
+            except OSError:
+                pass  # the table is still used here; the other host just does not get it
+            return own
+        return own or kept
+
+    def answer_stats(self, query=None):
+        """What is picked and what never is: see recipes.statistics(). With it, in "disk", what
+        the data folder holds (see disk())."""
+        answer = recipes.statistics(self.library.records(), self.cards.get, self.names())
+        answer["disk"] = self.disk(str((query or {}).get(CLIENT) or ""))
+        return 200, answer
+
+    def disk(self, client=""):
+        # type: (str) -> Dict[str, Any]
+        """What the data folder holds, counted now: the pictures (full files counted, thumbnails
+        only in the size), the folder, how many drafts the pruning has thrown away, and whether
+        the folder can be opened for this client (may_open())."""
+        files, size = 0, 0
+        for folder in (self.library.images, self.references.folder):
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                continue
+            for name in names:
+                lower = name.lower()
+                if not lower.endswith((".png", ".jpg")):
+                    continue
+                try:
+                    size += os.path.getsize(os.path.join(folder, name))
+                except OSError:
+                    continue
+                if lower.endswith(".png"):
+                    files += 1
+        folder = os.path.realpath(self.folder)
+        inside = folder.startswith(os.path.realpath(BASE_DIR) + os.sep)
+        return {"files": files, "bytes": size, "folder": folder, "gone": self.library.gone_count(),
+                "keep": KEEP_SHEETS, "inside": inside, "open": self.may_open(client)}
+
+    def may_open(self, client):
+        # type: (str) -> bool
+        """Whether the data folder may be opened on the host's machine for a request from
+        `client`: only from that machine itself, and only where the host shows folders at all."""
+        return is_loopback(client) and bool(self.host.can_open_folder())
+
+    def answer_open_folder(self, body):
+        """Open the data folder, and only it, on the host's machine. Nothing in the request names
+        a path; the rules of may_open() are checked here again."""
+        if not self.may_open(str((body or {}).get(CLIENT) or "")):
+            return 403, {"error": "The folder can be opened only on the machine the host runs on."}
+        try:
+            open_folder(os.path.realpath(self.folder))
+        except Exception:
+            return 500, {"error": "The folder could not be opened."}
+        return 200, {}
+
+    def answer_cards(self, _body=None):
+        """The packs of cards with their categories."""
+        packs = self.cards.packs()
+        return 200, {"packs": packs, "total": sum(pack["count"] for pack in packs)}
+
+    def answer_cards_find(self, query):
+        """Cards of a pack and a category that match a search: query["source"], ["category"],
+        ["q"], ["offset"]; each may be left out."""
+        query = query or {}
+        try:
+            offset = int(query.get("offset") or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        liked = self._card_favourites()
+        if str(query.get("favourites") or "") in ("1", "true"):
+            # The favourites alone: every one that matches, on one page.
+            found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
+                                    str(query.get("q") or "")[:200], 0, limit=None)
+            cards = [card for card in found["cards"] if (card["source"], card["name"]) in liked]
+            found = {"total": len(cards), "offset": 0, "groups": [], "cards": cards}
+            pictures = self.card_pictures.about_all([(card["source"], card["name"]) for card in cards], self._pack_paths())
+        else:
+            # Every card of the answer is looked at for its picture: each group says how many
+            # of its cards have none, whatever part of it this page holds.
+            found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
+                                    str(query.get("q") or "")[:200], 0, limit=None)
+            pictures = self.card_pictures.about_all([(card["source"], card["name"]) for card in found["cards"]], self._pack_paths())
+            without = {}  # type: Dict[Tuple[str, str], int]
+            for card, about in zip(found["cards"], pictures):
+                if not about["picture"]:
+                    key = (card["source"], card["category"])
+                    without[key] = without.get(key, 0) + 1
+            for group in found["groups"]:
+                group["without"] = without.get((group["source"], group["category"]), 0)
+            offset = max(0, offset)
+            found = dict(found, offset=offset, cards=found["cards"][offset:offset + CARDS_PAGE])
+            pictures = pictures[offset:offset + CARDS_PAGE]
+        for card, about in zip(found["cards"], pictures):
+            card["favourite"] = (card["source"], card["name"]) in liked
+            card.update(about)
+        return 200, found
+
+    def _pack_paths(self):
+        """path_of(source) for one answer: each pack's full path looked up once."""
+        known = {}  # type: Dict[str, str]
+
+        def path_of(source):
+            if source not in known:
+                known[source] = self.cards.path(source)
+            return known[source]
+        return path_of
+
+    # ------------------------------------------------------------ card pictures
+
+    def _card_of(self, body):
+        body = body or {}
+        source, name = str(body.get("source") or ""), str(body.get("name") or "")
+        return (source, name) if self.cards.get(source, name) else None
+
+    def card_picture_file(self, parts):
+        # type: (Dict[str, Any]) -> Optional[Tuple[str, str]]
+        """(path, media type) of the picture a card shows, or None. "v" in the query only makes
+        the address change when the picture does."""
+        card = self._card_of(parts)
+        if card is None:
+            return None
+        _, found = self.card_pictures.shown(card[0], card[1], self.cards.path(card[0]))
+        if not found or not os.path.isfile(found):
+            return None
+        kind = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif"}
+        return found, kind.get(os.path.splitext(found)[1].lower(), "image/webp")
+
+    def _card_shows(self, source, name):
+        return dict(self.card_pictures.about(source, name, self.cards.path(source)), source=source, name=name)
+
+    def answer_card_made_with(self, query):
+        card = self._card_of(query)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        return 200, {"pictures": self.library.made_with(card[0], card[1])}
+
+    def answer_card_picture_choose(self, body):
+        """A picture of the library as a card's own: body["picture"] is its id. Only a picture
+        made with that card may be."""
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        picture_id = str((body or {}).get("picture") or "")
+        record = self.library.get(picture_id)
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        # A finished or fixed version was made with the cards of the draft it comes from.
+        made, seen = [], record
+        while seen is not None and not made:
+            made = [one for one in (seen.get("params") or {}).get("cards") or [] if isinstance(one, dict)]
+            seen = self.library.get(seen["parent"]) if seen.get("parent") and seen.get("parent") != seen["id"] else None
+        if not any((one.get("source"), one.get("name")) == card for one in made):
+            return 400, {"error": "That picture was not made with this card."}
+        image = self.library.open(picture_id)
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        made_at = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(record.get("created") or time.time()))
+        self.card_pictures.put(card[0], card[1], "chosen", image, {"from": picture_id, "made": made_at}, undoable=True)
+        return 200, {"card": self._card_shows(*card)}
+
+    def answer_card_picture_use_stylegrid(self, body):
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        if not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
+            return 400, {"error": "Style Grid has no picture of this card."}
+        removed = self.card_pictures.use_stylegrid(card[0], card[1])
+        return 200, {"removed": removed, "card": self._card_shows(*card)}
+
+    def answer_card_pictures_about(self, body):
+        """The pictures of many cards at once, for the places that know a card only by its
+        source and name (chips, the large view, Compare, Recipes, Statistics): body["cards"],
+        at most MAX_CARDS_ABOUT. Answers them in the same order, each {source, name, title,
+        category, picture, pv}; a card no longer in any pack has no picture and its name as
+        its title."""
+        body = body or {}
+        asked = []
+        for pick in body.get("cards") if isinstance(body.get("cards"), list) else []:
+            if isinstance(pick, dict):
+                asked.append((str(pick.get("source") or ""), str(pick.get("name") or "")))
+            if len(asked) >= MAX_CARDS_ABOUT:
+                break
+        found = [self.cards.get(source, name) for source, name in asked]
+        here = [card for card, one in zip(asked, found) if one is not None]
+        pictures = iter(self.card_pictures.about_all(here, self._pack_paths()))
+        answer = []
+        for (source, name), one in zip(asked, found):
+            if one is None:
+                answer.append({"source": source, "name": name, "title": name, "category": "", "picture": "", "pv": 0})
+                continue
+            about = next(pictures)
+            answer.append({"source": source, "name": name, "title": one.get("title") or name,
+                           "category": one.get("category") or "", "picture": about["picture"], "pv": about["pv"]})
+        return 200, {"cards": answer}
+
+    def answer_card_picture_hide(self, body, hidden=True):
+        """Hide Style Grid's picture of a card (body {source, name}), or show it again: the
+        card is a name tile meanwhile. Undo takes it back. Style Grid's folder is not touched."""
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        if hidden and not self.card_pictures.about(card[0], card[1], self.cards.path(card[0]))["stylegrid"]:
+            return 400, {"error": "Style Grid has no picture of this card."}
+        self.card_pictures.hide(card[0], card[1], hidden)
+        return 200, {"card": self._card_shows(*card)}
+
+    def answer_card_picture_show(self, body):
+        return self.answer_card_picture_hide(body, False)
+
+    def answer_card_picture_remove(self, body):
+        card = self._card_of(body)
+        if card is None:
+            return 404, {"error": "There is no such card."}
+        removed = self.card_pictures.remove(card[0], card[1], self.cards.path(card[0]))
+        if removed is None:
+            return 400, {"error": "This card has no picture of NyxDiffusion's own to remove."}
+        return 200, {"removed": removed, "card": self._card_shows(*card)}
+
+    def answer_card_picture_undo(self, _body=None):
+        put = self.card_pictures.undo()
+        if put is None:
+            return 400, {"error": "There is nothing to put back."}
+        return 200, {"put": put["kinds"], "card": self._card_shows(put["source"], put["name"])}
+
+    def _card_picture_size(self, model):
+        # type: (str) -> Tuple[int, int]
+        """The size card pictures are made at: smaller for an SD 1.5 checkpoint."""
+        found = self._checkpoints_by_name().get(model or self.host.model())
+        return CARD_PICTURE_SMALL if found and found[0].get("base") == "SD 1.5" else CARD_PICTURE_SIZE
+
+    def _host_checkpoint(self, name):
+        # type: (str) -> Optional[str]
+        """The host's own name of a checkpoint kept by name: the same name, else the same file
+        (an A1111-family host writes the hash after a checkpoint once it has loaded it). None
+        when the host has no such file."""
+        models = self.host.models()
+        short = recipes.model_file
+        return next((found for found in models if found == name), None) or             next((found for found in models if name and short(found) == short(name)), None)
+
+    def answer_card_pictures_settings(self, query=None):
+        """{base, negative, seconds}, and with query["model"] the size pictures would be made at
+        and the seconds last measured for one picture of that size (0: not yet)."""
+        settings = self.card_pictures.settings()
+        kept = settings["model"]
+        # The size follows the model asked about (the dialog's choice), else the kept one.
+        width, height = self._card_picture_size(str((query or {}).get("model") or "") or (kept["checkpoint"] if kept else ""))
+        settings["missing"] = bool(kept) and self._host_checkpoint(kept["checkpoint"]) is None
+        settings.update(width=width, height=height, each=settings["seconds"].get("%dx%d" % (width, height), 0))
+        return 200, settings
+
+    def answer_card_pictures_make(self, body):
+        """Make a picture for each of body["cards"]: each card alone in body["base"] and
+        body["negative"], with the model and sampling of body["request"], one body["seed"] for
+        all. The base words are kept as the next defaults. Answers the job."""
+        body = body or {}
+        cards, seen = [], set()
+        for pick in body.get("cards") if isinstance(body.get("cards"), list) else []:
+            if not isinstance(pick, dict):
+                continue
+            key = (str(pick.get("source") or ""), str(pick.get("name") or ""))
+            if key in seen or self.cards.get(*key) is None:
+                continue
+            seen.add(key)
+            cards.append({"source": key[0], "name": key[1]})
+            if len(cards) >= MAX_CARD_PICTURES:
+                break
+        if not cards:
+            return 400, {"error": "There are no cards to make pictures for."}
+        # The model and sampling card pictures are made with: body["model"], kept for the next
+        # runs; else the kept one; else the request's (a run before any was kept).
+        model = body.get("model") if isinstance(body.get("model"), dict) else self.card_pictures.settings()["model"]
+        if model is None:
+            given = body.get("request") if isinstance(body.get("request"), dict) else {}
+            model = {"checkpoint": given.get("model"), "sampler": given.get("sampler"), "scheduler": given.get("scheduler"),
+                     "steps": given.get("steps"), "cfg": given.get("cfg")}
+        wanted = str(model.get("checkpoint") or "") or self.host.model()
+        checkpoint = self._host_checkpoint(wanted)
+        if checkpoint is None:
+            return 409, {"error": "%s is not here any more: choose another model for card pictures." % recipes.model_file(wanted)}
+        # Only the model and sampling: none of the request's cards, regions or references.
+        request = self.clean({"model": checkpoint, "sampler": model.get("sampler"), "scheduler": model.get("scheduler"),
+                              "steps": model.get("steps"), "cfg": model.get("cfg")})
+        self.card_pictures.set_model({"checkpoint": request["model"] or checkpoint, "sampler": request["sampler"],
+                                      "scheduler": request["scheduler"], "steps": request["steps"], "cfg": request["cfg"]})
+        base = str(body.get("base") if isinstance(body.get("base"), str) else self.card_pictures.settings()["base"])[:MAX_TEXT]
+        negative = str(body.get("negative") if isinstance(body.get("negative"), str) else self.card_pictures.settings()["negative"])[:MAX_TEXT]
+        self.card_pictures.set_defaults(base, negative)
+        seed = body.get("seed")
+        if isinstance(seed, bool) or not isinstance(seed, (int, float)) or seed != seed or seed < 0:
+            seed = random.randrange(0, 2 ** 31)
+        request["width"], request["height"] = self._card_picture_size(request.get("model") or "")
+        request.update(seed=int(min(seed, LIMITS["seed"][1])), base=base, negative=negative, cards=cards, count=1,
+                       label="Card pictures · %s" % str(body.get("label") or body.get("category") or "")[:80]
+                       if (body.get("label") or body.get("category")) else "Card pictures",
+                       current="")
+        request.pop("refs", None)
+        return 200, {"job": self.queue.submit("card_pictures", request, len(cards))}
+
+    def _run_card_pictures(self, job):
+        # type: (Job) -> None
+        """Make the pictures of a card_pictures job, one card at a time: what is made is kept
+        as the card's "made" picture; nothing goes into the library."""
+        request = job.request
+        size = "%dx%d" % (request["width"], request["height"])
+        for index, card in enumerate(request["cards"]):
+            if index:
+                # Sheets asked meanwhile are made between two cards.
+                self.queue.let_others_go(job)
+            if job.stop:
+                return
+            found = self.cards.get(card["source"], card["name"])
+            if found is None:
+                job.done += 1
+                continue
+            request["current"] = found["title"]
+            request["current_category"] = found.get("category") or ""
+            composed = self.cards.compose(request["base"], request["negative"], [card])
+            one = dict(request, prompt=composed["prompt"][:MAX_TEXT], negative=composed["negative"][:MAX_TEXT], cards=[])
+            for key in ("base", "label", "current", "current_category", "count", "each"):
+                one.pop(key, None)
+            made = []
+            started = time.time()
+            self.host.generate(one, 1, lambda image, params, infotext: made.append(image), lambda: job.stop)
+            if made and not job.stop:
+                self.card_pictures.put(card["source"], card["name"], "made", made[0],
+                                       {"model": one.get("model") or self.host.model(), "seed": one["seed"], "base": request["base"],
+                                        "negative": request["negative"], "width": one["width"], "height": one["height"]})
+                took = time.time() - started
+                self.card_pictures.measured(size, took)
+                # The run's own mean time per picture, for the page to say how long is left.
+                request["each"] = round((request.get("each", 0) * job.done + took) / (job.done + 1), 2)
+                job.done += 1
+        request["current"] = ""
+        request["current_category"] = ""
+
+    def _card_favourites(self):
+        """The favourite cards, as a set of (source, name): a card is its file and its name."""
+        try:
+            with io.open(os.path.join(self.folder, CARD_FAVOURITES), encoding="utf-8") as handle:
+                kept = json.load(handle)
+        except (IOError, OSError, ValueError):
+            return set()
+        return set((str(one[0]), str(one[1])) for one in kept if isinstance(one, list) and len(one) == 2)
+
+    def answer_card_favourite(self, body):
+        """Mark a card a favourite or not: body {"source", "name", "favourite"}."""
+        body = body or {}
+        key = (str(body.get("source") or ""), str(body.get("name") or ""))
+        if self.cards.get(*key) is None:
+            return 404, {"error": "There is no such card."}
+        with self._lock:
+            liked = self._card_favourites()
+            if body.get("favourite") is True:
+                liked.add(key)
+            else:
+                liked.discard(key)
+            path = os.path.join(self.folder, CARD_FAVOURITES)
+            with io.open(path + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(sorted([list(one) for one in liked]), ensure_ascii=False))
+            os.replace(path + ".tmp", path)
+        return 200, {"source": key[0], "name": key[1], "favourite": key in liked}
+
+    def answer_compose(self, body):
+        """What a text and cards give together, to show before a sheet is asked for:
+        body["prompt"], body["negative"], body["cards"]."""
+        body = body or {}
+        text = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        negative = body.get("negative") if isinstance(body.get("negative"), str) else ""
+        return 200, self.cards.compose(text[:MAX_TEXT], negative[:MAX_TEXT], body.get("cards"))
+
+    def answer_finish(self, body):
+        """Finish pictures from the pictures themselves: body["ids"], body["how"]."""
+        body = body or {}
+        ids = []
+        for picture_id in body.get("ids") if isinstance(body.get("ids"), list) else []:
+            record = self.library.get(str(picture_id))
+            if record is not None and record.get("kind", "draft") == "draft" and record["id"] not in ids:
+                ids.append(record["id"])
+        if not ids:
+            return 400, {"error": "Pick the pictures to finish first."}
+        how = self.clean_finish(body.get("how"))
+        self._remember(finish=how)
+        return 200, {"job": self.queue.submit("finish", {"ids": ids[:MAX_FINISH], "how": how}, len(ids[:MAX_FINISH]))}
+
+    def answer_finish_settings(self, body):
+        """Keep how pictures are finished, as the finishing panel has it now: body["how"],
+        cleaned as a finish cleans it. No job: the next finish and the next start read it back."""
+        how = self.clean_finish((body or {}).get("how"))
+        self._remember(finish=how)
+        return 200, {"finish": how}
+
+    def _take_folder(self, body, refused_here, words=""):
+        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], List[str]]
+        """Take the pictures of body["folder"] on the host's machine into the library as one
+        sheet: (a refusal or None, the sheet, the new pictures' ids, the files skipped).
+        refused_here is the sentence for a request from another machine."""
+        if not is_loopback(str(body.get(CLIENT) or "")):
+            return (403, {"error": refused_here}), "", [], []
+        folder = str(body.get("folder") or "").strip().strip('"')
+        if not folder or not os.path.isdir(folder):
+            return (400, {"error": "There is no such folder."}), "", [], []
+        names = sorted((name for name in os.listdir(folder) if name.lower().endswith(FOLDER_PICTURES)
+                        and os.path.isfile(os.path.join(folder, name))), key=str.lower)
+        if not names:
+            return (400, {"error": "That folder has no pictures."}), "", [], []
+        sheet, ids, skipped = uuid.uuid4().hex, [], []  # type: str, List[str], List[str]
+        for name in names[:MAX_FINISH]:
+            path = os.path.join(folder, name)
+            if os.path.getsize(path) > MAX_IMPORT:
+                skipped.append(name)
+                continue
+            with open(path, "rb") as handle:
+                status, made = self.answer_import(handle.read(), name, sheet=sheet, words=words)
+            if status == 200:
+                ids.append(made["picture"]["id"])
+            else:
+                skipped.append(name)
+        skipped.extend(names[MAX_FINISH:])
+        if not ids:
+            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], []
+        return None, sheet, ids, skipped
+
+    def answer_finish_folder(self, body):
+        """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
+        for answer_finish, body["prompt"] the words for a picture that says none of its own.
+        They are taken into the library as one sheet, each with what its file says of how it was
+        made, and finished in one job. Only from the machine itself: the request names a path."""
+        body = body or {}
+        words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be finished only from the machine the host runs on.", words)
+        if refused:
+            return refused
+        how = self.clean_finish(body.get("how"))
+        self._remember(finish=how)
+        return 200, {"job": self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)), "sheet": sheet,
+                     "pictures": len(ids), "skipped": skipped}
+
+    def answer_import(self, data, name="", sheet=None, words=""):
+        """Take a picture from outside into the library as a sheet of one (or into `sheet`), and
+        read out of it how it was made; `words` stand for a picture that says none. Answers with
+        the picture and with the request its parameters give."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        text = image.info.get("parameters") if isinstance(image.info, dict) else None
+        found = read_parameters(text) if isinstance(text, str) and text.strip() else {}
+        found.setdefault("width", image.width)
+        found.setdefault("height", image.height)
+        if words.strip() and not str(found.get("prompt") or "").strip():
+            found["prompt"] = words[:MAX_TEXT]
+        request = self.clean(dict(found, count=self.settings()["count"]))
+        if "seed" not in found:
+            request["seed"] = -1
+        params = dict((key, request[key]) for key in request if key != "count")
+        params["model"] = str(found.get("model") or "")
+        params["imported"] = str(name or "")[:200]
+        record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")
+        return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
+
+    def _here_name(self, key, wanted):
+        # type: (str, Any) -> Optional[str]
+        """This host's name of a sampler ("sampler") or a schedule ("scheduler") named `wanted`:
+        the same name, or the one the other kind of host calls it by (names()); None when this
+        host has no such one."""
+        have = self.host.samplers() if key == "sampler" else self.host.schedulers()
+        if not isinstance(wanted, str) or not wanted:
+            return None
+        if wanted in have:
+            return wanted
+        pairs = dict(file_read.KNOWN_NAMES.get(key) or {})
+        pairs.update(self.names().get(key) or {})
+        return next((name for name in [pairs.get(wanted)] + [other for other, same in pairs.items() if same == wanted]
+                     if name and name in have), None)
+
+    def answer_picture_read(self, data, name=""):
+        """What a picture file says of how it was made (file_read.read), judged against this
+        host, and "take": its values for the request in this host's terms, only those that can
+        be taken. Nothing is written anywhere."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is too large."}
+        try:
+            found = file_read.read(data)
+        except ValueError as error:
+            return 400, {"error": str(error)}
+        found["name"] = str(name or "")[:200]
+        settings = found["settings"]
+        def short(name):
+            # type: (Any) -> str
+            """A model by its file, without the ending: the A1111 family's text writes none."""
+            return re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", recipes.model_file(name), flags=re.IGNORECASE)
+        models = self.host.models()
+        wanted = settings.get("model")
+        match = None
+        if isinstance(wanted, str) and wanted:
+            match = next((model for model in models if model == wanted), None) or \
+                next((model for model in models if short(model) == short(wanted)), None)
+        sampler, scheduler = self._here_name("sampler", settings.get("sampler")), self._here_name("scheduler", settings.get("scheduler"))
+        found["host"] = {"model": {"here": match is not None, "name": short(wanted) if wanted else ""},
+                         "sampler": sampler is not None, "scheduler": scheduler is not None}
+        # A LoRA is here when this host has a file of that name, or takes it as an alias.
+        known = set(short(name).lower() for name in self.host.loras()) | set(alias.lower() for alias in self.host.lora_aliases())
+        for lora in found["loras"]:
+            lora["here"] = short(lora["name"]).lower() in known or lora["name"].lower() in known
+        for card in found["cards"]:
+            mine = self.cards.get(str(card.get("source") or ""), card["name"])
+            card["here"] = mine is not None
+            card["title"] = (mine or {}).get("title") or card.get("title") or card["name"]
+        take = {}  # type: Dict[str, Any]
+        if found["format"] == "nyxdiffusion":
+            # The words as written and the cards apart; a card not here is written into the
+            # words, as a recipe does.
+            loose = []  # type: List[str]
+            prompt, negative, picks = self._recipe_cards(found["own_words"] or "", found["own_negative"] or "", found["cards"], loose)
+            take.update(prompt=prompt, negative=negative, cards=picks)
+            parts = found.get("regions")
+            if isinstance(parts, dict) and isinstance(parts.get("prompts"), list):
+                parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(parts.get("negatives") or []))
+                parts["negatives"] += [""] * (len(parts["prompts"]) - len(parts["negatives"]))
+                if isinstance(parts.get("cards"), list):
+                    chosen = []
+                    for number, cards in enumerate(parts["cards"][:len(parts["prompts"])]):
+                        parts["prompts"][number], parts["negatives"][number], mine = self._recipe_cards(
+                            str(parts["prompts"][number] or ""), str(parts["negatives"][number] or ""), cards, loose)
+                        chosen.append(mine)
+                    parts["cards"] = chosen
+                take["regions"] = self.clean({"regions": parts}).get("regions")
+            found["loose"] = loose
+        else:
+            if found["words"] is not None:
+                take["prompt"] = found["words"][:MAX_TEXT]
+            if found["negative"] is not None:
+                take["negative"] = found["negative"][:MAX_TEXT]
+        for key in ("width", "height", "steps", "cfg", "seed"):
+            if isinstance(settings.get(key), (int, float)) and not isinstance(settings.get(key), bool):
+                take[key] = settings[key]
+        if sampler is not None:
+            take["sampler"] = sampler
+        if scheduler is not None:
+            take["scheduler"] = scheduler
+        if match is not None:
+            take["model"] = match
+        if take:
+            # In the request's own terms and limits; only the keys the file gave.
+            cleaned = self.clean(dict(take, cards=take.get("cards") or []))
+            take = dict((key, cleaned[key]) for key in take if key in cleaned)
+        found["take"] = take
+        return 200, found
+
+    def answer_jobs(self, _body=None):
+        # The checkpoint the host has loaded goes along: a job may have changed it.
+        return 200, {"jobs": self.queue.state(), "model": self.host.model()}
+
+    def answer_cancel(self, body):
+        job = self.queue.cancel(str((body or {}).get("job") or ""))
+        if job is None:
+            return 404, {"error": "There is no such job."}
+        return 200, {"job": job}
+
+    def answer_library(self, _body=None):
+        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": KEEP_SHEETS}
+
+    def answer_mark(self, body):
+        """Pick or reject a picture. The answer brings the sheets again: picking changes how many
+        drafts of a sheet the pruning would throw away. A picture the pruning has just thrown away
+        is not an error: the answer says "cleared", and the page says so calmly."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        record = self.library.mark(picture_id, body)
+        if record is None:
+            if self.library.cleared(picture_id):
+                return 200, {"cleared": True, "sheets": self.library.sheets(), "tray": self.library.tray()}
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"picture": record, "sheets": self.library.sheets(), "tray": self.library.tray()}
+
+    def answer_keep(self, body, take):
+        """Keep what a tool made of a picture: body["session"] is the tool's own name for its
+        work, body["id"] the picked picture it was opened for. take(session) gives the tool's
+        result as an image, or None. The result stands in the tray for that picture, like a
+        finished one, and the picture goes on to the next station: to Letter after a tool of
+        Fix, and past the last built station after Letter."""
+        body = body or {}
+        record = self.library.get(str(body.get("id") or ""))
+        if record is None or record.get("kind", "draft") != "draft":
+            return 404, {"error": "That picture is not in the library."}
+        image = take(str(body.get("session") or ""))
+        if image is None:
+            return 404, {"error": "The tool no longer has that picture. Open it again."}
+        info = image.info if isinstance(getattr(image, "info", None), dict) else {}
+        text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
+        tool = str(body.get("tool") or "tool")[:40]
+        # What the tool was opened on, as the page says; the library checks it (Library.add).
+        final = self.library.add(image, dict(carried(record["params"]), fixed=tool), record["sheet"], text,
+                                 parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
+        self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
+    def page_pictures(self):
+        # type: () -> List[Dict[str, Any]]
+        """The picked pictures for the panels of a comic page, newest first, in the shape of the
+        Letter tool's list of recent outputs: each in its newest version with no lettering, with
+        its id in the tray. A comic page kept from Letter is not put into a page."""
+        found = []
+        for record in self.library.tray():
+            params = record["params"]
+            if params.get("page"):
+                continue
+            path = self.library.path(record["clean"])
+            if os.path.isfile(path):
+                found.append({"id": record["id"], "path": os.path.normpath(path),
+                              "name": params.get("imported") or "seed %s" % params.get("seed", ""),
+                              "folder": "Tray", "mtime": int(os.path.getmtime(path))})
+        return sorted(found, key=lambda entry: -entry["mtime"])[:60]
+
+    def answer_keep_page(self, body, take):
+        """Keep a lettered comic page: body["session"] is the Letter tool's page. A page is a new
+        picture made of others, not a version of one: it is taken in as a sheet of one, picked,
+        and stands in the tray as done.
+
+        body["page"]: where the page is saved, {"project", "number"}, kept in params["page"] so
+        the tray can open it again as a page; the project named as the tool's export names its
+        folder. With none, the page is kept as a picture only."""
+        body = body or {}
+        saved = None
+        if isinstance(body.get("page"), dict):
+            from .tools.lettering.web import _slug
+            number = body["page"].get("number")
+            if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= 999:
+                return 400, {"error": "The page number is 1 to 999."}
+            project = body["page"].get("project")
+            saved = {"project": _slug(project if isinstance(project, str) else "", "comic"), "number": number}
+        image = take(str(body.get("session") or ""))
+        if image is None:
+            return 404, {"error": "The tool no longer has that page. Open it again."}
+        name = str(body.get("name") or "comic page")[:200]
+        params = {"width": image.width, "height": image.height, "prompt": "", "imported": name, "fixed": LETTERED}
+        if saved:
+            params["page"] = saved
+        record = self.library.add(image.convert("RGB"), params, uuid.uuid4().hex)
+        self.library.mark(record["id"], {"picked": True, "station": "done"})
+        return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray()}
+
+    def answer_repaint(self, body):
+        """Repaint a spot of a picked picture by a description: body["id"] the picked picture,
+        body["strokes"] the brush strokes over the spot, in the pixels of its newest version,
+        body["prompt"] what should be there. Makes body["count"] variants; none of them
+        stands in the tray until one is chosen (answer_promote).
+
+        body["colours"]: colour hints, strokes with a "colour" "#rrggbb", painted on the picture
+        before the pass and repainted with the spot; the strength says how much of them stays."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        if not prompt.strip():
+            return 400, {"error": "Write what should be there."}
+        strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
+        colours = canvas.clean_colours(body.get("colours"), record["width"], record["height"])
+        if not strokes and not colours:
+            return 400, {"error": "Paint over the spot first."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        request = {"picture": picture_id, "source": source, "strokes": strokes, "colours": colours, "prompt": prompt[:MAX_TEXT],
+                   "strength": number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
+                   # Soft edges: the repaint fades into the picture over a wide edge (the host's
+                   # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
+                   "soft": body.get("soft") is True,
+                   # An inpainting ControlNet followed too (host.inpaint_controlnet()): the spot
+                   # is drawn to fit what is around it. Off unless asked for.
+                   "inpaint": body.get("inpaint") is True}
+        if request["inpaint"] and not self._inpaint_model():
+            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
+                                  "turn Inpaint model off."}
+        # The variants of an earlier try that were not chosen make way for the new ones.
+        self.library.drop_variants(picture_id)
+        count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("repaint", request, count)}
+
+    def _run_repaint(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        colours = request.get("colours") or []
+        mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
+        if colours:
+            image = canvas.paint_colours(image, colours)
+        # A spot inside a region of a picture made with regions starts from that region's words
+        # and its negative, as detailing does: what is drawn there is that character's.
+        given = record["params"].get("regions")
+        region = regions.owner_of(mask, given) if given else -1
+        prompt, negative = request["prompt"], str(record["params"].get("negative") or "")
+        if region >= 0:
+            prompt, negative = regions.words_for(given, region, request["prompt"], negative)
+        for index in range(job.total):
+            if job.stop:
+                return
+            how = {"prompt": prompt, "negative": negative, "strength": request["strength"], "seed": request["seed"] + index}
+            if region >= 0:
+                how["region"] = region
+            if request.get("soft"):
+                how.update(soft=True, blur=SOFT_EDGE)
+            if request.get("inpaint"):
+                how["inpaint"] = self._inpaint_model()
+                if not how["inpaint"]:
+                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
+            out, infotext = self.host.repaint(image, mask, record["params"], how)
+            if job.stop:
+                return  # given up half-way: not kept
+            done = dict(how, colours=len(colours)) if colours else how
+            variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
+            job.pictures.append(variant["id"])
+            job.done += 1
+
+    def answer_redraw(self, body):
+        """Redraw a whole picked picture with new words: body["id"], body["prompt"] (and
+        "negative", else the picture's own), body["strength"] how much of it may change,
+        body["count"] variants from body["seed"] on. It is the host's finish at the picture's
+        own size with those words (image to image); the variants stand as Repaint's do until one
+        is chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        if not prompt.strip():
+            return 400, {"error": "Write what the picture should show."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        negative = body.get("negative") if isinstance(body.get("negative"), str) else str(record["params"].get("negative") or "")
+        request = {"picture": picture_id, "source": source, "prompt": prompt[:MAX_TEXT], "negative": negative[:MAX_TEXT],
+                   "strength": number("strength", REDRAW["strength"], *REDRAW_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
+        if why:
+            return 400, {"error": why}
+        self.library.drop_variants(picture_id)
+        count = number("count", REDRAW["count"], *REDRAW_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("redraw", request, count)}
+
+    def _run_redraw(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        # The picture's settings with the new words. Its regions are left out: their words are
+        # of the old picture. What else it was made with (sampling options, a mix) goes on.
+        given = dict((key, value) for key, value in carried(record["params"]).items() if key not in ("regions", "refs", "controls"))
+        how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
+        for index in range(job.total):
+            if job.stop:
+                return
+            params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=request["seed"] + index)
+            params.pop("variation", None)
+            params.pop("subseed", None)
+            out, infotext = self.host.finish(image, params, how)
+            if job.stop:
+                return  # given up half-way: not kept
+            if out.size != image.size:
+                out = out.resize(image.size, Image.LANCZOS)
+            variant = self.library.add(out, dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
+                                                                 "seed": params["seed"]}),
+                                       record["sheet"], infotext, parent=request["picture"], kind="variant",
+                                       made_from=request["source"])
+            job.pictures.append(variant["id"])
+            job.done += 1
+
+    def answer_extend(self, body):
+        """Extend a picked picture's canvas: body["id"], body["sides"] {"left", "right", "top",
+        "bottom"} in pixels (canvas.clean_sides), body["prompt"] what the larger frame shows
+        (the picture's own words when empty), body["strength"], body["count"] variants from
+        body["seed"] on, body["inpaint"] to follow the host's inpainting ControlNet. The new
+        margins are drawn by the host's masked pass (Host.repaint); the variants are larger than
+        the picture and stand as Repaint's do until one is chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        if record is None:
+            return 404, {"error": "That picture is not in the library."}
+        sides = canvas.clean_sides(body.get("sides"), record["width"], record["height"])
+        if not any(sides.values()):
+            return 400, {"error": "Say how far a side should grow."}
+        prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        prompt = prompt.strip() and prompt or str(record["params"].get("prompt") or "")
+        if not prompt.strip():
+            return 400, {"error": "Write what the larger frame should show."}
+
+        def number(key, default, low, high, whole=False):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            value = max(low, min(high, value))
+            return int(round(value)) if whole else round(float(value), 3)
+
+        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        request = {"picture": picture_id, "source": source, "sides": sides, "prompt": prompt[:MAX_TEXT],
+                   "strength": number("strength", EXTEND["strength"], *EXTEND_LIMITS["strength"]),
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
+                   "inpaint": body.get("inpaint") is True}
+        if request["inpaint"] and not self._inpaint_model():
+            return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
+                                  "turn Inpaint model off."}
+        self.library.drop_variants(picture_id)
+        count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
+        return 200, {"job": self.queue.submit("extend", request, count)}
+
+    def _run_extend(self, job):
+        # type: (Job) -> None
+        request = job.request
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        larger, spots = canvas.extended(image, request["sides"])
+        # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
+        params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
+        for index in range(job.total):
+            if job.stop:
+                return
+            how = {"prompt": request["prompt"], "negative": str(params.get("negative") or ""),
+                   "strength": request["strength"], "seed": request["seed"] + index}
+            if request.get("inpaint"):
+                how["inpaint"] = self._inpaint_model()
+                if not how["inpaint"]:
+                    raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
+            # One pass a spot, each on what the one before drew, with a seed of its own.
+            out, infotext = larger, ""
+            for number, spot in enumerate(spots):
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), params, dict(how, seed=how["seed"] + 1000 * number))
+                out = canvas.blend_in(out, drawn, spot)
+                if job.stop:
+                    return  # given up half-way: not kept
+            variant = self.library.add(out, dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
+                                       record["sheet"], infotext,
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
+            job.pictures.append(variant["id"])
+            job.done += 1
+
+    def answer_versions(self, query):
+        """The versions of a picture, query["id"] its draft or any version of it, in the order
+        they were made (Library.versions): {"draft", "versions"}."""
+        found = self.library.versions(str((query or {}).get("id") or ""))
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"draft": found[0], "versions": found[1]}
+
+    def answer_promote(self, body):
+        """A variant of a tool chosen: body["variant"] becomes the newest version of the
+        picked picture body["id"], and the picture goes on to the next station."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        final = self.library.promote(str(body.get("variant") or ""), picture_id)
+        if final is None:
+            return 404, {"error": "That variant is no longer there. Make the variants again."}
+        self.library.mark(picture_id, {"station": "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
+    # ------------------------------------------------------------ Adjust
+
+    def adjust_source(self, version_id):
+        # type: (str) -> Tuple[str, Optional[Dict[str, Any]]]
+        """What a version is adjusted from: the version it was graded from, with that grade,
+        when it was made by Adjust and that version is still there; else itself, with none."""
+        record = self.library.get(version_id)
+        made = record["params"].get("adjust") if record else None
+        if record and record["params"].get("fixed") == ADJUSTED and isinstance(made, dict):
+            source = str(made.get("from") or "")
+            if source and self.library.get(source) is not None:
+                return source, made.get("stack")
+        return version_id, None
+
+    def _copy(self, source, long_side, cleaning=None):
+        # type: (str, int, Optional[List[Dict[str, Any]]]) -> Optional[Tuple[Image.Image, Tuple[int, int], Any]]
+        """(a copy of a version at most long_side on its longer side, its full size, its seed),
+        kept among the last COPIES: a drag sends many previews of one picture. cleaning is a
+        checked stack's steps below adjust.CLEAN_END: they go on the full picture before it is
+        shrunk, so only a drag of one of them pays the full-size cost."""
+        cleaning = cleaning or []
+        key = (source, long_side, json.dumps(cleaning, sort_keys=True))
+        with self._copies_lock:
+            if key in self._copies:
+                self._copies.move_to_end(key)
+                return self._copies[key]
+        record = self.library.get(source)
+        image = self.library.open(source)
+        if record is None or image is None:
+            return None
+        full = image.size
+        if cleaning:
+            image = adjust.cleaned(image, {"v": 1, "steps": cleaning, "parts": []})
+        if max(full) > long_side:
+            image.thumbnail((long_side, long_side), Image.LANCZOS)
+        found = (image, full, record["params"].get("seed"))
+        with self._copies_lock:
+            self._copies[key] = found
+            while len(self._copies) > COPIES:
+                self._copies.popitem(last=False)
+        return found
+
+    @staticmethod
+    def _cleaning(stack):
+        # type: (Dict[str, Any]) -> List[Dict[str, Any]]
+        """A checked stack's steps that clean the source (slots below adjust.CLEAN_END)."""
+        return [step for step in stack["steps"] if adjust.OPS[step["op"]].slot < adjust.CLEAN_END]
+
+    def answer_adjust_preview(self, body):
+        """The picture of body["source"] (a library version) with body["stack"] on it, at
+        body["long"] (400 to 1600) on its longer side, as a JPEG."""
+        body = body or {}
+        long_side = body.get("long")
+        if isinstance(long_side, bool) or not isinstance(long_side, (int, float)) or long_side != long_side:
+            long_side = 1200
+        try:
+            stack = adjust.clean_stack(body.get("stack"))
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        found = self._copy(str(body.get("source") or ""), int(max(400, min(1600, long_side))), self._cleaning(stack))
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        image, full, seed = found
+        try:
+            made = adjust.render(image, stack, seed, full_size=full)
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        out = io.BytesIO()
+        # Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
+        made.save(out, "JPEG", quality=92, subsampling=0)
+        return 200, out.getvalue(), "image/jpeg"
+
+    def _adjust_target(self, body):
+        # type: (Dict[str, Any]) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], Optional[Dict[str, Any]], str]
+        """(a refusal or None, the tray picture body["id"], the version body["source"] of it)."""
+        record = self.library.get(str(body.get("id") or ""))
+        if record is None or record.get("kind", "draft") != "draft":
+            return (404, {"error": "That picture is not in the library."}), None, ""
+        if record["params"].get("page"):
+            return (400, {"error": COMIC_PAGE}), None, ""
+        source = str(body.get("source") or "")
+        version = self.library.get(source)
+        if version is None or not (source == record["id"] or (version.get("kind") == "final" and version.get("parent") == record["id"])):
+            return (400, {"error": "That version is not of this picture."}), None, ""
+        return None, record, source
+
+    def _graded(self, record, source, stack, look=""):
+        # type: (Dict[str, Any], str, Dict[str, Any], str) -> Optional[Dict[str, Any]]
+        """A new version of a tray picture: its version `source` with a checked stack on it at
+        full size. None when the version is gone."""
+        version = self.library.get(source)
+        path = self.library.path(source)
+        if version is None or path is None or not os.path.isfile(path):
+            return None
+        with Image.open(path) as found:
+            text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
+            image = found.convert("RGB")
+        made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
+        graded = {"from": source, "stack": stack}
+        if look:
+            graded["look"] = look  # the look's name, for the list of versions
+        params = dict(carried(version["params"]), fixed=ADJUSTED, adjust=graded)
+        return self.library.add(made, params, record["sheet"], text, parent=record["id"], kind="final", made_from=source)
+
+    def answer_adjust_keep(self, body):
+        """Keep a grade: body["stack"] on body["source"], a version of the tray picture
+        body["id"], at full size, as a new version of that picture."""
+        body = body or {}
+        refused, record, source = self._adjust_target(body)
+        if refused:
+            return refused
+        try:
+            stack = adjust.clean_stack(body.get("stack"))
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        if adjust.changes_nothing(stack):
+            return 400, {"error": "Nothing is changed yet."}
+        missing = adjust.lut_missing(stack)
+        if missing:
+            return 400, {"error": missing}
+        look = body.get("look") if isinstance(body.get("look"), str) else ""
+        final = self._graded(record, source, stack, look[:40])
+        if final is None:
+            return 404, {"error": "That picture is not in the library."}
+        self.library.mark(record["id"], {"station": "letter"})
+        return 200, {"picture": final, "tray": self.library.tray()}
+
+    def answer_adjust_auto_levels(self, body):
+        """Levels per channel of body["source"] that clip 0.1 % at each end."""
+        image = self.library.open(str((body or {}).get("source") or ""))
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"channels": adjust.auto_levels(image)}
+
+    def answer_adjust_neutral(self, body):
+        """The temperature and tint that make the patch at body["x"], body["y"] (0 to 1) of
+        body["source"] grey, read after body["stack"]'s steps before white balance."""
+        body = body or {}
+        try:
+            stack = adjust.clean_stack(body.get("stack") or adjust.empty())
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        found = self._copy(str(body.get("source") or ""), 1600, self._cleaning(stack))
+        if found is None:
+            return 404, {"error": "That picture is not in the library."}
+        where = [body.get(key) for key in ("x", "y")]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= 1 for v in where):
+            return 400, {"error": "Pick a point of the picture."}
+        image, full, seed = found
+        try:
+            temperature, tint = adjust.neutral_at(image, stack, seed, where[0], where[1], full_size=full)
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        return 200, {"temperature": temperature, "tint": tint}
+
+    def _looks_answer(self, change, extra=None):
+        try:
+            got = change()
+        except adjust.Refused as error:
+            return 400, {"error": str(error)}
+        answer = {"looks": self.looks.list()}
+        if extra:
+            answer[extra] = got
+        return 200, answer
+
+    def answer_looks(self, _body=None):
+        return 200, {"looks": self.looks.list()}
+
+    def answer_look_save(self, body):
+        body = body or {}
+        return self._looks_answer(lambda: self.looks.save(body.get("name"), body.get("stack")))
+
+    def answer_look_rename(self, body):
+        body = body or {}
+        return self._looks_answer(lambda: self.looks.rename(body.get("name"), body.get("to")))
+
+    def answer_look_delete(self, body):
+        return self._looks_answer(lambda: self.looks.delete((body or {}).get("name")), "deleted")
+
+    def answer_look_restore(self, body):
+        return self._looks_answer(lambda: self.looks.restore((body or {}).get("look")))
+
+    # ------------------------------------------------------------ LUTs
+
+    def _missing_luts(self, stack):
+        # type: (Any) -> List[str]
+        """A note for each LUT a look uses that is not here."""
+        try:
+            stack = adjust.clean_stack(stack)
+        except adjust.Refused:
+            return []
+        notes = []
+        for step in stack["steps"]:
+            if step["op"] == "lut" and step["lut"] and self.luts.find(step["lut"]) is None:
+                notes.append("Its look uses the LUT “%s”, which is not here: take its .cube file in under Colour."
+                             % (step["name"] or step["lut"]))
+        return notes
+
+    def answer_luts(self, _query=None):
+        return 200, {"luts": self.luts.list()}
+
+    def answer_lut_add(self, data, name=""):
+        """Take a .cube file in: its bytes; name is the file's name."""
+        try:
+            entry, already = self.luts.add(data or b"", os.path.basename(str(name or "")))
+        except luts.Refused as error:
+            return 400, {"error": str(error)}
+        return 200, {"lut": entry, "already": already, "luts": self.luts.list()}
+
+    def answer_lut_delete(self, body):
+        lut_id = str((body or {}).get("id") or "")
+        if self.luts.find(lut_id) is None:
+            return 404, {"error": "There is no such LUT."}
+        for look in self.looks.list():
+            if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
+                return 400, {"error": "The look “%s” uses this LUT: change or delete the look first." % look["name"]}
+        try:
+            entry = self.luts.delete(lut_id)
+        except luts.Refused as error:
+            return 404, {"error": str(error)}
+        return 200, {"deleted": entry, "luts": self.luts.list()}
+
+    def answer_lut_restore(self, body):
+        try:
+            entry = self.luts.restore(str((body or {}).get("id") or ""))
+        except luts.Refused as error:
+            return 404, {"error": str(error)}
+        return 200, {"lut": entry, "luts": self.luts.list()}
+
+    @staticmethod
+    def _look_to_put(look):
+        # type: (Any) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, Dict[str, Any]]
+        """(a refusal or None, the name, the checked stack without brush parts) of a look to put
+        on many pictures: a brush was painted on one picture."""
+        if not isinstance(look, dict):
+            return (400, {"error": "Choose a look first."}), "", {}
+        try:
+            name = adjust.Looks.name(look.get("name"))
+            stack = adjust.without_brushes(adjust.clean_stack(look.get("stack")))
+        except adjust.Refused as error:
+            return (400, {"error": str(error)}), "", {}
+        if adjust.changes_nothing(stack):
+            return (400, {"error": "Nothing is changed yet."}), "", {}
+        missing = adjust.lut_missing(stack)
+        if missing:
+            return (400, {"error": missing}), "", {}
+        return None, name, stack
+
+    def answer_adjust_folder(self, body):
+        """Put a look, body["look"] {"name", "stack"}, on every picture of body["folder"] on the
+        host's machine: they are taken into the library as one sheet, as /finish/folder does,
+        and each gets a new version with the look, in one job of kind "adjust" (taken back as
+        every picture in work). The originals are only read. The look is checked first, so a
+        refused one reads nothing."""
+        body = body or {}
+        refused, name, stack = self._look_to_put(body.get("look"))
+        if refused:
+            return refused
+        refused, sheet, ids, skipped = self._take_folder(body, "A look can be put on a folder only from the machine the host runs on.")
+        if refused:
+            return refused
+        label = "Putting the look %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
+        job = self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": [[picture, picture] for picture in ids],
+                                           "label": label}, len(ids))
+        return 200, {"job": job, "sheet": sheet, "pictures": len(ids), "skipped": skipped}
+
+    def answer_adjust_every(self, body):
+        """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic
+        pages, as a job of kind "adjust": each picture gets a new version graded from its newest
+        version without lettering, or from what that one was graded from."""
+        refused, name, stack = self._look_to_put((body or {}).get("look"))
+        if refused:
+            return refused
+        pictures = [[record["id"], self.adjust_source(record["clean"])[0]]
+                    for record in self.library.tray() if not record["params"].get("page")]
+        if not pictures:
+            return 400, {"error": "There are no pictures in work."}
+        label = "Putting the look %s on %d picture%s" % (name, len(pictures), "" if len(pictures) == 1 else "s")
+        return 200, {"job": self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": pictures, "label": label},
+                                              len(pictures))}
+
+    def _run_adjust(self, job):
+        # type: (Job) -> None
+        for picture_id, source in job.request["pictures"]:
+            if job.stop:
+                return
+            record = self.library.get(picture_id)
+            final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+            if final is not None:
+                self.library.mark(picture_id, {"station": "letter"})
+                job.pictures.append(final["id"])
+            job.done += 1
+
+    def answer_adjust_take_back(self, body):
+        """Take back what a job of putting a look on every picture made: each version only while
+        it is still the newest of its picture. The others are left, and counted."""
+        job = self.queue.get(str((body or {}).get("job") or ""))
+        if job is None or job.kind != "adjust":
+            return 404, {"error": "There is no such job."}
+        taken = left = 0
+        for version_id in list(job.pictures):
+            record = self.library.get(version_id)
+            if record is None:
+                continue
+            if self.library.take_back(version_id, record.get("parent") or ""):
+                taken += 1
+                job.pictures.remove(version_id)
+            else:
+                left += 1
+        return 200, {"taken": taken, "left": left, "tray": self.library.tray()}
+
+    def image_file(self, picture_id, size):
+        # type: (str, str) -> Optional[Tuple[str, str]]
+        """(path, media type) of a picture, or None."""
+        path = self.library.path(picture_id, thumb=(size == "thumb"))
+        if path is None or not os.path.isfile(path):
+            return None
+        return path, "image/jpeg" if size == "thumb" else "image/png"
+
+
+def ui_html(base):
+    """The built page, with its relative asset addresses turned into addresses under `base`.
+    A fresh ?v= on each call keeps the browser from showing an old build."""
+    with io.open(os.path.join(BASE_DIR, "ui", "dist", "index.html"), encoding="utf-8") as handle:
+        html = handle.read()
+    stamp = str(int(time.time()))
+
+    def swap(match):
+        return "%s=%s%s/%s?v=%s%s" % (match.group("attr"), match.group("q"), base, match.group("path")[2:],
+                                       stamp, match.group("q"))
+
+    return re.sub(r'(?P<attr>\b(?:src|href))=(?P<q>["\'])(?P<path>\./[^"\']+)(?P=q)', swap, html)
+
+
+def sheet_of(value):
+    # type: (str) -> Optional[str]
+    """A sheet named by the page for a picture taken in (Add all to the library as one sheet): a
+    sheet's own id, or None for a sheet of its own."""
+    return value if re.match(r"^[0-9a-f]{32}$", value or "") else None
+
+
+def routes(works, tools):
+    """Everything NyxDiffusion answers, as a list of (method, path, kind, handler), free of any
+    web framework: the A1111 family serves them through FastAPI, ComfyUI through aiohttp.
+
+    kind says what the handler takes and gives:
+      "json"      handler(given) -> (status, body). `given` is the JSON body of a POST, or the
+                  query of a GET, as a dict.
+      "made"      as "json", but a body of bytes is answered as they are, of the media type in
+                  a third value: a picture worked out for the request (Adjust's preview).
+      "bytes"     handler(data, query) -> (status, body), for a POST whose body is a file.
+      "file"      handler(parts) -> (path, media type) or None; `parts` are the {named} parts
+                  of the path and the query. What it serves never changes, so the browser may
+                  keep it for good; a third value in the answer is another Cache-Control.
+      "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change; a
+                  third value in the answer is another media type.
+      "download"  handler(parts) -> (file name, bytes) or None.
+    tools: the tools' own web modules by name, for keeping what one of them made."""
+    def keep(body):
+        tool = tools.get(str(body.get("tool") or ""))
+        if tool is None:
+            return 400, {"error": "There is no such tool."}
+        return works.answer_keep(body, tool.result_image)
+
+    def sized(find):
+        return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
+
+    found = [
+        ("GET", "/options", "json", lambda query: works.answer_options()),
+        ("GET", "/jobs", "json", works.answer_jobs),
+        ("GET", "/library", "json", works.answer_library),
+        ("GET", "/cards", "json", works.answer_cards),
+        ("GET", "/cards/find", "json", works.answer_cards_find),
+        ("GET", "/cards/picture", "file", works.card_picture_file),
+        ("GET", "/cards/made-with", "json", works.answer_card_made_with),
+        ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
+        ("GET", "/references", "json", works.answer_references),
+        ("GET", "/models", "json", works.answer_models),
+        ("GET", "/controls/preview", "picture", works.answer_control_preview),
+        ("GET", "/civitai/key", "json", works.answer_civitai_key),
+        ("GET", "/civitai/search", "json", works.answer_civitai_search),
+        ("GET", "/civitai/model", "json", works.answer_civitai_model),
+        ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
+        ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
+        ("GET", "/recipes", "json", works.answer_recipes),
+        ("GET", "/picture/versions", "json", works.answer_versions),
+        ("GET", "/stats", "json", wants_client(works.answer_stats)),
+        ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
+        ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
+        ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
+        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
+        ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
+        ("POST", "/tags", "bytes", works.answer_tags),
+        ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
+        ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
+        ("POST", "/fix/keep", "json", keep),
+        ("GET", "/adjust/looks", "json", works.answer_looks),
+        ("GET", "/adjust/luts", "json", works.answer_luts),
+        ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
+        ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
+        ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
+        ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
+        ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
+    ]
+    for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
+                           ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
+                           ("/cards/picture/choose", works.answer_card_picture_choose),
+                           ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
+                           ("/cards/picture/remove", works.answer_card_picture_remove),
+                           ("/cards/picture/undo", works.answer_card_picture_undo),
+                           ("/cards/pictures/make", works.answer_card_pictures_make),
+                           ("/cards/pictures/about", works.answer_card_pictures_about),
+                           ("/cards/picture/hide", works.answer_card_picture_hide),
+                           ("/cards/picture/show", works.answer_card_picture_show),
+                           ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
+                           ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
+                           ("/recipes/delete", works.answer_recipe_delete),
+                           ("/references/from", works.answer_reference_from),
+                           ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
+                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/looks/save", works.answer_look_save),
+                           ("/adjust/looks/rename", works.answer_look_rename), ("/adjust/looks/delete", works.answer_look_delete),
+                           ("/adjust/looks/restore", works.answer_look_restore), ("/adjust/every", works.answer_adjust_every),
+                           ("/adjust/take-back", works.answer_adjust_take_back),
+                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore),
+                           ("/regions/from-pose", works.answer_regions_from_pose),
+                           ("/models/note", works.answer_model_note),
+                           ("/civitai/key", works.answer_civitai_key_set),
+                           ("/civitai/download", works.answer_civitai_download),
+                           ("/civitai/downloads/cancel", works.answer_civitai_cancel),
+                           ("/civitai/installed", works.answer_civitai_installed),
+        ("/civitai/post/preview", works.answer_civitai_post_preview),
+        ("/civitai/post", works.answer_civitai_post),
+                           ("/references/delete", works.answer_reference_delete)):
+        found.append(("POST", path, "json", function))
+    return found
+
+
+def lettering_routes(lettering, works):
+    """The routes of the Letter station, in the same form as routes(), each answered by the
+    tool's own function. No /ui, /save or /session/last: those are the tool's own page.
+
+    A comic page takes its pictures from the tray: the tool's list of the host's newest outputs
+    is answered with the picked pictures instead (Works.page_pictures()), and only files of the
+    library may be opened or shown from it. Pages are written into letter/comic-pages of the
+    data folder and opened again from there. Reading spec files names a path on the host's
+    machine, so it is allowed only from that machine."""
+    pages_root = os.path.join(works.folder, "letter")
+
+    def folders():
+        return [works.library.images]
+
+    def thumb(parts):
+        session = lettering.get_session(parts["id"])
+        return None if session is None else ("thumb.jpg", lettering.session_thumb(session), "image/jpeg")
+
+    def picture_thumb(parts):
+        found = lettering.output_thumb(folders(), parts.get("path", ""))
+        return None if found is None else ("thumb.jpg", found, "image/jpeg")
+
+    def here_only(answer):
+        def route(given):
+            if not is_loopback(str(given.get(CLIENT) or "")):
+                return 403, {"error": "Spec files can be read only from the machine the host runs on."}
+            return answer(dict((key, value) for key, value in given.items() if key != CLIENT))
+        return wants_client(route)
+
+    def upload(data, query):
+        return lettering.answer_upload(data, query.get("name", ""), query.get("tray", "") == "1")
+
+    def font(parts):  # the font is named in the query: ?name=
+        path = lettering.list_fonts().get(parts.get("name", ""))
+        # A font file can be swapped for another of the same name: kept for a day, not for good.
+        return (path, "application/octet-stream", "max-age=86400") if path and os.path.isfile(path) else None
+
+    def image(parts):
+        session = lettering.get_session(parts["id"])
+        if session is None or parts["which"] not in ("original", "result"):
+            return None
+        return "image.png", lettering.session_png(session, parts["which"])
+
+    return [
+        ("GET", "/letter/options", "json", lambda query: (200, lettering.options_payload())),
+        ("GET", "/letter/font", "file", font),
+        ("GET", "/letter/image/{id}/{which}", "picture", image),
+        ("GET", "/letter/thumb/{id}", "picture", thumb),
+        ("POST", "/letter/settings", "json", lettering.answer_settings),
+        ("POST", "/letter/session", "bytes", upload),
+        ("POST", "/letter/render", "json", lettering.answer_render),
+        ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
+        ("POST", "/letter/page/place", "json", lettering.answer_page_place),
+        ("POST", "/letter/page/export", "json", lambda body: lettering.answer_page_export(body, pages_root)),
+        ("GET", "/letter/page/saved", "json", lambda query: (200, {"pages": lettering.saved_pages(pages_root)})),
+        ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
+        ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
+        ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
+        ("GET", "/letter/page/recent", "json", lambda query: (200, {"images": works.page_pictures()})),
+        ("GET", "/letter/page/thumb", "picture", picture_thumb),
+        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(body, folders())),
+        ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
+    ]
+
+
+FOREVER = "max-age=31536000, immutable"
+NOT_HERE = (404, {"error": "There is no such thing here."})
+
+
+def add_fastapi(app, found):
+    """Add routes of the form routes() gives to a FastAPI app."""
+    from fastapi import Request
+    from fastapi.responses import FileResponse, JSONResponse, Response
+    from starlette.concurrency import run_in_threadpool
+
+    def reply(answer):
+        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+
+    def make(method, kind, handler):
+        async def route(request: Request):
+            parts = dict(request.path_params)
+            query = dict(request.query_params)
+            if kind in ("json", "made"):
+                given = query
+                if method == "POST":
+                    try:
+                        given = await request.json()
+                    except Exception:
+                        given = None
+                    given = given if isinstance(given, dict) else {}
+                if getattr(handler, "wants_client", False):
+                    given = dict(given, **{CLIENT: request.client.host if request.client else ""})
+                answer = await run_in_threadpool(handler, given)
+                if isinstance(answer[1], bytes):
+                    return Response(answer[1], status_code=answer[0], media_type=answer[2], headers={"Cache-Control": "no-store"})
+                return reply(answer)
+            if kind == "bytes":
+                data = await request.body()
+                return reply(await run_in_threadpool(handler, data, query))
+            answer = await run_in_threadpool(handler, dict(query, **parts))
+            if answer is None:
+                return reply(NOT_HERE)
+            if kind == "file":
+                return FileResponse(answer[0], media_type=answer[1],
+                                    headers={"Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
+            if kind == "picture":
+                return Response(answer[1], media_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
+            # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
+            return Response(answer[1], media_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
+        return route
+
+    for method, path, kind, handler in found:
+        app.add_api_route(PREFIX + path, make(method, kind, handler), methods=[method])
+
+
+def add_aiohttp(table, found):
+    """Add routes of the form routes() gives to an aiohttp route table (ComfyUI's)."""
+    import asyncio
+
+    from aiohttp import web as aio
+
+    def reply(answer):
+        return aio.json_response(answer[1], status=answer[0], headers={"Cache-Control": "no-store"})
+
+    async def threaded(function, *args):
+        return await asyncio.get_running_loop().run_in_executor(None, function, *args)
+
+    def make(method, kind, handler):
+        async def route(request):
+            parts = dict(request.match_info)
+            query = dict(request.query)
+            if kind in ("json", "made"):
+                given = query
+                if method == "POST":
+                    try:
+                        given = await request.json()
+                    except Exception:
+                        given = None
+                    given = given if isinstance(given, dict) else {}
+                if getattr(handler, "wants_client", False):
+                    given = dict(given, **{CLIENT: request.remote or ""})
+                answer = await threaded(handler, given)
+                if isinstance(answer[1], bytes):
+                    return aio.Response(body=answer[1], status=answer[0], content_type=answer[2], headers={"Cache-Control": "no-store"})
+                return reply(answer)
+            if kind == "bytes":
+                data = await request.read()
+                return reply(await threaded(handler, data, query))
+            answer = await threaded(handler, dict(query, **parts))
+            if answer is None:
+                return reply(NOT_HERE)
+            if kind == "file":
+                return aio.FileResponse(answer[0], headers={"Content-Type": answer[1],
+                                                            "Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
+            if kind == "picture":
+                return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
+            return aio.Response(body=answer[1], content_type="application/json",
+                                headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
+        return route
+
+    for method, path, kind, handler in found:
+        (table.get if method == "GET" else table.post)(PREFIX + path)(make(method, kind, handler))
+
+
+STATIC = PREFIX + "/static"
+
+
+def static_file(path):
+    # type: (str) -> Optional[Tuple[str, str]]
+    """(file, media type) of a file of the built page, or None for what is not one of them.
+
+    The page's files are served by NyxDiffusion itself on every host: not through the A1111
+    family's /file= route, which is not there when the host runs without its own page, and not
+    from the folder ComfyUI loads node scripts from, which would run the page's script on
+    ComfyUI's own page."""
+    import mimetypes
+
+    dist = os.path.realpath(os.path.join(BASE_DIR, "ui", "dist"))
+    full = os.path.realpath(os.path.join(dist, path))
+    if not full.startswith(dist + os.sep) or not os.path.isfile(full):
+        return None
+    kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
+    if full.endswith(".js"):
+        kind = "text/javascript"  # Windows sometimes has this as text/plain, and a module then will not load
+    return full, kind
+
+
+def register(app, host):
+    """Add the routes to the FastAPI app of an A1111-family host. Returns the Works."""
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+
+    works = Works(host)
+
+    @app.get(PREFIX + "/ui")
+    async def page():
+        try:
+            return HTMLResponse(ui_html(STATIC), headers={"Cache-Control": "no-store"})
+        except (IOError, OSError):
+            return HTMLResponse(MISSING_PAGE, status_code=500)
+
+    @app.get(STATIC + "/{path:path}")
+    async def files(path: str):
+        found = static_file(path)
+        if found is None:
+            return JSONResponse({"error": "no such file"}, status_code=404)
+        # The page names its files with a fresh ?v= each time, so they are asked for anew.
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "no-cache"})
+
+    lettering = attach_lettering(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy.register(app, host.anatomy() or anatomy.Host())
+    textfix.register(app, host.text() or textfix.Host())
+    tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
+    add_fastapi(app, routes(works, tools) + lettering_routes(lettering, works))
+    return works
+
+
+def register_aiohttp(table, host):
+    """Add the same routes to ComfyUI's PromptServer.instance.routes. Returns the Works."""
+    from aiohttp import web as aio
+
+    works = Works(host)
+
+    @table.get(PREFIX + "/ui")
+    async def page(request):
+        try:
+            return aio.Response(text=ui_html(STATIC), content_type="text/html", headers={"Cache-Control": "no-store"})
+        except (IOError, OSError):
+            return aio.Response(text=MISSING_PAGE, content_type="text/html", status=500)
+
+    @table.get(STATIC + "/{path:.*}")
+    async def files(request):
+        found = static_file(request.match_info["path"])
+        if found is None:
+            return aio.json_response({"error": "no such file"}, status=404)
+        with open(found[0], "rb") as handle:
+            return aio.Response(body=handle.read(), content_type=found[1], headers={"Cache-Control": "no-cache"})
+
+    lettering = attach_lettering(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
+    textfix.register_aiohttp(table, host.text() or textfix.Host())
+    tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
+    add_aiohttp(table, routes(works, tools) + lettering_routes(lettering, works))
+    return works
+
+
+def attach_lettering(folder):
+    """Point the Letter station's tool at NyxDiffusion's folders: its settings in the data folder,
+    its fonts in fonts/ of NyxDiffusion. Returns the tool's web module.
+
+    The copy of sd-comic-lettering is not edited. Its own register() writes its routes under
+    its own address, where an installed sd-comic-lettering has them already, so it is not
+    called: the routes are in lettering_routes(), each answered by the tool's own function.
+    The tool needs no model, so it asks nothing of the host."""
+    from .tools.lettering import fonts
+    from .tools.lettering import web as lettering
+
+    lettering.SETTINGS_FILE = os.path.join(folder, "letter-settings.json")
+    lettering.BASE_DIR = BASE_DIR
+    fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
+    fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    os.makedirs(folder, exist_ok=True)
+    return lettering
+
+
+def attach_textfix(folder):
+    """Point the text tool at NyxDiffusion's own address and folders: its settings and presets in
+    the data folder, its fonts in fonts/ of NyxDiffusion. As with the anatomy tool, the copy of
+    sd-text-fix is not edited; these are module values set before its routes are made by its
+    own register() or register_aiohttp(). Returns the tool's web module."""
+    from .tools.textfix import fonts
+    from .tools.textfix import web as textfix
+
+    textfix.PREFIX = PREFIX + "/text"
+    textfix.SETTINGS_FILE = os.path.join(folder, "text-settings.json")
+    textfix.PRESETS_FILE = os.path.join(folder, "text-presets.json")
+    textfix.BASE_DIR = BASE_DIR
+    fonts.FONTS_DIR = os.path.join(BASE_DIR, "fonts")
+    fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
+    os.makedirs(folder, exist_ok=True)
+    return textfix
+
+
+def attach_anatomy(folder):
+    """Point the anatomy tool at NyxDiffusion's own address and data folder. The tool is a copy of
+    sd-anatomy-fix that is not edited: its address and its settings file are module values,
+    set here before its routes are made, so it never shares them with an installed
+    sd-anatomy-fix. Returns the tool's web module."""
+    from .tools.anatomy import web as anatomy
+
+    anatomy.PREFIX = PREFIX + "/anatomy"
+    anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
+    anatomy.BASE_DIR = BASE_DIR
+    os.makedirs(folder, exist_ok=True)
+    return anatomy

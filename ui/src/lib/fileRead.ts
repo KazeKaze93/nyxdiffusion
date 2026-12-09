@@ -33,17 +33,17 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     lines.push({ key, label, said, value, now, differs, take: differs ? change : null })
 
   const nowWords = wordsWithChips(request.prompt, request.loras)
-  const words = read.format === 'nyxxworks' ? (read.own_words ?? read.words) : read.words
+  const words = read.format === 'nyxdiffusion' ? (read.own_words ?? read.words) : read.words
   if (words !== null || read.format === 'comfyui') {
     const taken = take.prompt
     line('words', 'Words', 'words', words, nowWords, taken !== undefined ? { prompt: taken } : null, taken !== undefined && !same(taken, nowWords))
   }
-  const negative = read.format === 'nyxxworks' ? (read.own_negative ?? read.negative) : read.negative
+  const negative = read.format === 'nyxdiffusion' ? (read.own_negative ?? read.negative) : read.negative
   if (negative !== null || read.format === 'comfyui') {
     const taken = take.negative
     line('negative', 'Negative', 'negative', negative, request.negative, taken !== undefined ? { negative: taken } : null, taken !== undefined && !same(taken, request.negative))
   }
-  if (read.format === 'nyxxworks') {
+  if (read.format === 'nyxdiffusion') {
     const chosen = take.cards ?? []
     const differs = chosen.map(cardKey).join('\t') !== request.cards.map(cardKey).join('\t')
     line('cards', 'Cards', 'cards', read.cards.map((card) => card.title).join(', ') || null, request.cards.map((card) => card.name).join(', '), { cards: chosen }, differs)
@@ -79,7 +79,7 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   return lines
 }
 
-/** The request with the given lines taken; a NyxxWorks picture's cards and regions come whole
+/** The request with the given lines taken; a NyxDiffusion picture's cards and regions come whole
  * with all of them, another file's words hold its cards, so the chosen ones are cleared then.
  * The LoRA tags go at the end of the words as they then are. */
 export function takeLines(read: FileRead, request: SheetRequest, lines: ReadLine[], all: boolean): SheetRequest {
@@ -91,7 +91,7 @@ export function takeLines(read: FileRead, request: SheetRequest, lines: ReadLine
     if (line.key === 'words') next.loras = []
   }
   if (all) {
-    if (read.format === 'nyxxworks') next = { ...next, cards: read.take.cards ?? [], regions: read.take.regions }
+    if (read.format === 'nyxdiffusion') next = { ...next, cards: read.take.cards ?? [], regions: read.take.regions }
     else next = { ...next, cards: [], regions: undefined }
   }
   if (lines.some((line) => line.key === 'loras' && line.take)) {
