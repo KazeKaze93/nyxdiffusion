@@ -57,7 +57,9 @@ One object with these methods (`nyxdiffusion/host.py`):
 4. The host hands each picture back as it is made. The library writes the PNG with its parameters and the thumbnail, and adds the record to the index.
 5. The page asks `/nyxdiffusion/jobs` while a job runs and `/nyxdiffusion/library` when one ends.
 
-On the A1111 family the pass runs under the host's own queue lock, with a script runner of its own, so the host's other extensions do not take part in it. In ComfyUI the pass is queued as one node, `NyxDiffusion (internal)`, through ComfyUI's own `/prompt`, so it waits its turn with the user's workflows.
+On the A1111 family the pass runs under the host's own queue lock, with a script runner of its own, so the host's other extensions do not take part in it. In ComfyUI the pass is queued as one node, `NyxDiffusion (internal)`, through ComfyUI's own `/prompt`, so it waits its turn with the user's workflows. In the desktop app's own engine (`nyxdiffusion/engine.py`) there is no ComfyUI queue: `ComfyHost(direct=True)` runs the pass at once, one at a time, in inference mode, with a stop asked for an earlier pass cleared first, as ComfyUI's executor does.
+
+The extension for the A1111 family is kept as it is and only fixed, not extended: since reForge 596038a1 it leans on reForge's insides, and the desktop app does not use it.
 
 ## The tools
 

@@ -198,7 +198,12 @@ fn run_engine(app: AppHandle, run: u64) {
     let Some(python) = detect::find_python(&comfyui) else {
         return fail(&app, run, "This ComfyUI has no Python of its own (no venv and no python_embeded).");
     };
-    let script = places.standalone();
+    let own = settings.engine.kind != settings::COMFYUI;
+    let core = places.core();
+    if own && core.is_none() {
+        return fail(&app, run, "The copy of ComfyUI's core is missing: reinstall NyxDiffusion.");
+    }
+    let script = if own { places.own_engine() } else { places.standalone() };
     if !script.is_file() {
         return fail(&app, run, &format!("{} is missing: reinstall NyxDiffusion.", script.display()));
     }
@@ -218,7 +223,7 @@ fn run_engine(app: AppHandle, run: u64) {
         .arg(&script)
         .arg("--comfyui")
         .arg(&comfyui)
-        .args(["--port", &port.to_string(), "--no-browser"])
+        .args(["--port", &port.to_string()])
         .arg("--data")
         .arg(&places.library)
         .arg("--engine-dir")
@@ -226,17 +231,23 @@ fn run_engine(app: AppHandle, run: u64) {
     if settings.models.layout == "stability-matrix" && !settings.models.root.is_empty() {
         command.arg("--models-root").arg(&settings.models.root);
     }
-    // ComfyUI's own folders for this run, so the ComfyUI install keeps its own as they are.
-    command
-        .arg("--")
-        .arg("--output-directory")
-        .arg(comfy_dirs.join("output"))
-        .arg("--input-directory")
-        .arg(comfy_dirs.join("input"))
-        .arg("--temp-directory")
-        .arg(comfy_dirs.join("temp"))
-        .arg("--user-directory")
-        .arg(comfy_dirs.join("user"));
+    if let (true, Some(core)) = (own, &core) {
+        // The own engine puts the core's files under Engine/comfy by itself.
+        command.arg("--core").arg(core);
+    } else {
+        // ComfyUI's own folders for this run, so the ComfyUI install keeps its own as they are.
+        command
+            .arg("--no-browser")
+            .arg("--")
+            .arg("--output-directory")
+            .arg(comfy_dirs.join("output"))
+            .arg("--input-directory")
+            .arg(comfy_dirs.join("input"))
+            .arg("--temp-directory")
+            .arg(comfy_dirs.join("temp"))
+            .arg("--user-directory")
+            .arg(comfy_dirs.join("user"));
+    }
     command
         .current_dir(&places.code)
         .env("PYTHONUNBUFFERED", "1")
@@ -251,7 +262,8 @@ fn run_engine(app: AppHandle, run: u64) {
         command.creation_flags(CREATE_NO_WINDOW);
     }
 
-    places.note(&format!("engine: {} {} on port {port}", python.display(), comfyui.display()));
+    let kind = if own { "own" } else { "comfyui" };
+    places.note(&format!("engine: {kind}, {} with {} on port {port}", python.display(), comfyui.display()));
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),
