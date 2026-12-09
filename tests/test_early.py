@@ -1,0 +1,171 @@
+"""A sheet shown at half of its steps and carried on afterwards, with the fake host: plain
+Python, no host program needed.
+
+    python -m unittest discover tests
+"""
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from PIL import ImageChops  # noqa: E402
+
+from nyxdiffusion.comfy import EARLY_SAMPLERS, early_step  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+SHEET = {"prompt": "a cat", "count": 3, "seed": 40, "width": 256, "height": 320}
+
+
+def wait_for(condition, seconds=10.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Held(FakeHost):
+    """The fake host, its carrying on held until let go."""
+
+    def __init__(self):
+        FakeHost.__init__(self)
+        self.free = threading.Event()
+
+    def go_on(self, params, state, stopped):
+        self.free.wait(10)
+        return FakeHost.go_on(self, params, state, stopped)
+
+
+class Cannot(FakeHost):
+    def can_stop_early(self):
+        return False
+
+
+class EarlyTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def pictures(self, works):
+        return works.answer_library()[1]["sheets"][0]["pictures"]
+
+    def same(self, first, second):
+        return ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox() is None
+
+    def test_an_early_sheet_is_shown_then_carried_on_in_the_background(self):
+        host = Held()
+        works = Works(host, self.folder)
+        status, body = works.answer_sheet({"request": SHEET, "early": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: any(job["kind"] == "go_on" for job in works.answer_jobs()[1]["jobs"])))
+        shown = self.pictures(works)
+        self.assertEqual([picture.get("early") for picture in shown], [True, True, True])
+        self.assertNotIn("early", shown[0]["params"])
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "images", shown[0]["id"] + ".early")))
+        # Not kept by the browser while it is half-way.
+        self.assertEqual(works.image_file(shown[0]["id"], "thumb")[2], "no-store")
+        half = works.library.open(shown[0]["id"])
+        host.free.set()
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        whole = self.pictures(works)
+        self.assertEqual([picture.get("early") for picture in whole], [None, None, None])
+        self.assertEqual([state["seed"] for state in host.went_on], [40, 41, 42])
+        self.assertFalse(os.path.isfile(os.path.join(self.folder, "images", shown[0]["id"] + ".early")))
+        self.assertEqual(len(works.image_file(shown[0]["id"], "thumb")), 2)
+        # The whole picture is the one a sheet made in one go gives.
+        plain = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-test-", dir=self.folder))
+        plain.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not plain.queue.busy()))
+        made = self.pictures(plain)
+        for one, other in zip(whole, made):
+            self.assertTrue(self.same(works.library.open(one["id"]), plain.library.open(other["id"])))
+        self.assertFalse(self.same(half, works.library.open(shown[0]["id"])))
+
+    def test_a_finish_carries_its_picture_on_first(self):
+        host = FakeHost()
+        works = Works(host, self.folder)
+        works._go_on_later = lambda ids: None  # nothing in the background: the finish does it
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        second = self.pictures(works)[1]
+        self.assertTrue(second.get("early"))
+        status, _ = works.answer_finish({"ids": [second["id"]], "how": {"scale": 1.5, "detail": False}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([state["seed"] for state in host.went_on], [41])
+        self.assertEqual([picture.get("early") for picture in self.pictures(works)], [True, None, True])
+        self.assertTrue(self.same(works.library.open(second["id"]), host.draw(41, 256, 320)))
+
+    def test_picked_pictures_are_carried_on_first(self):
+        host = FakeHost()
+        works = Works(host, self.folder)
+        works._go_on_later = lambda ids: None
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        ids = [picture["id"] for picture in self.pictures(works)]
+        works.answer_mark({"id": ids[2], "picked": True})
+        job = Job("go_on", {"ids": ids}, len(ids))
+        works._run_go_on(job)
+        self.assertEqual([state["seed"] for state in host.went_on], [42, 40, 41])
+        self.assertEqual(job.done, 3)
+
+    def test_pictures_left_half_way_are_carried_on_at_the_next_start(self):
+        works = Works(FakeHost(), self.folder)
+        works._go_on_later = lambda ids: None
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(len(works.library.early()), 3)
+        again = Works(FakeHost(), self.folder)
+        self.assertTrue(wait_for(lambda: not again.queue.busy()))
+        self.assertEqual(again.library.early(), [])
+
+    def test_a_picture_whose_state_is_lost_stays_as_it_looked(self):
+        host = FakeHost()
+        works = Works(host, self.folder)
+        works._go_on_later = lambda ids: None
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        first = self.pictures(works)[0]
+        os.remove(os.path.join(self.folder, "images", first["id"] + ".early"))
+        self.assertTrue(works._carry_on(first["id"], lambda: False))
+        self.assertIsNone(works.library.get(first["id"]).get("early"))
+        self.assertFalse(hasattr(host, "went_on"))
+
+    def test_a_host_that_cannot_makes_the_sheet_whole(self):
+        works = Works(Cannot(), self.folder)
+        self.assertEqual(works.answer_options()[1]["early"], [])
+        works.answer_sheet({"request": SHEET, "early": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([picture.get("early") for picture in self.pictures(works)], [None, None, None])
+        self.assertTrue(all(job["kind"] == "sheet" for job in works.answer_jobs()[1]["jobs"]))
+
+    def test_without_asking_a_sheet_is_whole(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.answer_options()[1]["early"], FakeHost().samplers())
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([picture.get("early") for picture in self.pictures(works)], [None, None, None])
+
+
+class StepTest(unittest.TestCase):
+    def test_a_sheet_stops_at_about_half_of_its_steps(self):
+        self.assertEqual([early_step(steps) for steps in (25, 20, 10, 3, 2, 1)], [13, 10, 5, 2, 1, 1])
+
+    def test_only_samplers_with_nothing_carried_between_steps(self):
+        self.assertIn("euler_ancestral", EARLY_SAMPLERS)
+        for name in ("dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "uni_pc", "lcm"):
+            self.assertNotIn(name, EARLY_SAMPLERS)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -68,11 +68,13 @@ export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
-  sheet: (request: SheetRequest) => post<{ job: Job; sheet: string }>('/sheet', { request }),
+  /** early: shown at half of its steps, where the host can (options.early). */
+  sheet: (request: SheetRequest, early = false) => post<{ job: Job; sheet: string }>('/sheet', { request, early }),
   /** A sheet varied along one or two axes, every picture with the same seed. */
   matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),
   /** A sheet of pictures like one that is there. */
-  like: (id: string, strength: number, count: number) => post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count } }),
+  like: (id: string, strength: number, count: number, early = false) =>
+    post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count }, early }),
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => post<{ finish: FinishHow }>('/finish/settings', { how }),
@@ -267,7 +269,8 @@ export const api = {
   showPicture: (card: CardRef) => post<{ card: CardShows }>('/cards/picture/show', card),
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
-  imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
+  /** A picture shown half-way (early) has an address of its own, so the whole one is loaded anew once it is there. */
+  imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   /** The host's models of a kind, with what their files say and NyxDiffusion's own note. */
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })

@@ -57,6 +57,9 @@ interface State {
   finish: FinishHow | null
   /** How different "more like this" is, 0 to 1. */
   likeness: number
+  /** Sheets are shown at half of their steps and carried on in the background (kept in this browser). */
+  early: boolean
+  setEarly: (early: boolean) => void
   sheets: Sheet[]
   /** How many sheets the library keeps; the drafts of older ones are deleted (library.KEEP_SHEETS). */
   keep: number
@@ -413,6 +416,16 @@ export function withTags(words: string, tags: string) {
 /** At most three names, then how many more. */
 export const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
 
+const EARLY_KEY = 'nyxdiffusion.early'
+/** Whether sheets are shown at half of their steps: on unless turned off in this browser. */
+const readEarly = () => {
+  try {
+    return window.localStorage.getItem(EARLY_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
 const busy = (jobs: Job[]) => jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused')
 const made = (jobs: Job[]) => jobs.reduce((sum, job) => sum + job.done, 0)
 
@@ -499,6 +512,15 @@ export const useStore = create<State>((set, get) => {
     setCardTarget: (cardTarget) => set({ cardTarget }),
     finish: null,
     likeness: 0.25,
+    early: readEarly(),
+    setEarly: (early) => {
+      try {
+        window.localStorage.setItem(EARLY_KEY, early ? '1' : '0')
+      } catch {
+        // Not kept: it still holds for this page.
+      }
+      set({ early })
+    },
     sheets: [],
     keep: 0, // the server's number arrives with the library before the page is shown
     tray: [],
@@ -1081,17 +1103,17 @@ ${one.name}`, one])) } }))
       const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
-        started((await api.sheet(sendable(get(), request))).job)
+        started((await api.sheet(sendable(get(), request), get().early)).job)
       } catch (error) {
         fail(error)
       }
     },
 
     moreLike: async (id) => {
-      const { request, likeness } = get()
+      const { request, likeness, early } = get()
       if (!request) return
       try {
-        started((await api.like(id, likeness, request.count)).job)
+        started((await api.like(id, likeness, request.count, early)).job)
       } catch (error) {
         fail(error)
       }

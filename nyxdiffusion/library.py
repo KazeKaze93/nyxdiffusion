@@ -10,6 +10,10 @@ see any more are thrown away: when the library is opened and each time a new she
 What was picked, and what anything was finished or fixed from, is never thrown away. The
 record of a thrown-away draft stays in the index, marked "gone" and without its files, so that
 Statistics still counts it.
+
+A sheet picture may be kept as it looked half-way through its steps (record["early"]): beside
+its PNG is then what the host needs to carry it on (<id>.early), and once carried on the PNG is
+the finished one and the state goes.
 """
 import io
 import json
@@ -82,6 +86,9 @@ class Library(object):
     def _file(self, picture_id, thumb):
         return os.path.join(self.images, "%s%s" % (picture_id, "-thumb.jpg" if thumb else ".png"))
 
+    def _early_file(self, picture_id):
+        return os.path.join(self.images, "%s.early" % picture_id)
+
     def _live(self, picture_id):
         """The record of a picture that is still there, or None; the caller holds the lock."""
         record = self._records.get(picture_id)
@@ -107,11 +114,12 @@ class Library(object):
             for record in pictures:
                 if survives_pruning(record, parents):
                     continue
-                for thumb in (False, True):
+                for path in (self._file(record["id"], False), self._file(record["id"], True), self._early_file(record["id"])):
                     try:
-                        os.remove(self._file(record["id"], thumb))
+                        os.remove(path)
                     except OSError:
                         pass
+                record.pop("early", None)
                 record["gone"] = True
                 count += 1
         return count
@@ -131,6 +139,24 @@ class Library(object):
         a live final of the same parent; anything else is kept as "" (versions() then falls
         back)."""
         picture_id = uuid.uuid4().hex
+        image = self._write(picture_id, image, params, infotext)
+        record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
+                  "params": dict(params), "picked": False, "rejected": False, "station": "pick",
+                  "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
+        with self._lock:
+            if record["kind"] != "draft":
+                record["from"] = self._checked_from(made_from, record["parent"])
+            new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
+            self._records[picture_id] = record
+            # A new sheet pushes the oldest one shown off the page: its drafts go now.
+            if new_sheet:
+                self._prune()
+            self._save()
+        return dict(record)
+
+    def _write(self, picture_id, image, params, infotext=""):
+        # type: (str, Image.Image, Dict[str, Any], str) -> Image.Image
+        """The PNG of a picture and its small JPEG, written; the picture in RGB."""
         image = image.convert("RGB")
         # A picture that says nothing of how it was made (taken in from outside, with no prompt)
         # is kept that way: made-up parameters would be read back as its prompt.
@@ -151,18 +177,61 @@ class Library(object):
         thumb = image.copy()
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
         thumb.save(self._file(picture_id, True), "JPEG", quality=88)
-        record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
-                  "params": dict(params), "picked": False, "rejected": False, "station": "pick",
-                  "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
+        return image
+
+    # ------------------------------------------------------------ pictures shown early
+
+    def keep_early(self, picture_id, state):
+        # type: (str, bytes) -> None
+        """Mark a sheet picture as shown half-way through its steps, with what the host needs to
+        carry it on (bytes of its own making)."""
         with self._lock:
-            if record["kind"] != "draft":
-                record["from"] = self._checked_from(made_from, record["parent"])
-            new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
-            self._records[picture_id] = record
-            # A new sheet pushes the oldest one shown off the page: its drafts go now.
-            if new_sheet:
-                self._prune()
+            record = self._live(picture_id)
+            if record is None:
+                return
+            temp = self._early_file(picture_id) + ".tmp"
+            with io.open(temp, "wb") as handle:
+                handle.write(state)
+            os.replace(temp, self._early_file(picture_id))
+            record["early"] = True
             self._save()
+
+    def early(self):
+        # type: () -> List[str]
+        """The pictures still shown as they were half-way, oldest first."""
+        with self._lock:
+            return [record["id"] for record in self._records.values() if record.get("early") and not record.get("gone")]
+
+    def early_state(self, picture_id):
+        # type: (str) -> Optional[bytes]
+        """What the host keeps to carry a picture on, or None: not shown early, or the file lost."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None or not record.get("early"):
+                return None
+        try:
+            with io.open(self._early_file(picture_id), "rb") as handle:
+                return handle.read()
+        except (IOError, OSError):
+            return None
+
+    def carried_on(self, picture_id, image=None):
+        # type: (str, Optional[Image.Image]) -> Optional[Dict[str, Any]]
+        """The picture made whole: its files are now `image`, and it is no longer early. Without
+        an image it only stops being early (its state was lost: it stays as it looked)."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None:
+                return None
+            if image is not None:
+                image = self._write(picture_id, image, record["params"])
+                record["width"], record["height"] = image.width, image.height
+            record.pop("early", None)
+            self._save()
+        try:
+            os.remove(self._early_file(picture_id))
+        except OSError:
+            pass
         return dict(record)
 
     def _checked_from(self, made_from, parent):
@@ -437,9 +506,9 @@ class Library(object):
         """Take records and their files out; the caller holds the lock and saves the index."""
         for picture_id in ids:
             self._records.pop(picture_id, None)
-            for thumb in (False, True):
+            for path in (self._file(picture_id, False), self._file(picture_id, True), self._early_file(picture_id)):
                 try:
-                    os.remove(self._file(picture_id, thumb))
+                    os.remove(path)
                 except OSError:
                     pass
 

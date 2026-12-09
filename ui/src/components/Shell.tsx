@@ -68,6 +68,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   matrix: 'Picture',
   adjust: 'Adjusting',
   card_pictures: 'Card picture',
+  go_on: 'Carrying on',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
@@ -84,6 +85,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
       return `${job.label || 'Card pictures'}: ${Math.min(job.done + 1, job.total)} of ${job.total} · ${card}${left}`
     }
   }
+  if (job.kind === 'go_on' && job.state === 'paused') return `Half-way pictures: paused at ${job.done} of ${job.total} · go on after the rest`
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? ' · the card pictures wait' : ''
   if (waits) return `${job.label || JOB_WORDS[job.kind] || 'Picture'}${job.label ? ':' : ''} ${Math.min(job.done + 1, job.total)} of ${job.total}${waits}`
   if (job.label) return `${job.label}: ${Math.min(job.done + 1, job.total)} of ${job.total}`
@@ -849,7 +851,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             inFix && 'ring-2 ring-foreground',
           )}
         >
-          <img src={api.imageUrl(shown, 'thumb')} alt="" className="h-full w-full object-cover" />
+          <img src={api.imageUrl(shown, 'thumb', shown === picture.id && picture.early)} alt="" className="h-full w-full object-cover" />
           {lettered && (
             <span
               title="Lettered"
