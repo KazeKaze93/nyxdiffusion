@@ -1,0 +1,46 @@
+# The packages of NyxDiffusion's own Python (Engine/python). The lock beside this file
+# (python.lock) is what the app installs; make it again with app/scripts/python-lock.mjs.
+--extra-index-url https://download.pytorch.org/whl/cu130
+
+# ComfyUI's core, 0.47.0 (requirements.txt), without its own page's packages
+# (comfyui-frontend-package, comfyui-workflow-templates, comfyui-embedded-docs).
+torch==2.14.1+cu130
+torchsde
+torchvision==0.29.1+cu130
+numpy>=1.25.0
+einops
+transformers>=4.50.3
+tokenizers>=0.13.3
+sentencepiece
+safetensors>=0.4.2
+aiohttp>=3.11.8
+yarl>=1.18.0
+pyyaml
+Pillow>=10.1.0
+scipy
+tqdm
+psutil
+alembic
+SQLAlchemy>=2.0.0
+filelock
+av>=17.1.0
+comfy-aimdo==0.6.0
+comfy-kitchen==0.2.42
+requests
+simpleeval>=1.0.0
+blake3
+kornia>=0.7.1
+spandrel
+pydantic~=2.0
+pydantic-settings~=2.0
+PyOpenGL>=3.1.8
+comfy-angle
+
+# NyxDiffusion: the detectors of the detail chain, and the preprocessors copied from
+# comfyui_controlnet_aux (nyxdiffusion/preprocess).
+ultralytics
+opencv-python-headless
+onnxruntime-gpu
+scikit-image
+matplotlib
+huggingface_hub
