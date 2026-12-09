@@ -17,3 +17,11 @@ styles/*.csv
 # Models a tool downloads when no host gives it a folder for them.
 models/
 saved/
+# The desktop app: its build, and what it keeps beside it while developing (the repository is its root).
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/
+/Library/
+/Engine/
+/Logs/
+/settings.toml

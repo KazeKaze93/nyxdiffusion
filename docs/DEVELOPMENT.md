@@ -12,6 +12,19 @@ The build in `ui/dist` is committed, so the extension works without Node. Rebuil
 
 `npm run dev` serves the page with hot reload and passes `/nyxdiffusion` on to a host at `http://127.0.0.1:7860` (see `ui/vite.config.ts`).
 
+## The desktop app
+
+```
+cd app
+npm install
+npx tauri dev      # a debug window, the repository itself is its root
+npx tauri build    # the installer, in app/src-tauri/target/release/bundle/nsis
+```
+
+It needs Rust (stable, through rustup) and, on Windows, WebView2, which Windows 11 has. The shell (`app/src-tauri`) is Rust: it finds or asks for a ComfyUI, starts `nyxdiffusion/standalone.py` with that ComfyUI's Python in a Windows job object (so the engine ends with the window), waits for `/nyxdiffusion/options`, then shows the page in its window. The first-start and error screens are plain HTML in `app/splash`. The page tells the shell whether a job runs or work is unkept through the `page_state` command, the only command the engine's address may call (`app/src-tauri/capabilities/engine-page.json`).
+
+The root is the folder of the program, or `NYXDIFFUSION_ROOT` when set; in a debug build the repository. Under it: `settings.toml`, `Library`, `Engine` (the paths files, a `nodes` folder linked to the code, ComfyUI's own output, input, temp and user folders) and `Logs` (`shell.log`, `engine.log`, `engine.previous.log`). To watch the window's page, set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and open `http://127.0.0.1:9333`.
+
 ## The page without a host
 
 ```

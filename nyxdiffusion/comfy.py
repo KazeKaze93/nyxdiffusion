@@ -298,6 +298,22 @@ NODE_CLASS_MAPPINGS = {NODE: RunNode}
 NODE_DISPLAY_NAME_MAPPINGS = {NODE: "NyxDiffusion (internal)"}
 
 
+def _style_grid_homes(folder_paths):
+    # type: (object) -> List[str]
+    """Where the ComfyUI Style Grid keeps its packs and thumbnails: style_grid in ComfyUI's user
+    folder. Run as NyxDiffusion's engine, ComfyUI is given a user folder of its own, so the
+    install's own user folder (beside its folder_paths.py) is looked at too, after it."""
+    homes = []
+    try:
+        homes.append(os.path.join(folder_paths.get_user_directory(), "style_grid"))
+    except Exception:
+        pass
+    install = os.path.join(os.path.dirname(os.path.abspath(folder_paths.__file__)), "user", "style_grid")
+    if all(os.path.normcase(os.path.abspath(install)) != os.path.normcase(os.path.abspath(home)) for home in homes):
+        homes.append(install)
+    return homes
+
+
 class ComfyHost(Host):
     name = "comfyui"
 
@@ -405,11 +421,8 @@ class ComfyHost(Host):
         if not any(os.path.isdir(os.path.join(root, "sd-comfyui-style-organizer")) for root in roots):
             return []
         folders = []
-        try:
-            kept = os.path.join(folder_paths.get_user_directory(), "style_grid")
+        for kept in _style_grid_homes(folder_paths):
             folders.extend([kept, os.path.join(kept, "imports")])
-        except Exception:
-            pass
         for root in roots:
             folders.extend(os.path.join(root, "sd-comfyui-style-organizer", part) for part in ("data", "imports"))
         found, names = [], set()
@@ -430,7 +443,8 @@ class ComfyHost(Host):
         try:
             import folder_paths
             nodes = [os.path.join(root, "sd-comfyui-style-organizer") for root in folder_paths.get_folder_paths("custom_nodes")]
-            data = os.path.join(folder_paths.get_user_directory(), "style_grid")
+            homes = _style_grid_homes(folder_paths)
+            data = next((home for home in homes if os.path.isdir(home)), homes[0])
         except Exception:
             return {}
         home = next((one for one in nodes if os.path.isdir(one)), None)

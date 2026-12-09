@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NyxDiffusion</title>
+    <link rel="stylesheet" href="splash.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <g fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="4.5" cy="12" r="2.2" />
+            <path d="M6.7 12h3.1" />
+            <circle cx="12" cy="12" r="2.2" />
+            <path d="M14.2 12h2.3" />
+            <path class="tick" d="M16.5 12.2l2 2.3 3.2-5" />
+          </g>
+        </svg>
+        <h1>NyxDiffusion</h1>
+      </header>
+
+      <section id="setup" hidden>
+        <h2>Set up</h2>
+        <p class="lead">NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
+
+        <div class="field">
+          <label for="comfyui">Engine: which ComfyUI</label>
+          <div class="row">
+            <select id="comfyui"></select>
+            <button type="button" class="quiet" id="pick-comfyui">Choose a folder…</button>
+          </div>
+          <p class="hint">Its Python and its core run NyxDiffusion. Its node graph is not shown, and its own settings and outputs stay as they are.</p>
+        </div>
+
+        <div class="field">
+          <span class="label">Models</span>
+          <label class="choice"><input type="radio" name="models" value="comfyui" checked /> The models this ComfyUI already has</label>
+          <label class="choice"><input type="radio" name="models" value="stability-matrix" /> Also a folder laid out as Stability Matrix's models</label>
+          <div class="row" id="models-row">
+            <select id="models-root"></select>
+            <button type="button" class="quiet" id="pick-models">Choose a folder…</button>
+          </div>
+        </div>
+
+        <div class="field" id="old-field" hidden>
+          <label class="choice"><input type="checkbox" id="copy-old" checked /> Copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name</label>
+          <div class="row"><select id="old-data"></select></div>
+          <p class="hint">A copy: the folder it comes from is not changed.</p>
+        </div>
+
+        <p class="error" id="setup-error" hidden></p>
+        <div class="actions"><button type="button" class="primary" id="save">Start</button></div>
+        <p class="hint root">Everything NyxDiffusion keeps is in <span id="root"></span></p>
+      </section>
+
+      <section id="start" hidden>
+        <h2>Starting the engine</h2>
+        <div class="line" role="progressbar" aria-label="Starting"><span></span></div>
+        <p class="last" id="last-line">&nbsp;</p>
+        <div class="actions"><button type="button" class="quiet" data-open-log>Open the log</button></div>
+      </section>
+
+      <section id="failed" hidden>
+        <h2>The engine stopped</h2>
+        <p class="lead" id="failed-message"></p>
+        <pre id="failed-lines"></pre>
+        <div class="actions">
+          <button type="button" class="primary" id="again">Start again</button>
+          <button type="button" class="quiet" id="to-setup">Settings</button>
+          <button type="button" class="quiet" data-open-log>Open the log</button>
+        </div>
+      </section>
+    </main>
+    <script src="splash.js"></script>
+  </body>
+</html>
