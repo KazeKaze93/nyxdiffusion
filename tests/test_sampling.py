@@ -352,5 +352,58 @@ class ReforgeSettingsTest(unittest.TestCase):
                 sampling.apply(model, sampling.clean({name: True}), node=lambda *a: None, helpers={"calc_cond_batch": None})
 
 
+class LateCfgTest(unittest.TestCase):
+    """Skip late CFG: the negative is not worked out in the last share of the steps."""
+
+    def test_off_unless_asked_for_and_the_last_steps_counted(self):
+        self.assertIsNone(sampling.clean({"latecfg": False}))
+        self.assertEqual(sampling.clean({"latecfg": True}), {"latecfg": {"share": 0.3}})
+        sigmas = [float(25 - i) for i in range(26)]  # 25 steps
+        late = [i for i in range(25) if sampling.late_step(sigmas[i], sigmas, 0.3)]
+        self.assertEqual(late, list(range(18, 25)))  # 18 / 25 >= 0.7 > 17 / 25
+        self.assertTrue(sampling.late_step(6.5, sigmas, 0.3))   # a midpoint of step 18
+        self.assertFalse(sampling.late_step(7.5, sigmas, 0.3))  # step 17's
+        self.assertFalse(sampling.late_step(1.0, sigmas, 0.0))
+
+    def test_the_negative_is_left_out_late_and_kept_before(self):
+        calls = []
+
+        def calc(model, conds, x, sigma, options):
+            calls.append(list(conds))
+            return ["c" if cond is not None else None for cond in conds]
+
+        class Model(object):
+            def __init__(self, options=None):
+                self.model_options = dict(options or {})
+
+            def clone(self):
+                return Model(self.model_options)
+
+            def set_model_sampler_calc_cond_batch_function(self, function):
+                self.model_options["sampler_calc_cond_batch_function"] = function
+
+        class Sigma(object):
+            def __init__(self, value):
+                self.value = value
+
+            def reshape(self, *shape):
+                return [self.value]
+
+        sigmas = [float(10 - i) for i in range(11)]
+        made = sampling.apply(Model(), sampling.clean({"latecfg": {"share": 0.3}}), helpers={"patch_replace": None, "calc_cond_batch": calc})
+        function = made.model_options["sampler_calc_cond_batch_function"]
+
+        def args(sigma):
+            return {"conds": ["words", "negative"], "input": None, "sigma": Sigma(sigma), "model": None,
+                    "model_options": {"transformer_options": {"sample_sigmas": sigmas}}}
+
+        self.assertEqual(function(args(4.0)), ["c", "c"])        # step 6 of 10: 0.6, kept
+        self.assertEqual(calls[-1], ["words", "negative"])
+        self.assertEqual(function(args(3.0)), ["c", "c"])        # step 7: 0.7, left out
+        self.assertEqual(calls[-1], ["words", None])
+        with self.assertRaises(RuntimeError):
+            sampling.apply(object(), sampling.clean({"latecfg": True}), node=lambda *a: None, helpers={"calc_cond_batch": calc})
+
+
 if __name__ == "__main__":
     unittest.main()
