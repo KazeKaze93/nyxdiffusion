@@ -1,4 +1,4 @@
-"""NyxxWorks' own notes on the host's models (nyxxworks/model_notes.py and its routes)."""
+"""NyxDiffusion's own notes on the host's models (nyxdiffusion/model_notes.py and its routes)."""
 import json
 import os
 import shutil
@@ -9,9 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import model_notes  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import model_notes  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 def safetensors(path):

@@ -1,6 +1,6 @@
 import type { BoneItem, DraftInfo, Job, Line, Model, Options, Prompts, RunState, SessionInfo, Settings } from './types'
 
-const BASE = '/nyxxworks/anatomy'
+const BASE = '/nyxdiffusion/anatomy'
 
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null

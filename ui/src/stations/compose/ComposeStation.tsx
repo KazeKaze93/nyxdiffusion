@@ -254,7 +254,7 @@ function PackList({
 /** The size of the card tiles: S a line with the name, M and L a picture at 3 : 4. Kept in the
  * browser, apart from Pick's. */
 type CardTiles = 'S' | 'M' | 'L'
-const CARD_TILES_KEY = 'nyxxworks.cardTiles'
+const CARD_TILES_KEY = 'nyxdiffusion.cardTiles'
 const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 170 }
 const storedCardTiles = (): CardTiles => {
   try {
@@ -582,7 +582,7 @@ function InfoLine() {
   )
 }
 
-const HELD_KEY = 'nyxxworks.heldBack'
+const HELD_KEY = 'nyxdiffusion.heldBack'
 const heldOpen = () => {
   try {
     return window.localStorage.getItem(HELD_KEY) === '1'
@@ -1059,7 +1059,7 @@ export function ComposeStation() {
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
             <p className="text-foreground">No packs of cards found.</p>
             <p className="mt-2">
-              A pack is a styles CSV file. Put packs into the <code>styles</code> folder of NyxxWorks, or beside the host&apos;s own{' '}
+              A pack is a styles CSV file. Put packs into the <code>styles</code> folder of NyxDiffusion, or beside the host&apos;s own{' '}
               <code>styles.csv</code>, and open this station again. The text on the right works without them.
             </p>
           </div>

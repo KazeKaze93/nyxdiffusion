@@ -1,4 +1,4 @@
-"""Card pictures (nyxxworks.card_pictures): the store, Style Grid's thumbnails read only, the
+"""Card pictures (nyxdiffusion.card_pictures): the store, Style Grid's thumbnails read only, the
 routes, and the job that makes them."""
 import hashlib
 import io
@@ -14,12 +14,12 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import card_pictures  # noqa: E402
-from nyxxworks.card_pictures import CardPictures, StyleGrid, key_of  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.jobs import Queue  # noqa: E402
-from nyxxworks import web as card_pictures_web  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import card_pictures  # noqa: E402
+from nyxdiffusion.card_pictures import CardPictures, StyleGrid, key_of  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Queue  # noqa: E402
+from nyxdiffusion import web as card_pictures_web  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 DEMO = ('"name","prompt","negative_prompt","description","category"\r\n'
         '"Lighting_Neon_Night","neon lights, night city","daylight","",""\r\n'
@@ -60,7 +60,7 @@ class StyleGridHost(FakeHost):
 
 class CardPicturesTest(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="nyxxworks-pictures-")
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-pictures-")
         self.data = os.path.join(self.root, "data")
         self.styles = os.path.join(self.root, "sg", "styles")      # Style Grid's packs
         self.thumbs = os.path.join(self.root, "sg", "thumbnails")  # and its thumbnails
@@ -279,7 +279,7 @@ class CardPicturesTest(unittest.TestCase):
 
 class StoreStartTest(unittest.TestCase):
     def test_what_was_kept_for_undo_goes_at_start(self):
-        folder = tempfile.mkdtemp(prefix="nyxxworks-pictures-")
+        folder = tempfile.mkdtemp(prefix="nyxdiffusion-pictures-")
         try:
             store = CardPictures(folder)
             store.put("a.csv", "x", "made", Image.new("RGB", (100, 100)), {})

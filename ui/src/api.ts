@@ -41,7 +41,7 @@ export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictur
 
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
-const BASE = '/nyxxworks'
+const BASE = '/nyxdiffusion'
 
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
@@ -268,7 +268,7 @@ export const api = {
   /** What a text and cards give together, to show before a sheet is asked for. */
   compose: (prompt: string, negative: string, cards: CardRef[]) => post<Composed>('/cards/compose', { prompt, negative, cards }),
   imageUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/image/${id}/${size}`,
-  /** The host's models of a kind, with what their files say and NyxxWorks' own note. */
+  /** The host's models of a kind, with what their files say and NyxDiffusion's own note. */
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })
     if (query.q) params.set('q', query.q)
@@ -277,7 +277,7 @@ export const api = {
     return get<{ kind: ModelKind; models: ModelEntry[] }>(`/models?${params}`)
   },
   modelPictureUrl: (kind: ModelKind, file: string) => `${BASE}/models/${kind}/picture?file=${encodeURIComponent(file)}`,
-  /** Change NyxxWorks' own note on a model; null takes a field away. */
+  /** Change NyxDiffusion's own note on a model; null takes a field away. */
   modelNote: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) =>
     post<{ kind: ModelKind; file: string; mine: ModelNote }>('/models/note', { kind, file, ...changes }),
   /** Civitai's models by the station's filters; a pasted link answers with that model and `link`. */

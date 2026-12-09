@@ -1,18 +1,18 @@
 # Architecture
 
-NyxxWorks is one folder that two kinds of host load: the A1111 family (AUTOMATIC1111, Forge, reForge) as an extension, ComfyUI as a custom node pack. Both get the same core and the same page.
+NyxDiffusion is one folder that two kinds of host load: the A1111 family (AUTOMATIC1111, Forge, reForge) as an extension, ComfyUI as a custom node pack. Both get the same core and the same page.
 
 ## Layers
 
 | Layer | Where | What it is |
 |---|---|---|
-| Core | `nyxxworks/` | The library of pictures, the job queue, cards, axes, recipes, reference cards, detailing, the routes. Plain Python 3.9, imports no host module |
-| Host interface | `nyxxworks/host.py` | `Host`: what the core asks of the program it runs in. `FakeHost` draws pictures instead of generating them |
-| A1111-family host | `scripts/nyxxworks_script.py` | `WebUIHost`, and the routes added to the host's FastAPI app |
-| ComfyUI host | `__init__.py`, `nyxxworks/comfy.py` | `ComfyHost`, the routes added to ComfyUI's aiohttp server, and the one node passes run through |
-| Tools | `nyxxworks/tools/` | Copies of the author's other tools and of third-party code, not edited here: `anatomy`, `textfix`, `lettering`, `stylegrid`, `animaip`. See `SOURCES.md` |
+| Core | `nyxdiffusion/` | The library of pictures, the job queue, cards, axes, recipes, reference cards, detailing, the routes. Plain Python 3.9, imports no host module |
+| Host interface | `nyxdiffusion/host.py` | `Host`: what the core asks of the program it runs in. `FakeHost` draws pictures instead of generating them |
+| A1111-family host | `scripts/nyxdiffusion_script.py` | `WebUIHost`, and the routes added to the host's FastAPI app |
+| ComfyUI host | `__init__.py`, `nyxdiffusion/comfy.py` | `ComfyHost`, the routes added to ComfyUI's aiohttp server, and the one node passes run through |
+| Tools | `nyxdiffusion/tools/` | Copies of the author's other tools and of third-party code, not edited here: `anatomy`, `textfix`, `lettering`, `stylegrid`, `animaip`. See `SOURCES.md` |
 | Page | `ui/` | React, Vite, TypeScript, Zustand, Tailwind. Built into `ui/dist`, which is committed |
-| Openers | `javascript/nyxxworks.js`, `comfy_web/nyxxworks.js` | One button on the A1111-family page; one command in ComfyUI's menu. Both only open `/nyxxworks/ui` in a tab |
+| Openers | `javascript/nyxdiffusion.js`, `comfy_web/nyxdiffusion.js` | One button on the A1111-family page; one command in ComfyUI's menu. Both only open `/nyxdiffusion/ui` in a tab |
 
 The page is not Gradio and is not shown over the host page: it is a page of its own, served by the host's web server, and it is there also when an A1111-family host runs with `--nowebui`.
 
@@ -30,11 +30,11 @@ The page is not Gradio and is not shown over the host page: it is a page of its 
 | `shared.py` | `Guard`: one index file kept by two programs at once; reading the header of a `.safetensors` file |
 | `web.py` | `Works`, whose `answer_*` functions are everything a route does, and `routes()`, the route table free of any web framework |
 
-`web.py` gives each route as `(method, path, kind, handler)`. `add_fastapi()` serves that table on the A1111 family, `add_aiohttp()` in ComfyUI; `register()` and `register_aiohttp()` put the whole of NyxxWorks, its tools included, onto a host's server. A handler is a plain function that returns `(status, body)`, so the tests call it directly.
+`web.py` gives each route as `(method, path, kind, handler)`. `add_fastapi()` serves that table on the A1111 family, `add_aiohttp()` in ComfyUI; `register()` and `register_aiohttp()` put the whole of NyxDiffusion, its tools included, onto a host's server. A handler is a plain function that returns `(status, body)`, so the tests call it directly.
 
 ## What a host gives
 
-One object with these methods (`nyxxworks/host.py`):
+One object with these methods (`nyxdiffusion/host.py`):
 
 | Method | What it answers |
 |---|---|
@@ -51,13 +51,13 @@ One object with these methods (`nyxxworks/host.py`):
 
 ## How a job travels
 
-1. The page posts a request to `/nyxxworks/sheet` (or `/matrix`, `/finish`, `/fix/repaint`).
+1. The page posts a request to `/nyxdiffusion/sheet` (or `/matrix`, `/finish`, `/fix/repaint`).
 2. `Works` cleans the request, settles a seed of -1, makes a sheet record in the library and puts a job into the queue.
 3. The queue's worker thread calls the host: `generate()` for a sheet, `finish()` and then `detail.run()` for finishing, `repaint()` for a spot.
 4. The host hands each picture back as it is made. The library writes the PNG with its parameters and the thumbnail, and adds the record to the index.
-5. The page asks `/nyxxworks/jobs` while a job runs and `/nyxxworks/library` when one ends.
+5. The page asks `/nyxdiffusion/jobs` while a job runs and `/nyxdiffusion/library` when one ends.
 
-On the A1111 family the pass runs under the host's own queue lock, with a script runner of its own, so the host's other extensions do not take part in it. In ComfyUI the pass is queued as one node, `NyxxWorks (internal)`, through ComfyUI's own `/prompt`, so it waits its turn with the user's workflows.
+On the A1111 family the pass runs under the host's own queue lock, with a script runner of its own, so the host's other extensions do not take part in it. In ComfyUI the pass is queued as one node, `NyxDiffusion (internal)`, through ComfyUI's own `/prompt`, so it waits its turn with the user's workflows.
 
 ## The tools
 
@@ -67,7 +67,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 
 ## The data folder
 
-`data/` inside the extension folder, or the folder the environment variable `NYXXWORKS_DATA` names.
+`data/` inside the extension folder, or the folder the environment variable `NYXDIFFUSION_DATA` names.
 
 | In it | What |
 |---|---|
@@ -75,7 +75,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |
 | `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family, written by a host of that family from its own lists (`recipes.same_names`). The statistics count such a value under one name on both hosts |
-| `recipes/` | One JSON file for each recipe; `Download` gives it as `.nyxx.json` |
+| `recipes/` | One JSON file for each recipe; `Download` gives it as `.nyxd.json` |
 | `references/` | The reference cards |
 | `letter-settings.json`, `text-settings.json`, `anatomy-settings.json` | The settings of the Letter station, the text tool and the anatomy tool |
 

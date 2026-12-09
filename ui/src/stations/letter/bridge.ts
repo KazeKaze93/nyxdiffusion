@@ -1,16 +1,16 @@
 /** The editor's side of its talk with its host. In sd-comic-lettering the host is the page of
- * A1111 or ComfyUI around an iframe; here the host is NyxxWorks itself, in the same page, so a
+ * A1111 or ComfyUI around an iframe; here the host is NyxDiffusion itself, in the same page, so a
  * message is a plain call. The messages are the same, so the editor's store is unchanged. */
 import type { Pin, Region, Settings } from './types'
 
-/** What a ComfyUI node keeps. Not used inside NyxxWorks. */
+/** What a ComfyUI node keeps. Not used inside NyxDiffusion. */
 export interface NodeState {
   texts: { text: string; caption: string; sfx: string }
   settings: Settings
   layout: { pins: Record<string, Pin>; regions: Region[] }
 }
 
-/** What the editor tells NyxxWorks. */
+/** What the editor tells NyxDiffusion. */
 export type FrameMessage =
   | { type: 'SDCL_READY' }
   | { type: 'SDCL_CLOSE' }
@@ -23,7 +23,7 @@ export function tellHost(message: FrameMessage) {
   listener?.(message)
 }
 
-/** NyxxWorks listens to the editor; returns how to stop. */
+/** NyxDiffusion listens to the editor; returns how to stop. */
 export function onEditorMessage(handler: (message: FrameMessage) => void) {
   listener = handler
   return () => {

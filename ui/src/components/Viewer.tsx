@@ -166,7 +166,7 @@ function oneShape(list: Version[] | undefined, one: string, other: string) {
   return Math.abs(shape - b.width / b.height) <= shape * 0.005
 }
 
-const MODE_KEY = 'nyxxworks.beforeMode'
+const MODE_KEY = 'nyxdiffusion.beforeMode'
 type Mode = 'side' | 'split'
 function storedMode(): Mode {
   try {

@@ -85,7 +85,7 @@ test('kinds: a grid has four parts and a cross, paint starts from it, bands take
   // The painted request as it is sent: the map a grayscale PNG the server takes.
   await page.keyboard.press('Escape')
   await expect(panel(page).getByRole('button', { name: /settings of the next sheet/ })).toContainText('· regions 4, painted')
-  const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/sheet') && answer.request().method() === 'POST')
+  const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
   await sheetButton(page).click()
   const answer = await sent
   expect(answer.status()).toBe(200)
@@ -135,7 +135,7 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await expect(words(page, 2).locator('xpath=../..')).toContainText('Cards: Red Coat')
   await page.keyboard.press('Escape')
 
-  const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/sheet') && answer.request().method() === 'POST')
+  const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
   await sheetButton(page).click()
   const answer = await sent
   expect(answer.status()).toBe(200)

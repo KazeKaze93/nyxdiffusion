@@ -1,6 +1,6 @@
 import type { FontMatch, Look, Model, Models, Options, Recipe, SessionInfo, Settings, Shape } from './types'
 
-const BASE = '/nyxxworks/text'
+const BASE = '/nyxdiffusion/text'
 
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null

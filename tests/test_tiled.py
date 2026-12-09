@@ -1,4 +1,4 @@
-"""The tiled finish (nyxxworks/tiled.py), with stand-ins for the model."""
+"""The tiled finish (nyxdiffusion/tiled.py), with stand-ins for the model."""
 import os
 import sys
 import unittest
@@ -10,7 +10,7 @@ try:
 except ImportError:
     torch = None
 
-from nyxxworks import tiled  # noqa: E402
+from nyxdiffusion import tiled  # noqa: E402
 
 
 @unittest.skipIf(torch is None, "needs torch")

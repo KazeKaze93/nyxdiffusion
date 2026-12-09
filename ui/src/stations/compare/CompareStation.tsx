@@ -251,7 +251,7 @@ function AxisField({
 }
 
 type Size = 'whole' | 'large'
-const SIZE_KEY = 'nyxxworks.compare.tiles'
+const SIZE_KEY = 'nyxdiffusion.compare.tiles'
 const storedSize = (): Size => {
   try {
     return window.localStorage.getItem(SIZE_KEY) === 'large' ? 'large' : 'whole'

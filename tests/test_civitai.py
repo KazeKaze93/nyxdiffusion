@@ -1,4 +1,4 @@
-"""Civitai (nyxxworks/civitai.py) against a stand-in server: no real network."""
+"""Civitai (nyxdiffusion/civitai.py) against a stand-in server: no real network."""
 import hashlib
 import http.server
 import io
@@ -17,9 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import civitai  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import civitai  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 CONTENT = b"tensors of a made-up model" * 1000
 SHA = hashlib.sha256(CONTENT).hexdigest()

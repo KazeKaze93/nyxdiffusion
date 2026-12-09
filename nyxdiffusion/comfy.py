@@ -1,0 +1,1838 @@
+"""ComfyUI as the host.
+
+What this module asks of ComfyUI it imports inside the functions that need it, so the module
+itself can be imported anywhere (the tests do).
+
+ComfyUI makes pictures by running graphs from its queue, on a thread of its own. NyxDiffusion
+does not build a graph for each thing it does. It puts one node into the queue, RunNode, and
+that node runs a function of this module when its turn comes. So a pass of NyxDiffusion waits
+its turn among the user's own workflows, runs on the thread ComfyUI keeps for the model, and
+is made of the same calls ComfyUI's own nodes are made of.
+
+Built so far: sheets (with axes and "more like this"), finishing, the three tools of Fix,
+which share one masked pass (_masked), and two ways of following a reference picture: its
+pose (_posed) and the one in it (_like).
+
+Two kinds of models: a checkpoint, which holds the model, its text encoder and its VAE in one
+file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
+"""
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from . import mixing, sampling, tiled
+from .host import Host
+from .shared import tensors_of
+
+STOPPED = "ComfyUI was told to stop while the pass was running."
+# What the anatomy tool's guide kinds are to a union ControlNet (comfy/cldm/control_types.py).
+UNION_TYPES = {"depth": "depth", "skeleton": "openpose", "outline": "canny/lineart/anime_lineart/mlsd",
+               "repaint": "repaint"}  # the last: Repaint's inpainting model (host.inpaint_controlnet())
+# The preprocessors of each type of ControlNet unit (nyxdiffusion.controls): nodes of
+# comfyui_controlnet_aux, and ComfyUI's own Canny; only those this ComfyUI has are offered.
+CONTROL_NODES = {
+    "pose": ["DWPreprocessor", "OpenposePreprocessor"],
+    "lines": ["LineartStandardPreprocessor", "AnimeLineArtPreprocessor", "LineArtPreprocessor", "Manga2Anime_LineArt_Preprocessor"],
+    "edges": ["CannyEdgePreprocessor", "Canny", "M-LSDPreprocessor"],
+    "softedge": ["TEEDPreprocessor", "HEDPreprocessor", "PiDiNetPreprocessor"],
+    "scribble": ["Scribble_XDoG_Preprocessor", "ScribblePreprocessor", "Scribble_PiDiNet_Preprocessor"],
+    "depth": ["DepthAnythingV2Preprocessor", "DepthAnythingPreprocessor", "MiDaS-DepthMapPreprocessor", "Zoe-DepthMapPreprocessor"],
+    "normal": ["BAE-NormalMapPreprocessor", "DSINE-NormalMapPreprocessor", "MiDaS-NormalMapPreprocessor"],
+    "segmentation": ["OneFormer-COCO-SemSegPreprocessor", "OneFormer-ADE20K-SemSegPreprocessor", "UniFormer-SemSegPreprocessor"],
+    "tile": ["TilePreprocessor", "TTPlanet_TileSimple_Preprocessor", "TTPlanet_TileGF_Preprocessor"],
+    "recolor": ["ImageLuminanceDetector", "ImageIntensityDetector"],
+    "inpaint": [],
+}
+# What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
+# the detector files it is set to when first put into a workflow.
+POSE_NODE = "DWPreprocessor"
+POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt"}
+# The models ComfyUI loads in parts that NyxDiffusion knows how to put together, by family.
+#   tell       how a file of the family is told from its header alone: tensors it must have,
+#              each as (end of the name, None) or (end of the name, (which side, how long)).
+#              ComfyUI's own model detection looks at the same tensors.
+#   encoder, vae   parts of the name of the text encoder and of the VAE file to load beside
+#              it, the likeliest first; a word of three letters or fewer is the whole name
+#   clip_type  what ComfyUI's CLIPLoader is told for that encoder
+#   defaults   the values of a request such a model is made for, in place of those of SDXL
+#   named      values that differ for the files with a word in their name (a distilled model,
+#              a base one): the two cannot be told apart by what is in the file
+#   sigmas     a schedule of the family's own in place of the request's scheduler (_sample)
+# All the numbers are those of ComfyUI's own workflows for these models.
+FAMILIES = {
+    "anima": {"tell": [("llm_adapter.blocks.0.cross_attn.q_proj.weight", None)],
+              "encoder": ("qwen_3_06b",), "clip_type": "stable_diffusion", "vae": ("qwen_image_vae",),
+              "defaults": {"steps": 30, "cfg": 4.5, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+    # Z-Image is a Lumina 2 model 3840 wide; Lumina Image 2.0 itself (2304) has another text encoder.
+    "zimage": {"tell": [("cap_embedder.1.weight", (0, 3840)), ("noise_refiner.0.attention.k_norm.weight", None)],
+               "encoder": ("qwen_3_4b",), "clip_type": "lumina2", "vae": ("ae", "flux_vae", "flux-vae"),
+               "defaults": {"steps": 25, "cfg": 4.0, "sampler": "res_multistep", "scheduler": "simple", "width": 1024, "height": 1024},
+               "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # FLUX.2 klein 4B: a FLUX.2 model that reads the Qwen3 4B encoder (3 layers of 2560). The
+    # 9B one and FLUX.2 dev read other encoders and are not put together here.
+    "flux2klein": {"tell": [("double_stream_modulation_img.lin.weight", None), ("txt_in.weight", (1, 7680))],
+                   "encoder": ("qwen_3_4b",), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
+                   "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+                   "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2"},
+}  # type: Dict[str, Dict[str, Any]]
+# What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
+ANIMA_CONTROL = ("lllite", "any")
+# The parts made for Anima are made for the model as it was published: 28 blocks. A model with
+# more of them (some trained further from it have 40) runs with such a part and ignores it.
+ANIMA_DEPTH = 28
+# The picture reader of Anima's IP-Adapter: a folder of this name with the files of
+# google/siglip2-base-patch16-512, in clip_vision or where the adapter's own node keeps it.
+ANIMA_READER = "siglip2-base-patch16-512"
+PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
+NODE = "NyxDiffusionRun"
+LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
+
+# What waits for its turn in ComfyUI's queue: the token a queued RunNode carries -> what to run.
+PENDING = {}  # type: Dict[str, Callable[[], None]]
+
+
+def _files(kind):
+    # type: (str) -> List[str]
+    try:
+        import folder_paths
+        return list(folder_paths.get_filename_list(kind))
+    except Exception:
+        return []
+
+
+def _node_mappings():
+    # type: () -> Optional[Dict[str, Any]]
+    """The nodes ComfyUI has, its own and the installed ones, by name. None outside ComfyUI."""
+    try:
+        import nodes
+        return nodes.NODE_CLASS_MAPPINGS
+    except Exception:
+        return None
+
+
+def depth_of(tensors):
+    # type: (Dict[str, Any]) -> int
+    """How many blocks a diffusion transformer has, by the header of its file; 0 when it names
+    none. The blocks of a part inside it (Anima's llm_adapter) are not counted."""
+    last = -1
+    for name in tensors:
+        found = re.match(r"(?:.*\.)?blocks\.(\d+)\.", name)
+        if found and "llm_adapter" not in name:
+            last = max(last, int(found.group(1)))
+    return last + 1
+
+
+def family_of(path):
+    # type: (str) -> Optional[str]
+    """The family (a key of FAMILIES) of a diffusion model file, or None for a file NyxDiffusion
+    cannot put together. Only the header of a .safetensors file is read: its list of tensor
+    names, a few hundred kilobytes at the start of a file of gigabytes."""
+    try:
+        return told_by(tensors_of(path))
+    except AttributeError:  # a header that is not what a header should be
+        return None
+
+
+def told_by(tensors):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """The family whose tensors a header has, all of them and of the sizes asked for. `tensors`
+    is the header of a .safetensors file: {name: {"shape": [...], ...}}."""
+    def has(end, side):
+        for name, about in tensors.items():
+            if name.endswith(end) and isinstance(about, dict):
+                shape = about.get("shape") or []
+                if side is None or (len(shape) > side[0] and shape[side[0]] == side[1]):
+                    return True
+        return False
+
+    for name, parts in FAMILIES.items():
+        if all(has(end, side) for end, side in parts["tell"]):
+            return name
+    return None
+
+
+def made_for(name, family):
+    # type: (str, str) -> Dict[str, Any]
+    """The values of a request a model of a family is made for, with what its name says of it."""
+    values = dict(FAMILIES[family]["defaults"])
+    for word, other in FAMILIES[family].get("named", []):
+        if word in os.path.basename(name).lower():
+            values.update(other)
+    return values
+
+
+def part_named(files, words):
+    # type: (List[str], Tuple[str, ...]) -> Optional[str]
+    """The file to load beside a model: the first whose name has one of the words, the words
+    tried in their order. A word of three letters or fewer has to be the whole name."""
+    ordered = sorted(files, key=str.lower)
+    for word in words:
+        for file in ordered:
+            stem = os.path.splitext(os.path.basename(file.replace("\\", "/")))[0].lower()
+            if stem == word or (len(word) > 3 and word in stem):
+                return file
+    return None
+
+
+def seen_clearly(frames, points=6, sure=0.3):
+    # type: (Any, int, float) -> bool
+    """Is there a figure in what a pose estimator found? `frames` is what the DWPose node
+    gives beside its picture: [{"people": [{"pose_keypoints_2d": [x, y, how sure, ...]}]}].
+    A figure counts when enough of the points of its body are sure enough: with the whole
+    picture taken for the figure, a picture of no one still gives a person, with points the
+    estimator does not believe in."""
+    for frame in frames or []:
+        for person in (frame.get("people") if isinstance(frame, dict) else None) or []:
+            body = person.get("pose_keypoints_2d") or []
+            if sum(1 for value in body[2::3] if isinstance(value, (int, float)) and value > sure) >= points:
+                return True
+    return False
+
+
+def lora_name(file_name):
+    # type: (str) -> str
+    """What a LoRA file is called by in a prompt: the file without its folder and ending."""
+    return os.path.splitext(os.path.basename(file_name.replace("\\", "/")))[0]
+
+
+def split_loras(prompt):
+    # type: (str) -> Tuple[str, List[Tuple[str, float]]]
+    """A prompt with the <lora:NAME:WEIGHT> tags of the A1111 family taken out of it, and the
+    tags as (name, weight), each name once. ComfyUI does not read such tags; the host loads
+    the LoRAs they name. A tag with no weight, or one that is no number, counts as 1."""
+    found = []  # type: List[Tuple[str, float]]
+
+    def take(match):
+        name = match.group(1).strip()
+        try:
+            weight = float(match.group(2)) if match.group(2) not in (None, "") else 1.0
+        except ValueError:
+            weight = 1.0
+        if name and name.lower() not in [known.lower() for known, _ in found]:
+            found.append((name, weight))
+        return ""
+
+    text = LORA_TAG.sub(take, prompt or "")
+    # The commas the tags stood between are left behind: one comma between two tags is enough.
+    text = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", text)
+    text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
+    return text, found
+
+
+def finish_size(width, height, scale):
+    # type: (int, int, float) -> Tuple[int, int]
+    """The size a picture is finished at: enlarged, each side a multiple of 8."""
+    return max(64, int(round(width * scale / 8.0)) * 8), max(64, int(round(height * scale / 8.0)) * 8)
+
+
+# Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
+# name: (module in comfy_extras, node class).
+SIGMA_SCHEDULES = {
+    "align_your_steps": ("nodes_align_your_steps", "AlignYourStepsScheduler"),
+    "gits": ("nodes_gits", "GITSScheduler"),
+}
+
+
+def _schedule_node(name):
+    """The node class of a schedule in SIGMA_SCHEDULES, or None where this ComfyUI has none."""
+    import importlib
+
+    module, kind = SIGMA_SCHEDULES[name]
+    try:
+        return getattr(importlib.import_module("comfy_extras." + module), kind)
+    except Exception:
+        return None
+
+
+def ays_model_type(config_name):
+    # type: (str) -> Optional[str]
+    """Which of Align Your Steps' tables fits a model, by the name of its ComfyUI config
+    class: SDXL, SD1 (SD 1.x and 2.x), or None for a model it has no table for."""
+    name = str(config_name or "")
+    if name.startswith("SDXL"):
+        return "SDXL"
+    if name.startswith("SD1") or name.startswith("SD2"):
+        return "SD1"
+    return None
+
+
+def steps_for(steps, denoise):
+    # type: (int, float) -> int
+    """The steps a pass over an existing picture runs, by the A1111 family's rule: the share
+    of the steps that the strength is. ComfyUI's own rule is all of them at any strength,
+    which would make the same settings mean another thing on each host."""
+    steps = max(1, int(steps))
+    return steps if denoise >= 1.0 else max(1, int(round(steps * max(0.0, float(denoise)))))
+
+
+class RunNode(object):
+    """The one node NyxDiffusion puts into ComfyUI's queue. It is not for workflows: it runs what
+    NyxDiffusion is waiting to have run, named by a token, and gives nothing back to the graph."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"token": ("STRING", {"default": "", "multiline": False})}}
+
+    RETURN_TYPES = ()
+    FUNCTION = "run"
+    OUTPUT_NODE = True
+    CATEGORY = "NyxDiffusion"
+    DESCRIPTION = "Used by the NyxDiffusion page to run its passes in ComfyUI's queue. Not for workflows."
+
+    @classmethod
+    def IS_CHANGED(cls, token):
+        return float("nan")  # never the same twice: nothing of it is kept from an earlier run
+
+    def run(self, token):
+        work = PENDING.pop(token, None)
+        if work is not None:
+            work()  # keeps its own result and its own errors: see ComfyHost._on_queue
+        return {}
+
+
+NODE_CLASS_MAPPINGS = {NODE: RunNode}
+NODE_DISPLAY_NAME_MAPPINGS = {NODE: "NyxDiffusion (internal)"}
+
+
+class ComfyHost(Host):
+    name = "comfyui"
+
+    def __init__(self):
+        self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
+        self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
+        self._net = None            # type: Any  # (name, ControlNet) of the one used last
+        self._patch = None          # type: Any  # (name, control patch) of the one used last
+        self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
+        self._part = 0.0            # how far the picture being made has got
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ what ComfyUI has
+
+    def model(self):
+        """ComfyUI has no checkpoint that is "the loaded one": each workflow names its own.
+        Here it is the one NyxDiffusion used last, and before that the first there is."""
+        names = self.models()
+        if self._checkpoint in names:
+            return self._checkpoint
+        return names[0] if names else ""
+
+    def models(self):
+        """The checkpoints, then the models loaded in parts that NyxDiffusion can put together."""
+        return sorted(_files("checkpoints"), key=str.lower) + sorted(self._in_parts(), key=str.lower)
+
+    def _in_parts(self):
+        # type: () -> Dict[str, str]
+        """The diffusion models of a known family, as {name: family}. A name a checkpoint also
+        has is the checkpoint's."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        whole = set(_files("checkpoints"))
+        found = {}
+        for name in _files("diffusion_models"):
+            if name in whole:
+                continue
+            family = family_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            if family:
+                found[name] = family
+        return found
+
+    def family(self, name):
+        # type: (Any) -> Optional[str]
+        """The family of a model that is loaded in parts; None for a checkpoint."""
+        return self._in_parts().get(name) if isinstance(name, str) else None
+
+    def model_defaults(self):
+        return dict((name, dict(made_for(name, family), family=family)) for name, family in self._in_parts().items())
+
+    def loras(self):
+        return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
+
+    def model_folders(self):
+        """ComfyUI's own folders for each kind, extra_model_paths.yaml's included."""
+        try:
+            import folder_paths
+        except ImportError:
+            return {}
+        found = {}
+        for kind in ("checkpoints", "loras", "embeddings"):
+            try:
+                found[kind] = list(folder_paths.get_folder_paths(kind))
+            except Exception:
+                found[kind] = []
+        return found
+
+    def samplers(self):
+        try:
+            import comfy.samplers
+            return list(comfy.samplers.KSampler.SAMPLERS)
+        except Exception:
+            return []
+
+    def schedulers(self):
+        try:
+            import comfy.samplers
+            found = list(comfy.samplers.KSampler.SCHEDULERS)
+        except Exception:
+            return []
+        # The schedules ComfyUI has only as nodes (the A1111 family lists them as schedules).
+        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None]
+
+    def defaults(self):
+        """ComfyUI calls its samplers and schedules by other names than the A1111 family."""
+        wanted = {"sampler": "euler_ancestral", "scheduler": "karras"}
+        have = {"sampler": self.samplers(), "scheduler": self.schedulers()}
+        return dict((key, value) for key, value in wanted.items() if value in have[key])
+
+    def upscalers(self):
+        return PIXEL_UPSCALERS + sorted(_files("upscale_models"), key=str.lower)
+
+    def style_files(self):
+        """The packs of the ComfyUI Style Grid, when it is installed beside NyxDiffusion: its own
+        packs and the ones taken in, not its samples. It keeps them in ComfyUI's user folder,
+        under style_grid; before that it kept them in its own folder, and packs left there are
+        taken too. ComfyUI itself has no styles file."""
+        try:
+            import folder_paths
+            roots = folder_paths.get_folder_paths("custom_nodes")
+        except Exception:
+            return []
+        if not any(os.path.isdir(os.path.join(root, "sd-comfyui-style-organizer")) for root in roots):
+            return []
+        folders = []
+        try:
+            kept = os.path.join(folder_paths.get_user_directory(), "style_grid")
+            folders.extend([kept, os.path.join(kept, "imports")])
+        except Exception:
+            pass
+        for root in roots:
+            folders.extend(os.path.join(root, "sd-comfyui-style-organizer", part) for part in ("data", "imports"))
+        found, names = [], set()
+        for folder in folders:
+            if not os.path.isdir(folder):
+                continue
+            for name in sorted(os.listdir(folder)):
+                # A pack of the same name in an earlier folder is the one in use.
+                if name.lower().endswith(".csv") and name.lower() not in names:
+                    names.add(name.lower())
+                    found.append(os.path.join(folder, name))
+        return found
+
+    def stylegrid(self):
+        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them: in ComfyUI's
+        user folder under style_grid/thumbnails, a card's key naming its pack by the folder it
+        is in (data, imports or samples)."""
+        try:
+            import folder_paths
+            nodes = [os.path.join(root, "sd-comfyui-style-organizer") for root in folder_paths.get_folder_paths("custom_nodes")]
+            data = os.path.join(folder_paths.get_user_directory(), "style_grid")
+        except Exception:
+            return {}
+        home = next((one for one in nodes if os.path.isdir(one)), None)
+        if not home:
+            return {}
+        imports = os.path.join(data, "imports")
+        samples = os.path.join(home, "samples")
+        return {"folders": [os.path.join(data, "thumbnails")],
+                "roots": [["data", data], ["imports", imports], ["samples", samples]],
+                "bases": [data, imports, samples]}
+
+    def _pose_model(self):
+        # type: () -> Optional[str]
+        """The ControlNet file to follow a pose with: the first with "openpose" in its name."""
+        return next((name for name in sorted(_files("controlnet"), key=str.lower) if "openpose" in name.lower()), None)
+
+    def _anima_control(self):
+        # type: () -> Optional[str]
+        """The control patch to follow a pose with on an Anima model, or None: the last by name,
+        which is the newest of the ones published so far."""
+        return next((name for name in sorted(_files("model_patches"), key=str.lower, reverse=True)
+                     if all(word in name.lower() for word in ANIMA_CONTROL)), None)
+
+    def _anima_adapter(self):
+        # type: () -> Optional[Tuple[str, str]]
+        """(the IP-Adapter file for Anima models, the folder of its picture reader), or None
+        when either is not on disk. The adapter is told by what is in the file, not by its name."""
+        try:
+            import folder_paths
+            folder_paths.folder_names_and_paths.setdefault(
+                "ipadapter", ([os.path.join(folder_paths.models_dir, "ipadapter")], {".safetensors"}))
+            places = [os.path.join(folder, ANIMA_READER) for folder in folder_paths.get_folder_paths("clip_vision")]
+            places.append(os.path.join(folder_paths.models_dir, "siglip2", ANIMA_READER))
+            reader = next((place for place in places if all(os.path.isfile(os.path.join(place, name))
+                                                            for name in ("config.json", "model.safetensors"))), None)
+            if reader is None:
+                return None
+            for name in sorted(_files("ipadapter"), key=str.lower):
+                tensors = tensors_of(folder_paths.get_full_path("ipadapter", name) or "")
+                if "blocks.0.adaln_ip.1.weight" in tensors and tensors.get("blocks.0.ip_k_proj.weight", {}).get("shape") == [2048, 768]:
+                    return name, reader
+        except Exception:
+            pass
+        return None
+
+    def _anima_depth(self, name):
+        # type: (Any) -> int
+        """How many blocks the Anima model `name` has."""
+        try:
+            import folder_paths
+            return depth_of(tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))
+        except Exception:
+            return 0
+
+    def references(self, model=None):
+        """What can be followed depends on the model the pictures are made with.
+
+        An SD or SDXL checkpoint: a pose needs the DWPose node of comfyui_controlnet_aux and a
+        ControlNet for poses; the one in the picture needs nothing, the model reads the
+        reference itself (_like). A style apart from what is in the picture cannot be followed
+        here, so it is not offered.
+        An Anima model: a pose, by the outlines of the picture with Anima's own control patch
+        (_posed_anima), and the one in the picture, with Anima's IP-Adapter (_like_anima). Both
+        parts were made for Anima as it was published; a model with another number of blocks
+        ignores them, so it is offered nothing.
+        Any other model loaded in parts: nothing."""
+        mappings = _node_mappings()
+        if mappings is None:
+            return []  # outside ComfyUI
+        family = self.family(model if model else self.model())
+        if family == "anima":
+            if self._anima_depth(model if model else self.model()) != ANIMA_DEPTH:
+                return []
+            ways = []
+            patch, adapter = self._anima_control(), self._anima_adapter()
+            if patch:
+                ways.append({"kind": "pose", "with": "the outlines of the picture, with %s" % patch})
+            if adapter:
+                ways.append({"kind": "character", "with": "Anima's IP-Adapter, %s" % adapter[0]})
+            return ways
+        if family:
+            return []
+        ways = []
+        pose = self._pose_model()
+        if POSE_NODE in mappings and pose is not None:
+            ways.append({"kind": "pose", "with": "DWPose with %s" % pose})
+        ways.append({"kind": "character", "with": "the model's own attention, no extra model"})
+        return ways
+
+    def detectors(self):
+        """The detector files of ComfyUI: where the Impact Pack keeps them (the ultralytics
+        folders, also those an extra_model_paths.yaml names), bbox and segm alike."""
+        try:
+            import folder_paths
+        except Exception:
+            return []
+        found = []
+        for kind in ("ultralytics_bbox", "ultralytics_segm", "ultralytics"):
+            try:
+                found.extend(path for path in (folder_paths.get_full_path(kind, name) for name in folder_paths.get_filename_list(kind)) if path)
+            except Exception:
+                continue  # that kind of folder is not known to this ComfyUI
+        base = os.path.join(getattr(folder_paths, "models_dir", ""), "ultralytics")
+        for part in ("", "bbox", "segm"):
+            folder = os.path.join(base, part)
+            if os.path.isdir(folder):
+                found.extend(os.path.join(folder, name) for name in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, name)))
+        seen, kept = set(), []
+        for path in found:
+            key = os.path.normcase(os.path.abspath(path))
+            if key not in seen:
+                seen.add(key)
+                kept.append(path)
+        return kept
+
+    def progress(self):
+        return self._part
+
+    def interrupt(self):
+        try:
+            import nodes
+            nodes.interrupt_processing()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------ ComfyUI's queue
+
+    @staticmethod
+    def _server(path, body=None):
+        """Ask ComfyUI's own server, as its page does: the same on every version of ComfyUI,
+        which the insides of its queue are not."""
+        import urllib.error
+        import urllib.request
+
+        from server import PromptServer
+
+        server = PromptServer.instance
+        address = getattr(server, "address", None) or "127.0.0.1"
+        if address in ("0.0.0.0", "::", ""):
+            address = "127.0.0.1"
+        if ":" in address:
+            address = "[%s]" % address
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request("http://%s:%s%s" % (address, getattr(server, "port", 8188), path), data=data,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                text = answer.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            raise RuntimeError("ComfyUI did not take the job: %s" % error.read().decode("utf-8", "replace")[:400])
+        return json.loads(text) if text.strip() else {}
+
+    def _queued(self, prompt_id):
+        """Is the job still in ComfyUI's queue, waiting or running?"""
+        try:
+            state = self._server("/queue")
+        except Exception:
+            return True  # not known: go on waiting
+        return any(len(entry) > 1 and entry[1] == prompt_id
+                   for entry in (state.get("queue_running") or []) + (state.get("queue_pending") or []))
+
+    def _on_queue(self, work, stopped):
+        # type: (Callable[[], Any], Callable[[], bool]) -> Any
+        """Have work() run when its turn comes in ComfyUI's queue, on ComfyUI's own thread, and
+        give back what it gives. None when it was given up: stopped() said so while it waited,
+        or ComfyUI was told to stop while it ran. An error of work() is raised here."""
+        token = uuid.uuid4().hex
+        done = threading.Event()
+        box = {}  # type: Dict[str, Any]
+
+        def call():
+            box["started"] = True
+            try:
+                box["value"] = work()
+            except BaseException as error:  # also ComfyUI's own "stop": it is no Exception
+                box["error"] = error
+            finally:
+                done.set()
+
+        PENDING[token] = call
+        try:
+            answer = self._server("/prompt", {"prompt": {"1": {"class_type": NODE, "inputs": {"token": token}}},
+                                              "client_id": "nyxdiffusion"})
+            prompt_id = answer.get("prompt_id")
+            waited = 0
+            while not done.wait(1.0):
+                if box.get("started"):
+                    continue
+                waited += 1
+                if stopped():
+                    self._server("/queue", {"delete": [prompt_id]})
+                    return None
+                if waited % 5 == 0 and not self._queued(prompt_id) and not box.get("started") and not done.is_set():
+                    raise RuntimeError("The job was taken out of ComfyUI's queue before its turn came.")
+        finally:
+            PENDING.pop(token, None)
+        error = box.get("error")
+        if error is not None:
+            if type(error).__name__ == "InterruptProcessingException":
+                return None
+            if isinstance(error, Exception):
+                raise error
+            raise RuntimeError("%s: %s" % (type(error).__name__, error))
+        return box.get("value")
+
+    # ------------------------------------------------------------ the parts of a pass
+    # Everything below this line runs on ComfyUI's own thread, inside _on_queue.
+
+    def _models(self, name):
+        """(model, clip, vae) of a checkpoint. The one used last stays loaded, as the output of
+        a loader node stays cached in a workflow."""
+        import nodes
+
+        with self._lock:
+            loaded = self._loaded
+        if loaded is None or loaded[0] != name:
+            self._loaded = None  # let go of the other one before this one is loaded
+            family = self.family(name)
+            if family:
+                model, clip, vae = self._assembled(name, FAMILIES[family])
+            else:
+                model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            loaded = (name, model, clip, vae)
+            with self._lock:
+                self._loaded, self._checkpoint = loaded, name
+        return loaded[1], loaded[2], loaded[3]
+
+    @staticmethod
+    def _assembled(name, parts):
+        """(model, text encoder, vae) of a model loaded in parts: what ComfyUI's own three
+        loader nodes give. The encoder and the VAE are the first files whose names have the
+        family's words; without one of them the model cannot be used, and that is said."""
+        import nodes
+
+        def beside(kind, words, what):
+            found = part_named(_files(kind), words)
+            if found is None:
+                raise RuntimeError("The model %s needs %s named %s, in ComfyUI's %s folder." % (name, what, " or ".join(words), kind))
+            return found
+
+        encoder = beside("text_encoders", parts["encoder"], "a text encoder")
+        vae = beside("vae", parts["vae"], "a VAE")
+        model = nodes.UNETLoader().load_unet(name, "default")[0]
+        clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
+        return model, clip, nodes.VAELoader().load_vae(vae)[0]
+
+    def _checkpoint_for(self, wanted):
+        # type: (Any) -> str
+        """The checkpoint to use: the one asked for when ComfyUI has it, else the current one."""
+        names = self.models()
+        if isinstance(wanted, str) and wanted in names:
+            return wanted
+        current = self.model()
+        if not current:
+            raise RuntimeError("ComfyUI has no checkpoints: put one into its models/checkpoints folder.")
+        return current
+
+    @staticmethod
+    def _with_loras(model, clip, tags):
+        """The model and the text encoder with the LoRAs of the prompt's tags on them."""
+        import nodes
+
+        if not tags:
+            return model, clip
+        by_name = {}
+        for file_name in _files("loras"):
+            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        for name, weight in tags:
+            file_name = by_name.get(name.lower())
+            if file_name is None:
+                raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
+            model, clip = nodes.LoraLoader().load_lora(model, clip, file_name, weight, weight)
+        return model, clip
+
+    def _conditioning(self, request_model, prompt, negative, steps=25):
+        """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
+        tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
+        (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
+        the model as a wrapper that adds it at each step's weight."""
+        import nodes
+
+        from . import lora_steps
+
+        model, clip, vae = self._models(self._checkpoint_for(request_model))
+        prompt, over = lora_steps.split(prompt, int(steps or 25))
+        text, tags = split_loras(prompt)
+        later = dict((name.lower(), schedule) for name, schedule in over)
+        model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later])
+        if over:
+            model, clip = self._over_steps(model, clip, over)
+        encode = nodes.CLIPTextEncode().encode
+        return model, vae, encode(clip, text)[0], encode(clip, split_loras(lora_steps.flat(negative, int(steps or 25)))[0])[0]
+
+    @staticmethod
+    def _over_steps(model, clip, over):
+        """The LoRAs whose weight changes over the steps: on the text encoder alone at their
+        highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
+        at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
+        import comfy.lora
+        import comfy.utils
+        import folder_paths
+        import nodes
+
+        from . import lora_steps, masked_lora
+
+        by_name = {}
+        for file_name in _files("loras"):
+            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        patched = model.clone()
+        keys = comfy.lora.model_lora_keys_unet(patched.model, {})
+        loras = []
+        for name, schedule in over:
+            file_name = by_name.get(name.lower())
+            if file_name is None:
+                raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
+            clip = nodes.LoraLoader().load_lora(patched, clip, file_name, 0.0, max(weight for _, weight in schedule))[1]
+            state = comfy.utils.load_torch_file(folder_paths.get_full_path("loras", file_name), safe_load=True)
+            found, _ = masked_lora.deltas(comfy.lora.load_lora(state, keys, log_missing=False), 1.0,
+                                          lambda key: comfy.utils.get_attr(patched.model, key))
+            if not found:
+                raise RuntimeError("The LoRA %s does not fit this checkpoint." % name)
+            loras.append((found, schedule))
+        made = lora_steps.OverSteps(loras, lora_steps.share_from_options())
+        patched.set_model_unet_function_wrapper(made.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
+        return patched, clip
+
+    def _regional(self, model, positive, negative, request, width, height):
+        """(model, positive, negative) for the regions of a request (nyxdiffusion.regions): each
+        region's words encoded by the same text encoder, with the prompt's LoRAs, as the base's.
+        A UNet gets attention patches on a clone; a diffusion transformer gets the regions' words
+        joined to the base's conditioning and an attention override on a clone. As they were
+        when the request has no regions."""
+        given = request.get("regions")
+        if not given:
+            return model, positive, negative
+        import nodes
+
+        from . import regions
+
+        name = self._checkpoint_for(request.get("model"))
+        _, clip, _ = self._models(name)
+        from . import lora_steps
+
+        # A LoRA over the steps is on the text encoder at its highest weight, as for the base.
+        _, clip = self._with_loras(model, clip, split_loras(lora_steps.flat(str(request.get("prompt") or ""), int(request.get("steps") or 25)))[1])
+        encode = nodes.CLIPTextEncode().encode
+
+        def conditioning(text):
+            text = split_loras(text)[0]
+            return encode(clip, text)[0] if text.strip() else None
+
+        from . import masked_lora
+
+        family = self.family(name)
+        wanted = any(masked_lora.split_tags(text)[1] for text in given["prompts"])
+        if family:
+            if wanted:
+                raise RuntimeError("A LoRA for one region works on UNet models (SDXL and the like) for now, not on %s." % family)
+            return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
+
+        def encoded(text, found=None):
+            if found:
+                with masked_lora.Unmasked(clip.cond_stage_model, found):
+                    made = conditioning(text)
+            else:
+                made = conditioning(text)
+            return made[0][0] if made is not None else None
+
+        patched = model.clone()
+        loras = self._region_loras(patched, clip, given) if wanted else None
+        positive_regions = [encoded(text, loras[1][number] if loras else None) for number, text in enumerate(given["prompts"])]
+        if any(one is None for one in positive_regions):
+            raise RuntimeError("A region has no words.")
+        negative_regions = [encoded(text) for text in given["negatives"]]
+        until = None
+        if given["bound"] > 0 and given["until"] < 1.0:
+            until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
+        masks = regions.masks(given, max(1, width // 8), max(1, height // 8))
+        made = regions.Regions(masks, positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
+        made.apply(patched, patched.model.diffusion_model)
+        if loras:
+            inside = masked_lora.MaskedLoras(masks, loras[0], regions=made)
+            patched.set_model_unet_function_wrapper(inside.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
+        return patched, positive, negative
+
+    @staticmethod
+    def _region_loras(patched, clip, given):
+        """For each region, the differences of its LoRA tags on the model and on the text
+        encoder (nyxdiffusion.masked_lora), loaded with ComfyUI's own LoRA loader."""
+        import comfy.lora
+        import comfy.utils
+        import folder_paths
+
+        from . import masked_lora
+
+        by_name = {}
+        for file_name in _files("loras"):
+            by_name.setdefault(lora_name(file_name).lower(), file_name)
+
+        def find(name):
+            file_name = by_name.get(name.lower())
+            return folder_paths.get_full_path("loras", file_name) if file_name else None
+
+        files = masked_lora.lora_files(given["prompts"], find)
+        unet_keys = comfy.lora.model_lora_keys_unet(patched.model, {})
+        clip_keys = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, {})
+        on_unet, on_clip, loaded = [], [], {}
+        for region in files:
+            unet_parts, clip_parts = [], []
+            for path, weight in region:
+                if path not in loaded:
+                    loaded[path] = comfy.utils.load_torch_file(path, safe_load=True)
+                state = loaded[path]
+                found, _ = masked_lora.deltas(comfy.lora.load_lora(state, unet_keys, log_missing=False), weight,
+                                              lambda key: comfy.utils.get_attr(patched.model, key))
+                if not found:
+                    raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
+                unet_parts.append(found)
+                clip_parts.append(masked_lora.deltas(comfy.lora.load_lora(state, clip_keys, log_missing=False), weight,
+                                                     lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0])
+            on_unet.append(masked_lora.merged(unet_parts))
+            on_clip.append(masked_lora.merged(clip_parts))
+        return on_unet, on_clip
+
+    @staticmethod
+    def _joint_regional(family, model, positive, negative, given, width, height, conditioning):
+        """Regions on a diffusion transformer: the base's and the regions' words joined into one
+        conditioning, in that order, and regions.JointRegions on a clone of the model, told who
+        each text token belongs to and where each picture token is."""
+        import math
+
+        import torch
+
+        from . import regions
+
+        diffusion = model.model.diffusion_model
+
+        def parts(made):
+            """The text tensor of a conditioning and the rest of it; tokens the encoder masked
+            out are left out, and Anima's words go through its own adapter here, one part at a
+            time, so that each part is as long as its words."""
+            tensor, extra = made[0][0], dict(made[0][1])
+            mask = extra.pop("attention_mask", None)
+            if mask is not None:
+                keep = mask.reshape(-1).bool().to(tensor.device)
+                if keep.shape[0] == tensor.shape[1]:
+                    tensor = tensor[:, keep]
+            if family == "anima" and extra.get("t5xxl_ids") is not None:
+                ids = extra.pop("t5xxl_ids")
+                weights = extra.pop("t5xxl_weights", None)
+                device = next(diffusion.llm_adapter.parameters()).device
+                dtype = next(diffusion.llm_adapter.parameters()).dtype
+                with torch.no_grad():
+                    out = diffusion.preprocess_text_embeds(
+                        tensor.to(device=device, dtype=dtype), ids.unsqueeze(0).to(device),
+                        t5xxl_weights=None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(device=device, dtype=dtype))
+                tensor = out[:, :ids.shape[-1]].cpu()
+            return tensor, extra
+
+        def joined(base, texts):
+            first, extra = parts(base)
+            pieces, lengths = [first], [first.shape[1]]
+            for text in texts:
+                made = conditioning(text) if str(text).strip() else None
+                if made is None:
+                    lengths.append(0)
+                    continue
+                tensor, _ = parts(made)
+                pieces.append(tensor.to(first.dtype))
+                lengths.append(tensor.shape[1])
+            whole = torch.cat(pieces, 1)
+            front = back = 0
+            if family == "flux2klein":
+                front = max(0, 512 - whole.shape[1])          # FLUX.2 pads its text in front, to 512
+            elif family == "zimage":
+                multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
+                back = (-whole.shape[1]) % multiple           # Z-Image pads its caption behind
+            elif family == "anima":
+                back = max(0, 512 - whole.shape[1])           # as Anima's adapter pads, done here
+                whole = torch.nn.functional.pad(whole, (0, 0, 0, back))
+            return [[whole, extra]], regions.text_owners(lengths, front, 0 if family == "anima" else back) + ([regions.BASE] * back if family == "anima" else [])
+
+        if any(not str(text).strip() for text in given["prompts"]):
+            raise RuntimeError("A region has no words.")
+        positive, owners_positive = joined(positive, given["prompts"])
+        negative, owners_negative = joined(negative, given["negatives"])
+        # The picture is cut into tokens of 16 × 16 pixels in all three; Z-Image pads their count.
+        rows, columns = int(math.ceil(height / 16.0)), int(math.ceil(width / 16.0))
+        tokens = rows * columns
+        if family == "zimage":
+            multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
+            tokens += (-tokens) % multiple
+        # Anima reads its words in a cross-attention of its own: there, leaning a picture token
+        # towards its region's words (strength) breaks the picture into smears even at 0.25,
+        # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
+        strength = 0.0 if family == "anima" else given["strength"]
+        made = regions.JointRegions(regions.masks(given, columns, rows),
+                                    {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=strength)
+        patched = model.clone()
+        made.apply(patched)
+        return patched, positive, negative
+
+    def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None):
+        """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
+        the page, and the noise can be a mix of the noises of two seeds, which is how a picture
+        "like" the one of a seed is made."""
+        import comfy.sample
+        import comfy.utils
+        import latent_preview
+
+        import torch
+
+        # An empty latent is made as SD has it (4 channels, an eighth of the picture); ComfyUI
+        # turns it into what the model has, as it does for its own empty-latent nodes.
+        try:
+            latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"], 8)
+        except TypeError:  # an older ComfyUI, with no size to tell
+            latent_image = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        # The picture is the last of the batch; reference pictures, when there are any, stand
+        # before it (_like). Its noise is the noise of its seed alone, with or without them.
+        own = latent_image[-1:]
+        noise = comfy.sample.prepare_noise(own, int(seed))
+        if subseed is not None and strength > 0:
+            noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
+        if latent_image.shape[0] > 1:
+            noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], int(seed) + 1), noise])
+        steps = steps_for(request["steps"], float(denoise))
+        shown = latent_preview.prepare_callback(model, steps)
+
+        def callback(step, x0, x, total_steps):
+            self._part = min(1.0, (step + 1) / float(max(1, total_steps)))
+            shown(step, x0, x, total_steps)
+
+        self._part = 0.0
+        quiet = not comfy.utils.PROGRESS_BAR_ENABLED
+        family = self.family(self._checkpoint)
+        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
+            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind and the usual schedules.")
+        if family and FAMILIES[family].get("sigmas") == "flux2":
+            # FLUX.2 has a schedule of its own, set by the size of the picture: what the
+            # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
+            import comfy.samplers
+            from comfy_extras.nodes_flux import Flux2Scheduler
+
+            ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
+            made = Flux2Scheduler.execute(max(1, int(request["steps"])), latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
+            sigmas = getattr(made, "result", made)[0]
+            if steps < len(sigmas) - 1:
+                sigmas = sigmas[-(steps + 1):]
+            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
+                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+        if request["scheduler"] in SIGMA_SCHEDULES:
+            # A schedule ComfyUI has as a node. The node takes the share of its steps that the
+            # strength is, as steps_for does.
+            import comfy.samplers
+
+            node = _schedule_node(request["scheduler"])
+            if node is None:
+                raise RuntimeError("This ComfyUI has no %s schedule." % request["scheduler"])
+            if request["scheduler"] == "align_your_steps":
+                kind = ays_model_type(type(model.model.model_config).__name__)
+                if kind is None:
+                    raise RuntimeError("Align Your Steps is made for SD 1.5 and SDXL; with this model choose another schedule.")
+                made = node.execute(kind, max(1, int(request["steps"])), min(1.0, float(denoise)))
+            else:
+                made = node.execute(1.20, max(2, int(request["steps"])), min(1.0, float(denoise)))
+            sigmas = getattr(made, "result", made)[0]
+            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
+                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+        if switch is not None:
+            # Two stages on one schedule, as KSamplerAdvanced does it: the first checkpoint for
+            # the steps before switch["at"], left with its noise; the second for the rest, with
+            # no new noise added. The schedule is the one comfy.sample.sample would run.
+            import comfy.samplers
+
+            sigmas = comfy.samplers.KSampler(model, steps=steps, device=model.load_device, sampler=request["sampler"],
+                                             scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas
+            cut = max(1, min(len(sigmas) - 2, int(round((len(sigmas) - 1) * float(switch["at"])))))
+            sampler = comfy.samplers.sampler_object(request["sampler"])
+            begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
+                                               latent_image, noise_mask=latent.get("noise_mask"), callback=callback,
+                                               disable_pbar=quiet, seed=int(seed))
+            return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
+                                              switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
+        return comfy.sample.sample(model, noise, steps, float(request["cfg"]), request["sampler"], request["scheduler"],
+                                   positive, negative, latent_image, denoise=float(denoise), noise_mask=latent.get("noise_mask"),
+                                   callback=callback, disable_pbar=quiet, seed=int(seed))
+
+    @staticmethod
+    def _picture(vae, samples):
+        """The picture of what was sampled."""
+        import numpy as np
+        from PIL import Image
+
+        decoded = vae.decode(samples)
+        if decoded.dim() == 5:  # some VAEs give a batch of frames
+            decoded = decoded.reshape(-1, *decoded.shape[-3:])
+        pixels = (decoded[0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        return Image.fromarray(pixels)
+
+    @staticmethod
+    def _enlarged(image, width, height, upscaler):
+        """The picture at another size, by one of PIL's ways or through an upscale model."""
+        import numpy as np
+        import torch
+        from PIL import Image
+
+        ways = {"Lanczos": Image.LANCZOS, "Bicubic": Image.BICUBIC, "Nearest": Image.NEAREST}
+        if upscaler in ways or not upscaler:
+            return image.resize((width, height), ways.get(upscaler, Image.LANCZOS))
+        from comfy_extras.nodes_upscale_model import ImageUpscaleWithModel, UpscaleModelLoader
+
+        def result(node, *args):
+            # Newer ComfyUI has these as schema nodes (execute), older as plain ones.
+            if hasattr(node, "execute"):
+                out = node.execute(*args)
+                return getattr(out, "result", out)[0]
+            return getattr(node(), node.FUNCTION)(*args)[0]
+
+        pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
+        larger = result(ImageUpscaleWithModel, result(UpscaleModelLoader, upscaler), pixels)
+        array = (larger[0].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        # The model enlarges by its own factor; the size asked for is reached from there.
+        return Image.fromarray(array).resize((width, height), Image.LANCZOS)
+
+    def _tool_samplers(self):
+        # type: () -> List[str]
+        """The samplers as the tools of Fix are told them: the one this host starts with first.
+        A tool's own first choice is a sampler of the A1111 family; where ComfyUI has none of
+        that name, its page takes the first of the list."""
+        names = self.samplers()
+        first = self.defaults().get("sampler")
+        return [first] + [name for name in names if name != first] if first in names else names
+
+    def _settings(self, sampler, scheduler, steps, cfg):
+        # type: (Any, Any, Any, Any) -> Dict[str, Any]
+        """How a pass over an existing picture is sampled. A sampler or a schedule ComfyUI does
+        not have (a picture or a setting of the A1111 family) gives way to the ones it starts with."""
+        start = self.defaults()
+        return {"steps": int(steps or 25), "cfg": float(cfg or 5.0),
+                "sampler": sampler if sampler in self.samplers() else start.get("sampler", "euler"),
+                "scheduler": scheduler if scheduler in self.schedulers() else start.get("scheduler", "normal")}
+
+    def _control(self, name, kind):
+        """The ControlNet of that file, told the kind of guide it gets when it is a union model
+        (xinsir promax and the like). The one used last stays loaded."""
+        import comfy.controlnet
+        import folder_paths
+
+        if self._net is None or self._net[0] != name:
+            path = folder_paths.get_full_path("controlnet", name)
+            if not path:
+                raise RuntimeError("The ControlNet model %s is not in ComfyUI's controlnet folders." % name)
+            self._net = None  # let go of the other one before this one is loaded
+            net = comfy.controlnet.load_controlnet(path)
+            if net is None:
+                raise RuntimeError("ComfyUI could not read the ControlNet model %s." % name)
+            self._net = (name, net)
+        net = self._net[1]
+        if getattr(getattr(net, "control_model", None), "num_control_type", None) is None:
+            return net
+        try:
+            from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
+        except ImportError:
+            return net
+        # A kind of the anatomy tool's guide, or already a union model's own kind of hint.
+        number = UNION_CONTROLNET_TYPES.get(UNION_TYPES.get(kind, kind), -1)
+        told = net.copy()
+        told.set_extra_arg("control_type", [number] if number >= 0 else [])
+        return told
+
+    def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
+                levels=None, guide=None, checkpoint=None):
+        """One masked pass, done as the A1111 family's "only masked" does it: a square around
+        the area, enlarged to `resolution`, repainted from what is there, and pasted back
+        through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
+        comfy_nodes.py of sd-anatomy-fix; see SOURCES.md.
+
+        image    RGB uint8, the whole picture; area: bool mask of what may change
+        levels   the anatomy tool's strength map, or None. With it the model runs through
+                 ComfyUI's Differential Diffusion and each pixel is repainted as strongly as
+                 the map says
+        guide    None, or {"model", "kind", "weight", "end", "image"}: a ControlNet to follow.
+                 "image" is the guide, the size of the picture; None: the edges (canny) of the
+                 square as it is, which keeps the shapes of what is drawn there
+        Returns the whole picture, RGB uint8."""
+        import cv2
+        import nodes
+        import numpy as np
+        import torch
+
+        from .tools.anatomy import passes as P
+
+        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25)
+        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
+        x0, y0, size = box
+        side = int(resolution)
+        spot = mask > 127  # the spot itself, before a strength map takes the mask's place
+        if levels is not None:
+            wrapped = _differential(model)
+            if wrapped is not None:
+                model = wrapped
+                given = P.soft_mask(area, levels, strength, float(blur))[y0:y0 + size, x0:x0 + size]
+                mask = (np.clip(cv2.resize(given, (side, side), interpolation=cv2.INTER_LINEAR), 0, 1) * 255).astype(np.uint8)
+        pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
+        noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
+        latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
+        if guide is not None:
+            if guide.get("kind") == "repaint":
+                # Union ProMax's repaint: the square with the spot blacked out, as xinsir's own
+                # example gives it. The -1 of the older inpaint ControlNet (the A1111 family's
+                # inpaint_only) turned the spot black: tried on both hosts.
+                hint = piece.astype(np.float32) / 255.0
+                hint[spot] = 0.0
+                hint = torch.from_numpy(hint)[None]
+            else:
+                if guide.get("image") is None:
+                    edges = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_RGB2GRAY), 100, 200)
+                    hint = np.stack([edges] * 3, axis=-1)
+                else:
+                    hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + size, x0:x0 + size], (side, side),
+                                      interpolation=cv2.INTER_LINEAR)
+                hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
+            positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
+                positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
+                float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
+        samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength))
+        painted = np.asarray(self._picture(vae, samples))
+        return P.paste(image, painted, area, box, float(blur))
+
+    @staticmethod
+    def _fitted(image, width, height):
+        """A reference picture at the size of the request, cut to its shape: as a batch of one."""
+        import numpy as np
+        import torch
+        from PIL import Image, ImageOps
+
+        fitted = ImageOps.fit(image.convert("RGB"), (int(width), int(height)), Image.LANCZOS)
+        return torch.from_numpy(np.asarray(fitted).astype(np.float32) / 255.0)[None]
+
+    def _skeleton(self, node, reference, width, height):
+        """The skeleton of the figure in a reference picture, as a picture, read by the DWPose
+        node. Its own finder of people was taught on photographs and can miss a drawn figure
+        that is plain to see; then the whole picture is taken for the figure, which is what a
+        pose reference is. A picture meant to follow a pose must not pass for one that did:
+        with nobody found the skeleton is a black picture, so that is an error."""
+        pixels = self._fitted(reference["image"], width, height)
+        for finder in (POSE_FILES["bbox_detector"], "None"):
+            made = node().estimate_pose(pixels, detect_hand="enable", detect_body="enable", detect_face="enable",
+                                        resolution=max(64, min(int(width), int(height)) // 64 * 64),
+                                        bbox_detector=finder, pose_estimator=POSE_FILES["pose_estimator"])
+            skeleton, found = made["result"][:2] if isinstance(made, dict) else made[:2]
+            if seen_clearly(found):
+                return skeleton
+        raise RuntimeError("No person was found in the reference picture, so there is no pose to follow. "
+                           "Use a picture where the figure is large and whole, or take the pose reference out.")
+
+    def pose_points(self, image, resolution):
+        return self._run(lambda: self._pose_points(image, resolution))
+
+    def _pose_points(self, image, resolution):
+        """What the DWPose node finds in a picture fitted to the frame, as the Pose reference
+        reads it (_skeleton): with its finder of people first, then with the whole picture
+        taken for one figure when that finds nobody clearly."""
+        node = (_node_mappings() or {}).get(POSE_NODE)
+        if node is None:
+            raise RuntimeError("ComfyUI can read no pose: it needs the DWPose node of comfyui_controlnet_aux.")
+        pixels = self._fitted(image, image.width, image.height)
+        found = []
+        for finder in (POSE_FILES["bbox_detector"], "None"):
+            made = node().estimate_pose(pixels, detect_hand="enable", detect_body="enable", detect_face="enable",
+                                        resolution=int(resolution), bbox_detector=finder, pose_estimator=POSE_FILES["pose_estimator"])
+            found = (made["result"] if isinstance(made, dict) else made)[1]
+            if seen_clearly(found):
+                return found
+        return found
+
+    def _posed(self, positive, negative, vae, reference, width, height):
+        """The conditioning made to follow the pose of a reference picture: its skeleton, read
+        by the DWPose node, handed to a ControlNet for poses."""
+        import nodes
+
+        node = (_node_mappings() or {}).get(POSE_NODE)
+        name = self._pose_model()
+        if node is None or name is None:
+            raise RuntimeError("ComfyUI can follow no pose any more: it needs the DWPose node of comfyui_controlnet_aux "
+                               "and a ControlNet model with openpose in its name.")
+        skeleton = self._skeleton(node, reference, width, height)
+        return nodes.ControlNetApplyAdvanced().apply_controlnet(
+            positive, negative, self._control(name, "skeleton"), skeleton, float(reference["weight"]), 0.0, 1.0, vae=vae)[:2]
+
+    def _posed_anima(self, model, reference, width, height):
+        """An Anima model made to follow the figure of a reference picture: the edges of the
+        picture, handed to Anima's control patch. What ComfyUI's own workflow for that patch
+        does (its Canny node at 0.17 and 0.45).
+
+        Not a skeleton: the patch was taught on outlines, and given the sticks of a skeleton it
+        draws the sticks. So with an Anima model a pose comes over with the outline of the
+        whole figure, its hair and clothes too; a lower weight leaves the model more room.
+        Tried on anima-base-v1.0, where it holds the figure; on a model made from Anima by
+        further training it did next to nothing."""
+        import cv2
+        import numpy as np
+        import torch
+        from comfy_extras.nodes_model_patch import AnimaLLLiteApply, ModelPatchLoader
+
+        name = self._anima_control()
+        if name is None:
+            raise RuntimeError("An Anima model can follow no pose any more: it needs Anima's control patch "
+                               "(anima-lllite-any...) in ComfyUI's model_patches folder.")
+        picture = (self._fitted(reference["image"], width, height)[0].numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        edges = cv2.Canny(cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), 43, 115)
+        guide = torch.from_numpy(np.stack([edges] * 3, axis=-1).astype(np.float32) / 255.0)[None]
+        if self._patch is None or self._patch[0] != name:
+            self._patch = None
+            self._patch = (name, ModelPatchLoader().load_model_patch(name)[0])
+        return AnimaLLLiteApply().apply_patch(model, self._patch[1], guide, float(reference["weight"]), 0.0, 1.0)[0]
+
+    def _like_anima(self, model, looks):
+        """An Anima model made to follow the one in a reference picture, with Anima's IP-Adapter:
+        the picture is read by SigLIP2 and every block of the model may look at what was read.
+        The nodes of ComfyUI-Anima_IP-Adapter, copied unchanged; see SOURCES.md.
+
+        One picture: the adapter takes one. Its weight is the adapter's strength. The adapter
+        writes into the blocks of the loaded model itself, and those are shared by every later
+        picture, so _unlike_anima() has to be called when this picture is done."""
+        import numpy as np
+        import torch
+        from .tools import animaip
+
+        found = self._anima_adapter()
+        if found is None:
+            raise RuntimeError("An Anima model can follow nobody from a picture any more: it needs Anima's IP-Adapter "
+                               "in the ipadapter folder and its picture reader, %s, in clip_vision." % ANIMA_READER)
+        if len(looks) > 1:
+            raise RuntimeError("An Anima model follows the one in a single reference picture: leave one of the %d in the request." % len(looks))
+        from .tools.animaip import nodes as taken
+
+        name, reader = found
+        if self._adapter is None or self._adapter[0] != name:
+            self._adapter = None
+            animaip.SIGLIP2_DIR = reader  # a folder that is there: nothing is fetched
+            self._adapter = (name, taken.AnimaIPAdapterLoader().load(name, False)[0])
+        shown = torch.from_numpy(np.asarray(looks[0]["image"].convert("RGB")).astype(np.float32) / 255.0)[None]
+        return taken.AnimaIPAdapterApply().apply(model, self._adapter[1], shown, float(looks[0]["weight"]))[0]
+
+    @staticmethod
+    def _unlike_anima(model):
+        """Take out of the loaded model what _like_anima() left in its blocks for good: the
+        adapter's own low-rank weights around the layers that read the prompt. Left there, they
+        would change every later picture made without a reference. What else the adapter added
+        does nothing as long as no picture is handed to it."""
+        for block in model.model.diffusion_model.blocks:
+            reading = getattr(block, "cross_attn", None)
+            for name in ("q_proj", "k_proj", "v_proj", "output_proj"):
+                layer = getattr(reading, name, None)
+                if type(layer).__name__ == "_LoRALinear":
+                    setattr(reading, name, layer.base)
+
+    def _like(self, model, vae, looks, latent, width, height):
+        """(model, latent) made to follow the ones in the reference pictures `looks`.
+
+        The reference pictures go through the model beside the picture being made, in one
+        batch, each kept as it is by the noise mask. In every self-attention layer the picture
+        being made may look at them too, so it takes over who is there and how they are drawn.
+        This is the "reference only" of the A1111 family's ControlNet. Adapted from
+        reference_only.py of ComfyUI_experiments by comfyanonymous; see SOURCES.md.
+
+        The weight of a reference is the share of the steps it is followed for, from the
+        first: 0.5 is the first half, 1 and above all of them."""
+        import torch
+
+        shown = [vae.encode(self._fitted(one["image"], width, height)[:, :, :, :3]) for one in looks]
+        count, batch = len(shown), len(shown) + 1
+        sampling = model.get_model_object("model_sampling")
+        until = [float(sampling.percent_to_sigma(max(0.0, min(1.0, float(one["weight"]))))) for one in looks]
+
+        def follow(q, k, v, extra_options):
+            sigmas = extra_options.get("sigmas")
+            now = float(sigmas.max()) if sigmas is not None else None
+            tokens = q.shape[1]
+            # Every picture of the batch gets its own keys once for itself and once for each
+            # reference; for the picture being made those places are filled with the references.
+            wide = k.clone().repeat(1, batch, 1)
+            for start in range(0, q.shape[0] - batch + 1, batch):  # the positive and the negative halves
+                for place in range(count):
+                    if now is None or now >= until[place]:
+                        wide[start + count, (place + 1) * tokens:(place + 2) * tokens] = q[start + place]
+            return q, wide, wide
+
+        following = model.clone()
+        following.set_model_attn1_patch(follow)
+        own = latent["samples"]
+        samples = torch.cat([one.to(own.dtype) for one in shown] + [own])
+        mask = torch.cat([torch.zeros((count, 1) + tuple(own.shape[-2:])), torch.ones((1, 1) + tuple(own.shape[-2:]))])
+        return following, {"samples": samples, "noise_mask": mask}
+
+    def _run(self, work):
+        """work() in ComfyUI's queue; an error when ComfyUI was told to stop meanwhile."""
+        made = self._on_queue(work, lambda: False)
+        if made is None:
+            raise RuntimeError(STOPPED)
+        return made
+
+    # ------------------------------------------------------------ what the core asks for
+
+    def _check_sampling(self, request):
+        """Refuse sampling options this request cannot have: some work on the UNet's blocks,
+        which a diffusion transformer has not, and some not with what replaces self-attention
+        or places masks on the whole frame (nyxdiffusion.sampling.conflict)."""
+        if not request.get("sampling"):
+            return
+        why = sampling.conflict(request)
+        if why:
+            raise RuntimeError(why)
+        name = self._checkpoint_for(request.get("model"))
+        unet = sampling.unet_only(request["sampling"])
+        if unet and self.family(name):
+            raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
+                               % (sampling.LABELS[unet[0]], name))
+        dit = sampling.dit_only(request["sampling"])
+        if dit and not self.family(name):
+            raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
+                               % (sampling.LABELS[dit[0]], name))
+
+    def _empty(self, request_model):
+        """Empty words encoded by the checkpoint's own text encoder (Perp-Neg's pass)."""
+        import nodes
+
+        _, clip, _ = self._models(self._checkpoint_for(request_model))
+        return nodes.CLIPTextEncode().encode(clip, "")[0]
+
+    @staticmethod
+    def _sampling_helpers():
+        """ComfyUI's own sampling helpers, for the options NyxDiffusion puts together itself."""
+        import comfy.model_patcher
+        import comfy.sampler_helpers
+        import comfy.samplers
+
+        return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
+                "calc_cond_batch": comfy.samplers.calc_cond_batch, "patch_replace": comfy.model_patcher.set_model_options_patch_replace}
+
+    def control_types(self):
+        """What each type of unit has here: the preprocessor nodes this ComfyUI has for it, and
+        its ControlNet files for it (by name, union models too). ComfyUI's ControlNet has no
+        control mode, so "balanced" alone."""
+        from . import controls
+
+        mappings = _node_mappings() or {}
+        names = _files("controlnet")
+        made = {}
+        for kind in controls.TYPES:
+            models = controls.models_for(kind, names)
+            if models:
+                found = [name for name in CONTROL_NODES.get(kind, []) if name in mappings]
+                made[kind] = {"preprocessors": found, "models": models, "modes": ["balanced"],
+                              "settings": dict((name, self._node_settings(mappings[name])) for name in found)}
+        return made
+
+    @staticmethod
+    def _node_settings(node):
+        """The number inputs of a preprocessor node, but its resolution: its settings, with
+        their limits and defaults."""
+        specs = []
+        try:
+            inputs = node.INPUT_TYPES()
+        except Exception:
+            return specs
+        for group in ("required", "optional"):
+            for key, spec in (inputs.get(group) or {}).items():
+                if key in ("image", "resolution") or not isinstance(spec, (list, tuple)) or not spec:
+                    continue
+                kind = spec[0] if isinstance(spec[0], str) else ""
+                given = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
+                if kind not in ("INT", "FLOAT") or "default" not in given:
+                    continue
+                specs.append({"name": key, "label": key.replace("_", " "), "min": float(given.get("min", 0)),
+                              "max": float(given.get("max", 4096)), "default": given["default"], "integer": kind == "INT"})
+        return specs
+
+    @staticmethod
+    def _preprocessed(name, image, resolution, settings=None):
+        """What a preprocessor node makes of a picture (PIL), with its own defaults: the
+        picture is its "image", resolution 0 the picture's shorter side. A picture, PIL."""
+        import numpy as np
+        import torch
+        from PIL import Image
+
+        found = (_node_mappings() or {}).get(name)
+        if found is None:
+            raise RuntimeError("This ComfyUI has no %s node any more." % name)
+        picture = image.convert("RGB")
+        tensor = torch.from_numpy(np.asarray(picture).astype(np.float32) / 255.0)[None]
+        given = {}
+        asked = settings or {}
+        for group in ("required", "optional"):
+            for key, spec in (found.INPUT_TYPES().get(group) or {}).items():
+                if key in asked:
+                    given[key] = asked[key]
+                elif key == "image":
+                    given[key] = tensor
+                elif key == "resolution":
+                    given[key] = int(resolution or min(picture.size))
+                elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
+                    given[key] = spec[1]["default"]
+                elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
+                    given[key] = spec[0][0]
+        run = getattr(found(), found.FUNCTION) if getattr(found, "FUNCTION", None) else found.execute
+        made = run(**given)
+        result = made.get("result") if isinstance(made, dict) else getattr(made, "result", made)
+        pixels = (result[0][0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        return Image.fromarray(pixels)
+
+    def preprocess(self, image, kind, preprocessor, resolution, settings=None):
+        return self._run(lambda: self._preprocessed(preprocessor, image, resolution, settings))
+
+    def _controlled(self, positive, negative, vae, units, width, height):
+        """The conditioning made to follow the request's ControlNet units (nyxdiffusion.controls):
+        each card cut to the picture's shape, through its preprocessor (or as it is), applied
+        with ControlNetApplyAdvanced at its weight between its start and end. A union model is
+        told its type's kind of hint."""
+        import nodes
+        import numpy as np
+        import torch
+        from PIL import Image, ImageOps
+
+        from . import controls
+
+        if units and self.family(self._checkpoint):
+            raise RuntimeError("ControlNet units work with checkpoints of the A1111 family's kind (SDXL and the like), not with %s."
+                               % self._checkpoint)
+        for unit in units or []:
+            if unit["mode"] != "balanced":
+                raise RuntimeError("ComfyUI's ControlNet has no control mode: set the unit to balanced.")
+            card = ImageOps.fit(unit["image"].convert("RGB"), (int(width), int(height)), Image.LANCZOS)
+            if unit["preprocessor"] != controls.NO_PREPROCESSOR:
+                card = self._preprocessed(unit["preprocessor"], card, unit["resolution"], unit.get("settings")).resize(
+                    (int(width), int(height)), Image.LANCZOS)
+            hint = torch.from_numpy(np.asarray(card).astype(np.float32) / 255.0)[None]
+            net = self._control(unit["model"], controls.UNION_OF.get(unit["type"]) or "")
+            if unit.get("mask_image") is not None:
+                net = controls.masked_control(net, unit["mask_image"], int(width), int(height))
+            positive, negative = nodes.ControlNetApplyAdvanced().apply_controlnet(
+                positive, negative, net, hint, float(unit["weight"]), float(unit["start"]), float(unit["end"]), vae=vae)[:2]
+        return positive, negative
+
+    def _switched(self, switch, prompt, negative):
+        """What the second stage of a pass needs (request["switch"]): the second checkpoint's
+        model, and the words encoded by its own text encoder with the prompt's LoRAs on both,
+        as the A1111 family's refiner has them. Loaded on its own and kept for the next pass."""
+        if not switch:
+            return None
+        import comfy.sd
+        import folder_paths
+        import nodes
+
+        name = switch["model"]
+        if self.family(name):
+            raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind, not with %s." % name)
+        kept = getattr(self, "_switch_to", None)
+        if kept is None or kept[0] != name:
+            self._switch_to = None  # let go of the other one first
+            path = folder_paths.get_full_path("checkpoints", name)
+            if not path:
+                raise RuntimeError("The checkpoint %s to go on with is not in ComfyUI's checkpoints folder." % name)
+            made = comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=True)
+            kept = (name, made[0], made[1])
+            self._switch_to = kept
+        text, tags = split_loras(prompt)
+        model, clip = self._with_loras(kept[1], kept[2], tags)
+        encode = nodes.CLIPTextEncode().encode
+        return {"model": model, "at": float(switch["at"]), "positive": encode(clip, text)[0],
+                "negative": encode(clip, split_loras(negative)[0])[0]}
+
+    def _check_mix(self, model, mix):
+        """Refuse a mix of two models of different kinds (nyxdiffusion.mixing), before the second
+        is loaded: it would mix nothing, or a few weights only."""
+        if not mix:
+            return
+        import folder_paths
+
+        first = self._checkpoint_for(model)
+        first_path = folder_paths.get_full_path("checkpoints", first) or folder_paths.get_full_path("diffusion_models", first) or ""
+        second_path = folder_paths.get_full_path("checkpoints", mix["model"]) or ""
+        why = mixing.problem(first_path or first, second_path or mix["model"], self.family(first), self.family(mix["model"]))
+        if why:
+            raise RuntimeError(why)
+
+    def _mixed(self, model, mix):
+        """The model with a second checkpoint mixed in for this pass only (request["mix"]):
+        ComfyUI's ModelMergeSimple, mix["ratio"] of the second, the rest the first. The second
+        is loaded on its own (its model only) and kept for the next pass with the same one."""
+        if not mix:
+            return model
+        import comfy.sd
+        import folder_paths
+        from comfy_extras.nodes_model_merging import ModelMergeSimple
+
+        name = mix["model"]
+        if self.family(name):
+            raise RuntimeError("Mixing works with checkpoints of the A1111 family's kind (SDXL and the like), not with %s." % name)
+        mixed_with = getattr(self, "_mixed_with", None)
+        if mixed_with is None or mixed_with[0] != name:
+            self._mixed_with = None  # let go of the other one first
+            path = folder_paths.get_full_path("checkpoints", name)
+            if not path:
+                raise RuntimeError("The checkpoint %s to mix in is not in ComfyUI's checkpoints folder." % name)
+            mixed_with = (name, comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=False)[0])
+            self._mixed_with = mixed_with
+        # ModelMergeSimple's ratio is the share of the first model: the loaded one.
+        return ModelMergeSimple().merge(model, mixed_with[1], 1.0 - float(mix["ratio"]))[0]
+
+    @staticmethod
+    def _node(module, kind, model, settings):
+        """One of ComfyUI's own nodes (comfy_extras), run on the model."""
+        import importlib
+
+        made = getattr(importlib.import_module("comfy_extras." + module), kind).execute(model, **settings)
+        result = getattr(made, "result", made)
+        return result[0]
+
+    def generate(self, request, count, on_image, stopped):
+        references = request.get("_references") or []
+        name = self._checkpoint_for(request.get("model")) if references else ""
+        family = self.family(name) if references else None
+        can = [way["kind"] for way in self.references(name)] if references else []
+        cannot = [one["kind"] for one in references if one["kind"] not in can]
+        if cannot:
+            raise RuntimeError("With the model %s a reference cannot be followed for its %s: take it out of the request." % (name, cannot[0]))
+        if request.get("regions") and any(one["kind"] != "pose" for one in references):
+            # A character reference works through the same attention the regions take over.
+            raise RuntimeError("Regions go together with a pose reference only, not with a character or a style reference.")
+        self._check_sampling(request)
+        self._check_mix(request.get("model"), request.get("mix"))
+        variation = request.get("variation")
+        for index in range(count):
+            if stopped():
+                return
+            params = dict(request)
+            if variation is None:
+                params["seed"] = int(request["seed"]) + index
+            else:
+                params["subseed"] = int(request["subseed"]) + index
+
+            def work(params=params):
+                import torch
+
+                model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
+                                                                    request.get("steps") or 25)
+                model = self._mixed(model, request.get("mix"))
+                width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
+                model, positive, negative = self._regional(model, positive, negative, request, width, height)
+                model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
+                                       helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))))
+                latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+                for one in references:
+                    if one["kind"] == "pose" and family == "anima":
+                        model = self._posed_anima(model, one, width, height)
+                    elif one["kind"] == "pose":
+                        positive, negative = self._posed(positive, negative, vae, one, width, height)
+                if request.get("_controls"):
+                    positive, negative = self._controlled(positive, negative, vae, request["_controls"], width, height)
+                looks = [one for one in references if one["kind"] == "character"]
+                if looks and family == "anima":
+                    model = self._like_anima(model, looks)
+                elif looks:
+                    model, latent = self._like(model, vae, looks, latent, width, height)
+                try:
+                    samples = self._sample(model, positive, negative, latent, request, params["seed"],
+                                           subseed=params.get("subseed"), strength=float(variation or 0.0),
+                                           switch=self._switched(request.get("switch"), request["prompt"], request["negative"]))
+                finally:
+                    if looks and family == "anima":
+                        self._unlike_anima(model)
+                return self._picture(vae, samples[-1:]), self._checkpoint  # the last: references stand before it
+
+            made = self._on_queue(work, stopped)
+            if made is None or stopped():
+                return  # a picture given up half-way is not a picture
+            params["model"] = made[1]
+            on_image(made[0], params, "")
+
+    def enlarge(self, image, scale, upscaler):
+        """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""
+        width, height = finish_size(image.width, image.height, float(scale))
+        return self._run(lambda: self._enlarged(image.convert("RGB"), width, height, upscaler or ""))
+
+    def finish(self, image, params, how):
+        """Enlarge the picture with the chosen upscaler, then go over the whole of it with the
+        model, starting from the enlarged picture, with the prompt and settings it was made with."""
+        width, height = finish_size(image.width, image.height, float(how["scale"]))
+        seed = params.get("seed")
+        request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
+        self._check_sampling(params)
+        self._check_mix(params.get("model"), params.get("mix"))
+
+        def work():
+            import numpy as np
+            import torch
+
+            model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
+                                                                str(params.get("negative") or ""), request["steps"])
+            # A second checkpoint mixed in for the picture is mixed in for its finish too.
+            model = self._mixed(model, params.get("mix"))
+            # A picture made with regions is finished with them.
+            model, positive, negative = self._regional(model, positive, negative, params, width, height)
+            # The sampling options it was made with go on in finishing too.
+            model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
+                                   helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))))
+            # A pose reference kept in finishing (how["pose"]: the core opens it into
+            # "_references"), at the finished picture's size.
+            poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
+            if poses:
+                family = self.family(self._checkpoint_for(params.get("model")))
+                for one in poses:
+                    if family == "anima":
+                        model = self._posed_anima(model, one, width, height)
+                    else:
+                        positive, negative = self._posed(positive, negative, vae, one, width, height)
+            # The pose guides of the request, with all their own settings ("_controls" opened by
+            # the core). Models with no guides (Anima and the other DiT models) have none here.
+            guides = [unit for unit in params.get("_controls") or [] if unit.get("type") == "pose"]
+            if guides:
+                positive, negative = self._controlled(positive, negative, vae, guides, width, height)
+            # A tiled finish (how["tiles"]): the model goes over the picture in tiles of its own size.
+            tiles = tiled.Tiles() if how.get("tiles") else None
+            if tiles is not None:
+                model = tiles.apply(model.clone())
+            enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
+            pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
+            latent = {"samples": vae.encode(pixels[:, :, :, :3])}
+            samples = self._sample(model, positive, negative, latent, request,
+                                   seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
+                                   denoise=float(how["denoise"]))
+            if tiles is not None and not tiles.seen:
+                raise RuntimeError("The tiled finish did not take part in the pass.")
+            return self._picture(vae, samples)
+
+        return self._run(work), ""
+
+    def repaint(self, image, mask, params, how):
+        """The spot repainted large and put back, with the checkpoint the picture was made
+        with when ComfyUI has it. The same numbers as on the A1111 family: a 1024 square, 64
+        pixels around the spot, an edge 8 pixels soft."""
+        import numpy as np
+        from PIL import Image
+
+        settings = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
+        rgb = np.asarray(image.convert("RGB"))
+        area = np.asarray(mask.convert("L").resize(image.size)) > 127
+        if not area.any():
+            raise RuntimeError("Nothing is painted over: there is no spot to repaint.")
+
+        # Soft edges: the repaint fades in over how["blur"] pixels, through Differential Diffusion.
+        soft = bool(how.get("soft"))
+        if soft and not _differential(None, probe=True):
+            raise RuntimeError("This ComfyUI has no Differential Diffusion: turn Soft edges off.")
+        levels = np.full(area.shape, float(how["strength"]), np.float32) if soft else None
+        # An inpainting ControlNet (how["inpaint"], its file): a union model told "repaint".
+        guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
+
+        def work():
+            return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
+                                int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
+                                levels=levels, guide=guide, checkpoint=params.get("model"))
+
+        return Image.fromarray(self._run(work)), ""
+
+    def inpaint_model(self):
+        from .host import inpaint_controlnet
+
+        return inpaint_controlnet(_files("controlnet"))
+
+    def anatomy(self):
+        """The anatomy tool's masked pass, with a ControlNet for its guide and Differential
+        Diffusion for its soft edges. The checkpoint is the one NyxDiffusion used last."""
+        from .tools.anatomy import web as anatomy
+
+        host = self
+
+        class ComfyAnatomy(anatomy.Host):
+            name = "comfyui"
+
+            def can_inpaint(self):
+                return True
+
+            def can_soften(self):
+                return _differential(None, probe=True)
+
+            def samplers(self):
+                return host._tool_samplers()
+
+            def controlnets(self):
+                return sorted(_files("controlnet"), key=str.lower)
+
+            def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+                settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
+                follow = None
+                if guide is not None:
+                    if not guide.model:
+                        raise RuntimeError("The Guide needs a ControlNet model: pick one, or turn the Guide off.")
+                    follow = {"model": guide.model, "kind": guide.kind, "weight": guide.weight, "end": guide.end,
+                              "image": guide.image}
+
+                def work():
+                    return host._masked(image, area, prompt, negative, float(strength), int(seed), settings,
+                                        int(model["resolution"]), int(model["padding"]), float(model["blur"]),
+                                        levels=model.get("levels"), guide=follow)
+
+                return host._run(work)
+
+        return ComfyAnatomy()
+
+    def text(self):
+        """The text tool's blending pass over the new letters, guided by their edges with a
+        ControlNet when asked. The checkpoint is the one NyxDiffusion used last."""
+        from .tools.textfix import blend_mask
+        from .tools.textfix import web as textfix
+
+        host = self
+
+        class ComfyText(textfix.Host):
+            name = "comfyui"
+
+            def can_blend(self):
+                return True
+
+            def samplers(self):
+                return host._tool_samplers()
+
+            def controlnets(self):
+                return sorted(_files("controlnet"), key=str.lower)
+
+            def model_dir(self):
+                # The detector's models are downloaded once for both, when the ComfyUI
+                # sd-text-fix is installed beside NyxDiffusion.
+                try:
+                    import folder_paths
+                    for root in folder_paths.get_folder_paths("custom_nodes"):
+                        shared = os.path.join(root, "sd-text-fix", "models")
+                        if os.path.isdir(shared):
+                            return shared
+                except Exception:
+                    pass
+                return textfix.Host.model_dir(self)
+
+            def blend(self, image, selection, model):
+                import numpy as np
+                from PIL import Image
+
+                rgb = np.asarray(image.convert("RGB"))
+                area = np.asarray(blend_mask(rgb.shape[:2], selection)).astype(bool)
+                if not area.any():
+                    return image
+                settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
+                seed = int(model.get("seed", -1))
+                if seed < 0:
+                    seed = int(time.time() * 1000) % (2 ** 31)
+                follow = None
+                if model.get("guide"):
+                    follow = {"model": model["guide"], "kind": "outline", "weight": float(model["guideWeight"]),
+                              "end": 1.0, "image": None}
+
+                def work():
+                    return host._masked(rgb, area, model.get("prompt") or "", model.get("negative") or "",
+                                        float(model["strength"]), seed, settings, int(model["resolution"]),
+                                        int(model["padding"]), float(max(2, round(0.3 * selection.height()))), guide=follow)
+
+                return Image.fromarray(host._run(work))
+
+        return ComfyText()
+
+
+def _differential(model, probe=False):
+    """The model wrapped by ComfyUI's Differential Diffusion, or None where it is missing.
+    Newer ComfyUI has it as a schema node (execute), older as a plain one (apply).
+    probe: only say whether this ComfyUI has it."""
+    try:
+        from comfy_extras.nodes_differential_diffusion import DifferentialDiffusion
+    except ImportError:
+        return False if probe else None
+    if probe:
+        return True
+    if hasattr(DifferentialDiffusion, "execute"):
+        out = DifferentialDiffusion.execute(model)
+        return getattr(out, "result", out)[0]
+    return DifferentialDiffusion().apply(model)[0]
+
+
+def _slerp(first, second, amount):
+    """Between two noises, along the sphere they lie on: a mix that is still noise, which a
+    straight mix of the two would not be."""
+    import torch
+
+    a, b = first.flatten().double(), second.flatten().double()
+    cosine = torch.clamp(torch.dot(a / a.norm(), b / b.norm()), -1.0, 1.0)
+    angle = torch.acos(cosine)
+    if float(angle.abs()) < 1e-6:
+        return first
+    sine = torch.sin(angle)
+    mixed = (torch.sin((1.0 - amount) * angle) / sine) * a + (torch.sin(amount * angle) / sine) * b
+    return mixed.reshape(first.shape).to(first.dtype)

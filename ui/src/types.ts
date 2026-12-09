@@ -19,7 +19,7 @@ export interface SheetRequest {
   refs: RefPick[]
   /** The guides (ControlNet units): a reference card followed closely in one way each; up to `controls.max`. */
   controls?: Guide[]
-  /** Parts of the frame with words of their own (nyxxworks/regions.py `clean()`); none when the frame is one. */
+  /** Parts of the frame with words of their own (nyxdiffusion/regions.py `clean()`); none when the frame is one. */
   regions?: Regions
   /** The LoRA tags of the own words, as chips: the page's own, put back at the end of the words when the request is sent. */
   loras?: LoraChip[]
@@ -31,7 +31,7 @@ export interface SheetRequest {
   sampling?: SamplingRequest
 }
 
-/** The sampling options of a request, by name (nyxxworks/sampling.py `clean()`). */
+/** The sampling options of a request, by name (nyxdiffusion/sampling.py `clean()`). */
 export type SamplingRequest = Record<string, true | Record<string, number | boolean | string>>
 
 /** One setting of a sampling option, with the limits the server holds it to. */
@@ -60,7 +60,7 @@ export interface SamplingOption {
   settings: SamplingSetting[]
 }
 
-/** What a setting or a value means (nyxxworks/describe.py). */
+/** What a setting or a value means (nyxdiffusion/describe.py). */
 export interface Description {
   summary: string
   use?: string
@@ -117,14 +117,14 @@ export interface ModelEntry {
   line: string
   tags: string[]
   title: string
-  /** NyxxWorks' own note on it. */
+  /** NyxDiffusion's own note on it. */
   mine: ModelNote
   use?: { used: number; picked: number; last: number }
 }
 
 export type ModelKind = 'checkpoints' | 'loras' | 'embeddings'
 
-/** What the user keeps on a model (nyxxworks/model_notes.py). */
+/** What the user keeps on a model (nyxdiffusion/model_notes.py). */
 export interface ModelNote {
   favourite?: boolean
   weight?: number
@@ -177,7 +177,7 @@ export interface Regions {
   until?: number
 }
 
-/** What the check after a sheet with regions found (nyxxworks/region_check.py). */
+/** What the check after a sheet with regions found (nyxdiffusion/region_check.py). */
 export interface RegionCheck {
   holds?: boolean
   /** Where each part was read: below the faces found, or its part of the frame. */
@@ -199,7 +199,7 @@ export interface RegionCheck {
   error?: string
 }
 
-/** A guide as the server takes it (nyxxworks/controls.py): a card followed in one way. */
+/** A guide as the server takes it (nyxdiffusion/controls.py): a card followed in one way. */
 export interface Guide {
   /** The reference card followed. */
   ref: string
@@ -373,7 +373,7 @@ export interface FinishHow {
   pose?: boolean
   /** The upscaler alone, no pass of the model; details, when on, still run. */
   enlarge_only?: boolean
-  /** Go over it in 1024 px tiles (NyxxWorks' own MultiDiffusion), for a card short of memory. */
+  /** Go over it in 1024 px tiles (NyxDiffusion's own MultiDiffusion), for a card short of memory. */
   tiles?: boolean
   /** In a finished picture's record: why it was finished the plain way though tiles were asked. */
   tiles_not?: string
@@ -388,7 +388,7 @@ export interface DetailStep {
 
 export interface Options {
   host: string
-  /** Run on its own (nyxxworks/standalone.py): ComfyUI is the engine only, with no page to go back to. */
+  /** Run on its own (nyxdiffusion/standalone.py): ComfyUI is the engine only, with no page to go back to. */
   standalone?: boolean
   /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
    * {ComfyUI's name: the A1111 name}. Empty until a host of the A1111 family has run on the data folder. */
@@ -414,7 +414,7 @@ export interface Options {
   /** The tagger that reads booru tags off a picture, '' where none is on disk. */
   tagger?: string
   finish: FinishHow
-  /** How pictures are finished with nothing set by hand: the host's own settings, else NyxxWorks' own. */
+  /** How pictures are finished with nothing set by hand: the host's own settings, else NyxDiffusion's own. */
   finishBase?: FinishHow
   /** What is gone over after finishing, in this order, and the detector file of each. Empty: this host has none. */
   detail: { name: string; model: string; confidence: number; strength: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
@@ -635,14 +635,14 @@ export interface Stroke {
   colour?: string
 }
 
-// ------------------------------------------------------------------ Civitai (nyxxworks/civitai.py)
+// ------------------------------------------------------------------ Civitai (nyxdiffusion/civitai.py)
 
 /** A model in Civitai's search, as `civitai.summary` gives it. */
 export interface CivitaiItem {
   id: number
   name: string
   type: string
-  /** The host's folder kind it downloads into; null for a kind NyxxWorks does not download. */
+  /** The host's folder kind it downloads into; null for a kind NyxDiffusion does not download. */
   kind: ModelKind | null
   nsfw: boolean
   creator: string
@@ -757,14 +757,14 @@ export interface Lut {
 /** What a picture file from outside says of how it was made (POST /picture/read, handoff 28). Nothing is written by reading it. */
 export interface FileRead {
   name: string
-  format: 'a1111' | 'comfyui' | 'nyxxworks' | 'none'
+  format: 'a1111' | 'comfyui' | 'nyxdiffusion' | 'none'
   container: 'png' | 'jpeg' | 'webp' | string
   width: number
   height: number
   words: string | null
   negative: string | null
   settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null }
-  /** NyxxWorks pictures only: the cards it was made with, and whether each is in the packs here. */
+  /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null
   own_negative?: string | null

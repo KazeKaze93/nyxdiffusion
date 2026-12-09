@@ -8,7 +8,7 @@ import { empty, same, type Channel, type HslField, type HslRange, type Stack } f
  * has chosen. One gesture is one step: `begin` before it, `live` while it moves, `end` after. */
 
 const HISTORY = 100
-const OPEN_KEY = 'nyxxworks.adjust.open'
+const OPEN_KEY = 'nyxdiffusion.adjust.open'
 
 /** Which sections are open, kept across reloads; Tone, Colour and Parts start open. */
 function storedOpen(): Record<string, boolean> {

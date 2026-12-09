@@ -237,7 +237,7 @@ export function RecipesView() {
           Open a recipe file
         </Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          Or drop a <code>.nyxx.json</code> file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by
+          Or drop a <code>.nyxd.json</code> file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by
           itself.
         </p>
       </aside>

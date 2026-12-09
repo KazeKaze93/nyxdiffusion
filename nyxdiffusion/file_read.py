@@ -1,0 +1,337 @@
+"""What a picture file says about how it was made, read without taking it in.
+
+Three kinds of text are read:
+- the A1111 family's text ("parameters"): in a PNG's text, or in a JPEG's or WebP's EXIF
+  UserComment, every key of its last line kept;
+- a ComfyUI graph (the PNG text "prompt", the graph as run), read from the one sampler that
+  starts from an empty picture, when there is exactly one;
+- NyxDiffusion's own chunk ("nyxdiffusion"), written beside "parameters": the words as written, the
+  cards apart and the regions.
+
+Nothing here knows the host: what of it is on this host is judged by the caller (web.py).
+Reading never writes anything.
+"""
+import io
+import json
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image
+
+from .library import read_parameters
+
+CHUNK = "nyxdiffusion"
+# The same chunk under the name the program had before (NyxxWorks): read, never written.
+OLD_CHUNK = "nyxxworks"
+CHUNK_VERSION = 1
+
+EXIF_IFD = 0x8769
+USER_COMMENT = 0x9286
+
+SAMPLERS = ("KSampler", "KSamplerAdvanced")
+# ComfyUI's names of the samplers and schedules the A1111 family calls otherwise, for a host
+# that has no table of its own yet (Works.names() is written by an A1111-family host only):
+# {"sampler": {ComfyUI's name: the A1111 name}, "scheduler": {...}}. The host's own table wins.
+KNOWN_NAMES = {
+    "sampler": {
+        "euler": "Euler", "euler_ancestral": "Euler a", "heun": "Heun", "dpm_2": "DPM2",
+        "dpm_2_ancestral": "DPM2 a", "lms": "LMS", "dpm_fast": "DPM fast", "dpm_adaptive": "DPM adaptive",
+        "dpmpp_2s_ancestral": "DPM++ 2S a", "dpmpp_sde": "DPM++ SDE", "dpmpp_2m": "DPM++ 2M",
+        "dpmpp_2m_sde": "DPM++ 2M SDE", "dpmpp_3m_sde": "DPM++ 3M SDE", "ddim": "DDIM", "uni_pc": "UniPC",
+        "lcm": "LCM", "restart": "Restart",
+    },
+    "scheduler": {
+        "normal": "Normal", "karras": "Karras", "exponential": "Exponential", "sgm_uniform": "SGM Uniform",
+        "simple": "Simple", "ddim_uniform": "DDIM", "beta": "Beta", "kl_optimal": "KL Optimal",
+        "align_your_steps": "Align Your Steps",
+    },
+}  # type: Dict[str, Dict[str, str]]
+LORA = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
+
+
+def chunk_of(params, card_of=None):
+    # type: (Dict[str, Any], Any) -> Optional[str]
+    """NyxDiffusion's own text for a picture made with `params`: its words and negative as written,
+    its cards apart, with their words (so another NyxDiffusion without the pack can still write
+    them out, as a recipe does), and its regions as written. None for a picture with none of
+    these (taken in from outside). card_of(source, name) gives a card of the packs, or None."""
+
+    def whole(card):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        kept = {"source": str(card.get("source") or ""), "name": str(card["name"])}
+        found = card_of(kept["source"], kept["name"]) if card_of is not None else None
+        if isinstance(found, dict):
+            kept.update(title=found.get("title") or kept["name"], prompt=found.get("prompt") or "",
+                        negative=found.get("negative") or "")
+        return kept
+
+    own = params.get("own") if isinstance(params.get("own"), dict) else None
+    cards = [card for card in params.get("cards") or [] if isinstance(card, dict) and card.get("name")]
+    regions = params.get("regions") if isinstance(params.get("regions"), dict) else None
+    if own is None and not cards and regions is None:
+        return None
+    words = own.get("prompt") if own is not None else params.get("prompt")
+    negative = own.get("negative") if own is not None else params.get("negative")
+    if regions is not None:
+        from .web import regions_as_written  # the form's own reading of a picture's regions
+
+        regions = regions_as_written(regions)
+        if isinstance(regions.get("cards"), list):
+            regions = dict(regions, cards=[[whole(card) for card in part if isinstance(card, dict) and card.get("name")]
+                                           if isinstance(part, list) else [] for part in regions["cards"]])
+    kept = {"v": CHUNK_VERSION, "words": str(words or ""), "negative": str(negative or ""),
+            "cards": [whole(card) for card in cards],
+            "regions": regions}
+    return json.dumps(kept, ensure_ascii=False)
+
+
+def user_comment(image):
+    # type: (Image.Image) -> Tuple[str, str]
+    """The text of a JPEG's or WebP's EXIF UserComment and how it was written ("" when none):
+    an 8-byte charset first, UNICODE as UTF-16 (the byte order told by the bytes) or ASCII."""
+    try:
+        exif = image.getexif()
+        found = exif.get_ifd(EXIF_IFD).get(USER_COMMENT)
+        if found is None:
+            found = exif.get(USER_COMMENT)
+    except Exception:
+        return "", ""
+    if isinstance(found, str):
+        return found, "text"
+    if not isinstance(found, (bytes, bytearray)) or not found:
+        return "", ""
+    head, body = bytes(found[:8]), bytes(found[8:])
+    if head.startswith(b"UNICODE"):
+        if not body:
+            return "", "UNICODE"
+        # The byte order is not written: the zero byte of a Latin letter tells it.
+        big = body[0] == 0
+        codec = "utf-16-be" if big else "utf-16-le"
+        return body.decode(codec, "replace").rstrip("\x00"), "UNICODE " + ("big-endian" if big else "little-endian")
+    if head.startswith(b"ASCII"):
+        return body.decode("ascii", "replace").rstrip("\x00"), "ASCII"
+    if head.strip(b"\x00") == b"":
+        return body.decode("utf-8", "replace").rstrip("\x00"), "undefined"
+    return bytes(found).decode("utf-8", "replace").rstrip("\x00"), "no charset"
+
+
+def loras_in(words):
+    # type: (str) -> List[Dict[str, Any]]
+    """The LoRAs named in words as <lora:name:weight>, in order, each once."""
+    found, seen = [], set()
+    for name, weight in LORA.findall(words or ""):
+        name = name.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        try:
+            value = float(weight) if weight not in (None, "") else 1.0
+        except ValueError:
+            value = 1.0
+        found.append({"name": name, "weight": value})
+    return found
+
+
+def _link(value):
+    # type: (Any) -> Optional[str]
+    """The node a graph input comes from: ["12", 0] gives "12"."""
+    if isinstance(value, list) and len(value) == 2 and isinstance(value[0], (str, int)):
+        return str(value[0])
+    return None
+
+
+def _is_sampler(kind):
+    # type: (str) -> bool
+    return kind in SAMPLERS or kind.startswith("SamplerCustom")
+
+
+def _empty_start(graph, node_id):
+    # type: (Dict[str, Any], str) -> Optional[str]
+    """The empty latent a sampler's latent comes from, followed back through nodes that only
+    pass one latent on; None when it comes from anything else (an upscaled or encoded one)."""
+    seen = set()
+    while node_id is not None and node_id not in seen:
+        seen.add(node_id)
+        node = graph.get(node_id)
+        if not isinstance(node, dict):
+            return None
+        kind = str(node.get("class_type") or "")
+        if re.match(r"^Empty.*Latent", kind):
+            return node_id
+        if "Upscale" in kind or "Encode" in kind or _is_sampler(kind):
+            return None
+        links = [_link(value) for value in (node.get("inputs") or {}).values()]
+        links = [link for link in links if link is not None]
+        if len(links) != 1:
+            return None
+        node_id = links[0]
+    return None
+
+
+def _words(graph, node_id, depth=0):
+    # type: (Dict[str, Any], Optional[str], int) -> Tuple[Optional[str], Optional[str]]
+    """The words a conditioning comes from: (text, None), or (None, the class of the node that
+    is not plain text)."""
+    node = graph.get(node_id) if node_id is not None else None
+    if not isinstance(node, dict) or depth > 20:
+        return None, "nothing"
+    kind = str(node.get("class_type") or "")
+    inputs = node.get("inputs") or {}
+    if kind.startswith("CLIPTextEncode"):
+        texts = [inputs.get(key) for key in ("text", "text_g", "text_l") if key in inputs]
+        if texts and all(isinstance(text, str) for text in texts):
+            unique = []
+            for text in texts:
+                if text not in unique:
+                    unique.append(text)
+            return ", ".join(text for text in unique if text), None
+        bad = next((_link(text) for text in texts if not isinstance(text, str)), None)
+        other = graph.get(bad) if bad is not None else None
+        return None, str(other.get("class_type") if isinstance(other, dict) else kind)
+    if kind.startswith("ConditioningCombine") or kind.startswith("ConditioningConcat"):
+        parts = []
+        for key in sorted(inputs):
+            link = _link(inputs[key])
+            if link is None:
+                continue
+            text, why = _words(graph, link, depth + 1)
+            if text is None:
+                return None, why
+            parts.append(text)
+        return ", ".join(part for part in parts if part), None
+    # Nodes that only set a conditioning's area, strength or timing pass its words on.
+    if kind.startswith("ConditioningSet") or kind in ("ConditioningZeroOut",):
+        link = _link(inputs.get("conditioning"))
+        if link is not None:
+            return _words(graph, link, depth + 1)
+    return None, kind
+
+
+def _model(graph, node_id):
+    # type: (Dict[str, Any], Optional[str]) -> Tuple[Optional[str], List[Dict[str, Any]]]
+    """The checkpoint a sampler's model comes from, through LoRA loaders, and those LoRAs in
+    order from the checkpoint out."""
+    loras = []  # type: List[Dict[str, Any]]
+    seen = set()
+    while node_id is not None and node_id not in seen:
+        seen.add(node_id)
+        node = graph.get(node_id)
+        if not isinstance(node, dict):
+            break
+        kind = str(node.get("class_type") or "")
+        inputs = node.get("inputs") or {}
+        if kind.startswith("CheckpointLoader") or kind in ("UNETLoader", "UnetLoaderGGUF"):
+            name = inputs.get("ckpt_name") or inputs.get("unet_name")
+            return (str(name) if isinstance(name, str) else None), list(reversed(loras))
+        if kind.startswith("LoraLoader"):
+            name = inputs.get("lora_name")
+            if isinstance(name, str):
+                weight = inputs.get("strength_model")
+                loras.append({"name": re.sub(r"\.safetensors$", "", name.replace("\\", "/").split("/")[-1]),
+                              "weight": float(weight) if isinstance(weight, (int, float)) else 1.0})
+        node_id = _link(inputs.get("model"))
+    return None, list(reversed(loras))
+
+
+def read_graph(graph):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """What a ComfyUI graph as run says, by the empty-picture rule: {words, negative, settings,
+    loras, comfy: {samplers, read_from, why}}."""
+    found = {"words": None, "negative": None, "settings": {}, "loras": []}  # type: Dict[str, Any]
+    samplers = [(node_id, node) for node_id, node in graph.items()
+                if isinstance(node, dict) and _is_sampler(str(node.get("class_type") or ""))]
+    first = []
+    for node_id, node in samplers:
+        start = _empty_start(graph, _link((node.get("inputs") or {}).get("latent_image")))
+        if start is not None:
+            first.append((node_id, node, start))
+    comfy = {"samplers": len(samplers), "read_from": None, "why": None}  # type: Dict[str, Any]
+    found["comfy"] = comfy
+    if len(first) != 1:
+        comfy["why"] = ("%d samplers start from an empty picture, so which one made it cannot be told" % len(first)
+                        if first else "no sampler starts from an empty picture")
+        return found
+    node_id, node, start = first[0]
+    kind = str(node.get("class_type") or "")
+    comfy["read_from"] = "%s · %s" % (node_id, kind)
+    inputs = node.get("inputs") or {}
+    empty = graph[start].get("inputs") or {}
+    settings = {}  # type: Dict[str, Any]
+    for key, name in (("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")):
+        if isinstance(inputs.get(name), (int, float, str)) and not isinstance(inputs.get(name), bool):
+            settings[key] = inputs[name]
+    seed = inputs.get("seed", inputs.get("noise_seed"))
+    if isinstance(seed, int) and not isinstance(seed, bool):
+        settings["seed"] = seed
+    for key in ("width", "height"):
+        if isinstance(empty.get(key), int):
+            settings[key] = empty[key]
+    model, loras = _model(graph, _link(inputs.get("model")))
+    if model:
+        settings["model"] = model
+    found["settings"] = settings
+    found["loras"] = loras
+    whys = []
+    for side, key in (("words", "positive"), ("negative", "negative")):
+        text, why = _words(graph, _link(inputs.get(key)))
+        found[side] = text
+        if text is None and why and why != "nothing":
+            whys.append(why)
+    if whys:
+        comfy["why"] = "they come from a node that is not plain text (%s)" % whys[0]
+    return found
+
+
+def read(data):
+    # type: (bytes) -> Dict[str, Any]
+    """Everything a picture file says of how it was made, without judging it against a host.
+    Raises ValueError for bytes that are not a picture."""
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except Exception:
+        raise ValueError("That file is not a picture.")
+    info = image.info if isinstance(image.info, dict) else {}
+    container = str(image.format or "").lower() or "png"
+    found = {"format": "none", "container": container, "width": image.width, "height": image.height,
+             "words": None, "negative": None, "settings": {}, "cards": [], "own_words": None, "own_negative": None,
+             "regions": None, "loras": [], "other": [], "raw": None, "comfy": None, "exif": None}  # type: Dict[str, Any]
+    text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
+    if not text and container in ("jpeg", "webp", "mpo"):
+        text, how = user_comment(image)
+        if text:
+            found["exif"] = how
+    if text.strip():
+        other = []  # type: List[Dict[str, str]]
+        params = read_parameters(text, other)
+        found.update(format="a1111", words=params.get("prompt") or "", negative=params.get("negative") or "",
+                     other=other, raw=text, loras=loras_in(params.get("prompt") or ""))
+        found["settings"] = dict((key, params[key]) for key in
+                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model") if key in params)
+    elif isinstance(info.get("prompt"), str):
+        try:
+            graph = json.loads(info["prompt"])
+        except ValueError:
+            graph = None
+        found["format"] = "comfyui"
+        found["raw"] = info["prompt"]
+        if isinstance(graph, dict):
+            try:
+                found.update(read_graph(graph))
+            except Exception:
+                found["comfy"] = {"samplers": 0, "read_from": None, "why": "its graph could not be read"}
+        else:
+            found["comfy"] = {"samplers": 0, "read_from": None, "why": "its graph could not be read"}
+    mine = info.get(CHUNK) or info.get(OLD_CHUNK)
+    if isinstance(mine, str):
+        try:
+            kept = json.loads(mine)
+        except ValueError:
+            kept = None
+        if isinstance(kept, dict):
+            found["format"] = "nyxdiffusion"
+            found["own_words"] = str(kept.get("words") or "")
+            found["own_negative"] = str(kept.get("negative") or "")
+            found["cards"] = [card for card in kept.get("cards") or [] if isinstance(card, dict) and isinstance(card.get("name"), str)]
+            found["regions"] = kept.get("regions") if isinstance(kept.get("regions"), dict) else None
+    return found

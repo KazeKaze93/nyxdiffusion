@@ -183,7 +183,7 @@ export interface SpecEntry {
 
 /** An image of the host's outputs folder, newest first. */
 export interface RecentImage {
-  /** In NyxxWorks: the picture of the tray it is. */
+  /** In NyxDiffusion: the picture of the tray it is. */
   id?: string
   path: string
   name: string

@@ -28,7 +28,7 @@ export default {
         'region-3': 'hsl(var(--region-3) / <alpha-value>)',
         'region-4': 'hsl(var(--region-4) / <alpha-value>)',
         // The color names of the Letter station's editor (sd-comic-lettering), given the
-        // colors of NyxxWorks so that the station looks like the rest of the page.
+        // colors of NyxDiffusion so that the station looks like the rest of the page.
         'cl-bg': 'hsl(var(--background) / <alpha-value>)',
         'cl-surface': 'hsl(var(--card) / <alpha-value>)',
         'cl-raised': 'hsl(var(--secondary) / <alpha-value>)',
