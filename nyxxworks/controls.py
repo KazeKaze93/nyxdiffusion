@@ -15,7 +15,7 @@ and only what is there is kept. The simple references (references.KINDS: a pose,
 character, a style) stay as they are and go in the same pass.
 
 A union ControlNet (xinsir's) is told the kind of hint by UNION_OF, in the names of ComfyUI's
-control_types, which reForge's ldm_patched has too. Plain Python, nothing of a host.
+control_types, which reForge has too (comfy.cldm, ldm_patched.controlnet before). Plain Python, nothing of a host.
 """
 from typing import Any, Callable, Dict, List, Optional
 
@@ -128,8 +128,8 @@ def clean_settings(given, specs):
 def masked_control(net, mask, width, height):
     """A copy of a ControlNet (ComfyUI's, or reForge's ldm_patched one: the same control_merge
     and copy) whose own control is weighted by a mask (PIL, white where it acts), at the size
-    of each of its outputs. Neither host applies a unit's mask itself: ComfyUI's apply node
-    has none, and reForge sets advanced_mask_weighting that its ldm_patched never reads."""
+    of each of its outputs. Neither host is given a unit's mask: ComfyUI's apply node has
+    none, and reForge's preprocessors would take it as their own."""
     return weigh(net.copy(), mask, width, height)
 
 

@@ -34,6 +34,35 @@ try:
     from nyxxworks.tools.textfix import blend_mask as textfix_mask  # noqa: E402
     from nyxxworks.tools.textfix import web as textfix_web  # noqa: E402
 
+    def _backend(name):
+        """A module of the host's ComfyUI backend: comfy.NAME where reForge carries ComfyUI's own
+        package (since it took in ComfyUI 0.47), ldm_patched.modules.NAME where it has the older
+        copy. The newer reForge still answers to the old names, but warns and will drop them."""
+        import importlib
+
+        try:
+            return importlib.import_module("comfy." + name)
+        except ImportError:
+            return importlib.import_module("ldm_patched.modules." + name)
+
+    def _node_class(module, kind):
+        """One of ComfyUI's nodes as the host has it (reForge's frozen copies, or the older
+        ldm_patched.contrib), else NyxxWorks' own copy of it (nyxxworks.guidance): the newer
+        reForge left PAG, APG, TCFG, FreSca and ModelMergeSimple out."""
+        import importlib
+
+        from nyxxworks import guidance
+
+        for package in ("modules_forge.nodes_frozen.", "ldm_patched.contrib."):
+            try:
+                return getattr(importlib.import_module(package + module), kind)
+            except (ImportError, AttributeError):
+                continue
+        made = guidance.NODES.get(module, {}).get(kind)
+        if made is None:
+            raise RuntimeError("The host has no %s (%s)." % (kind, module))
+        return made
+
     class WebUIHost(Host):
         name = "a1111"
 
@@ -353,8 +382,8 @@ try:
         def _region_loras(self, p, unet, given):
             """For each region, the differences of its LoRA tags on the UNet and on the text
             encoder (nyxxworks.masked_lora), loaded with the host's own LoRA loader."""
-            from ldm_patched.modules import lora as host_lora
-            from ldm_patched.modules import utils as host_utils
+            host_lora = _backend("lora")
+            host_utils = _backend("utils")
 
             from nyxxworks import masked_lora
 
@@ -505,7 +534,7 @@ try:
         def _mix_model(self, title):
             """The model of a second checkpoint, loaded on its own beside the one the host has
             (its UNet only), and kept for the next pass with the same one."""
-            from ldm_patched.modules import sd as host_sd
+            host_sd = _backend("sd")
             from modules import sd_models
 
             if WebUIHost._mixed_with is not None and WebUIHost._mixed_with[0] == title:
@@ -520,10 +549,8 @@ try:
 
         def _mix_runner(self, mix, runner=None):
             """A runner with a script of NyxxWorks' own that mixes a second checkpoint into a
-            clone of the UNet before sampling, ComfyUI's ModelMergeSimple (reForge's copy):
+            clone of the UNet before sampling, ComfyUI's ModelMergeSimple (_node_class):
             mix["ratio"] of it, the rest the loaded one. Nothing is saved. Says (runner, mixed)."""
-            import importlib
-
             mixed = []
             host = self
 
@@ -537,7 +564,7 @@ try:
                     return scripts.AlwaysVisible
 
                 def process_before_every_sampling(self, p, *args, **kwargs):
-                    merge = getattr(importlib.import_module("ldm_patched.contrib.nodes_model_merging"), "ModelMergeSimple")()
+                    merge = _node_class("nodes_model_merging", "ModelMergeSimple")()
                     # ModelMergeSimple's ratio is the share of the first model: the loaded one.
                     p.sd_model.forge_objects.unet = merge.merge(p.sd_model.forge_objects.unet, host._mix_model(mix["model"]),
                                                                 1.0 - float(mix["ratio"]))[0]
@@ -590,10 +617,8 @@ try:
             applied = []
 
             def node(module, kind, model, settings):
-                """One of reForge's copies of ComfyUI's nodes (ldm_patched.contrib), run on the model."""
-                import importlib
-
-                made = getattr(importlib.import_module("ldm_patched.contrib." + module), kind)
+                """One of ComfyUI's nodes as reForge has it (_node_class), run on the model."""
+                made = _node_class(module, kind)
                 return getattr(made(), getattr(made, "FUNCTION", "patch"))(model, **settings)[0]
 
             class Options(scripts.Script):
@@ -616,7 +641,8 @@ try:
                         extra = {"pooled_output": vector[:, :1280]} if vector is not None and vector.shape[-1] >= 1280 else {}
                         return [[made["crossattn"], extra]]
 
-                    from ldm_patched.modules import sampler_helpers, samplers as host_samplers
+                    sampler_helpers = _backend("sampler_helpers")
+                    host_samplers = _backend("samplers")
 
                     helpers = {"convert_cond": sampler_helpers.convert_cond, "encode_model_conds": host_samplers.encode_model_conds,
                                "calc_cond_batch": host_samplers.calc_cond_batch}
@@ -655,14 +681,20 @@ try:
 
             global_state.update_controlnet_filenames()
             names = [name for name in global_state.get_all_controlnet_names() if name and name != "None"]
-            # The other two modes only where the host applies them: reForge's ldm_patched reads the
-            # weights its ControlNet sets for them only with compute_controlnet_weighting (Panchovix/
-            # stable-diffusion-webui-reForge#500); without it they would do nothing.
-            try:
-                from ldm_patched.modules import controlnet as host_controlnet
-                weighted = hasattr(host_controlnet, "compute_controlnet_weighting")
-            except Exception:
-                weighted = False
+            # The other two modes only where the host applies them: reForge reads the weights its
+            # ControlNet sets for them only with compute_controlnet_weighting (Panchovix/
+            # stable-diffusion-webui-reForge#500), in modules_forge.controlnet since it took in
+            # ComfyUI 0.47, in ldm_patched before; without it they would do nothing.
+            import importlib
+
+            weighted = False
+            for where in ("modules_forge.controlnet", "ldm_patched.modules.controlnet"):
+                try:
+                    if hasattr(importlib.import_module(where), "compute_controlnet_weighting"):
+                        weighted = True
+                        break
+                except Exception:
+                    continue
             modes = list(controls.MODES) if weighted else ["balanced"]
             made = {}
             for kind, tag in self.CONTROL_TAGS.items():
@@ -744,7 +776,7 @@ try:
             modes = {"balanced": ControlMode.BALANCED, "prompt": ControlMode.PROMPT, "picture": ControlMode.CONTROL}
             module = "None" if unit["preprocessor"] == "none" else unit["preprocessor"]
             # A unit's mask is put on its ControlNet by _reference_runner(), not given to the host:
-            # its ldm_patched never reads it, and its preprocessors would take it as their own.
+            # the older reForge never reads it, and the host's preprocessors would take it as their own.
             settings = unit.get("settings") or {}
             return ControlNetUnit(enabled=True, module=module, model=unit["model"], weight=float(unit["weight"]),
                                   image={"image": picture, "mask": np.zeros_like(picture)},
@@ -804,8 +836,8 @@ try:
                 if union is not None and not AnatomyHost._tell_union(p, union):
                     raise RuntimeError("The union ControlNet could not be told its kind of hint.")
                 if masks:
-                    # The host sets a unit's mask where its ldm_patched never reads it: the mask is
-                    # put on that unit's ControlNet here. They are chained in the units' order.
+                    # The host gets no unit's mask (_control_unit): the mask is put on that
+                    # unit's ControlNet here. They are chained in the units' order.
                     chain = list(reversed(p.sd_model.forge_objects.unet.list_controlnets()))
                     if len(chain) != len(units):
                         raise RuntimeError("The ControlNets of the pass are not one for each unit; a unit's mask cannot be put on.")
@@ -866,8 +898,8 @@ try:
             (nyxxworks.lora_steps) on a clone of the UNet before sampling, after any other script
             of the runner, loaded with the host's own LoRA loader. Says (runner, used): used is
             filled when the model was called with them."""
-            from ldm_patched.modules import lora as host_lora
-            from ldm_patched.modules import utils as host_utils
+            host_lora = _backend("lora")
+            host_utils = _backend("utils")
 
             from nyxxworks import lora_steps, masked_lora
 
@@ -1356,9 +1388,12 @@ try:
 
         @staticmethod
         def _tell_union(p, kind):
-            """Tell the union ControlNets of this pass their kind of guide (ldm_patched's
+            """Tell the union ControlNets of this pass their kind of guide (the backend's
             control_types). False when there is none that knows it."""
-            from ldm_patched.controlnet.control_types import UNION_CONTROLNET_TYPES
+            try:
+                from comfy.cldm.control_types import UNION_CONTROLNET_TYPES
+            except ImportError:
+                from ldm_patched.controlnet.control_types import UNION_CONTROLNET_TYPES
 
             number = UNION_CONTROLNET_TYPES.get(kind)
             told = False

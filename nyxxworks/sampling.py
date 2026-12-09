@@ -1,8 +1,10 @@
 """Sampling options: what the host's own extensions do to the model, applied by NyxxWorks itself
 in its passes, on both hosts. Every option is off unless the request turns it on.
 
-Each option is one of ComfyUI's nodes, which both hosts have (reForge carries them in
-ldm_patched.contrib, ComfyUI in comfy_extras), put on a clone of the model for one pass:
+Each option is one of ComfyUI's nodes, put on a clone of the model for one pass. ComfyUI has
+them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it took in ComfyUI
+0.47, keeps some in modules_forge.nodes_frozen, the others are NyxxWorks' own copies
+(nyxxworks.guidance):
 
 - deepshrink: Kohya's deep shrink, the UNet's insides drawn smaller in the early steps, so a
   picture above the model's size gets one body, not two;
