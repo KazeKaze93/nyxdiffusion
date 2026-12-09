@@ -1,5 +1,7 @@
 # NyxxWorks
 
+**English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
+
 **An interface for image generation built around the path of a picture, not around a prompt form.**
 
 Make a sheet of cheap drafts, pick the best, and spend the expensive passes only on those: enlarge them, go over faces and hands, fix what the model got wrong, grade them, letter them. The whole way of working can be kept as a recipe and handed to someone else.
@@ -33,7 +35,6 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
 - [Where things are kept](#where-things-are-kept)
-- [In the core, not on the page yet](#in-the-core-not-on-the-page-yet)
 - [Limits](#limits)
 - [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
@@ -270,6 +271,7 @@ The picked pictures are enlarged with an upscaler of the host and gone over by t
 How pictures are finished is said in one line beside `Finish`; pressing it opens the panel with the upscaler (`Enlarge with`), `How much larger`, the strength and the details. Everything there applies by itself.
 
 - `Enlarge only` runs the upscaler alone, with no pass of the model: seconds, and nothing of the picture changes. Details still run.
+- `Go over it in tiles` has the model go over the picture one 1024 px piece at a time, for a card that runs out of memory at 2× and more. It makes nothing better, and where two pieces disagree a figure can come out half seen. A picture with regions, a LoRA in a region, HyperTile or a pose kept is finished the plain way, and the page says which ones and why. It is off by default.
 - `Keep the pose`, where the host has pose, has the finishing pass follow the request's pose references and pose guides again, each with its own settings and mask (`· pose kept` in the line). Guides of other kinds and the character and style references are not used again: they are in the picture already. It is off by default; the pass is slower with it.
 - `Finish a folder…` finishes every picture of a folder on the host's machine with these settings; the pictures come in as one new sheet on Pick. The files in the folder are only read.
 
@@ -473,12 +475,6 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 
 Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxxWorks throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXXWORKS_DATA` at another folder.
-
-## In the core, not on the page yet
-
-This works through the HTTP routes ([docs/API.md](docs/API.md)) and was tried live, but the page has no control for it yet. [docs/ROADMAP.md](docs/ROADMAP.md) says what was tried and on which host.
-
-- **A tiled finish** for large sizes (`"tiles": true` in finishing): the model goes over the picture in overlapping tiles. On a 16 GB card it showed no gain over the plain pass at 2× and 3×, so it is kept for cards that cannot hold the plain one.
 
 ## Limits
 
