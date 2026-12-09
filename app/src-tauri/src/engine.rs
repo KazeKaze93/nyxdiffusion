@@ -1,8 +1,11 @@
-//! The engine: ComfyUI started by nyxdiffusion/standalone.py with its own Python, hidden, with
-//! its output in Logs/engine.log. The shell waits for the page to answer, then shows it; when
-//! the engine stops on its own, the shell says so and keeps the log's last lines.
+//! The engine: nyxdiffusion/engine.py on the copy of ComfyUI's core (or ComfyUI itself, started
+//! by nyxdiffusion/standalone.py), run by NyxDiffusion's own Python or a ComfyUI's, hidden, with
+//! its output in Logs/engine.log. The own Python is installed first when it is not there yet.
+//! The shell waits for the page to answer, then shows it; when the engine stops on its own, the
+//! shell says so and keeps the log's last lines.
 
 use std::collections::VecDeque;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -16,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::detect;
 use crate::job::Job;
 use crate::places::Places;
+use crate::python::{OwnPython, DOWNLOAD_SIZE};
 use crate::settings::{self, Settings};
 
 const KEPT_LINES: usize = 400;
@@ -177,6 +181,28 @@ fn plain(line: &str) -> String {
     out
 }
 
+type Lines = Arc<Mutex<VecDeque<String>>>;
+type Log = Arc<Mutex<Option<File>>>;
+
+/// One line of the engine (or of the install before it): into the log, the kept lines and the
+/// app's own page.
+fn record(lines: &Lines, log: &Log, app: &AppHandle, line: String) {
+    if let Some(file) = log.lock().unwrap().as_mut() {
+        let _ = writeln!(file, "{line}");
+    }
+    if line.is_empty() {
+        return;
+    }
+    {
+        let mut kept = lines.lock().unwrap();
+        kept.push_back(line.clone());
+        while kept.len() > KEPT_LINES {
+            kept.pop_front();
+        }
+    }
+    let _ = app.emit("engine-line", Line { line });
+}
+
 fn fail(app: &AppHandle, run: u64, message: &str) {
     let state = app.state::<crate::AppState>();
     state.places.note(&format!("engine failed: {message}"));
@@ -191,14 +217,18 @@ fn run_engine(app: AppHandle, run: u64) {
     let engine = &state.engine;
 
     let settings: Settings = settings::load(&places.settings).unwrap_or_default();
-    let comfyui = PathBuf::from(&settings.engine.comfyui);
-    if settings.engine.comfyui.is_empty() || !detect::is_comfyui(&comfyui) {
-        return fail(&app, run, "No ComfyUI to run as the engine. Choose its folder in Settings.");
-    }
-    let Some(python) = detect::find_python(&comfyui) else {
-        return fail(&app, run, "This ComfyUI has no Python of its own (no venv and no python_embeded).");
-    };
     let own = settings.engine.kind != settings::COMFYUI;
+    let own_python = settings.engine.own_python();
+    let comfyui = Some(settings.engine.comfyui.trim()).filter(|text| !text.is_empty()).map(PathBuf::from);
+    if let Some(folder) = &comfyui {
+        if !detect::is_comfyui(folder) {
+            return fail(&app, run, &format!("{} is not a ComfyUI folder any more. Choose another in Settings.", folder.display()));
+        }
+    }
+    let models_root = settings.models.layout == "stability-matrix" && !settings.models.root.is_empty();
+    if comfyui.is_none() && !(own_python && models_root) {
+        return fail(&app, run, "No ComfyUI and no models folder to run with. Choose them in Settings.");
+    }
     let core = places.core();
     if own && core.is_none() {
         return fail(&app, run, "The copy of ComfyUI's core is missing: reinstall NyxDiffusion.");
@@ -215,14 +245,51 @@ fn run_engine(app: AppHandle, run: u64) {
 
     let log_path = places.engine_log();
     let _ = std::fs::rename(&log_path, places.logs.join("engine.previous.log"));
-    let log = Arc::new(Mutex::new(std::fs::File::create(&log_path).ok()));
+    let log: Log = Arc::new(Mutex::new(File::create(&log_path).ok()));
+
+    // One job object for the install and the engine: stopping kills whichever runs.
+    let job = Job::new().map(Arc::new);
+    {
+        let mut inner = engine.inner.lock().unwrap();
+        if inner.run != run {
+            return;
+        }
+        inner.job = job.clone();
+    }
+
+    let python = if own_python {
+        let (Some(uv), Some(lock)) = (places.uv(), places.python_lock()) else {
+            return fail(&app, run, "uv or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
+        };
+        let own_python = OwnPython::new(&places.engine);
+        if !own_python.is_ready(&lock) {
+            engine.set(run, Phase::Starting, &format!("Installing NyxDiffusion's own Python: once, {DOWNLOAD_SIZE}"));
+            places.note("python: installing the own Python");
+            let say = |line: String| record(&engine.lines, &log, &app, line);
+            let made = own_python.make(&uv, &lock, job.as_ref(), &say);
+            if !engine.is_current(run) {
+                return;
+            }
+            if let Err(message) = made {
+                return fail(&app, run, &message);
+            }
+            places.note("python: installed");
+            engine.set(run, Phase::Starting, "Starting the engine");
+        }
+        own_python.python()
+    } else {
+        let Some(python) = comfyui.as_deref().and_then(detect::find_python) else {
+            return fail(&app, run, "This ComfyUI has no Python of its own (no venv and no python_embeded).");
+        };
+        python
+    };
 
     let mut command = Command::new(&python);
+    command.arg("-u").arg(&script);
+    if let Some(folder) = &comfyui {
+        command.arg("--comfyui").arg(folder);
+    }
     command
-        .arg("-u")
-        .arg(&script)
-        .arg("--comfyui")
-        .arg(&comfyui)
         .args(["--port", &port.to_string()])
         .arg("--data")
         .arg(&places.library)
@@ -263,29 +330,24 @@ fn run_engine(app: AppHandle, run: u64) {
     }
 
     let kind = if own { "own" } else { "comfyui" };
-    places.note(&format!("engine: {kind}, {} with {} on port {port}", python.display(), comfyui.display()));
+    let with = comfyui.as_ref().map(|folder| folder.display().to_string()).unwrap_or_else(|| "no ComfyUI".into());
+    places.note(&format!("engine: {kind}, {} with {with} on port {port}", python.display()));
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),
     };
-    let job = Job::new().map(Arc::new);
     if let Some(job) = &job {
         if !job.add(&child) {
             places.note("engine: could not be put in a job object");
         }
     }
-    {
-        let mut inner = engine.inner.lock().unwrap();
-        if inner.run != run {
-            // Stopped while it was being started.
-            drop(inner);
-            if let Some(job) = &job {
-                job.kill();
-            }
-            let _ = child.kill();
-            return;
+    if !engine.is_current(run) {
+        // Stopped while it was being started.
+        if let Some(job) = &job {
+            job.kill();
         }
-        inner.job = job.clone();
+        let _ = child.kill();
+        return;
     }
 
     // ComfyUI goes on when a node pack fails to import; without NyxDiffusion it would never
@@ -310,23 +372,10 @@ fn run_engine(app: AppHandle, run: u64) {
                     Ok(_) => {}
                 }
                 let line = plain(&String::from_utf8_lossy(&buffer)).trim_end().to_string();
-                if let Some(file) = log.lock().unwrap().as_mut() {
-                    let _ = writeln!(file, "{line}");
-                }
-                if line.is_empty() {
-                    continue;
-                }
                 if line.contains("IMPORT FAILED") && line.to_lowercase().contains("nyxdiffusion") {
                     *broken.lock().unwrap() = Some(line.clone());
                 }
-                {
-                    let mut kept = lines.lock().unwrap();
-                    kept.push_back(line.clone());
-                    while kept.len() > KEPT_LINES {
-                        kept.pop_front();
-                    }
-                }
-                let _ = app.emit("engine-line", Line { line });
+                record(&lines, &log, &app, line);
             }
         });
     }

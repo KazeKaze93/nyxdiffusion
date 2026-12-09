@@ -21,18 +21,25 @@
         <p class="lead">NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
 
         <div class="field">
-          <label for="comfyui">Engine: which ComfyUI</label>
+          <span class="label">Python</span>
+          <label class="choice"><input type="radio" name="python" value="own" checked /> NyxDiffusion's own <span class="quiet-text" id="python-size"></span></label>
+          <label class="choice"><input type="radio" name="python" value="comfyui" /> The Python of the ComfyUI below</label>
+          <p class="hint" id="python-hint">Installed once beside the program, with every package at a tested version, so a ComfyUI's node packs cannot change it. Needs an NVIDIA graphics card.</p>
+        </div>
+
+        <div class="field">
+          <label for="comfyui" id="comfyui-label">ComfyUI</label>
           <div class="row">
             <select id="comfyui"></select>
             <button type="button" class="quiet" id="pick-comfyui">Choose a folder…</button>
           </div>
-          <p class="hint">Its Python and its models are used; NyxDiffusion brings its own copy of ComfyUI's core. That ComfyUI's own settings, node packs and outputs stay as they are.</p>
+          <p class="hint" id="comfyui-hint">Its models, Style Grid packs and preprocessor models are used; NyxDiffusion brings its own copy of ComfyUI's core. That ComfyUI's own settings, node packs and outputs stay as they are.</p>
         </div>
 
         <div class="field">
           <span class="label">Models</span>
-          <label class="choice"><input type="radio" name="models" value="comfyui" checked /> The models this ComfyUI already has</label>
-          <label class="choice"><input type="radio" name="models" value="stability-matrix" /> Also a folder laid out as Stability Matrix's models</label>
+          <label class="choice" id="models-comfyui"><input type="radio" name="models" value="comfyui" checked /> The models this ComfyUI already has</label>
+          <label class="choice"><input type="radio" name="models" value="stability-matrix" /> <span id="models-sm-text">Also a folder laid out as Stability Matrix's models</span></label>
           <div class="row" id="models-row">
             <select id="models-root"></select>
             <button type="button" class="quiet" id="pick-models">Choose a folder…</button>
@@ -51,14 +58,14 @@
       </section>
 
       <section id="start" hidden>
-        <h2>Starting the engine</h2>
+        <h2 id="start-title">Starting the engine</h2>
         <div class="line" role="progressbar" aria-label="Starting"><span></span></div>
         <p class="last" id="last-line">&nbsp;</p>
         <div class="actions"><button type="button" class="quiet" data-open-log>Open the log</button></div>
       </section>
 
       <section id="failed" hidden>
-        <h2>The engine stopped</h2>
+        <h2 id="failed-title">The engine stopped</h2>
         <p class="lead" id="failed-message"></p>
         <pre id="failed-lines"></pre>
         <div class="actions">

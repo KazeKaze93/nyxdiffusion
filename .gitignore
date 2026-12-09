@@ -27,3 +27,4 @@ app/src-tauri/gen/
 /settings.toml
 # The copy of ComfyUI's core the installer ships, made from Engine/comfyui before each build.
 app/core/
+app/uv/

@@ -98,7 +98,7 @@ git clone https://github.com/KazeKaze93/nyxdiffusion.git
 
 重启 ComfyUI。NyxDiffusion 不添加任何节点：它是工作流旁边的一个独立页面。
 
-**桌面应用。** NyxDiffusion 也可以作为独立程序在自己的窗口中运行。它自带一份 ComfyUI 核心（0.47.0），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问三件事，并自动填入在这台电脑上找到的内容：引擎使用哪个 ComfyUI 的 Python 和模型（那个 ComfyUI 自己的设置、节点包和输出保持不变），是否加入一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。在 `settings.toml` 中写 `[engine] kind = "comfyui"` 时，改用 ComfyUI 本身作为引擎，与之前的版本相同。
+**桌面应用。** NyxDiffusion 也可以作为独立程序在自己的窗口中运行。它自带一份 ComfyUI 核心（0.47.0），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容。首先是用哪个 Python 运行引擎：NyxDiffusion 自己的 Python，在程序旁边安装一次，所有包都是测试过的版本（下载约 3–4 GB；目前只支持 NVIDIA 显卡），或者某个 ComfyUI 的 Python。然后是使用哪个 ComfyUI 的模型、Style Grid 包和预处理器模型（使用自己的 Python 时 ComfyUI 是可选的；那个 ComfyUI 自己的设置、节点包和输出保持不变），是否加入或只使用一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。安装中断后，下次启动会从中断处继续。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。在 `settings.toml` 中写 `[engine] kind = "comfyui"` 时，改用 ComfyUI 本身作为引擎，与之前的版本相同。
 
 **不用应用的独立运行。** 同样的启动方式，只是没有自己的窗口：由 ComfyUI 完成生成，它的地址打开的是 NyxDiffusion，没有节点图。为此不需要把 NyxDiffusion 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。任何 Python 3.9 或更新版本都能运行：
 
