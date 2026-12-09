@@ -5,8 +5,8 @@
   "identifier": "io.github.kazekaze93.nyxdiffusion",
   "build": {
     "frontendDist": "../splash",
-    "beforeDevCommand": { "script": "node scripts/core.mjs", "wait": true },
-    "beforeBuildCommand": "node scripts/core.mjs"
+    "beforeDevCommand": { "script": "node scripts/core.mjs && node scripts/uv.mjs", "wait": true },
+    "beforeBuildCommand": "node scripts/core.mjs && node scripts/uv.mjs"
   },
   "app": {
     "withGlobalTauri": true,
@@ -43,7 +43,10 @@
       "../../styles/README.txt": "styles/README.txt",
       "../../LICENSE": "LICENSE",
       "../../SOURCES.md": "SOURCES.md",
-      "../core/": "core/"
+      "../core/": "core/",
+      "../uv/uv.exe": "uv/uv.exe",
+      "../uv-licenses/": "uv/",
+      "../python/python.lock": "python.lock"
     },
     "windows": {
       "nsis": {

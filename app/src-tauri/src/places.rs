@@ -83,6 +83,21 @@ impl Places {
             .find(|folder| folder.join("nodes.py").is_file() && folder.join("comfy").is_dir())
     }
 
+    /// The uv the app ships: uv/ beside the code once installed (app/scripts/uv.mjs puts it
+    /// there for the build), app/uv of the repository while developing.
+    pub fn uv(&self) -> Option<PathBuf> {
+        [self.code.join("uv").join("uv.exe"), self.code.join("app").join("uv").join("uv.exe")]
+            .into_iter()
+            .find(|path| path.is_file())
+    }
+
+    /// The lock of the own Python's packages (app/python/python.lock).
+    pub fn python_lock(&self) -> Option<PathBuf> {
+        [self.code.join("python.lock"), self.code.join("app").join("python").join("python.lock")]
+            .into_iter()
+            .find(|path| path.is_file())
+    }
+
     pub fn engine_log(&self) -> PathBuf {
         self.logs.join("engine.log")
     }
