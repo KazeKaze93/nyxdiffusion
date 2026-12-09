@@ -35,17 +35,22 @@ function EarlyField() {
   // One empty list for "none": a new one each time would have the page drawn again for ever.
   const samplers = useStore((state) => state.options?.early ?? NO_SAMPLERS)
   const sampler = useStore((state) => state.request?.sampler ?? '')
+  const deepCache = useStore((state) => !!state.request?.sampling?.deepcache)
   const early = useStore((state) => state.early)
   const setEarly = useStore((state) => state.setEarly)
   const entry = useStore((state) => state.options?.descriptions?.fields.early)
   if (!samplers.length) return null
-  const can = samplers.includes(sampler)
+  const can = samplers.includes(sampler) && !deepCache
   return (
     <Labeled label="Show the sheet half-way" describe={{ name: 'Show the sheet half-way', value: early ? 'on' : 'off', entry }}>
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />
-          {early && !can && <span className="text-[11px] leading-snug text-muted-foreground">Not with this sampler: its pictures are made whole at once.</span>}
+          {early && !can && (
+            <span className="text-[11px] leading-snug text-muted-foreground">
+              {deepCache ? 'Not with DeepCache' : 'Not with this sampler'}: its pictures are made whole at once.
+            </span>
+          )}
         </span>
       )}
     </Labeled>
