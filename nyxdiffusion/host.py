@@ -181,6 +181,18 @@ class Host(object):
         the picture one run would have made, or None when stopped() said so."""
         raise NotImplementedError
 
+    def can_prepare(self):
+        # type: () -> bool
+        """Whether prepare_finish() works out anything ahead."""
+        return False
+
+    def prepare_finish(self, image, params, how):
+        # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> bool
+        """Work out ahead, while nothing else runs, the part of finish(image, params, how) that
+        does not depend on chance (the enlarging, and on ComfyUI the VAE), so that a finish asked
+        for later starts from it and gives the same picture. True when it is ready."""
+        return False
+
     def finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
         """Finish a picture from the picture itself: enlarge it how["scale"] times with
@@ -362,6 +374,16 @@ class FakeHost(Host):
 
     def early_samplers(self):
         return self.samplers()
+
+    # Off unless a test turns it on: it adds a job after every sheet.
+    preparing = False
+
+    def can_prepare(self):
+        return self.preparing
+
+    def prepare_finish(self, image, params, how):
+        self.prepared = getattr(self, "prepared", []) + [(params["seed"], how["scale"])]
+        return True
 
     def go_on(self, params, state, stopped):
         self.went_on = getattr(self, "went_on", []) + [json.loads(state.decode("utf-8"))]

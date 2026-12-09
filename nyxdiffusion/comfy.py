@@ -16,6 +16,7 @@ pose (_posed) and the one in it (_like).
 Two kinds of models: a checkpoint, which holds the model, its text encoder and its VAE in one
 file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
+import collections
 import io
 import json
 import os
@@ -239,6 +240,20 @@ SIGMA_SCHEDULES = {
 
 
 _UPSCALER = {}  # type: Dict[str, Any]  # the upscale model used last: {"name", "model"}
+# Finishes worked out ahead (ComfyHost.prepare_finish): the enlarged picture as the VAE took it
+# in, by prepared_key(); the newest PREPARED_KEEP.
+_PREPARED = collections.OrderedDict()  # type: Any
+PREPARED_KEEP = 32
+
+
+def prepared_key(image, width, height, upscaler, checkpoint):
+    # type: (Any, int, int, str, str) -> str
+    """What a finish's start depends on: the picture itself, the finished size, the upscaler and
+    the checkpoint whose VAE takes it in."""
+    import hashlib
+
+    digest = hashlib.sha1(image.convert("RGB").tobytes()).hexdigest()
+    return "%s|%dx%d|%s|%s" % (digest, int(width), int(height), upscaler or "", checkpoint or "")
 
 
 def _upscale_half(model, pixels):
@@ -1917,10 +1932,45 @@ class ComfyHost(Host):
         width, height = finish_size(image.width, image.height, float(scale))
         return self._run(lambda: self._enlarged(image.convert("RGB"), width, height, upscaler or ""))
 
+    def can_prepare(self):
+        # In NyxDiffusion's own engine only: in ComfyUI it would take turns in ComfyUI's own queue.
+        return self._direct
+
+    def prepare_finish(self, image, params, how):
+        """Work out ahead what a finish starts from: the picture enlarged and taken in by the VAE
+        (finish() then takes it, the same tensor). True when it is there now."""
+        if how.get("enlarge_only"):
+            return False
+        width, height = finish_size(image.width, image.height, float(how["scale"]))
+        name = self._checkpoint_for(params.get("model"))
+        key = prepared_key(image, width, height, how.get("upscaler") or "", name)
+        if key in _PREPARED:
+            return True
+        self._run(lambda: self._start_of_finish(key, image, width, height, how.get("upscaler") or "", self._models(name)[2]))
+        return True
+
+    def _start_of_finish(self, key, image, width, height, upscaler, vae):
+        """The latent a finish starts from: kept from prepare_finish, or made now and kept."""
+        import numpy as np
+        import torch
+
+        found = _PREPARED.get(key)
+        if found is not None:
+            _PREPARED.move_to_end(key)
+            return found
+        enlarged = self._enlarged(image, width, height, upscaler)
+        pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
+        made = vae.encode(pixels[:, :, :, :3])
+        _PREPARED[key] = made
+        while len(_PREPARED) > PREPARED_KEEP:
+            _PREPARED.popitem(last=False)
+        return made
+
     def finish(self, image, params, how):
         """Enlarge the picture with the chosen upscaler, then go over the whole of it with the
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]))
+        key = prepared_key(image, width, height, how.get("upscaler") or "", self._checkpoint_for(params.get("model")))
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         self._check_sampling(params)
@@ -1958,9 +2008,8 @@ class ComfyHost(Host):
             tiles = tiled.Tiles() if how.get("tiles") else None
             if tiles is not None:
                 model = tiles.apply(model.clone())
-            enlarged = self._enlarged(image, width, height, how.get("upscaler") or "")
-            pixels = torch.from_numpy(np.asarray(enlarged.convert("RGB")).astype(np.float32) / 255.0)[None]
-            latent = {"samples": vae.encode(pixels[:, :, :, :3])}
+            # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
+            latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
             samples = self._sample(model, positive, negative, latent, request,
                                    seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
                                    denoise=float(how["denoise"]))
