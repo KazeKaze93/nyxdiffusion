@@ -420,6 +420,8 @@ export interface Options {
   detail: { name: string; model: string; confidence: number; strength: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
+  /** The samplers a sheet can be shown at half of its steps with; empty where the host cannot. */
+  early?: string[]
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
   repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; inpaintModel?: string }
   /** Redrawing a whole picture with new words: the strength and the number of variants it starts with, and their limits. */
@@ -530,6 +532,8 @@ export interface Picture {
   rejected: boolean
   station: Station
   kind: 'draft' | 'final' | 'variant'
+  /** Shown as it looked at half of its steps; carried on to the end in the background. */
+  early?: boolean
   /** The picture this one was made from, or ''. */
   parent: string
   /** In the tray: the picture finished from this one last, or ''. */
@@ -574,7 +578,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

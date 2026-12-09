@@ -68,13 +68,15 @@ function Pane({
   tagAt?: 'left' | 'right'
 }) {
   const picture = useRef<HTMLImageElement>(null)
+  // A picture shown half-way is loaded anew once it is whole.
+  const early = useStore((state) => state.sheets.some((sheet) => sheet.pictures.some((one) => one.id === id && one.early)))
   const transform = `translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`
   const image = picture.current
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas">
       <img
         ref={picture}
-        src={api.imageUrl(id, 'full')}
+        src={api.imageUrl(id, 'full', early)}
         alt=""
         draggable={false}
         data-viewed={id}

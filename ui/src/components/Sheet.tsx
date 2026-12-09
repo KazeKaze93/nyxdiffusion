@@ -13,7 +13,7 @@ import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
-import { Select } from '@/components/ui/controls'
+import { Select, Switch } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
@@ -28,6 +28,30 @@ const AREA =
 
 /** A field with its name above it. In a panel with a hint strip, `describe` (or else `hint`) is
  * what the strip says of it; elsewhere `hint` is the name's `title`. */
+/** Whether sheets are shown at half of their steps: only where the host can, and said so for a sampler it cannot do it with. */
+const NO_SAMPLERS: string[] = []
+
+function EarlyField() {
+  // One empty list for "none": a new one each time would have the page drawn again for ever.
+  const samplers = useStore((state) => state.options?.early ?? NO_SAMPLERS)
+  const sampler = useStore((state) => state.request?.sampler ?? '')
+  const early = useStore((state) => state.early)
+  const setEarly = useStore((state) => state.setEarly)
+  const entry = useStore((state) => state.options?.descriptions?.fields.early)
+  if (!samplers.length) return null
+  const can = samplers.includes(sampler)
+  return (
+    <Labeled label="Show the sheet half-way" describe={{ name: 'Show the sheet half-way', value: early ? 'on' : 'off', entry }}>
+      {(id) => (
+        <span className="flex min-h-[26px] items-center gap-2">
+          <Switch id={id} checked={early} onCheckedChange={setEarly} />
+          {early && !can && <span className="text-[11px] leading-snug text-muted-foreground">Not with this sampler: its pictures are made whole at once.</span>}
+        </span>
+      )}
+    </Labeled>
+  )
+}
+
 export function Labeled({
   label,
   hint,
@@ -272,6 +296,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <NumberField name="seed" label="Seed (-1: new)" field="seed" />
         <NumberField name="count" label="Pictures" field="count" />
       </div>
+      <EarlyField />
       <Labeled
         label="More like this: how different"
         describe={{ name: 'More like this', value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
@@ -516,7 +541,7 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
         )}
       >
         <img
-          src={api.imageUrl(picture.id, 'thumb')}
+          src={api.imageUrl(picture.id, 'thumb', picture.early)}
           alt=""
           loading="lazy"
           className={cn('block w-full', picture.rejected && 'opacity-20 saturate-[.3]')}
@@ -525,6 +550,14 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       </button>
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
       <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2" />
+      {picture.early && (
+        <span
+          title="Shown at half of its steps. It is being carried on to the end, and is whole before it is finished or fixed."
+          className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+        >
+          Half-way
+        </span>
+      )}
       {picture.picked && (
         <span className="pointer-events-none absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-background">
           <Check className="size-3" strokeWidth={3} aria-hidden />

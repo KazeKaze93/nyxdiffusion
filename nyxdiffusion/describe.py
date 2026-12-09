@@ -46,6 +46,10 @@ FIELDS = {
     "variation": ("Pictures close to a chosen one: its seed with a second noise mixed in.",
                   "Low changes small things (hands, folds); high makes a new picture of the same idea."),
     "count": ("How many pictures a sheet makes.", ""),
+    "early": ("The sheet is shown at half of its steps, as each picture looks there; then every picture is carried on to the end in the background, "
+              "the picked ones first, and any picture is made whole before it is finished or fixed.",
+              "The sheet is there in about half the time, and the whole pictures are the same as without it, pixel for pixel. "
+              "Works with Euler, Euler a, Heun, DPM2, DPM2 a and DDPM; other samplers make the whole picture at once."),
     "upscaler": ("What makes the picture bigger before the model goes over it.", ""),
     "scale": ("How much bigger the picture gets in finishing.",
               "1.5 is safe; 2 and up wants a lower strength, or new faces grow in the background."),
