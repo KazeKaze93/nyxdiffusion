@@ -106,6 +106,10 @@ SAMPLING = {
                 "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
             "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image and FLUX.2 Klein on ComfyUI only."),
+    "skipcfg": ("reForge's Skip Early CFG: the first share of the steps follows the words alone, without the negative.",
+                "To match a picture made in reForge with this setting on (0.1 is its usual value). Not faster here. ComfyUI only."),
+    "discardsigma": ("reForge's Discard penultimate sigma: the schedule is made for one step more and its last step but one is left out.",
+                     "To match a picture made in reForge with this setting on. ComfyUI only."),
 }
 
 AXES = {
@@ -586,6 +590,9 @@ def _key(name):
     text = re.sub(r"\buni ?pc\b", "unipc", text)
     text = re.sub(r"\bdpm 2\b", "dpm2", text)
     text = re.sub(r"\bgpu\b", "", text)           # ComfyUI's noise on the GPU: the same method
+    # reForge's own as NyxDiffusion's engine names them (nyxdiffusion/reforge_samplers.py)
+    text = re.sub(r"\bcosexpblend\b", "cosine exponential blend", text)
+    text = re.sub(r"\beuler dy negative\b", "euler negative dy", text)
     return re.sub(r"\s+", " ", text).strip()
 
 

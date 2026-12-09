@@ -39,11 +39,22 @@ KNOWN_NAMES = {
         "dpmpp_2s_ancestral": "DPM++ 2S a", "dpmpp_sde": "DPM++ SDE", "dpmpp_2m": "DPM++ 2M",
         "dpmpp_2m_sde": "DPM++ 2M SDE", "dpmpp_3m_sde": "DPM++ 3M SDE", "ddim": "DDIM", "uni_pc": "UniPC",
         "lcm": "LCM", "restart": "Restart",
+        # reForge's own, which NyxDiffusion's engine adds (nyxdiffusion/reforge_samplers.py)
+        "euler_a2": "Euler A2", "euler_dy": "Euler Dy", "euler_smea_dy": "Euler SMEA Dy", "euler_negative": "Euler Negative",
+        "euler_dy_negative": "Euler Negative Dy", "kohaku_lonyu_yog": "Kohaku_LoNyu_Yog", "dpmpp_2m_dy": "DPM++ 2M DY",
+        "dpmpp_3m_dy": "DPM++ 3M DY", "dpmpp_3m_sde_dy": "DPM++ 3M SDE DY", "euler_dy_cfg_pp": "Euler DY CFG++",
+        "euler_smea_dy_cfg_pp": "Euler SMEA DY CFG++", "euler_ancestral_dy_cfg_pp": "Euler A DY CFG++",
+        "dpmpp_2m_dy_cfg_pp": "DPM++ 2M DY CFG++", "dpmpp_sde_cfg_pp": "DPM++ SDE CFG++", "dpmpp_3m_sde_cfg_pp": "DPM++ 3M SDE CFG++",
+        "dpmpp_sde_classic": "DPM++ SDE Classic",
     },
     "scheduler": {
         "normal": "Normal", "karras": "Karras", "exponential": "Exponential", "sgm_uniform": "SGM Uniform",
         "simple": "Simple", "ddim_uniform": "DDIM", "beta": "Beta", "kl_optimal": "KL Optimal",
         "align_your_steps": "Align Your Steps",
+        "polyexponential": "Polyexponential", "sinusoidal_sf": "Sinusoidal SF", "invcosinusoidal_sf": "Invcosinusoidal SF",
+        "react_cosinusoidal_dynsf": "React Cosinusoidal DynSF", "cosine": "Cosine", "cosexpblend": "Cosine-exponential Blend",
+        "phi": "Phi", "laplace": "Laplace", "karras_dynamic": "Karras Dynamic", "turbo": "Turbo",
+        "align_your_steps_32": "Align Your Steps 32",
     },
 }  # type: Dict[str, Dict[str, str]]
 LORA = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)

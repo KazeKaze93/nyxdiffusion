@@ -197,6 +197,10 @@ def setup_core(args, more):
     ckpts = preprocess.model_folder(folder_paths.get_folder_paths("custom_nodes"))
     added = preprocess.register(nodes.NODE_CLASS_MAPPINGS, ckpts)
     print("NyxDiffusion: preprocessors %s (models in %s)" % (", ".join(added), ckpts or "no folder"))
+    # reForge's samplers and schedules the core does not have (nyxdiffusion/reforge_samplers).
+    from nyxdiffusion import reforge_samplers
+
+    reforge_samplers.install()
     # ComfyUI's cuDNN policy, put back after imports that may change it (as its main.py does).
     import comfy.model_management
 
