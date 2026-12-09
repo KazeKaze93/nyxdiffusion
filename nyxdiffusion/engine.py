@@ -1,0 +1,272 @@
+"""NyxDiffusion's own engine: ComfyUI's core as a library, NyxDiffusion's own server.
+
+    python nyxdiffusion/engine.py --core FOLDER [--comfyui FOLDER] [--models-root FOLDER]
+                                  [--data FOLDER] [--engine-dir FOLDER]
+                                  [--port 8190] [--listen 127.0.0.1] [-- ARGS FOR THE CORE]
+
+The core is a copy of ComfyUI kept at one version (the desktop app's Engine/comfyui): its
+model loading and sampling, the nodes NyxDiffusion calls, nothing else. ComfyUI's server, its
+queue, its page and its node packs are not started. NyxDiffusion's routes and page are served
+here, by aiohttp, and its passes run on its own job queue (nyxdiffusion/jobs.py) through
+ComfyHost(direct=True): the same calls as on ComfyUI, so the same pictures.
+
+The Python is that of a ComfyUI install (--comfyui): its packages are the core's. That install's
+models are used, with its extra_model_paths.yaml, and --models-root adds a folder laid out as
+Stability Matrix lays out its models. Anything after -- goes to the core's own arguments
+(--lowvram and the like).
+
+Needs the Python of a ComfyUI: torch, aiohttp and the rest of ComfyUI's requirements.
+"""
+import argparse
+import asyncio
+import os
+import sys
+from typing import Dict, List, Optional, Tuple
+
+HERE = os.path.dirname(os.path.abspath(__file__))  # nyxdiffusion/
+REPO = os.path.dirname(HERE)
+DEFAULT_PORT = 8190
+MAX_UPLOAD = 200 * 1024 * 1024  # pictures and masks sent by the page
+# Extra nodes of the core that need ComfyUI's server, which the engine does not start.
+SERVER_ONLY = ("nodes_replacements.py",)
+
+
+def parse(argv):
+    # type: (List[str]) -> Tuple[argparse.Namespace, List[str]]
+    """The engine's own arguments, and those after -- for the core."""
+    given, more = list(argv), []  # type: List[str], List[str]
+    if "--" in given:
+        more = given[given.index("--") + 1:]
+        given = given[:given.index("--")]
+    parser = argparse.ArgumentParser(prog="nyxdiffusion-engine", description="NyxDiffusion's own engine.")
+    parser.add_argument("--core", required=True, help="the copy of ComfyUI's core (the folder with comfy/ and nodes.py)")
+    parser.add_argument("--comfyui", default="", help="a ComfyUI install whose models are used")
+    parser.add_argument("--models-root", default="", help="a folder of models laid out as Stability Matrix's")
+    parser.add_argument("--data", default="", help="the folder for pictures, recipes and the rest")
+    parser.add_argument("--engine-dir", default="", help="the folder for the engine's own files (default: the data folder)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--listen", default="127.0.0.1", help="the address to listen on; 0.0.0.0 for the network")
+    return parser.parse_args(given), more
+
+
+def search_path(path, core, repo=REPO, here=HERE):
+    # type: (List[str], str, str, str) -> List[str]
+    """sys.path for the engine: the core first, then the repository. The folder of this file
+    goes: run as a script it would stand first, and its comfy.py would hide the core's comfy."""
+    def same(one, two):
+        return os.path.normcase(os.path.abspath(one or ".")) == os.path.normcase(os.path.abspath(two))
+
+    kept = [one for one in path if not same(one, here) and not same(one, core) and not same(one, repo)]
+    return [os.path.abspath(core), os.path.abspath(repo)] + kept
+
+
+def moved_models(folders, own, theirs):
+    # type: (Dict[str, Tuple[List[str], set]], str, str) -> Dict[str, Tuple[List[str], set]]
+    """ComfyUI's table of model folders with those inside the core's models/ moved to the same
+    place in another install's models/. Folders elsewhere stay as they are."""
+    own_key = os.path.normcase(os.path.abspath(own))
+    moved = {}
+    for kind, (paths, extensions) in folders.items():
+        changed = []
+        for path in paths:
+            key = os.path.normcase(os.path.abspath(path))
+            if key == own_key or key.startswith(own_key + os.sep):
+                path = os.path.join(theirs, os.path.relpath(os.path.abspath(path), os.path.abspath(own)))
+                path = os.path.normpath(path)
+            changed.append(path)
+        moved[kind] = (changed, extensions)
+    return moved
+
+
+def comfy_dirs(engine_dir):
+    # type: (str) -> Dict[str, str]
+    """Where the core keeps what it writes: none of it is NyxDiffusion's library."""
+    base = os.path.join(engine_dir, "comfy")
+    return {name: os.path.join(base, name) for name in ("output", "input", "temp", "user")}
+
+
+def prepare_memory():
+    """What ComfyUI's main.py does about the graphics card's memory, in its order: the CUDA
+    allocator and dynamic VRAM (comfy_aimdo) before torch is imported, the dynamic model
+    patcher after. Without it the same pass is slower and its numbers differ a little (a LoRA
+    is put on the weights another way), so the pictures would not be ComfyUI's."""
+    import logging
+
+    from comfy.cli_args import args, enables_dynamic_vram
+
+    if "torch" in sys.modules:
+        raise RuntimeError("torch was imported before the engine set up the graphics card's memory")
+    import cuda_malloc  # noqa: F401  sets PYTORCH_CUDA_ALLOC_CONF, as on ComfyUI
+
+    if os.name == "nt" and args.cuda_device is None and args.default_device is None and os.environ.get("CUDA_VISIBLE_DEVICES") is None:
+        os.environ["CUDA_VISIBLE_DEVICES"] = "0"  # ComfyUI's single GPU on Windows
+    import comfy_aimdo.control
+
+    if enables_dynamic_vram():
+        headroom = None if args.reserve_vram is None else int(args.reserve_vram * 1024 ** 3)
+        comfy_aimdo.control.init(simple_vram_headroom=headroom, nvml_pressure=not args.disable_nvml_pressure)
+    if os.name == "nt":
+        os.environ["MIMALLOC_PURGE_DELAY"] = "0"
+
+    import comfy.memory_management
+    import comfy.model_management
+    import comfy.model_patcher
+
+    mm = comfy.model_management
+    supported = mm.is_nvidia() or (mm.is_amd() and mm.rocm_version >= (7, 14))
+    if args.enable_dynamic_vram or (enables_dynamic_vram() and supported):
+        if not args.enable_dynamic_vram and mm.torch_version_numeric < (2, 8):
+            return
+        try:
+            ready = comfy_aimdo.control.init_devices((d.index, int(args.vram_headroom * 1024 ** 3)) for d in mm.get_all_torch_devices())
+        except TypeError:
+            ready = comfy_aimdo.control.init_devices(d.index for d in mm.get_all_torch_devices())
+        if ready:
+            comfy_aimdo.control.set_log_info()
+            comfy.model_patcher.CoreModelPatcher = comfy.model_patcher.ModelPatcherDynamic
+            comfy.memory_management.aimdo_enabled = True
+            logging.info("DynamicVRAM support detected and enabled")
+
+
+def setup_core(args, more):
+    # type: (argparse.Namespace, List[str]) -> None
+    """Import ComfyUI's core with its arguments, and tell it where models and files are."""
+    sys.path[:] = search_path(sys.path, args.core)
+    sys.argv = [sys.argv[0]] + list(more)
+    import comfy.options
+
+    comfy.options.enable_args_parsing()
+    from app.logger import setup_logger
+    from comfy.cli_args import args as core_args, get_console_log_level
+
+    # The core's own log lines (models loaded, memory), as ComfyUI writes them: engine.log has them.
+    # Its detail log goes to the engine folder, not to the folder the engine is started in.
+    os.makedirs(args.engine_dir, exist_ok=True)
+    setup_logger(log_level=get_console_log_level(core_args.verbose), use_stdout=core_args.log_stdout,
+                 file_outputs=[("DETAIL", os.path.join(args.engine_dir, "comfyui_detail.log"))])
+    prepare_memory()
+    import folder_paths
+    import utils.extra_config
+
+    if args.comfyui:
+        theirs = os.path.join(os.path.abspath(args.comfyui), "models")
+        folder_paths.folder_names_and_paths.update(moved_models(folder_paths.folder_names_and_paths, folder_paths.models_dir, theirs))
+        folder_paths.models_dir = theirs
+        # Looked at, never loaded: the Style Grid's packs and the like live in that install's
+        # node packs. No node pack is imported by the engine.
+        folder_paths.add_model_folder_path("custom_nodes", os.path.join(os.path.abspath(args.comfyui), "custom_nodes"))
+        own_paths = os.path.join(os.path.abspath(args.comfyui), "extra_model_paths.yaml")
+        if os.path.isfile(own_paths):
+            utils.extra_config.load_extra_path_config(own_paths)
+    if args.models_root:
+        from nyxdiffusion import standalone
+
+        utils.extra_config.load_extra_path_config(standalone.models_file(args.engine_dir, os.path.abspath(args.models_root)))
+    places = comfy_dirs(args.engine_dir)
+    for folder in places.values():
+        os.makedirs(folder, exist_ok=True)
+    folder_paths.set_output_directory(places["output"])
+    folder_paths.set_input_directory(places["input"])
+    folder_paths.set_temp_directory(places["temp"])
+    folder_paths.set_user_directory(places["user"])
+
+    import nodes
+
+    # ComfyUI's own extra nodes (comfy_extras): some are looked up by name (Canny, the schedules).
+    # The core's own report of a failed one ends in "pip install": said here in its place.
+    import logging
+
+    async def extras():
+        await nodes.init_public_apis()
+        return await nodes.init_builtin_extra_nodes()
+
+    level = logging.getLogger().level
+    logging.getLogger().setLevel(logging.ERROR)
+    try:
+        failed = asyncio.run(extras())
+    finally:
+        logging.getLogger().setLevel(level)
+    failed = [name for name in failed or [] if name not in SERVER_ONLY]
+    if failed:
+        print("NyxDiffusion: the core could not load %s" % ", ".join(failed))
+
+    # The ControlNet preprocessors, copied (nyxdiffusion/preprocess), with the models the
+    # ComfyUI install's comfyui_controlnet_aux keeps.
+    from nyxdiffusion import preprocess
+
+    ckpts = preprocess.model_folder(folder_paths.get_folder_paths("custom_nodes"))
+    added = preprocess.register(nodes.NODE_CLASS_MAPPINGS, ckpts)
+    print("NyxDiffusion: preprocessors %s (models in %s)" % (", ".join(added), ckpts or "no folder"))
+    # ComfyUI's cuDNN policy, put back after imports that may change it (as its main.py does).
+    import comfy.model_management
+
+    comfy.model_management.set_cudnn_benchmark()
+
+
+def application(host):
+    """The aiohttp application: NyxDiffusion's routes, and its page at /."""
+    from aiohttp import web as aio
+
+    from nyxdiffusion import web
+
+    table = aio.RouteTableDef()
+
+    @table.get("/")
+    async def page(request):
+        try:
+            return aio.Response(text=web.ui_html(web.STATIC), content_type="text/html", headers={"Cache-Control": "no-store"})
+        except (IOError, OSError):
+            return aio.Response(text=web.MISSING_PAGE, content_type="text/html", status=500)
+
+    web.register_aiohttp(table, host)
+    app = aio.Application(client_max_size=MAX_UPLOAD)
+    app.add_routes(table)
+    return app
+
+
+def address(listen, port):
+    # type: (str, int) -> str
+    shown = "127.0.0.1" if listen in ("0.0.0.0", "", "::") else listen
+    return "http://%s:%d/" % ("[%s]" % shown if ":" in shown else shown, port)
+
+
+def main(argv=None):
+    # type: (Optional[List[str]]) -> int
+    args, more = parse(sys.argv[1:] if argv is None else argv)
+    args.core = os.path.abspath(args.core)
+    if not os.path.isfile(os.path.join(args.core, "nodes.py")) or not os.path.isdir(os.path.join(args.core, "comfy")):
+        print("NyxDiffusion: %s is not a copy of ComfyUI's core (no nodes.py and comfy/ in it)" % args.core, file=sys.stderr)
+        return 2
+    data_dir = os.path.abspath(args.data) if args.data else os.path.join(REPO, "data")
+    args.engine_dir = os.path.abspath(args.engine_dir) if args.engine_dir else data_dir
+    # Read when the web module is imported: set before it is.
+    os.environ["NYXDIFFUSION_DATA"] = data_dir
+    os.environ["NYXDIFFUSION_STANDALONE"] = "1"
+    setup_core(args, more)
+
+    from aiohttp import web as aio
+
+    from nyxdiffusion import comfy as adapter
+
+    adapter.INSTALL = os.path.abspath(args.comfyui) if args.comfyui else ""
+    host = adapter.ComfyHost(direct=True)
+    print("NyxDiffusion: own engine, core %s, Python %s" % (args.core, sys.executable))
+    print("NyxDiffusion: models of %s" % (args.comfyui or "the core's own folder"))
+    print("NyxDiffusion: %s (Ctrl+C here stops it)" % address(args.listen, args.port), flush=True)
+    try:
+        aio.run_app(application(host), host=args.listen, port=args.port, print=None)
+    finally:
+        try:
+            from comfy import model_management
+
+            model_management.unload_all_models()
+        except Exception:
+            pass
+    sys.stdout.flush()
+    # ComfyUI's model objects complain when torch is torn down before them: leave without that.
+    os._exit(0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "identifier": "io.github.kazekaze93.nyxdiffusion",
   "build": {
-    "frontendDist": "../splash"
+    "frontendDist": "../splash",
+    "beforeDevCommand": { "script": "node scripts/core.mjs", "wait": true },
+    "beforeBuildCommand": "node scripts/core.mjs"
   },
   "app": {
     "withGlobalTauri": true,
@@ -40,7 +42,8 @@
       "../../fonts/": "fonts/",
       "../../styles/README.txt": "styles/README.txt",
       "../../LICENSE": "LICENSE",
-      "../../SOURCES.md": "SOURCES.md"
+      "../../SOURCES.md": "SOURCES.md",
+      "../core/": "core/"
     },
     "windows": {
       "nsis": {

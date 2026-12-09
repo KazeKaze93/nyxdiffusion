@@ -40,8 +40,11 @@ DEFAULT_PORT = 8190
 # Node packs NyxDiffusion uses on ComfyUI, by folder name in lower case: the preprocessors of its
 # guides, and the detectors of going over details after finishing.
 KNOWN_PACKS = ("comfyui_controlnet_aux", "comfyui-impact-pack", "comfyui-impact-subpack")
-# The name ComfyUI knows NyxDiffusion's node pack by: the link in the engine folder.
-NODE_NAME = "nyxdiffusion"
+# The name ComfyUI knows NyxDiffusion's node pack by: the link in the engine folder. Not
+# "nyxdiffusion": ComfyUI loads the packs it is told to by folder name, so a NyxDiffusion of that
+# name in ComfyUI's own custom_nodes would be loaded too, and a pass would go to the wrong copy.
+NODE_NAME = "nyxdiffusion_app"
+OLD_NODE_NAMES = ("nyxdiffusion",)  # links of that name an earlier version left in the engine folder
 # Stability Matrix's shared model folders, by ComfyUI's name for each kind (as Stability Matrix
 # writes them into ComfyUI's extra_model_paths.yaml).
 SM_LAYOUT = (
@@ -151,6 +154,10 @@ def link_nodes(engine_dir, repo=HERE):
     points somewhere else is made anew. Returns the folder."""
     nodes = os.path.join(engine_dir, "nodes")
     os.makedirs(nodes, exist_ok=True)
+    for old in OLD_NODE_NAMES:
+        stale = os.path.join(nodes, old)
+        if os.path.lexists(stale) and (os.path.islink(stale) or _is_junction(stale)):
+            os.rmdir(stale) if os.name == "nt" else os.unlink(stale)
     link = os.path.join(nodes, NODE_NAME)
     if os.path.lexists(link):
         try:
