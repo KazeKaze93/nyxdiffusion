@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const DEFAULT_PORT: u16 = 8190;
+pub const OWN: &str = "own";
+pub const COMFYUI: &str = "comfyui";
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
@@ -16,7 +18,12 @@ pub struct Settings {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct EngineSettings {
-    /// The ComfyUI folder (the one with main.py) whose Python and core run the engine.
+    /// "own": NyxDiffusion's own engine (nyxdiffusion/engine.py) on the copy of ComfyUI's core
+    /// the app ships. "comfyui": the whole of that ComfyUI started with NyxDiffusion's page
+    /// (nyxdiffusion/standalone.py), as before the own engine.
+    pub kind: String,
+    /// The ComfyUI folder (the one with main.py) whose Python runs the engine and whose models
+    /// it uses.
     pub comfyui: String,
     /// The port the page is served on. The page keeps its own small settings per address, so a
     /// fixed port keeps them; a taken one is replaced by a free one for that run.
@@ -25,7 +32,7 @@ pub struct EngineSettings {
 
 impl Default for EngineSettings {
     fn default() -> Self {
-        EngineSettings { comfyui: String::new(), port: DEFAULT_PORT }
+        EngineSettings { kind: OWN.to_string(), comfyui: String::new(), port: DEFAULT_PORT }
     }
 }
 

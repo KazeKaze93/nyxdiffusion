@@ -71,6 +71,18 @@ impl Places {
         self.code.join("nyxdiffusion").join("standalone.py")
     }
 
+    pub fn own_engine(&self) -> PathBuf {
+        self.code.join("nyxdiffusion").join("engine.py")
+    }
+
+    /// The copy of ComfyUI's core the own engine runs on: core/ beside the code once installed
+    /// (app/scripts/core.mjs makes it), Engine/comfyui of the repository while developing.
+    pub fn core(&self) -> Option<PathBuf> {
+        [self.code.join("core"), self.code.join("Engine").join("comfyui")]
+            .into_iter()
+            .find(|folder| folder.join("nodes.py").is_file() && folder.join("comfy").is_dir())
+    }
+
     pub fn engine_log(&self) -> PathBuf {
         self.logs.join("engine.log")
     }
