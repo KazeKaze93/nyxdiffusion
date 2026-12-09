@@ -24,6 +24,8 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
   (NyxDiffusion's own, on ComfyUI);
 - latecfg: the negative left out, and not worked out, in the last share of the steps: those
   steps cost half (NyxDiffusion's own, on ComfyUI);
+- deepcache: DeepCache, between two whole passes of the UNet only its outer blocks are worked
+  out, the deeper part's result taken from the last whole pass (NyxDiffusion's own, on ComfyUI);
 - discardsigma: reForge's Discard penultimate sigma, the schedule made for one step more and its
   last step but one left out (done by the host where it works out the schedule, on ComfyUI).
 
@@ -76,12 +78,17 @@ OPTIONS = {
     # moves by 1.4 of 255 on average, 12% faster; 0.4 moves it by 3.0, 18% faster.
     "latecfg": (None, "SkipLateCFG", {"share": (0.3, 0.0, 1.0)}, False),
     "discardsigma": (None, "DiscardPenultimateSigma", {}, False),
+    # NyxDiffusion's own (deep_cache_patch below), arXiv 2312.00858. Measured on nyx_nai, 25 steps,
+    # Euler a: depth 3, a whole pass every 2nd step, 33% faster; every 3rd, 43%. The same character
+    # and look, the framing and the small things not the same (12 to 22 of 255 on average).
+    "deepcache": (None, "DeepCache", {"every": (2, 2, 5), "depth": (3, 1, 6)}, True),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
-ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "latecfg", "discardsigma"]
+# DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
+ORDER = ["deepcache", "deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "latecfg", "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -91,7 +98,7 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache")
 
 # Where skip-layer guidance starts in each family when the request does not say: where
 # skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
@@ -165,7 +172,7 @@ def conflict(request):
 
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
-          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG",
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma"}
 
 
@@ -361,6 +368,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
         if name == "latecfg":
             model = late_cfg_patch(model, options[name]["share"], helpers["calc_cond_batch"])
             continue
+        if name == "deepcache":
+            model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)
+            continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
                 raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein) on ComfyUI only.")
@@ -375,6 +385,89 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
             raise RuntimeError("This host cannot apply %s." % _label(name))
         model = node(module, kind, model, dict(options[name]))
     return model
+
+
+# Whole passes of DeepCache at the start and at the end: the first steps settle the picture,
+# the last ones its small things.
+DEEPCACHE_FIRST, DEEPCACHE_LAST = 3, 2
+
+
+def deep_step(sigma, sigmas, every):
+    # type: (float, Any, int) -> bool
+    """Whether the step at `sigma` of the schedule `sigmas` is a whole pass of DeepCache: the
+    first DEEPCACHE_FIRST steps, the last DEEPCACHE_LAST, and every `every`-th between."""
+    values = [float(one) for one in sigmas]
+    steps = len(values) - 1
+    index = next((i for i in range(steps) if sigma > values[i + 1]), steps)
+    if index < DEEPCACHE_FIRST or index >= steps - DEEPCACHE_LAST:
+        return True
+    return (index - DEEPCACHE_FIRST) % max(1, int(every)) == 0
+
+
+def deep_cache_patch(model, every, depth, helpers):
+    # type: (Any, int, int, Dict[str, Any]) -> Any
+    """DeepCache on a clone of a UNet model. A whole pass keeps what goes into output block
+    n-1-depth (taken before any other option's patch there); a pass between two whole ones works
+    out the time embedding, input blocks 0..depth and output blocks n-1-depth.. only, starting
+    from what was kept. Kept apart for each batch of conditionings and size; a pass with
+    ControlNet, or with nothing kept for it, is a whole one."""
+    import torch
+
+    patched = model.clone()
+    kept = {}  # type: Dict[Any, Any]
+    embedding, blocks = helpers["timestep_embedding"], helpers["forward_timestep_embed"]
+
+    def keep(h, hsp, transformer_options):
+        save = transformer_options.get("nyx_deepcache")
+        if save is not None and transformer_options.get("block") == ("output", save[1]):
+            kept[save[0]] = h
+        return h, hsp
+
+    def forward(executor, x, timesteps=None, context=None, y=None, control=None, transformer_options={}, **kwargs):
+        unet = executor.class_obj
+        outputs = len(getattr(unet, "output_blocks", []))
+        start = outputs - 1 - int(depth)
+        sigmas = transformer_options.get("sample_sigmas")
+        sigma = transformer_options.get("sigmas")
+        key = (tuple(transformer_options.get("cond_or_uncond") or ()), tuple(x.shape))
+        whole = (start < 1 or sigmas is None or sigma is None or control is not None or key not in kept
+                 or deep_step(float(sigma.reshape(-1)[0]), sigmas, every))
+        if whole:
+            options = dict(transformer_options, nyx_deepcache=(key, start)) if start >= 1 else transformer_options
+            return executor(x, timesteps, context, y, control, options, **kwargs)
+        options = transformer_options
+        options["original_shape"] = list(x.shape)
+        options["transformer_index"] = 0
+        patches = options.get("patches", {})
+        emb = unet.time_embed(embedding(timesteps, unet.model_channels, repeat_only=False).to(x.dtype))
+        for patch in patches.get("emb_patch", []):
+            emb = patch(emb, unet.model_channels, options)
+        if unet.num_classes is not None:
+            emb = emb + unet.label_emb(y)
+        hs = []
+        h = x
+        for number in range(int(depth) + 1):
+            options["block"] = ("input", number)
+            h = blocks(unet.input_blocks[number], h, emb, context, options)
+            for patch in patches.get("input_block_patch", []):
+                h = patch(h, options)
+            hs.append(h)
+            for patch in patches.get("input_block_patch_after_skip", []):
+                h = patch(h, options)
+        h = kept[key]
+        for number in range(start, outputs):
+            options["block"] = ("output", number)
+            skip = hs.pop()
+            for patch in patches.get("output_block_patch", []):
+                h, skip = patch(h, skip, options)
+            h = torch.cat([h, skip], dim=1)
+            h = blocks(unet.output_blocks[number], h, emb, context, options, hs[-1].shape if hs else None)
+        h = h.type(x.dtype)
+        return unet.id_predictor(h) if unet.predict_codebook_ids else unet.out(h)
+
+    patched.set_model_output_block_patch(keep)
+    patched.add_wrapper_with_key(helpers["diffusion_wrapper"], "nyxdiffusion_deepcache", forward)
+    return patched
 
 
 def applied(options):

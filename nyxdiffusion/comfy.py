@@ -1169,7 +1169,10 @@ class ComfyHost(Host):
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self.family(self._checkpoint)
-        parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None             and request["sampler"] in EARLY_SAMPLERS
+        # DeepCache keeps what the previous step worked out: a picture carried on would start
+        # without it, so a sheet with DeepCache is made whole at once.
+        parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \
+            and request["sampler"] in EARLY_SAMPLERS and "deepcache" not in (request.get("sampling") or {})
         if resume is not None and not parts:
             raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
         held = {}
@@ -1629,11 +1632,16 @@ class ComfyHost(Host):
     def _sampling_helpers():
         """ComfyUI's own sampling helpers, for the options NyxDiffusion puts together itself."""
         import comfy.model_patcher
+        import comfy.patcher_extension
         import comfy.sampler_helpers
         import comfy.samplers
+        from comfy.ldm.modules.diffusionmodules import openaimodel
 
         return {"convert_cond": comfy.sampler_helpers.convert_cond, "encode_model_conds": comfy.samplers.encode_model_conds,
-                "calc_cond_batch": comfy.samplers.calc_cond_batch, "patch_replace": comfy.model_patcher.set_model_options_patch_replace}
+                "calc_cond_batch": comfy.samplers.calc_cond_batch, "patch_replace": comfy.model_patcher.set_model_options_patch_replace,
+                # For DeepCache: the wrapper around the diffusion model's forward, and the UNet's own pieces.
+                "diffusion_wrapper": comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL,
+                "timestep_embedding": openaimodel.timestep_embedding, "forward_timestep_embed": openaimodel.forward_timestep_embed}
 
     def control_types(self):
         """What each type of unit has here: the preprocessor nodes this ComfyUI has for it, and
