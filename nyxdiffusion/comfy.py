@@ -1029,6 +1029,26 @@ class ComfyHost(Host):
         self._part = 0.0
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self.family(self._checkpoint)
+        if request["scheduler"] == "align_your_steps_32":
+            # reForge's schedule (nyxdiffusion/reforge_samplers, own engine only) has a table for
+            # SDXL and one for SD 1.5, chosen by the model as Align Your Steps' are.
+            from . import reforge_samplers
+
+            kind = ays_model_type(type(model.model.model_config).__name__)
+            if kind is None:
+                raise RuntimeError("Align Your Steps 32 is made for SD 1.5 and SDXL; with this model choose another schedule.")
+            reforge_samplers.AYS_SDXL = kind == "SDXL"
+        # reForge's Discard penultimate sigma (sampling option "discardsigma"): the schedule is
+        # made for one step more and its last step but one left out. ComfyUI does that by itself
+        # for the samplers it knows to need it (DPM2 and the like); for those nothing changes.
+        import comfy.samplers
+
+        discard = "discardsigma" in (request.get("sampling") or {})             and request["sampler"] not in comfy.samplers.KSampler.DISCARD_PENULTIMATE_SIGMA_SAMPLERS
+        more = 1 if discard else 0
+
+        def dropped(sigmas):
+            return torch.cat([sigmas[:-2], sigmas[-1:]]) if discard and len(sigmas) > 2 else sigmas
+
         if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
             raise RuntimeError("Going on with a second checkpoint works with checkpoints of the A1111 family's kind and the usual schedules.")
         if family and FAMILIES[family].get("sigmas") == "flux2":
@@ -1038,10 +1058,11 @@ class ComfyHost(Host):
             from comfy_extras.nodes_flux import Flux2Scheduler
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            made = Flux2Scheduler.execute(max(1, int(request["steps"])), latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
+            made = Flux2Scheduler.execute(max(1, int(request["steps"])) + more, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
             sigmas = getattr(made, "result", made)[0]
-            if steps < len(sigmas) - 1:
-                sigmas = sigmas[-(steps + 1):]
+            if steps + more < len(sigmas) - 1:
+                sigmas = sigmas[-(steps + more + 1):]
+            sigmas = dropped(sigmas)
             return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
                                               sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed))
@@ -1057,10 +1078,10 @@ class ComfyHost(Host):
                 kind = ays_model_type(type(model.model.model_config).__name__)
                 if kind is None:
                     raise RuntimeError("Align Your Steps is made for SD 1.5 and SDXL; with this model choose another schedule.")
-                made = node.execute(kind, max(1, int(request["steps"])), min(1.0, float(denoise)))
+                made = node.execute(kind, max(1, int(request["steps"])) + more, min(1.0, float(denoise)))
             else:
-                made = node.execute(1.20, max(2, int(request["steps"])), min(1.0, float(denoise)))
-            sigmas = getattr(made, "result", made)[0]
+                made = node.execute(1.20, max(2, int(request["steps"])) + more, min(1.0, float(denoise)))
+            sigmas = dropped(getattr(made, "result", made)[0])
             return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
                                               sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed))
@@ -1070,8 +1091,8 @@ class ComfyHost(Host):
             # no new noise added. The schedule is the one comfy.sample.sample would run.
             import comfy.samplers
 
-            sigmas = comfy.samplers.KSampler(model, steps=steps, device=model.load_device, sampler=request["sampler"],
-                                             scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas
+            sigmas = dropped(comfy.samplers.KSampler(model, steps=steps + more, device=model.load_device, sampler=request["sampler"],
+                                                     scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas)
             cut = max(1, min(len(sigmas) - 2, int(round((len(sigmas) - 1) * float(switch["at"])))))
             sampler = comfy.samplers.sampler_object(request["sampler"])
             begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
@@ -1080,6 +1101,12 @@ class ComfyHost(Host):
             return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
                                               switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
+        if discard:
+            sigmas = dropped(comfy.samplers.KSampler(model, steps=steps + more, device=model.load_device, sampler=request["sampler"],
+                                                     scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas)
+            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
+                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                              callback=callback, disable_pbar=quiet, seed=int(seed))
         return comfy.sample.sample(model, noise, steps, float(request["cfg"]), request["sampler"], request["scheduler"],
                                    positive, negative, latent_image, denoise=float(denoise), noise_mask=latent.get("noise_mask"),
                                    callback=callback, disable_pbar=quiet, seed=int(seed))

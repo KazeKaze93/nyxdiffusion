@@ -19,7 +19,11 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
 - perpneg: Perp-Neg, the negative's part that runs along the prompt taken out (NyxDiffusion's own,
   on the hosts' sampling helpers);
 - slg: skip-layer guidance, guidance away from a pass with some blocks skipped (NyxDiffusion's own,
-  for the diffusion transformers on ComfyUI).
+  for the diffusion transformers on ComfyUI);
+- skipcfg: reForge's Skip Early CFG, the negative left out in the first share of the steps
+  (NyxDiffusion's own, on ComfyUI);
+- discardsigma: reForge's Discard penultimate sigma, the schedule made for one step more and its
+  last step but one left out (done by the host where it works out the schedule, on ComfyUI).
 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
@@ -62,17 +66,27 @@ OPTIONS = {
     # the first step, not the node's 1%, or a model of few steps (Klein's 4) has none in it.
     "slg": (None, "SkipLayerGuidance", {"scale": (3.0, 0.0, 10.0), "block": (-1, -1, 63), "count": (3, 1, 8),
                                         "start_percent": (0.0, 0.0, 1.0), "end_percent": (0.15, 0.0, 1.0)}, False),
+    # reForge's settings of the same names (its "Skip Early CFG" and "Always discard next-to-last
+    # sigma"), at the share its users run (0.1); NyxDiffusion's own (skip_cfg_patch below, and the
+    # host's schedule for discardsigma).
+    "skipcfg": (None, "SkipEarlyCFG", {"share": (0.1, 0.0, 1.0)}, False),
+    "discardsigma": (None, "DiscardPenultimateSigma", {}, False),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
 # Perp-Neg last, as it replaces how the guidance is put together.
-ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg"]
+# Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
+ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
 
 # Options for the diffusion transformers alone (Anima, Z-Image, FLUX.2 Klein), so ComfyUI's.
 DIT_ONLY = ("slg",)
+
+# Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
+# extension); a host of the A1111 family has its own settings for them.
+COMFY_ONLY = ("slg", "skipcfg", "discardsigma")
 
 # Where skip-layer guidance starts in each family when the request does not say: where
 # skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
@@ -146,7 +160,8 @@ def conflict(request):
 
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
-          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance"}
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG",
+          "discardsigma": "Discard penultimate sigma"}
 
 
 def _label(name):
@@ -184,6 +199,41 @@ def perp_neg_patch(model, empty_conditioning, neg_scale, helpers):
         encoded = helpers["encode_model_conds"](inner.extra_conds, nothing, x, x.device, "negative")
         empty = helpers["calc_cond_batch"](inner, [encoded], x, sigma, args["model_options"])[0]
         return perp_neg(x, args["cond_denoised"], args["uncond_denoised"], empty, neg_scale, args["cond_scale"])
+
+    patched.set_model_sampler_cfg_function(cfg_function)
+    return patched
+
+
+def skip_step(sigma, sigmas, share):
+    # type: (float, Any, float) -> bool
+    """Whether the step at `sigma` is in the first `share` of the steps of the schedule `sigmas`,
+    as reForge counts it: step i of n is skipped while i / n <= share (with 25 steps and 0.1,
+    the first three). A sigma between two of the schedule's (a second-order sampler's) counts
+    with the step it is in."""
+    values = [float(one) for one in sigmas]
+    steps = len(values) - 1
+    if steps < 1 or share <= 0:
+        return False
+    index = next((i for i in range(steps) if sigma > values[i + 1]), steps)
+    return index / float(steps) <= share
+
+
+def skip_cfg_patch(model, share):
+    # type: (Any, float) -> Any
+    """Skip Early CFG on a clone of the model: in the first `share` of the steps the picture is
+    what the words alone give (CFG 1), as reForge does; after that the guidance is put together
+    as it was before (by an option set earlier, or ComfyUI's CFG). The negative is still worked
+    out in those steps, so it is not faster as in reForge."""
+    patched = model.clone()
+    before = patched.model_options.get("sampler_cfg_function")
+
+    def cfg_function(args):
+        sigmas = (args["model_options"].get("transformer_options") or {}).get("sample_sigmas")
+        if sigmas is not None and skip_step(float(args["sigma"].reshape(-1)[0]), sigmas, share):
+            return args["cond"]
+        if before is not None:
+            return before(args)
+        return args["uncond"] + (args["cond"] - args["uncond"]) * args["cond_scale"]
 
     patched.set_model_sampler_cfg_function(cfg_function)
     return patched
@@ -258,6 +308,13 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
         if name not in options:
             continue
         module, kind, _, _ = OPTIONS[name]
+        if name in COMFY_ONLY and (helpers is None or "patch_replace" not in helpers):
+            raise RuntimeError("%s works on ComfyUI and NyxDiffusion's own engine only." % _label(name))
+        if name == "discardsigma":
+            continue  # the host's schedule does it (comfy.py)
+        if name == "skipcfg":
+            model = skip_cfg_patch(model, options[name]["share"])
+            continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
                 raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein) on ComfyUI only.")

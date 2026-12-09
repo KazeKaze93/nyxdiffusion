@@ -291,5 +291,66 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(guidance.APG().patch(model, 1.0, 5.0, 0.0)[0].pre[0](args), ["c"])
 
 
+class ReforgeSettingsTest(unittest.TestCase):
+    """reForge's Skip Early CFG and Discard penultimate sigma, as sampling options on ComfyUI."""
+
+    def test_off_unless_asked_for_and_on_at_reforges_share(self):
+        self.assertIsNone(sampling.clean({"skipcfg": False, "discardsigma": None}))
+        made = sampling.clean({"skipcfg": True, "discardsigma": True})
+        self.assertEqual(made, {"skipcfg": {"share": 0.1}, "discardsigma": {}})
+        self.assertEqual(sampling.clean({"skipcfg": {"share": 3}})["skipcfg"], {"share": 1.0})
+
+    def test_skipped_steps_are_counted_as_reforge_counts_them(self):
+        sigmas = [float(25 - i) for i in range(26)]  # 25 steps
+        skipped = [i for i in range(25) if sampling.skip_step(sigmas[i], sigmas, 0.1)]
+        self.assertEqual(skipped, [0, 1, 2])   # 2 / 25 <= 0.1 < 3 / 25
+        self.assertTrue(sampling.skip_step(23.5, sigmas, 0.1))   # a second-order sampler's midpoint of step 1
+        self.assertTrue(sampling.skip_step(22.5, sigmas, 0.1))   # step 2's
+        self.assertFalse(sampling.skip_step(21.5, sigmas, 0.1))  # step 3's
+        self.assertFalse(sampling.skip_step(25.0, sigmas, 0.0))
+
+    def test_skip_early_cfg_keeps_the_guidance_after_the_share(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("needs torch")
+
+        class Model(object):
+            def __init__(self, options=None):
+                self.model_options = dict(options or {})
+
+            def clone(self):
+                return Model(self.model_options)
+
+            def set_model_sampler_cfg_function(self, function):
+                self.model_options["sampler_cfg_function"] = function
+
+        helpers = {"patch_replace": None}
+        sigmas = torch.tensor([float(10 - i) for i in range(11)])
+        cond, uncond = torch.ones(1, 1, 1, 1) * 2, torch.ones(1, 1, 1, 1)
+
+        def args(sigma):
+            return {"cond": cond, "uncond": uncond, "cond_scale": 5.0, "sigma": torch.tensor([sigma]),
+                    "model_options": {"transformer_options": {"sample_sigmas": sigmas}}}
+
+        made = sampling.apply(Model(), sampling.clean({"skipcfg": True}), helpers=helpers)
+        function = made.model_options["sampler_cfg_function"]
+        self.assertTrue(torch.equal(function(args(10.0)), cond))                       # step 0 of 10
+        self.assertTrue(torch.equal(function(args(9.0)), cond))                        # step 1: 0.1
+        self.assertTrue(torch.equal(function(args(8.0)), uncond + (cond - uncond) * 5.0))
+        # An option that put the guidance together before keeps doing it after the share.
+        earlier = Model({"sampler_cfg_function": lambda given: given["uncond"] * 7})
+        function = sampling.apply(earlier, sampling.clean({"skipcfg": True}), helpers=helpers).model_options["sampler_cfg_function"]
+        self.assertTrue(torch.equal(function(args(8.0)), uncond * 7))
+        self.assertTrue(torch.equal(function(args(10.0)), cond))
+
+    def test_discard_leaves_the_model_as_it_is_and_both_are_comfyui_only(self):
+        model = object()
+        self.assertIs(sampling.apply(model, sampling.clean({"discardsigma": True}), helpers={"patch_replace": None}), model)
+        for name in ("skipcfg", "discardsigma"):
+            with self.assertRaises(RuntimeError):
+                sampling.apply(model, sampling.clean({name: True}), node=lambda *a: None, helpers={"calc_cond_batch": None})
+
+
 if __name__ == "__main__":
     unittest.main()

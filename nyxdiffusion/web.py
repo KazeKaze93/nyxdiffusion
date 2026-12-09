@@ -76,6 +76,8 @@ SAMPLING_SETTING_LABELS = {
                    "downscale_after_skip": "Downscale after skip", "downscale_method": "Down method", "upscale_method": "Up method"},
     "perpneg": {"neg_scale": "Negative scale"},
     "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
+    "skipcfg": {"share": "Share of the steps"},
+    "discardsigma": {},
 }
 
 
@@ -91,7 +93,7 @@ def sampling_table():
         _, _, settings, unet = sampling.OPTIONS[name]
         dit = name in sampling.DIT_ONLY
         entry = {"name": name, "label": sampling.LABELS.get(name, name), "models": "dit" if dit else ("unet" if unet else "any"),
-                 "hosts": "comfy" if dit else "both", "settings": []}  # type: Dict[str, Any]
+                 "hosts": "comfy" if name in sampling.COMFY_ONLY else "both", "settings": []}  # type: Dict[str, Any]
         if name in sampling.SELF_ATTENTION:
             entry["clash"] = "bound"
         elif name == "perpneg":
