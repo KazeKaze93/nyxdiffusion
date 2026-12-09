@@ -98,6 +98,14 @@ git clone https://github.com/KazeKaze93/nyxxworks.git
 
 重启 ComfyUI。NyxxWorks 不添加任何节点：它是工作流旁边的一个独立页面。
 
+**独立运行，以 ComfyUI 为引擎。** NyxxWorks 也可以作为独立应用运行：由 ComfyUI 完成生成，但它的地址打开的是 NyxxWorks，没有节点图。为此不需要把 NyxxWorks 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。
+
+```
+nyxxworks.bat --comfyui D:\ComfyUI
+```
+
+Linux 或 macOS 上用 `./nyxxworks.sh`。页面地址是 `http://127.0.0.1:8190/`。ComfyUI 使用它自己的 Python 和模型；它的节点包只加载 NyxxWorks 用到的那些（`comfyui_controlnet_aux`、Impact Pack），其他的用 `--nodes 名称` 加上。第一次启动后会记住 ComfyUI 的文件夹，之后可以不写 `--comfyui`；不写时 NyxxWorks 也会在自己附近查找 `ComfyUI` 文件夹。`--port`、`--listen 0.0.0.0`（局域网访问）和 `--no-browser` 改变其余设置；`--` 之后的内容原样交给 ComfyUI。在该窗口按 Ctrl+C 会同时停止两者。图片与在 ComfyUI 内使用时相同：同一个图库。
+
 **更新**：在 `nyxxworks` 文件夹中执行 `git pull`，然后重启宿主并刷新浏览器页面。
 
 ## 快速上手

@@ -208,4 +208,15 @@ reForge samples through a copy of ComfyUI's own backend (`ldm_patched`), and tha
 | LoRAs into a checkpoint for one pass: the LoRA tags in the words do it already | done | — |
 | Soft-edged inpainting (differential diffusion): in Repaint, see section 5 | done | host glue |
 
-Not carried over: the diffusion-transformer families (Anima, FLUX.2, Z-Image) and the video models. The A1111 family cannot load them; in NyxxWorks they work on ComfyUI.
+Not carried over: the diffusion-transformer families (Anima, FLUX.2, Z-Image) and the video models. In NyxxWorks they work on ComfyUI; reForge loads them too since 596038a1 (2026-12-09), but its NyxxWorks adapter does not drive them.
+
+## 9. On its own, apart from the hosts' pages
+
+NyxxWorks as an app of its own, with a host as the engine only. Decided 2026-12-09 after reForge 596038a1 broke five of the A1111 adapter's functions (report 31): the adapter of the A1111 family leans on reForge's insides, the ComfyUI one only on `comfy` and its nodes, which reForge now carries too.
+
+| Item | Status | Layers |
+|---|---|---|
+| Step 1: a launcher (`nyxxworks/standalone.py`, `nyxxworks.bat`, `nyxxworks.sh`) that starts ComfyUI with NyxxWorks' page in place of its own (`--front-end-root ui/dist`), NyxxWorks loaded where it lies through an extra paths file, only NyxxWorks and the node packs it uses; the page leaves out the way back to a host page (`options.standalone`) | built | launcher, core, page |
+| Step 2: NyxxWorks' own process with ComfyUI as a library (its own server and queue, no `RunNode`), only if step 1 runs into ComfyUI's limits | not started | core |
+| The extensions for the A1111 family and ComfyUI kept as they are, fixes only, until the launcher is on a par; then decide about the A1111 adapter | to decide | — |
+| A Stability Matrix package for the launcher | not started | launcher |

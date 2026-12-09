@@ -254,7 +254,7 @@ export function TopBar() {
   ]
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
-      {options && <LeaveButton />}
+      {options && !options.standalone && <LeaveButton />}
       <span className="ml-3 mr-2 shrink-0 text-sm font-semibold tracking-tight">NyxxWorks</span>
       {options && (
         <nav aria-label="Stations" className="flex shrink-0 items-center">

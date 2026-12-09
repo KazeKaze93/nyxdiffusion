@@ -809,7 +809,9 @@ class Works(object):
         names = self.names()
         samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
         plan = self.detail_plan()
-        return 200, {"names": names, "host": host.name, "model": host.model(), "models": host.models(), "loras": host.loras(),
+        return 200, {"names": names, "host": host.name,
+                     # Run by nyxxworks/standalone.py: the host has no page of its own to go back to.
+                     "standalone": bool(os.environ.get("NYXXWORKS_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
