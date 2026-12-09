@@ -388,6 +388,8 @@ export interface DetailStep {
 
 export interface Options {
   host: string
+  /** Run on its own (nyxxworks/standalone.py): ComfyUI is the engine only, with no page to go back to. */
+  standalone?: boolean
   /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
    * {ComfyUI's name: the A1111 name}. Empty until a host of the A1111 family has run on the data folder. */
   names?: { sampler?: Record<string, string>; scheduler?: Record<string, string> }

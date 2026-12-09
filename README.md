@@ -96,6 +96,14 @@ git clone https://github.com/KazeKaze93/nyxxworks.git
 
 Restart ComfyUI. NyxxWorks adds no nodes: it is a page of its own beside the graph.
 
+**On its own, with ComfyUI as the engine.** NyxxWorks can also run as an app of its own: ComfyUI does the work, but its address opens NyxxWorks and there is no node graph. NyxxWorks needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`.
+
+```
+nyxxworks.bat --comfyui D:\ComfyUI
+```
+
+On Linux or macOS `./nyxxworks.sh`. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxxWorks uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxxWorks also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
+
 **Update** either one with `git pull` in the `nyxxworks` folder, then restart the host and refresh the browser page.
 
 ## Quick start
