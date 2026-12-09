@@ -222,5 +222,5 @@ NyxDiffusion as an app of its own, with a host as the engine only. Decided 2026-
 | The engine's own Python (a uv venv beside the program) instead of the chosen ComfyUI's, at the first public release | not started | app |
 | The samplers of reForge in the own engine | later | core |
 | The extension for the A1111 family: kept as it is, fixes only (decided 2026-12-09); the ComfyUI extension stays | done | — |
-| A proper icon for the app (window, taskbar, tray, installer, shortcuts): the one in `app/src-tauri/icons` is provisional, the glyph with an orange tick on dark | not started | app |
+| A proper icon for the app (window, taskbar, tray, installer, uninstaller, shortcuts, the first-start screen): a white N with a small orange crescent on dark, `app/src-tauri/icons/app-icon.svg` | done | app |
 | A Stability Matrix package for the launcher | not started | launcher |

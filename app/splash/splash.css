@@ -43,11 +43,11 @@ header {
 .mark {
   width: 28px;
   height: 28px;
-  stroke: var(--foreground);
+  fill: var(--foreground);
 }
 
-.mark .tick {
-  stroke: var(--primary);
+.mark .moon {
+  fill: var(--primary);
 }
 
 h1 {
