@@ -1,4 +1,4 @@
-"""Adjust's routes (nyxxworks/web.py) with the fake host: preview, Keep, the grey picker, looks,
+"""Adjust's routes (nyxdiffusion/web.py) with the fake host: preview, Keep, the grey picker, looks,
 every picture in work and taking it back, the tray's relettering, and recipes carrying a look."""
 import io
 import os
@@ -13,9 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from nyxxworks import web  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import web  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 WARM = {"v": 1, "steps": [{"op": "white_balance", "temperature": 40}, {"op": "grain", "amount": 30}], "parts": []}
 BRUSH = {"name": "Face", "mask": {"kind": "brush", "map": ""}, "adjust": {"brightness": 20}}
@@ -47,7 +47,7 @@ def wait_for(condition, seconds=10.0):
 
 class AdjustRoutesTest(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-adjust-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-adjust-")
         self.works = Works(FakeHost(), self.folder)
 
     def tearDown(self):
@@ -171,7 +171,7 @@ class AdjustRoutesTest(unittest.TestCase):
         self.assertEqual([entry["name"] for entry in body["looks"]], ["Blue hour", "warm DUSK"])
         self.assertEqual(self.works.answer_look_save({"name": "", "stack": WARM})[1]["error"], "A look's name is 1 to 40 characters.")
         self.assertEqual(self.works.answer_look_save({"name": "x", "stack": {"v": 3}})[1]["error"],
-                         "This look was made by a newer NyxxWorks.")
+                         "This look was made by a newer NyxDiffusion.")
         # A hundred at most.
         for number in range(98):
             self.works.looks.save("Look %d" % number, WARM)
@@ -208,7 +208,7 @@ class AdjustRoutesTest(unittest.TestCase):
         recipe = body["recipe"]
         self.assertEqual([part["name"] for part in recipe["look"]["parts"]], ["Sky"])
         # Used on a fresh session: the look is in Looks under the recipe's name, once.
-        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxxworks-adjust-fresh-", dir=self.folder))
+        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-adjust-fresh-", dir=self.folder))
         fresh.recipes.save(dict(recipe, id=None))
         recipe_id = fresh.recipes.list()[0]["id"]
         notes = fresh.answer_recipe_use({"id": recipe_id})[1]["notes"]
@@ -263,7 +263,7 @@ class AdjustRoutesTest(unittest.TestCase):
         stack = {"v": 1, "steps": [{"op": "lut", "lut": entry["id"], "name": "Warm"}], "parts": []}
         self.works.answer_adjust_keep({"id": picture["id"], "source": picture["id"], "stack": stack})
         recipe = self.works.answer_recipe_from({"id": picture["id"], "name": "Warm cat"})[1]["recipe"]
-        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxxworks-adjust-fresh-", dir=self.folder))
+        fresh = Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-adjust-fresh-", dir=self.folder))
         fresh.recipes.save(dict(recipe, id=None))
         recipe_id = fresh.recipes.list()[0]["id"]
         note = "Its look uses the LUT “Warm”, which is not here: take its .cube file in under Colour."

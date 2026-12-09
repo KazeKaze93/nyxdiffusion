@@ -1,4 +1,4 @@
-"""Sampling options (nyxxworks/sampling.py): off unless asked for, cleaned, refused where they
+"""Sampling options (nyxdiffusion/sampling.py): off unless asked for, cleaned, refused where they
 cannot work, and handed to the host's own nodes in a fixed order."""
 import os
 import sys
@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import sampling  # noqa: E402
+from nyxdiffusion import sampling  # noqa: E402
 
 
 class SamplingTest(unittest.TestCase):
@@ -231,8 +231,8 @@ class SamplingTest(unittest.TestCase):
     def test_every_option_names_a_node_both_hosts_have(self):
         # The modules and classes as both hosts name them, checked against the hosts on this
         # machine: ComfyUI's comfy_extras; reForge's frozen nodes (modules_forge/nodes_frozen
-        # since it took in ComfyUI 0.47, ldm_patched/contrib before) or else NyxxWorks' own copy.
-        from nyxxworks import guidance
+        # since it took in ComfyUI 0.47, ldm_patched/contrib before) or else NyxDiffusion's own copy.
+        from nyxdiffusion import guidance
 
         comfyui = [r"D:\SD\Packages\ComfyUI\comfy_extras"]
         reforge = [r"D:\SD\Packages\reforge\modules_forge\nodes_frozen", r"D:\SD\Packages\reforge\ldm_patched\contrib"]
@@ -242,7 +242,7 @@ class SamplingTest(unittest.TestCase):
             self.skipTest("no host on this machine")
         for name, (module, kind, _, _) in sampling.OPTIONS.items():
             if module is None:
-                continue  # NyxxWorks' own (Perp-Neg)
+                continue  # NyxDiffusion's own (Perp-Neg)
             for roots, own in hosts:
                 found = own and kind in guidance.NODES.get(module, {})
                 for root in roots:
@@ -253,9 +253,9 @@ class SamplingTest(unittest.TestCase):
                 self.assertTrue(found, "%s: %s in %s" % (name, kind, roots))
 
     def test_own_copies_patch_a_clone(self):
-        # NyxxWorks' copies of the nodes the newer reForge left out patch a clone of the model
+        # NyxDiffusion's copies of the nodes the newer reForge left out patch a clone of the model
         # the way the nodes do, and leave the model they are given as it was.
-        from nyxxworks import guidance
+        from nyxdiffusion import guidance
 
         class Model(object):
             def __init__(self):

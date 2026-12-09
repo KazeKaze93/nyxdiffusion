@@ -236,7 +236,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
 }
 
 /** Shared with Finish a folder (Shell.tsx): usually the same output folder. */
-const LAST_FOLDER = 'nyxxworks.finishFolder'
+const LAST_FOLDER = 'nyxdiffusion.finishFolder'
 
 /** A look on every picture of a folder on the host's machine (handoff 24): taken in as one
  * new sheet on Pick, each with a new version. The path is typed: a browser cannot hand a

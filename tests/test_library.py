@@ -1,4 +1,4 @@
-"""The versions of a picture (nyxxworks/library.py, handoff 25): what each was made from."""
+"""The versions of a picture (nyxdiffusion/library.py, handoff 25): what each was made from."""
 import os
 import shutil
 import sys
@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.library import Library  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import Library  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 def picture(colour=(120, 120, 120), size=(32, 40)):
@@ -30,7 +30,7 @@ def wait_for(condition, seconds=10.0):
 
 class VersionsTest(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-library-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-library-")
         self.library = Library(self.folder)
 
     def tearDown(self):
@@ -119,7 +119,7 @@ class VersionsTest(unittest.TestCase):
 
 class VersionsRouteTest(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-versions-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-versions-")
         self.works = Works(FakeHost(), self.folder)
 
     def tearDown(self):

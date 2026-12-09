@@ -105,7 +105,7 @@ export function ProgressLine({ className }: { className?: string }) {
   )
 }
 
-/** Close the tab NyxxWorks is in. A tab the script did not open cannot be closed by it: then
+/** Close the tab NyxDiffusion is in. A tab the script did not open cannot be closed by it: then
  * the host's own page is opened in it instead, when the host has one. */
 async function leave() {
   // In the layer the tab is the host's: it is never closed, and nothing is loaded into it.
@@ -114,7 +114,7 @@ async function leave() {
   await new Promise((done) => window.setTimeout(done, 250))
   if (window.closed) return
   try {
-    // The host's page is the root of the address NyxxWorks is served from. A host started
+    // The host's page is the root of the address NyxDiffusion is served from. A host started
     // without a page of its own (the A1111 family with --nowebui) has nothing there.
     const answer = await fetch('/', { method: 'HEAD' })
     if (answer.ok) {
@@ -124,10 +124,10 @@ async function leave() {
   } catch {
     // No answer at all: said below.
   }
-  useStore.setState({ error: '', notice: 'This host has no page of its own to go back to. Close the tab to leave NyxxWorks.' })
+  useStore.setState({ error: '', notice: 'This host has no page of its own to go back to. Close the tab to leave NyxDiffusion.' })
 }
 
-/** Leave NyxxWorks. As a page of its own it asks first while a job runs, and while a tool holds
+/** Leave NyxDiffusion. As a page of its own it asks first while a job runs, and while a tool holds
  * work that was not kept. As a layer over the host page it only hides: that loses nothing. */
 function LeaveButton() {
   const host = useStore((state) => state.options?.host ?? '')
@@ -146,7 +146,7 @@ function LeaveButton() {
             )
       setAsking({
         title: 'A job is still running',
-        body: `${doing} It goes on without this page: the host makes the pictures and keeps them, and they are here when NyxxWorks is opened again.`,
+        body: `${doing} It goes on without this page: the host makes the pictures and keeps them, and they are here when NyxDiffusion is opened again.`,
         go: 'Leave',
       })
     } else if (unkept) {
@@ -157,8 +157,8 @@ function LeaveButton() {
     <>
       <button
         type="button"
-        aria-label={`Leave NyxxWorks, back to the ${host || 'host'} page`}
-        title={inLayer ? 'Hide NyxxWorks' : 'Leave NyxxWorks'}
+        aria-label={`Leave NyxDiffusion, back to the ${host || 'host'} page`}
+        title={inLayer ? 'Hide NyxDiffusion' : 'Leave NyxDiffusion'}
         data-keeps-panels={inLayer || undefined}
         onClick={press}
         className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-input px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -255,7 +255,7 @@ export function TopBar() {
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
       {options && !options.standalone && <LeaveButton />}
-      <span className="ml-3 mr-2 shrink-0 text-sm font-semibold tracking-tight">NyxxWorks</span>
+      <span className="ml-3 mr-2 shrink-0 text-sm font-semibold tracking-tight">NyxDiffusion</span>
       {options && (
         <nav aria-label="Stations" className="flex shrink-0 items-center">
           {PATH.map((entry, index) => [
@@ -687,7 +687,7 @@ function Finishing({ waiting }: { waiting: number }) {
   )
 }
 
-const LAST_FOLDER = 'nyxxworks.finishFolder'
+const LAST_FOLDER = 'nyxdiffusion.finishFolder'
 
 /** `Finish a folder…`: every picture of a folder on the host's machine, finished with the
  * panel's settings as one new sheet. The path is typed: a browser cannot hand a folder over. */

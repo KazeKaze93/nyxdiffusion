@@ -1,4 +1,4 @@
-"""A LoRA's weight over the steps (nyxxworks/lora_steps.py), with a stand-in model."""
+"""A LoRA's weight over the steps (nyxdiffusion/lora_steps.py), with a stand-in model."""
 import copy
 import os
 import sys
@@ -11,7 +11,7 @@ try:
 except ImportError:
     torch = None
 
-from nyxxworks import lora_steps  # noqa: E402
+from nyxdiffusion import lora_steps  # noqa: E402
 
 
 class ScheduleTest(unittest.TestCase):
@@ -61,8 +61,8 @@ class RefusedTest(unittest.TestCase):
         import shutil
         import tempfile
 
-        from nyxxworks.host import FakeHost
-        from nyxxworks.web import Works
+        from nyxdiffusion.host import FakeHost
+        from nyxdiffusion.web import Works
 
         folder = tempfile.mkdtemp()
         try:
@@ -78,7 +78,7 @@ class RefusedTest(unittest.TestCase):
 @unittest.skipIf(torch is None, "needs torch")
 class OverStepsTest(unittest.TestCase):
     def test_the_lora_is_added_at_the_weight_of_each_step_and_taken_off_after(self):
-        from nyxxworks.masked_lora import Delta
+        from nyxdiffusion.masked_lora import Delta
 
         class Model(torch.nn.Module):
             def __init__(self):

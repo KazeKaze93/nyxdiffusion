@@ -1,4 +1,4 @@
-"""Adjust (nyxxworks/adjust.py): the stack, its operations, parts and masks, on small pictures."""
+"""Adjust (nyxdiffusion/adjust.py): the stack, its operations, parts and masks, on small pictures."""
 import base64
 import io
 import os
@@ -13,8 +13,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import adjust, luts  # noqa: E402
-from nyxxworks.adjust import Refused  # noqa: E402
+from nyxdiffusion import adjust, luts  # noqa: E402
+from nyxdiffusion.adjust import Refused  # noqa: E402
 
 CTX = {"seed": 7, "full": (64, 48), "scale": 1.0}
 
@@ -255,7 +255,7 @@ def warm_cube():
 
 class LutStepTest(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-lut-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-lut-")
         self.store = luts.Luts(self.folder)
         self.entry = self.store.add(warm_cube(), "warm.cube")[0]
         adjust.use_luts(self.store)
@@ -568,7 +568,7 @@ class StackTest(unittest.TestCase):
             ({"steps": [{"op": "bloom", "threshold": 20}]}, "From is 50 to 100."),
             ({"steps": [{"op": "hsl", "ranges": {"teal": {}}}]}, 'Colour ranges has no range "teal".'),
             ({"steps": [{"op": "hsl", "ranges": {"blue": {"hue": 300}}}]}, "Hue of Blue is −100 to 100."),
-            ({"v": 2}, "This look was made by a newer NyxxWorks."),
+            ({"v": 2}, "This look was made by a newer NyxDiffusion."),
             ({"steps": [{"op": "clarity"}] * 33}, "There are at most 32 steps."),
             ({"parts": [{"name": "P", "mask": {"kind": "brush"}}] * 9}, "Up to 8 parts."),
             ({"parts": [{"name": "", "mask": {"kind": "brush"}}]}, "A part's name is 1 to 40 characters."),

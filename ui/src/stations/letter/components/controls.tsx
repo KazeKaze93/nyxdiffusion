@@ -210,7 +210,7 @@ export function Select({
   options: string[]
   onChange: (value: string) => void
   fontOf?: (option: string) => string | undefined
-  /** Lines under an option in the open list: what it means (NyxxWorks' descriptions). */
+  /** Lines under an option in the open list: what it means (NyxDiffusion's descriptions). */
   detail?: (option: string) => ReactNode
 }) {
   const [open, setOpen] = useState(false)

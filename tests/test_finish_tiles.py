@@ -9,9 +9,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.jobs import Job  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 class Host(FakeHost):
@@ -76,10 +76,16 @@ class FinishTilesTest(unittest.TestCase):
 
 class RecipeTilesTest(unittest.TestCase):
     def test_a_recipe_keeps_tiles(self):
-        from nyxxworks import recipes
+        from nyxdiffusion import recipes
 
         kept = recipes.clean({"kind": recipes.MARK, "name": "tiled", "request": {"prompt": "a lighthouse"}, "finish": {"scale": 2, "denoise": 0.4, "tiles": True}})
         self.assertIs(kept["finish"]["tiles"], True)
+
+    def test_a_recipe_saved_before_the_rename_is_taken_in(self):
+        from nyxdiffusion import recipes
+
+        kept = recipes.clean({"kind": "nyxxworks-recipe", "name": "old", "request": {"prompt": "a lighthouse"}})
+        self.assertEqual((kept["kind"], kept["name"]), (recipes.MARK, "old"))
 
 
 if __name__ == "__main__":

@@ -72,7 +72,7 @@ test('criterion 2: HyperTile on with its defaults, in the sentence and the reque
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText(/· HyperTile$/)
 
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await makeButton(page).click()
   const body = (await sent).postDataJSON() as { request: { sampling?: unknown } }
   expect(body.request.sampling).toEqual({ hypertile: true })
@@ -183,7 +183,7 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
   await values.fill('off\n1.5\n3\n6')
   await expect(page.getByText('From 0 to 100, or off and on. off is the picture without it.')).toBeVisible()
-  let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/matrix') && asking.method() === 'POST')
+  let sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
   await page.getByRole('button', { name: 'Make a sheet of 4' }).click()
   let body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', option: 'pag', setting: 'scale', values: 'off\n1.5\n3\n6' })
@@ -201,7 +201,7 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await named.fill('-\nFreeU\nNothing')
   await expect(page.getByText('“Nothing” is not a sampling option.').first()).toBeVisible()
   await named.fill('-\nFreeU\nPAG')
-  sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/matrix') && asking.method() === 'POST')
+  sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/matrix') && asking.method() === 'POST')
   await page.getByRole('button', { name: 'Make a sheet of 3' }).click()
   body = (await sent).postDataJSON() as { x: unknown }
   expect(body.x).toEqual({ kind: 'sampling', values: '-\nFreeU\nPAG' })

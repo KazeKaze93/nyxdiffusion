@@ -1,4 +1,4 @@
-"""LUTs (nyxxworks/luts.py): reading .cube files, applying them, keeping them. Every file is
+"""LUTs (nyxdiffusion/luts.py): reading .cube files, applying them, keeping them. Every file is
 written here from numpy; there are no fixtures on disk."""
 import os
 import shutil
@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402
 
-from nyxxworks import luts  # noqa: E402
-from nyxxworks.luts import Luts, Refused, apply_lut, prepare, read_cube  # noqa: E402
+from nyxdiffusion import luts  # noqa: E402
+from nyxdiffusion.luts import Luts, Refused, apply_lut, prepare, read_cube  # noqa: E402
 
 
 def grid(n, transform):
@@ -148,7 +148,7 @@ class RefusalsTest(unittest.TestCase):
 
 class StoreTest(unittest.TestCase):
     def setUp(self):
-        self.folder = tempfile.mkdtemp(prefix="nyxxworks-luts-")
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-luts-")
         self.store = Luts(os.path.join(self.folder, "luts"))
 
     def tearDown(self):
