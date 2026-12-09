@@ -54,10 +54,23 @@ class StandaloneTest(unittest.TestCase):
         self.assertEqual(standalone.packs(os.path.join(self.root, "none")), [])
 
     def test_command(self):
-        repo = os.path.join(self.root, "ext", "nyxdiffusion")
-        paths = standalone.paths_file(self.data, repo)
+        repo = os.path.join(self.root, "NyxDiffusion")
+        os.makedirs(os.path.join(repo, "nyxdiffusion"))
+        engine = os.path.join(self.root, "Engine")
+        paths = standalone.paths_file(engine, repo)
+        nodes = os.path.join(engine, "nodes")
         with open(paths, encoding="utf-8") as text:
-            self.assertEqual(text.read(), "nyxdiffusion:\n  custom_nodes: |-\n    %s\n" % os.path.join(self.root, "ext").replace("\\", "/"))
+            self.assertEqual(text.read(), "nyxdiffusion:\n  custom_nodes: |-\n    %s\n" % nodes.replace("\\", "/"))
+        # The engine folder holds one link to the repository, under the name ComfyUI is told to load.
+        self.assertEqual(os.listdir(nodes), ["nyxdiffusion"])
+        self.assertTrue(os.path.isdir(os.path.join(nodes, "nyxdiffusion", "nyxdiffusion")))
+        # Made again: the same link stays; a link to another folder is made anew.
+        standalone.paths_file(engine, repo)
+        other = os.path.join(self.root, "moved")
+        os.makedirs(os.path.join(other, "inside"))
+        standalone.link_nodes(engine, other)
+        self.assertTrue(os.path.isdir(os.path.join(nodes, "nyxdiffusion", "inside")))
+        self.assertTrue(os.path.isdir(os.path.join(repo, "nyxdiffusion")), "the old target is left as it was")
         made = standalone.command("py", "C:/ComfyUI", 8190, "127.0.0.1", ["comfyui_controlnet_aux"], paths, repo, ("--lowvram",))
         self.assertEqual(made[:2], ["py", os.path.join("C:/ComfyUI", "main.py")])
         self.assertEqual(made[made.index("--front-end-root") + 1], os.path.join(repo, "ui", "dist"))
@@ -67,6 +80,18 @@ class StandaloneTest(unittest.TestCase):
         self.assertEqual(made[-1], "--lowvram")
         self.assertEqual(standalone.address("0.0.0.0", 8190), "http://127.0.0.1:8190/")
         self.assertEqual(standalone.address("::1", 8190), "http://[::1]:8190/")
+
+    def test_models_laid_out_as_stability_matrix(self):
+        models = os.path.join(self.root, "Models")
+        for folder in ("StableDiffusion", "Lora", "LyCORIS", os.path.join("Ultralytics", "bbox")):
+            os.makedirs(os.path.join(models, folder))
+        with open(standalone.models_file(os.path.join(self.root, "Engine"), models), encoding="utf-8") as text:
+            written = text.read()
+        self.assertEqual(written, "nyxdiffusion_models:\n  checkpoints: |-\n    {0}/StableDiffusion\n  loras: |-\n"
+                                  "    {0}/Lora\n    {0}/LyCORIS\n  ultralytics: |-\n    {0}/Ultralytics\n"
+                                  "  ultralytics_bbox: |-\n    {0}/Ultralytics/bbox\n".format(models.replace("\\", "/")))
+        made = standalone.command("py", "C:/ComfyUI", 8190, "127.0.0.1", [], ["a.yaml", "b.yaml"], self.root)
+        self.assertEqual(made[made.index("--extra-model-paths-config") + 1:made.index("--disable-all-custom-nodes")], ["a.yaml", "b.yaml"])
 
     def test_no_comfyui_says_so(self):
         os.environ.pop("NYXDIFFUSION_COMFYUI", None)

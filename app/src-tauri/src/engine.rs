@@ -1,0 +1,373 @@
+//! The engine: ComfyUI started by nyxdiffusion/standalone.py with its own Python, hidden, with
+//! its output in Logs/engine.log. The shell waits for the page to answer, then shows it; when
+//! the engine stops on its own, the shell says so and keeps the log's last lines.
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::detect;
+use crate::job::Job;
+use crate::places::Places;
+use crate::settings::{self, Settings};
+
+const KEPT_LINES: usize = 400;
+const STARTING_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Stopped,
+    Starting,
+    Ready,
+    Failed,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Status {
+    pub phase: Phase,
+    pub message: String,
+    pub url: String,
+    pub lines: Vec<String>,
+}
+
+#[derive(Serialize, Clone)]
+struct Line {
+    line: String,
+}
+
+struct Inner {
+    phase: Phase,
+    message: String,
+    url: String,
+    run: u64,
+    job: Option<Arc<Job>>,
+}
+
+pub struct Engine {
+    inner: Mutex<Inner>,
+    lines: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Engine {
+    pub fn new() -> Engine {
+        Engine {
+            inner: Mutex::new(Inner { phase: Phase::Stopped, message: String::new(), url: String::new(), run: 0, job: None }),
+            lines: Arc::new(Mutex::new(VecDeque::new())),
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        let inner = self.inner.lock().unwrap();
+        let lines = self.lines.lock().unwrap();
+        let skip = lines.len().saturating_sub(40);
+        Status {
+            phase: inner.phase,
+            message: inner.message.clone(),
+            url: inner.url.clone(),
+            lines: lines.iter().skip(skip).cloned().collect(),
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.inner.lock().unwrap().phase
+    }
+
+    /// Start the engine unless it is starting or running already.
+    pub fn start(&self, app: &AppHandle) {
+        let run = {
+            let mut inner = self.inner.lock().unwrap();
+            if matches!(inner.phase, Phase::Starting | Phase::Ready) {
+                return;
+            }
+            inner.run += 1;
+            inner.phase = Phase::Starting;
+            inner.message = "Starting the engine".into();
+            inner.url.clear();
+            inner.run
+        };
+        self.lines.lock().unwrap().clear();
+        let app = app.clone();
+        std::thread::spawn(move || run_engine(app, run));
+    }
+
+    /// Stop the engine and everything it started. It is not said to have failed.
+    pub fn stop(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.run += 1;
+        inner.phase = Phase::Stopped;
+        inner.message.clear();
+        inner.url.clear();
+        if let Some(job) = inner.job.take() {
+            job.kill();
+        }
+    }
+
+    fn is_current(&self, run: u64) -> bool {
+        self.inner.lock().unwrap().run == run
+    }
+
+    fn set(&self, run: u64, phase: Phase, message: &str) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.run != run {
+            return false;
+        }
+        inner.phase = phase;
+        inner.message = message.to_string();
+        true
+    }
+}
+
+fn free_port(wanted: u16) -> u16 {
+    if wanted != 0 && TcpListener::bind(("127.0.0.1", wanted)).is_ok() {
+        return wanted;
+    }
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .unwrap_or(settings::DEFAULT_PORT)
+}
+
+/// Whether NyxDiffusion answers on the port: one plain HTTP request, no client library.
+fn answers(port: u16) -> bool {
+    let Ok(address) = format!("127.0.0.1:{port}").parse() else { return false };
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(500)) else { return false };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    if stream
+        .write_all(b"GET /nyxdiffusion/options HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut head = [0u8; 16];
+    let mut read = 0;
+    while read < head.len() {
+        match stream.read(&mut head[read..]) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => read += count,
+        }
+    }
+    let head = String::from_utf8_lossy(&head[..read]);
+    head.starts_with("HTTP/1.") && head.get(8..).is_some_and(|rest| rest.trim_start().starts_with("200"))
+}
+
+/// A line without the terminal's colour codes (ESC [ ... letter), which ComfyUI's log writes.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for code in chars.by_ref() {
+                if code.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn fail(app: &AppHandle, run: u64, message: &str) {
+    let state = app.state::<crate::AppState>();
+    state.places.note(&format!("engine failed: {message}"));
+    if state.engine.set(run, Phase::Failed, message) {
+        crate::show_splash(app, "failed");
+    }
+}
+
+fn run_engine(app: AppHandle, run: u64) {
+    let state = app.state::<crate::AppState>();
+    let places: &Places = &state.places;
+    let engine = &state.engine;
+
+    let settings: Settings = settings::load(&places.settings).unwrap_or_default();
+    let comfyui = PathBuf::from(&settings.engine.comfyui);
+    if settings.engine.comfyui.is_empty() || !detect::is_comfyui(&comfyui) {
+        return fail(&app, run, "No ComfyUI to run as the engine. Choose its folder in Settings.");
+    }
+    let Some(python) = detect::find_python(&comfyui) else {
+        return fail(&app, run, "This ComfyUI has no Python of its own (no venv and no python_embeded).");
+    };
+    let script = places.standalone();
+    if !script.is_file() {
+        return fail(&app, run, &format!("{} is missing: reinstall NyxDiffusion.", script.display()));
+    }
+    let port = free_port(settings.engine.port);
+    let comfy_dirs = places.engine.join("comfy");
+    for name in ["output", "input", "temp", "user"] {
+        let _ = std::fs::create_dir_all(comfy_dirs.join(name));
+    }
+
+    let log_path = places.engine_log();
+    let _ = std::fs::rename(&log_path, places.logs.join("engine.previous.log"));
+    let log = Arc::new(Mutex::new(std::fs::File::create(&log_path).ok()));
+
+    let mut command = Command::new(&python);
+    command
+        .arg("-u")
+        .arg(&script)
+        .arg("--comfyui")
+        .arg(&comfyui)
+        .args(["--port", &port.to_string(), "--no-browser"])
+        .arg("--data")
+        .arg(&places.library)
+        .arg("--engine-dir")
+        .arg(&places.engine);
+    if settings.models.layout == "stability-matrix" && !settings.models.root.is_empty() {
+        command.arg("--models-root").arg(&settings.models.root);
+    }
+    // ComfyUI's own folders for this run, so the ComfyUI install keeps its own as they are.
+    command
+        .arg("--")
+        .arg("--output-directory")
+        .arg(comfy_dirs.join("output"))
+        .arg("--input-directory")
+        .arg(comfy_dirs.join("input"))
+        .arg("--temp-directory")
+        .arg(comfy_dirs.join("temp"))
+        .arg("--user-directory")
+        .arg(comfy_dirs.join("user"));
+    command
+        .current_dir(&places.code)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    places.note(&format!("engine: {} {} on port {port}", python.display(), comfyui.display()));
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),
+    };
+    let job = Job::new().map(Arc::new);
+    if let Some(job) = &job {
+        if !job.add(&child) {
+            places.note("engine: could not be put in a job object");
+        }
+    }
+    {
+        let mut inner = engine.inner.lock().unwrap();
+        if inner.run != run {
+            // Stopped while it was being started.
+            drop(inner);
+            if let Some(job) = &job {
+                job.kill();
+            }
+            let _ = child.kill();
+            return;
+        }
+        inner.job = job.clone();
+    }
+
+    // ComfyUI goes on when a node pack fails to import; without NyxDiffusion it would never
+    // answer, so its failed import ends the wait at once.
+    let broken: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    for stream in [child.stdout.take().map(|out| Box::new(out) as Box<dyn Read + Send>),
+                   child.stderr.take().map(|err| Box::new(err) as Box<dyn Read + Send>)]
+        .into_iter()
+        .flatten()
+    {
+        let lines = engine.lines.clone();
+        let log = log.clone();
+        let app = app.clone();
+        let broken = broken.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut buffer = Vec::new();
+            loop {
+                buffer.clear();
+                match reader.read_until(b'\n', &mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let line = plain(&String::from_utf8_lossy(&buffer)).trim_end().to_string();
+                if let Some(file) = log.lock().unwrap().as_mut() {
+                    let _ = writeln!(file, "{line}");
+                }
+                if line.is_empty() {
+                    continue;
+                }
+                if line.contains("IMPORT FAILED") && line.to_lowercase().contains("nyxdiffusion") {
+                    *broken.lock().unwrap() = Some(line.clone());
+                }
+                {
+                    let mut kept = lines.lock().unwrap();
+                    kept.push_back(line.clone());
+                    while kept.len() > KEPT_LINES {
+                        kept.pop_front();
+                    }
+                }
+                let _ = app.emit("engine-line", Line { line });
+            }
+        });
+    }
+
+    // Wait for the page to answer, or for the engine to end first.
+    let began = Instant::now();
+    let url = format!("http://127.0.0.1:{port}/");
+    loop {
+        if !engine.is_current(run) {
+            return;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return fail(&app, run, &format!("The engine stopped while starting ({status})."));
+            }
+            Ok(None) => {}
+            Err(error) => return fail(&app, run, &format!("The engine cannot be watched: {error}")),
+        }
+        if answers(port) {
+            break;
+        }
+        if broken.lock().unwrap().is_some() {
+            if let Some(job) = &job {
+                job.kill();
+            }
+            return fail(&app, run, "ComfyUI could not load NyxDiffusion: the lines above say why.");
+        }
+        if began.elapsed() > STARTING_TIMEOUT {
+            if let Some(job) = &job {
+                job.kill();
+            }
+            return fail(&app, run, "The engine did not answer in 15 minutes.");
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    {
+        let mut inner = engine.inner.lock().unwrap();
+        if inner.run != run {
+            return;
+        }
+        inner.phase = Phase::Ready;
+        inner.message.clear();
+        inner.url = url.clone();
+    }
+    places.note(&format!("engine ready at {url}"));
+    crate::show_page(&app, &url);
+
+    let status = child.wait();
+    if engine.is_current(run) {
+        let how = match status {
+            Ok(status) => format!("The engine stopped ({status})."),
+            Err(error) => format!("The engine stopped: {error}"),
+        };
+        fail(&app, run, &how);
+    }
+}
