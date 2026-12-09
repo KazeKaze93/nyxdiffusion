@@ -229,18 +229,66 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(len(passes), 1)
 
     def test_every_option_names_a_node_both_hosts_have(self):
-        # The modules and classes as both hosts name them (checked against reForge's
-        # ldm_patched.contrib and ComfyUI's comfy_extras when they are on this machine).
-        roots = [r"D:\SD\Packages\reforge\ldm_patched\contrib", r"D:\SD\Packages\ComfyUI\comfy_extras"]
-        roots = [root for root in roots if os.path.isdir(root)]
-        if not roots:
+        # The modules and classes as both hosts name them, checked against the hosts on this
+        # machine: ComfyUI's comfy_extras; reForge's frozen nodes (modules_forge/nodes_frozen
+        # since it took in ComfyUI 0.47, ldm_patched/contrib before) or else NyxxWorks' own copy.
+        from nyxxworks import guidance
+
+        comfyui = [r"D:\SD\Packages\ComfyUI\comfy_extras"]
+        reforge = [r"D:\SD\Packages\reforge\modules_forge\nodes_frozen", r"D:\SD\Packages\reforge\ldm_patched\contrib"]
+        hosts = [(roots, own) for roots, own in ((comfyui, False), (reforge, True))
+                 if any(os.path.isdir(root) for root in roots)]
+        if not hosts:
             self.skipTest("no host on this machine")
         for name, (module, kind, _, _) in sampling.OPTIONS.items():
             if module is None:
                 continue  # NyxxWorks' own (Perp-Neg)
-            for root in roots:
-                with open(os.path.join(root, module + ".py"), encoding="utf-8") as text:
-                    self.assertIn("class %s" % kind, text.read(), "%s: %s in %s" % (name, kind, root))
+            for roots, own in hosts:
+                found = own and kind in guidance.NODES.get(module, {})
+                for root in roots:
+                    path = os.path.join(root, module + ".py")
+                    if not found and os.path.isfile(path):
+                        with open(path, encoding="utf-8") as text:
+                            found = ("class %s" % kind) in text.read()
+                self.assertTrue(found, "%s: %s in %s" % (name, kind, roots))
+
+    def test_own_copies_patch_a_clone(self):
+        # NyxxWorks' copies of the nodes the newer reForge left out patch a clone of the model
+        # the way the nodes do, and leave the model they are given as it was.
+        from nyxxworks import guidance
+
+        class Model(object):
+            def __init__(self):
+                self.pre, self.post, self.patches = [], [], []
+
+            def clone(self):
+                return Model()
+
+            def set_model_sampler_pre_cfg_function(self, function):
+                self.pre.append(function)
+
+            def set_model_sampler_post_cfg_function(self, function):
+                self.post.append(function)
+
+            def get_key_patches(self, prefix):
+                return {prefix + "a.weight": ("w",)}
+
+            def add_patches(self, patches, strength_patch, strength_model):
+                self.patches.append((patches, strength_patch, strength_model))
+
+        model = Model()
+        self.assertEqual(len(guidance.APG().patch(model, 1.0, 5.0, 0.0)[0].pre), 1)
+        self.assertEqual(len(guidance.TCFG().patch(model)[0].pre), 1)
+        self.assertEqual(len(guidance.FreSca().patch(model, 1.0, 1.25, 20)[0].pre), 1)
+        self.assertEqual(len(guidance.PerturbedAttentionGuidance().patch(model, 3.0)[0].post), 1)
+        merged = guidance.ModelMergeSimple().merge(model, Model(), 0.7)[0]
+        self.assertEqual(merged.patches, [({"diffusion_model.a.weight": ("w",)}, 1.0 - 0.7, 0.7)])
+        self.assertEqual((model.pre, model.post, model.patches), ([], [], []))
+        # Below the CFG of the pass they hand the outputs back as they are.
+        args = {"conds_out": ["c"], "conds": [None, None], "input": None}
+        self.assertEqual(guidance.TCFG().patch(model)[0].pre[0](args), ["c"])
+        self.assertEqual(guidance.FreSca().patch(model, 1.0, 1.25, 20)[0].pre[0](args), ["c"])
+        self.assertEqual(guidance.APG().patch(model, 1.0, 5.0, 0.0)[0].pre[0](args), ["c"])
 
 
 if __name__ == "__main__":

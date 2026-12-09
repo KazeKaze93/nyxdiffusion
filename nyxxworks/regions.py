@@ -1,8 +1,8 @@
 """Regions: parts of the frame that each follow words of their own (two characters in one picture).
 
 The host's own model is not changed and no module of it is replaced: everything here is a set
-of attention patches for the ModelPatcher that the A1111 family's patched backend (ldm_patched)
-and ComfyUI share, put on a clone of the model for one pass.
+of attention patches for the ModelPatcher that reForge's backend (ComfyUI's own comfy package since
+reForge took in ComfyUI 0.47, ldm_patched before) and ComfyUI share, put on a clone of the model for one pass.
 
 - The base prompt is the request as it is: the scene, the camera, what is shared.
 - Each region has a mask over the frame and a conditioning of its own, encoded apart from the

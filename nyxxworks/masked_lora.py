@@ -1,8 +1,8 @@
 """A LoRA for one region only: the LoRA's difference is added inside that region's mask and
 nowhere else, in the same pass as the regions themselves (nyxxworks.regions).
 
-A LoRA is loaded by the host's own loader (load_lora with the host's key maps: ldm_patched on
-the A1111 family, comfy on ComfyUI), which gives for each weight of the model a patch. Nothing
+A LoRA is loaded by the host's own loader (load_lora with the host's key maps: comfy on
+ComfyUI and on reForge since it took in ComfyUI 0.47, ldm_patched on the older reForge), which gives for each weight of the model a patch. Nothing
 is merged into the model's weights: while the model runs, forward hooks on the layers the LoRA
 touches add each region's difference, times that region's mask at the layer's size:
 
