@@ -220,4 +220,5 @@ NyxDiffusion as an app of its own, with a host as the engine only. Decided 2026-
 | The desktop app: a Tauri 2 shell (`app/`) with its own window, installer (NSIS, no admin rights), tray, first-start setup (which ComfyUI, a Stability Matrix models folder, copying an earlier library), its own folders beside the program, the engine in a job object, the engine's stop shown with its log, quitting that asks while a job runs | done | app, launcher, page |
 | Step 2: NyxDiffusion's own process with ComfyUI as a library (its own server and queue, no `RunNode`), only if step 1 runs into ComfyUI's limits | not started | core |
 | The extensions for the A1111 family and ComfyUI kept as they are, fixes only, until the launcher is on a par; then decide about the A1111 adapter | to decide | — |
+| A proper icon for the app (window, taskbar, tray, installer, shortcuts): the one in `app/src-tauri/icons` is provisional, the glyph with an orange tick on dark | not started | app |
 | A Stability Matrix package for the launcher | not started | launcher |
