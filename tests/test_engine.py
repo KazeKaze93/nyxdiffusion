@@ -1,0 +1,127 @@
+import os
+import sys
+import types
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxdiffusion import comfy, engine  # noqa: E402
+
+
+class InterruptProcessingException(Exception):
+    """Named as ComfyUI's own stop is: the engine tells it by its name."""
+
+
+class EngineTest(unittest.TestCase):
+    def test_arguments(self):
+        args, more = engine.parse(["--core", "C:/core", "--port", "8191", "--", "--lowvram"])
+        self.assertEqual((args.core, args.port, args.listen, args.comfyui), ("C:/core", 8191, "127.0.0.1", ""))
+        self.assertEqual(more, ["--lowvram"])
+
+    def test_search_path(self):
+        # The core first, then the repository; the folder of engine.py itself is taken out,
+        # its comfy.py would hide the core's comfy package.
+        core, repo = os.path.abspath("C:/core"), os.path.abspath("C:/repo")
+        here = os.path.join(repo, "nyxdiffusion")
+        made = engine.search_path([here, "C:/lib", repo, core], core, repo, here)
+        self.assertEqual(made, [core, repo, "C:/lib"])
+
+    def test_models_moved_to_the_install(self):
+        own, theirs = os.path.abspath("C:/core/models"), os.path.abspath("D:/ComfyUI/models")
+        folders = {"checkpoints": ([os.path.join(own, "checkpoints"), os.path.abspath("E:/more")], {".safetensors"}),
+                   "custom_nodes": ([os.path.abspath("C:/core/custom_nodes")], set())}
+        moved = engine.moved_models(folders, own, theirs)
+        self.assertEqual(moved["checkpoints"][0], [os.path.join(theirs, "checkpoints"), os.path.abspath("E:/more")])
+        self.assertEqual(moved["checkpoints"][1], {".safetensors"})
+        self.assertEqual(moved["custom_nodes"][0], [os.path.abspath("C:/core/custom_nodes")], "outside models/: left")
+
+    def test_address(self):
+        self.assertEqual(engine.address("0.0.0.0", 8190), "http://127.0.0.1:8190/")
+        self.assertEqual(engine.address("::1", 8190), "http://[::1]:8190/")
+
+
+class DirectRunTest(unittest.TestCase):
+    """ComfyHost(direct=True): a pass runs at once, with the answers of ComfyUI's queue."""
+
+    def setUp(self):
+        self.cleared = []
+        management = types.ModuleType("comfy.model_management")
+        management.interrupt_current_processing = lambda value=True: self.cleared.append(value)
+        management.cleanup_models_gc = lambda: None
+        memory = types.ModuleType("comfy.memory_management")
+        memory.aimdo_enabled = False
+        package = types.ModuleType("comfy")
+        package.model_management, package.memory_management = management, memory
+        self.saved = {name: sys.modules.get(name) for name in ("comfy", "comfy.model_management", "comfy.memory_management")}
+        sys.modules["comfy"], sys.modules["comfy.model_management"] = package, management
+        sys.modules["comfy.memory_management"] = memory
+        self.host = comfy.ComfyHost(direct=True)
+
+    def tearDown(self):
+        for name, module in self.saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def test_runs_and_clears_an_old_stop(self):
+        import torch
+
+        self.assertEqual(self.host._on_queue(lambda: torch.is_inference_mode_enabled(), lambda: False), True,
+                         "a pass runs in inference mode, as in ComfyUI's executor")
+        self.assertEqual(self.host._on_queue(lambda: 5, lambda: False), 5)
+        self.assertEqual(self.cleared, [False, False])
+
+    def test_given_up_before_its_turn(self):
+        ran = []
+        self.assertIsNone(self.host._on_queue(lambda: ran.append(1), lambda: True))
+        self.assertEqual(ran, [])
+
+    def test_stopped_while_running(self):
+        def work():
+            raise InterruptProcessingException()
+        self.assertIsNone(self.host._on_queue(work, lambda: False))
+        with self.assertRaises(RuntimeError):
+            self.host._run(work)
+
+    def test_errors_are_raised(self):
+        def work():
+            raise ValueError("bad")
+        with self.assertRaises(ValueError):
+            self.host._on_queue(work, lambda: False)
+
+        def leaving():
+            raise SystemExit(3)
+        with self.assertRaises(RuntimeError):
+            self.host._on_queue(leaving, lambda: False)
+
+
+class PreprocessorFilesTest(unittest.TestCase):
+    """nyxdiffusion.preprocess finds the pack's model folder and offers only what is on disk."""
+
+    def setUp(self):
+        import tempfile
+
+        self.root = tempfile.mkdtemp()
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_model_folder_and_files(self):
+        from nyxdiffusion import preprocess
+
+        first, second = os.path.join(self.root, "a"), os.path.join(self.root, "b")
+        ckpts = os.path.join(second, preprocess.PACK, "ckpts")
+        os.makedirs(os.path.join(ckpts, "yzd-v", "DWPose"))
+        self.assertEqual(preprocess.model_folder([first, second]), ckpts, "the first custom_nodes folder that has the pack")
+        self.assertEqual(preprocess.model_folder([first]), "")
+        self.assertFalse(preprocess.has(ckpts, "yzd-v/DWPose", "yolox_l.onnx"))
+        open(os.path.join(ckpts, "yzd-v", "DWPose", "yolox_l.onnx"), "w").close()
+        self.assertTrue(preprocess.has(ckpts, "yzd-v/DWPose", "yolox_l.onnx"))
+        self.assertFalse(preprocess.has("", "yzd-v/DWPose", "yolox_l.onnx"), "no folder: nothing is on disk")
+
+
+if __name__ == "__main__":
+    unittest.main()

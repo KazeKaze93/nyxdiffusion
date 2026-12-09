@@ -1,0 +1,6 @@
+{
+  "about": "The copy of ComfyUI's core the own engine runs on: one version, changed on purpose and tested, not updated by itself.",
+  "repository": "https://github.com/comfyanonymous/ComfyUI.git",
+  "tag": "v0.47.0",
+  "commit": "4ff9e8438fef74e5953a852e9ce22b738f0c837a"
+}

@@ -298,6 +298,11 @@ NODE_CLASS_MAPPINGS = {NODE: RunNode}
 NODE_DISPLAY_NAME_MAPPINGS = {NODE: "NyxDiffusion (internal)"}
 
 
+# The ComfyUI install the own engine takes its Python and models from (nyxdiffusion/engine.py
+# sets it): its user folder holds the Style Grid packs. Empty when running inside ComfyUI.
+INSTALL = ""
+
+
 def _style_grid_homes(folder_paths):
     # type: (object) -> List[str]
     """Where the ComfyUI Style Grid keeps its packs and thumbnails: style_grid in ComfyUI's user
@@ -308,7 +313,8 @@ def _style_grid_homes(folder_paths):
         homes.append(os.path.join(folder_paths.get_user_directory(), "style_grid"))
     except Exception:
         pass
-    install = os.path.join(os.path.dirname(os.path.abspath(folder_paths.__file__)), "user", "style_grid")
+    # The own engine's core is a copy of its own: the install is the one INSTALL names.
+    install = os.path.join(INSTALL or os.path.dirname(os.path.abspath(folder_paths.__file__)), "user", "style_grid")
     if all(os.path.normcase(os.path.abspath(install)) != os.path.normcase(os.path.abspath(home)) for home in homes):
         homes.append(install)
     return homes
@@ -317,7 +323,11 @@ def _style_grid_homes(folder_paths):
 class ComfyHost(Host):
     name = "comfyui"
 
-    def __init__(self):
+    def __init__(self, direct=False):
+        # direct: NyxDiffusion's own engine (nyxdiffusion/engine.py), which has ComfyUI's core
+        # but not its server or queue: a pass runs at once, one at a time (_here).
+        self._direct = bool(direct)
+        self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
@@ -611,6 +621,8 @@ class ComfyHost(Host):
         """Have work() run when its turn comes in ComfyUI's queue, on ComfyUI's own thread, and
         give back what it gives. None when it was given up: stopped() said so while it waited,
         or ComfyUI was told to stop while it ran. An error of work() is raised here."""
+        if self._direct:
+            return self._here(work, stopped)
         token = uuid.uuid4().hex
         done = threading.Event()
         box = {}  # type: Dict[str, Any]
@@ -649,6 +661,42 @@ class ComfyHost(Host):
                 raise error
             raise RuntimeError("%s: %s" % (type(error).__name__, error))
         return box.get("value")
+
+    def _here(self, work, stopped):
+        # type: (Callable[[], Any], Callable[[], bool]) -> Any
+        """_on_queue() of the own engine: work() on the calling thread, after any pass running
+        on another one. The same answers as through ComfyUI's queue: None when it was given up
+        before its turn or told to stop while it ran, its error raised otherwise."""
+        with self._turn:
+            if stopped():
+                return None
+            import comfy.memory_management
+            import comfy.model_management
+            import torch
+
+            # What ComfyUI's executor does around a prompt and a node (execution.py): a stop
+            # asked for an earlier pass is not this one's, models left unused are collected,
+            # the node runs in inference mode, and dynamic VRAM's buffers are reset after it.
+            comfy.model_management.interrupt_current_processing(False)
+            comfy.model_management.cleanup_models_gc()
+            try:
+                with torch.inference_mode():
+                    try:
+                        return work()
+                    finally:
+                        if comfy.memory_management.aimdo_enabled:
+                            import comfy.model_prefetch
+                            import comfy_aimdo.model_vbar
+
+                            comfy.model_prefetch.cleanup_prefetch_queues()
+                            comfy.model_management.reset_cast_buffers()
+                            comfy_aimdo.model_vbar.vbars_reset_watermark_limits()
+            except BaseException as error:  # also ComfyUI's own "stop": it is no Exception
+                if type(error).__name__ == "InterruptProcessingException":
+                    return None
+                if isinstance(error, Exception):
+                    raise
+                raise RuntimeError("%s: %s" % (type(error).__name__, error))
 
     # ------------------------------------------------------------ the parts of a pass
     # Everything below this line runs on ComfyUI's own thread, inside _on_queue.
