@@ -22,6 +22,8 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
   for the diffusion transformers on ComfyUI);
 - skipcfg: reForge's Skip Early CFG, the negative left out in the first share of the steps
   (NyxDiffusion's own, on ComfyUI);
+- latecfg: the negative left out, and not worked out, in the last share of the steps: those
+  steps cost half (NyxDiffusion's own, on ComfyUI);
 - discardsigma: reForge's Discard penultimate sigma, the schedule made for one step more and its
   last step but one left out (done by the host where it works out the schedule, on ComfyUI).
 
@@ -70,13 +72,16 @@ OPTIONS = {
     # sigma"), at the share its users run (0.1); NyxDiffusion's own (skip_cfg_patch below, and the
     # host's schedule for discardsigma).
     "skipcfg": (None, "SkipEarlyCFG", {"share": (0.1, 0.0, 1.0)}, False),
+    # NyxDiffusion's own (late_cfg_patch below). 0.3: measured on nyx_nai, 25 steps, the picture
+    # moves by 1.4 of 255 on average, 12% faster; 0.4 moves it by 3.0, 18% faster.
+    "latecfg": (None, "SkipLateCFG", {"share": (0.3, 0.0, 1.0)}, False),
     "discardsigma": (None, "DiscardPenultimateSigma", {}, False),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
-ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "discardsigma"]
+ORDER = ["deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "latecfg", "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -86,7 +91,7 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "discardsigma")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma")
 
 # Where skip-layer guidance starts in each family when the request does not say: where
 # skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
@@ -160,7 +165,7 @@ def conflict(request):
 
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
-          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG",
+          "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG",
           "discardsigma": "Discard penultimate sigma"}
 
 
@@ -216,6 +221,44 @@ def skip_step(sigma, sigmas, share):
         return False
     index = next((i for i in range(steps) if sigma > values[i + 1]), steps)
     return index / float(steps) <= share
+
+
+def late_step(sigma, sigmas, share):
+    # type: (float, Any, float) -> bool
+    """Whether the step at `sigma` is in the last `share` of the steps of the schedule `sigmas`:
+    step i of n while i / n >= 1 - share (with 25 steps and 0.3, the last seven). A sigma between
+    two of the schedule's counts with the step it is in."""
+    values = [float(one) for one in sigmas]
+    steps = len(values) - 1
+    if steps < 1 or share <= 0:
+        return False
+    index = next((i for i in range(steps) if sigma > values[i + 1]), steps)
+    return index / float(steps) >= 1.0 - share
+
+
+def late_cfg_patch(model, share, calc_cond_batch):
+    # type: (Any, float, Callable[..., Any]) -> Any
+    """Skip late CFG on a clone of the model: in the last `share` of the steps only the words are
+    worked out, and the negative's place is given their result, so the guidance of any kind gives
+    what the words alone give (CFG 1) and the step costs half. calc_cond_batch: the host's."""
+    patched = model.clone()
+    before = patched.model_options.get("sampler_calc_cond_batch_function")
+
+    def calc(args):
+        sigmas = (args["model_options"].get("transformer_options") or {}).get("sample_sigmas")
+        if sigmas is None or not late_step(float(args["sigma"].reshape(-1)[0]), sigmas, share):
+            if before is not None:
+                return before(args)
+            return calc_cond_batch(args["model"], args["conds"], args["input"], args["sigma"], args["model_options"])
+        conds = [args["conds"][0], None]
+        if before is not None:
+            out = before(dict(args, conds=conds))
+        else:
+            out = calc_cond_batch(args["model"], conds, args["input"], args["sigma"], args["model_options"])
+        return [out[0], out[0]]
+
+    patched.set_model_sampler_calc_cond_batch_function(calc)
+    return patched
 
 
 def skip_cfg_patch(model, share):
@@ -314,6 +357,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
             continue  # the host's schedule does it (comfy.py)
         if name == "skipcfg":
             model = skip_cfg_patch(model, options[name]["share"])
+            continue
+        if name == "latecfg":
+            model = late_cfg_patch(model, options[name]["share"], helpers["calc_cond_batch"])
             continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:

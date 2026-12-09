@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -77,6 +77,7 @@ SAMPLING_SETTING_LABELS = {
     "perpneg": {"neg_scale": "Negative scale"},
     "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
     "skipcfg": {"share": "Share of the steps"},
+    "latecfg": {"share": "Share of the steps"},
     "discardsigma": {},
 }
 
@@ -268,6 +269,9 @@ class Works(object):
         self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
         self._lock = threading.Lock()
+        # Sheet pictures still shown as they were half-way (the app was closed before they were
+        # carried on) are carried on now, behind whatever is asked for.
+        self._go_on_later(self.library.early())
 
     # ------------------------------------------------------------ the request
 
@@ -580,18 +584,37 @@ class Works(object):
             return self._run_adjust(job)
         if job.kind == "card_pictures":
             return self._run_card_pictures(job)
+        if job.kind == "go_on":
+            return self._run_go_on(job)
         request = job.request
+        early = []  # type: List[str]
 
         def on_image(image, params, infotext):
+            state = params.get("_early")
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
-            if params.get("regions"):
+            params.pop("early", None)
+            if params.get("regions") and state is None:
                 found = self.region_check(image, params)
                 if found is not None:
                     params["region_check"] = found
             record = self.library.add(image, params, request["sheet"], infotext, parent=request.get("parent"))
+            if state is not None:
+                self.library.keep_early(record["id"], state)
+                early.append(record["id"])
             job.pictures.append(record["id"])
             job.done += 1
+
+        try:
+            self._make_sheet(job, request, on_image)
+        finally:
+            # Pictures shown half-way are carried on next, behind whatever is asked for meanwhile;
+            # also those of a sheet that was stopped.
+            self._go_on_later(early)
+
+    def _make_sheet(self, job, request, on_image):
+        # type: (Job, Dict[str, Any], Callable[..., None]) -> None
+        """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
 
         if job.kind == "matrix":
             # A sheet with axes: one picture for each cell, each with a request of its own.
@@ -609,6 +632,60 @@ class Works(object):
                 self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
             return
         self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
+
+    # ------------------------------------------------------------ pictures shown half-way
+
+    def _go_on_later(self, ids):
+        # type: (List[str]) -> None
+        """A job that carries these pictures on (shown half-way, library.early()), yielding to
+        every job asked for meanwhile."""
+        if ids and self.host.can_stop_early():
+            self.queue.submit("go_on", {"ids": list(ids)}, len(ids))
+
+    def _carry_on(self, picture_id, stopped):
+        # type: (str, Callable[[], bool]) -> bool
+        """Make a picture shown half-way whole before anything is done with it: carried on by the
+        host from where it stopped, the same pixels one run gives. True when it is whole (or no
+        such picture), False when stopped() gave it up."""
+        record = self.library.get(picture_id)
+        if record is None or not record.get("early"):
+            return True
+        state = self.library.early_state(picture_id)
+        if state is None:
+            # What it needed to go on is lost: it stays as it looked half-way.
+            self.library.carried_on(picture_id)
+            return True
+        if not self.host.can_stop_early():
+            raise RuntimeError("This picture is still as it looked half-way through its steps; open it where it was made "
+                               "(NyxDiffusion's own engine or ComfyUI) to have it carried on.")
+        image = self.host.go_on(self._with_references(dict(record["params"])), state, stopped)
+        if image is None:
+            return False
+        self.library.carried_on(picture_id, image)
+        return True
+
+    def _run_go_on(self, job):
+        # type: (Job) -> None
+        """Carry on pictures shown half-way, one at a time: the picked ones first, and every job
+        asked for meanwhile before each."""
+        waiting = list(job.request["ids"])
+        failed = []  # type: List[str]
+        while waiting:
+            self.queue.let_others_go(job)
+            if job.stop:
+                return
+            records = [self.library.get(picture_id) for picture_id in waiting]
+            picked = [record["id"] for record in records if record and record.get("picked")]
+            picture_id = picked[0] if picked else waiting[0]
+            waiting.remove(picture_id)
+            try:
+                if not self._carry_on(picture_id, lambda: job.stop):
+                    return
+            except Exception as error:  # one that fails leaves the others to be carried on
+                failed.append(str(error) or type(error).__name__)
+            job.done += 1
+        if failed:
+            raise RuntimeError(failed[0])
 
     def _drawn(self, request, seed, index):
         # type: (Dict[str, Any], int, int) -> Dict[str, Any]
@@ -749,7 +826,7 @@ class Works(object):
         # type: (Job) -> None
         asked = job.request["how"]
         for picture_id in job.request["ids"]:
-            if job.stop:
+            if job.stop or not self._carry_on(picture_id, lambda: job.stop):
                 return
             record = self.library.get(picture_id)
             image = self.library.open(picture_id)
@@ -817,6 +894,8 @@ class Works(object):
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
+                     # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
+                     "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
                      # The sampling options, their settings and limits (sampling_table).
                      "sampling": sampling_table(),
@@ -888,6 +967,10 @@ class Works(object):
         if why:
             return 400, {"error": why}
         count = request.pop("count")
+        # Shown at about half of its steps, each picture carried on afterwards (or as soon as it
+        # is worked with), where the host can.
+        if body.get("early") is True and self.host.can_stop_early():
+            request["early"] = True
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
@@ -2077,6 +2160,8 @@ class Works(object):
     def _run_repaint(self, job):
         # type: (Job) -> None
         request = job.request
+        if not self._carry_on(request["source"], lambda: job.stop):
+            return
         record = self.library.get(request["source"])
         image = self.library.open(request["source"])
         if record is None or image is None:
@@ -2151,6 +2236,8 @@ class Works(object):
     def _run_redraw(self, job):
         # type: (Job) -> None
         request = job.request
+        if not self._carry_on(request["source"], lambda: job.stop):
+            return
         record = self.library.get(request["source"])
         image = self.library.open(request["source"])
         if record is None or image is None:
@@ -2220,6 +2307,8 @@ class Works(object):
     def _run_extend(self, job):
         # type: (Job) -> None
         request = job.request
+        if not self._carry_on(request["source"], lambda: job.stop):
+            return
         record = self.library.get(request["source"])
         image = self.library.open(request["source"])
         if record is None or image is None:
@@ -2552,7 +2641,7 @@ class Works(object):
     def _run_adjust(self, job):
         # type: (Job) -> None
         for picture_id, source in job.request["pictures"]:
-            if job.stop:
+            if job.stop or not self._carry_on(source, lambda: job.stop):
                 return
             record = self.library.get(picture_id)
             final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
@@ -2585,6 +2674,10 @@ class Works(object):
         path = self.library.path(picture_id, thumb=(size == "thumb"))
         if path is None or not os.path.isfile(path):
             return None
+        record = self.library.get(picture_id)
+        if record is not None and record.get("early"):
+            # Shown half-way: the same address gives the whole picture soon, so it is not kept.
+            return path, "image/jpeg" if size == "thumb" else "image/png", "no-store"
         return path, "image/jpeg" if size == "thumb" else "image/png"
 
 

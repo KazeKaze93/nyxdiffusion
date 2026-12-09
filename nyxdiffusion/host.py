@@ -4,12 +4,13 @@ The core knows nothing of A1111 or ComfyUI. Each host gives one object of this k
 A1111 family's is in scripts/nyxdiffusion_script.py.
 """
 import colorsys
+import json
 import os
 import random
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 
 def inpaint_controlnet(names):
@@ -159,6 +160,25 @@ class Host(object):
         more different the higher the strength.
 
         request["model"], when not empty, is the checkpoint to make them with."""
+        raise NotImplementedError
+
+    def can_stop_early(self):
+        # type: () -> bool
+        """Whether generate() can show a sheet at about half of its steps (request["early"]) and
+        go_on() carry its pictures on later to the same pixels."""
+        return False
+
+    def early_samplers(self):
+        # type: () -> List[str]
+        """The samplers a sheet can be shown early with (can_stop_early)."""
+        return []
+
+    def go_on(self, params, state, stopped):
+        # type: (Dict[str, Any], bytes, Callable[[], bool]) -> Optional[Image.Image]
+        """Carry on a sheet picture shown early. With request["early"], generate() may hand a
+        picture over as it looks half-way, with params["_early"]: bytes of the host's own making.
+        go_on() takes the picture's params (references opened again) and those bytes and gives
+        the picture one run would have made, or None when stopped() said so."""
         raise NotImplementedError
 
     def finish(self, image, params, how):
@@ -325,26 +345,54 @@ class FakeHost(Host):
             if self.delay:
                 time.sleep(self.delay)
             params = dict(request, model=request.get("model") or self.model())
+            params.pop("early", None)
             if strength is None:
                 params["seed"] = int(request["seed"]) + index
-                image = self.draw(params["seed"], int(request["width"]), int(request["height"]))
             else:
                 params["subseed"] = int(request["subseed"]) + index
-                image = self.draw(int(request["seed"]), int(request["width"]), int(request["height"]),
-                                  params["subseed"], float(strength))
-            # Each reference shows as a small copy of itself along the bottom, with its kind.
-            for place, reference in enumerate(request.get("_references") or []):
-                small = reference["image"].copy()
-                small.thumbnail((image.width // 4, image.height // 4))
-                left = 8 + place * (image.width // 4 + 8)
-                image.paste(small, (left, image.height - small.height - 8))
-                ImageDraw.Draw(image).text((left + 4, image.height - small.height - 4),
-                                           "%s %.2f" % (reference["kind"], reference["weight"]), fill=(255, 255, 255))
-            # Each ControlNet unit is named along the top, with its card's size.
-            for place, unit in enumerate(request.get("_controls") or []):
-                ImageDraw.Draw(image).text((8, 8 + 14 * place), "%s %s %dx%d" % (unit["type"], unit["model"], unit["image"].width,
-                                                                                 unit["image"].height), fill=(255, 255, 255))
+            image = self._drawn_for(params)
+            if request.get("early"):
+                # Shown "half-way": blurred, with the seed to carry it on from.
+                image = image.filter(ImageFilter.GaussianBlur(6))
+                params["_early"] = json.dumps({"seed": params["seed"], "subseed": params.get("subseed")}).encode("utf-8")
             on_image(image, params, "")
+
+    def can_stop_early(self):
+        return True
+
+    def early_samplers(self):
+        return self.samplers()
+
+    def go_on(self, params, state, stopped):
+        self.went_on = getattr(self, "went_on", []) + [json.loads(state.decode("utf-8"))]
+        if self.delay:
+            time.sleep(self.delay)
+        if stopped():
+            return None
+        return self._drawn_for(params)
+
+    def _drawn_for(self, params):
+        """The picture of params: its seed's, moved by its variation, with its references along
+        the bottom and its ControlNet units named along the top."""
+        strength = params.get("variation")
+        if strength is None:
+            image = self.draw(params["seed"], int(params["width"]), int(params["height"]))
+        else:
+            image = self.draw(int(params["seed"]), int(params["width"]), int(params["height"]),
+                              params["subseed"], float(strength))
+        # Each reference shows as a small copy of itself along the bottom, with its kind.
+        for place, reference in enumerate(params.get("_references") or []):
+            small = reference["image"].copy()
+            small.thumbnail((image.width // 4, image.height // 4))
+            left = 8 + place * (image.width // 4 + 8)
+            image.paste(small, (left, image.height - small.height - 8))
+            ImageDraw.Draw(image).text((left + 4, image.height - small.height - 4),
+                                       "%s %.2f" % (reference["kind"], reference["weight"]), fill=(255, 255, 255))
+        # Each ControlNet unit is named along the top, with its card's size.
+        for place, unit in enumerate(params.get("_controls") or []):
+            ImageDraw.Draw(image).text((8, 8 + 14 * place), "%s %s %dx%d" % (unit["type"], unit["model"], unit["image"].width,
+                                                                             unit["image"].height), fill=(255, 255, 255))
+        return image
 
     def finish(self, image, params, how):
         if self.delay:
