@@ -77,6 +77,7 @@ SAMPLING_SETTING_LABELS = {
     "perpneg": {"neg_scale": "Negative scale"},
     "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
     "skipcfg": {"share": "Share of the steps"},
+    "latecfg": {"share": "Share of the steps"},
     "discardsigma": {},
 }
 

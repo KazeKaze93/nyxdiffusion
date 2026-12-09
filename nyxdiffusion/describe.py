@@ -106,6 +106,8 @@ SAMPLING = {
                 "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
             "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image and FLUX.2 Klein on ComfyUI only."),
+    "latecfg": ("The last share of the steps follows the words alone, and the negative is not worked out there, so those steps cost half.",
+                "Faster by about a tenth at 0.3 and a fifth at 0.4 on SDXL, the picture almost the same. ComfyUI only."),
     "skipcfg": ("reForge's Skip Early CFG: the first share of the steps follows the words alone, without the negative.",
                 "To match a picture made in reForge with this setting on (0.1 is its usual value). Not faster here. ComfyUI only."),
     "discardsigma": ("reForge's Discard penultimate sigma: the schedule is made for one step more and its last step but one is left out.",
