@@ -216,7 +216,7 @@ NyxxWorks as an app of its own, with a host as the engine only. Decided 2026-12-
 
 | Item | Status | Layers |
 |---|---|---|
-| Step 1: a launcher (`nyxxworks/standalone.py`, `nyxxworks.bat`, `nyxxworks.sh`) that starts ComfyUI with NyxxWorks' page in place of its own (`--front-end-root ui/dist`), NyxxWorks loaded where it lies through an extra paths file, only NyxxWorks and the node packs it uses; the page leaves out the way back to a host page (`options.standalone`) | built | launcher, core, page |
+| Step 1: a launcher (`nyxxworks/standalone.py`, `nyxxworks.bat`, `nyxxworks.sh`) that starts ComfyUI with NyxxWorks' page in place of its own (`--front-end-root ui/dist`), NyxxWorks loaded where it lies through an extra paths file, only NyxxWorks and the node packs it uses; the page leaves out the way back to a host page (`options.standalone`) | done | launcher, core, page |
 | Step 2: NyxxWorks' own process with ComfyUI as a library (its own server and queue, no `RunNode`), only if step 1 runs into ComfyUI's limits | not started | core |
 | The extensions for the A1111 family and ComfyUI kept as they are, fixes only, until the launcher is on a par; then decide about the A1111 adapter | to decide | — |
 | A Stability Matrix package for the launcher | not started | launcher |
