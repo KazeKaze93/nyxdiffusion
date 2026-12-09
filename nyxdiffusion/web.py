@@ -78,6 +78,7 @@ SAMPLING_SETTING_LABELS = {
     "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
     "skipcfg": {"share": "Share of the steps"},
     "latecfg": {"share": "Share of the steps"},
+    "deepcache": {"every": "A whole pass every", "depth": "Blocks worked out"},
     "discardsigma": {},
 }
 
