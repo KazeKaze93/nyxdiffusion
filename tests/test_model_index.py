@@ -1,4 +1,4 @@
-"""The index of the host's model files (nyxxworks/model_index.py), on folders made for it."""
+"""The index of the host's model files (nyxdiffusion/model_index.py), on folders made for it."""
 import json
 import os
 import shutil
@@ -11,9 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import model_index  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import model_index  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 
 def safetensors(path, metadata):

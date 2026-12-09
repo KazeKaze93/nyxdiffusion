@@ -10,7 +10,7 @@ const header = (page: Page) => page.locator('header')
 const badges = (page: Page) => page.getByLabel(/^In panel \d$/)
 
 async function library(page: Page) {
-  return (await (await page.request.get('/nyxxworks/library')).json()) as {
+  return (await (await page.request.get('/nyxdiffusion/library')).json()) as {
     tray: { id: string; params: { page?: { project: string; number: number } } }[]
   }
 }
@@ -21,7 +21,7 @@ async function fivePicked(page: Page) {
   await makeSheet(page.request, 'a quiet library', 2)
   const [second, first] = await sheets(page.request)
   const ids = [...first.pictures, ...second.pictures].map((picture) => picture.id)
-  for (const id of ids) expect((await page.request.post('/nyxxworks/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  for (const id of ids) expect((await page.request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   return ids
 }
 

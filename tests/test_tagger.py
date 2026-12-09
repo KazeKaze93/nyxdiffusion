@@ -1,4 +1,4 @@
-"""Booru tags off a picture (nyxxworks/tagger.py and the core's /tags)."""
+"""Booru tags off a picture (nyxdiffusion/tagger.py and the core's /tags)."""
 import io
 import os
 import shutil
@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import tagger  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import tagger  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 ON_DISK = r"D:\SD\Models\Taggers"
 

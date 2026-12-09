@@ -66,7 +66,7 @@ export function TopBar() {
   if (seed !== null) views.push({ value: 'variant', label: `Variant ${seed}`, hint: 'The variant chosen below' })
 
   return (
-    // In NyxxWorks the name, the seed, undo and redo, Keep and Close are in the top bar of the page.
+    // In NyxDiffusion the name, the seed, undo and redo, Keep and Close are in the top bar of the page.
     <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-background px-3">
       {session && (
         <ToggleGroup<Showing>

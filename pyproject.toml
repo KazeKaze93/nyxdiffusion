@@ -1,5 +1,5 @@
 [project]
-name = "nyxxworks"
+name = "nyxdiffusion"
 description = "An interface for image generation built around the path of a picture: make a sheet, pick the best, finish only those, then fix and letter them. A page of its own beside the graph, not a set of nodes."
 version = "0.1.0"
 license = { file = "LICENSE" }
@@ -10,10 +10,10 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/KazeKaze93/nyxxworks"
-Documentation = "https://github.com/KazeKaze93/nyxxworks#readme"
-"Bug Tracker" = "https://github.com/KazeKaze93/nyxxworks/issues"
+Repository = "https://github.com/KazeKaze93/nyxdiffusion"
+Documentation = "https://github.com/KazeKaze93/nyxdiffusion#readme"
+"Bug Tracker" = "https://github.com/KazeKaze93/nyxdiffusion/issues"
 
 [tool.comfy]
 PublisherId = "kaze"
-DisplayName = "NyxxWorks"
+DisplayName = "NyxDiffusion"

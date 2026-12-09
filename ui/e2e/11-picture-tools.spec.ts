@@ -16,8 +16,8 @@ const words = (page: Page) => page.getByLabel('Your own words')
 /** Make a sheet of one through the server and give back its picture's id. */
 async function onePicture(page: Page, prompt: string) {
   const { request } = page
-  const { settings } = await (await request.get('/nyxxworks/options')).json()
-  const answer = await request.post('/nyxxworks/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })
   expect(answer.ok()).toBe(true)
   await settled(request)
   return (await sheets(request))[0].pictures[0].id
@@ -25,8 +25,8 @@ async function onePicture(page: Page, prompt: string) {
 
 test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ page, request }) => {
   const id = await onePicture(page, 'a lighthouse on a cliff')
-  expect((await request.post('/nyxxworks/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  await page.addInitScript(`window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
 
@@ -46,7 +46,7 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await expect(panel(page).getByText('Back to its own words')).toBeVisible()
 
   // 2. What is sent: the defaults of options.redraw and a new seed.
-  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxxworks/fix/redraw'))
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/redraw'))
   await main.click()
   expect((await sent).postDataJSON()).toEqual({ id, prompt: 'a lighthouse on a cliff, night, moonlight', strength: 0.5, count: 4, seed: -1 })
   await settled(request)
@@ -55,17 +55,17 @@ test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ 
   await keep.click()
   await expect(notice(page)).toContainText('Kept')
   // 15e follow-up 3: a redrawn picture is in the tray's Fixed group.
-  const { tray } = await (await request.get('/nyxxworks/library')).json()
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   expect(tray.find((entry: { id: string }) => entry.id === id).last).toBe('fixed')
 })
 
 test('Redraw on a picture that drew cards: the words as drawn, its cards, and a typed token refused', async ({ page, request }) => {
   const id = await onePicture(page, 'a knight, {sg:light}')
-  expect((await request.post('/nyxxworks/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  const { tray } = await (await request.get('/nyxxworks/library')).json()
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   const drawn = tray.find((entry: { id: string }) => entry.id === id).params.prompt as string
   expect(drawn).not.toContain('{sg:')
-  await page.addInitScript(`window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await page.getByRole('button', { name: 'Redraw', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')
@@ -97,23 +97,23 @@ test('Enlarge only: greyed fields and the sentence, and still on after a reload 
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   await expect(sentence(page)).not.toHaveAccessibleName(/strength/)
   // 15e follow-up 1: kept half a second after the change, with no finish.
-  const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/finish/settings'))
+  const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/finish/settings'))
   expect((await answered).request().postDataJSON().how.enlarge_only).toBe(true)
   await page.reload()
   await expect(sentence(page)).toHaveAccessibleName(/enlarge only/)
   // Off again for the files after this one.
   await sentence(page).click()
-  const off = page.waitForResponse((answer) => answer.url().endsWith('/nyxxworks/finish/settings'))
+  const off = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/finish/settings'))
   await page.getByRole('dialog').locator('#finish-enlarge-only').click()
   expect((await off).request().postDataJSON().how.enlarge_only).toBe(false)
 })
 
 test('Finishing a folder: a missing path, then a folder of two pictures and a text file', async ({ page, request }) => {
-  // Two pictures made by NyxxWorks and a text file, in a folder of the run.
+  // Two pictures made by NyxDiffusion and a text file, in a folder of the run.
   const folder = resolve('e2e', '.run', 'folder')
   mkdirSync(folder, { recursive: true })
   const ids = [await onePicture(page, 'a red boat'), await onePicture(page, 'a green field')]
-  for (const [index, id] of ids.entries()) writeFileSync(join(folder, `p${index}.png`), await (await request.get(`/nyxxworks/image/${id}/full`)).body())
+  for (const [index, id] of ids.entries()) writeFileSync(join(folder, `p${index}.png`), await (await request.get(`/nyxdiffusion/image/${id}/full`)).body())
   writeFileSync(join(folder, 'notes.webp'), 'not a picture')
   // The library is past what is kept by now (10-civitai): old sheets go as new ones come, so the
   // new sheet is told by its id, not by the count.
@@ -150,7 +150,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
   await goTo(page, 'Compose')
   // As a file dragged in from the desktop: the page script is a string (no DOM types here).
   await page.evaluate(`(async () => {
-    const blob = await (await fetch('/nyxxworks/image/${id}/full')).blob()
+    const blob = await (await fetch('/nyxdiffusion/image/${id}/full')).blob()
     const moved = new DataTransfer()
     moved.items.add(new File([blob], 'drop.png', { type: 'image/png' }))
     window.moved = moved
@@ -164,7 +164,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
   })()`)
   // A dropped picture is read first (handoff 28): nothing is added until a choice is made.
   const reading = page.getByRole('dialog', { name: 'What this file says' })
-  await expect(reading.getByText(/^(A1111 family|NyxxWorks)/).first()).toBeVisible()
+  await expect(reading.getByText(/^(A1111 family|NyxDiffusion)/).first()).toBeVisible()
   expect((await sheets(request)).filter((sheet) => !before.includes(sheet.id))).toHaveLength(0)
   await reading.getByRole('button', { name: 'Add it to the library' }).click()
   await expect(reading).toHaveCount(0)

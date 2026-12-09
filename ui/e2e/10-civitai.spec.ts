@@ -49,12 +49,12 @@ const MODEL = {
 
 /** Answer the station's calls to Civitai; the asked search queries are kept in `asked`. */
 async function civitai(page: Page, asked: URLSearchParams[]) {
-  await page.route('**/nyxxworks/civitai/search?*', (route: Route) => {
+  await page.route('**/nyxdiffusion/civitai/search?*', (route: Route) => {
     asked.push(new URL(route.request().url()).searchParams)
     return route.fulfill({ json: { items: [ITEM], next: null } })
   })
-  await page.route('**/nyxxworks/civitai/model?*', (route: Route) => route.fulfill({ json: MODEL }))
-  await page.route('**/nyxxworks/civitai/key', (route: Route) =>
+  await page.route('**/nyxdiffusion/civitai/model?*', (route: Route) => route.fulfill({ json: MODEL }))
+  await page.route('**/nyxdiffusion/civitai/key', (route: Route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { set: false, from: '', end: '' } }) : route.fallback(),
   )
 }
@@ -112,7 +112,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   // Two pictures in work.
   await makeSheet(request, 'two lighthouses', 2)
   const [sheet] = await sheets(request)
-  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })
+  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
   await open(page)
   await goTo(page, 'Pick')
   const tray = page.locator('footer')
@@ -144,7 +144,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await expect(look).toContainText('2 pictures ·')
 
   // Criterion 15: the title changed on its way, so the token no longer fits.
-  await page.route('**/nyxxworks/civitai/post', (route: Route) =>
+  await page.route('**/nyxdiffusion/civitai/post', (route: Route) =>
     route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), title: 'Another title' }) }),
   )
   await look.getByRole('button', { name: 'Make the draft' }).click()
@@ -156,5 +156,5 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await goTo(page, 'Fix')
   await expect(page.locator('footer').getByRole('button', { name: 'Post a draft to Civitai…' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: false } })
+  for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: false } })
 })

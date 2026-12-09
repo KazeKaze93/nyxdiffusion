@@ -185,7 +185,7 @@ const NEW_PAGE: PageDoc = {
   tray: [],
 }
 
-const PAGE_KEY = 'nyxxworks.letter:page'
+const PAGE_KEY = 'nyxdiffusion.letter:page'
 const MAX_TRAY = 32
 
 /** What was lettered on the page when it was left: put back on the page the first time it is built again. */
@@ -239,7 +239,7 @@ interface HistoryEntry {
   regions: Region[]
   /** The comic page's paper, layout and panels; its tray, project and number are not taken back. */
   page?: PageDoc
-  /** Where the page was saved (NyxxWorks): a page opened or started over another one gives back
+  /** Where the page was saved (NyxDiffusion): a page opened or started over another one gives back
    * the other's place with it, so that Keep after Undo saves it where it came from. */
   savedAs?: { project: string; number: number } | null
 }
@@ -491,7 +491,7 @@ export const useStore = create<State>((set, get) => {
     if (undoable) {
       past.push(liveEntry())
       if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
-      // A page opened from the tray (NyxxWorks) has its text in its areas: the words of the page
+      // A page opened from the tray (NyxDiffusion) has its text in its areas: the words of the page
       // Letter held stay with that page, for Undo.
       set({ text: '', caption: '', sfx: '' })
       persist()

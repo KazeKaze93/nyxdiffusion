@@ -230,7 +230,7 @@ function Files({ version, files, index }: { version: CivitaiVersion; files: Civi
   )
 }
 
-const FOLDERS_KEY = 'nyxxworks.civitai.folders'
+const FOLDERS_KEY = 'nyxdiffusion.civitai.folders'
 const storedFolder = (kind: ModelKind | null) => {
   try {
     return kind ? String((JSON.parse(window.localStorage.getItem(FOLDERS_KEY) ?? '{}') as Record<string, string>)[kind] ?? '') : ''
@@ -278,7 +278,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
       </div>
       {!version.kind ? (
-        <span className="text-[11px] text-muted-foreground">NyxxWorks downloads checkpoints, LoRAs and embeddings only.</span>
+        <span className="text-[11px] text-muted-foreground">NyxDiffusion downloads checkpoints, LoRAs and embeddings only.</span>
       ) : there ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">

@@ -1,8 +1,8 @@
-// Starts NyxxWorks with the fake host for the end-to-end tests: an empty library and two small
+// Starts NyxDiffusion with the fake host for the end-to-end tests: an empty library and two small
 // packs of cards in e2e/.run, made anew on every start, so each run begins from nothing.
 // The fake host draws pictures instead of generating them: no model and no GPU are needed.
 //
-// NYXX_PYTHON names the Python to run it with (one that has fastapi, uvicorn and Pillow: the
+// NYXD_PYTHON names the Python to run it with (one that has fastapi, uvicorn and Pillow: the
 // venv of any A1111-family host has them); `python` when it is not set.
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..', '..')
 const run = join(here, '.run')
-const port = process.env.NYXX_E2E_PORT ?? '7871'
+const port = process.env.NYXD_E2E_PORT ?? '7871'
 
 rmSync(run, { recursive: true, force: true })
 mkdirSync(join(run, 'data'), { recursive: true })
@@ -71,7 +71,7 @@ model('loras', 'styles/pony_look.safetensors', XL_LORA, { ss_sd_model_name: 'pon
 model('loras', 'styles/old_ink.safetensors', ['lora_te_text_model_encoder_layers_0_mlp_fc1.alpha'])
 model('embeddings', 'soft_negative.safetensors', ['clip_g', 'clip_l'])
 
-const python = process.env.NYXX_PYTHON || 'python'
-const server = spawn(python, ['-B', '-m', 'nyxxworks', port, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
+const python = process.env.NYXD_PYTHON || 'python'
+const server = spawn(python, ['-B', '-m', 'nyxdiffusion', port, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
 server.on('exit', (code) => process.exit(code ?? 0))
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill())

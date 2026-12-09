@@ -8,7 +8,7 @@ import { OUTPUT_DRAG, TRAY_DRAG } from './PagePanels'
 
 const THUMB = 'relative aspect-square overflow-hidden rounded border bg-cl-raised'
 
-const SPEC_FOLDER = 'nyxxworks.letter:spec-folder'
+const SPEC_FOLDER = 'nyxdiffusion.letter:spec-folder'
 
 /** Open a page again: one saved by the editor, or a page of a spec file (its texts are placed by the engine). */
 function OpenPages() {
@@ -111,7 +111,7 @@ function OpenPages() {
 
 /** The images put aside for the page: a click puts one into the picked panel (or the first empty
  * one), a drag puts it into the panel it is dropped on. Below them, the pictures in work in the
- * tray (NyxxWorks, handoff 16), open from the start, each numbered with the panel it is in. */
+ * tray (NyxDiffusion, handoff 16), open from the start, each numbered with the panel it is in. */
 function Images() {
   const tray = useStore((state) => state.page.tray)
   const panels = useStore((state) => state.page.panels)

@@ -12,7 +12,7 @@ import { PageSection } from './PageSection'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 
-/** What the lettering tool's lists mean, from NyxxWorks' descriptions. */
+/** What the lettering tool's lists mean, from NyxDiffusion's descriptions. */
 const useWords = (list: string) => usePage((state) => state.options?.descriptions?.tools.lettering?.[list])
 
 type FieldName = 'text' | 'caption' | 'sfx'

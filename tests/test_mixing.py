@@ -5,7 +5,7 @@ import struct
 import tempfile
 import unittest
 
-from nyxxworks import mixing
+from nyxdiffusion import mixing
 
 
 def header_file(folder, name, shapes, meta=None):

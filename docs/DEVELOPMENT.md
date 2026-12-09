@@ -10,12 +10,12 @@ npm run build
 
 The build in `ui/dist` is committed, so the extension works without Node. Rebuild and commit it together with the sources. After a rebuild, hard-refresh the browser page (Ctrl+F5).
 
-`npm run dev` serves the page with hot reload and passes `/nyxxworks` on to a host at `http://127.0.0.1:7860` (see `ui/vite.config.ts`).
+`npm run dev` serves the page with hot reload and passes `/nyxdiffusion` on to a host at `http://127.0.0.1:7860` (see `ui/vite.config.ts`).
 
 ## The page without a host
 
 ```
-python -m nyxxworks [port] [data folder] [folder of card packs]
+python -m nyxdiffusion [port] [data folder] [folder of card packs]
 ```
 
 Starts a small server with the fake host, which draws pictures instead of generating them: for working on the page and for trying the queue and the library with no model loaded. The port is 8199 when none is given. It needs `fastapi` and `uvicorn`; the venv of any A1111-family host has them.
@@ -36,7 +36,7 @@ npm run build
 npm run e2e
 ```
 
-Playwright drives the built page (`ui/dist`) in a real browser against the fake host: no model and no GPU. `e2e/serve.mjs` starts `python -m nyxxworks` on port 7871 over a library and two small packs of cards made anew in `ui/e2e/.run` on every run. Set `NYXX_PYTHON` to a Python that has `fastapi`, `uvicorn` and Pillow (the venv of an A1111-family host has them) when plain `python` does not. The browser is Edge on the machine (`channel: 'msedge'`); elsewhere set `NYXX_E2E_CHANNEL=chromium` after `npx playwright install chromium`.
+Playwright drives the built page (`ui/dist`) in a real browser against the fake host: no model and no GPU. `e2e/serve.mjs` starts `python -m nyxdiffusion` on port 7871 over a library and two small packs of cards made anew in `ui/e2e/.run` on every run. Set `NYXD_PYTHON` to a Python that has `fastapi`, `uvicorn` and Pillow (the venv of an A1111-family host has them) when plain `python` does not. The browser is Edge on the machine (`channel: 'msedge'`); elsewhere set `NYXD_E2E_CHANNEL=chromium` after `npx playwright install chromium`.
 
 The files run in the order of their names on one library: `01-smoke` goes once through every station from an empty library, `02-packs` checks the pack list on Compose, `03-storage` fills the library past the 12 kept sheets and checks the warning, the deleting and `On disk`. A failure leaves a screenshot and a trace in `ui/test-results`: `npx playwright show-trace <trace.zip>`.
 
@@ -44,15 +44,15 @@ Not covered there: the layer over the host's own page and the host's buttons (th
 
 ## Trying it on real hosts without touching your own library
 
-Set `NYXXWORKS_DATA` to an empty folder before starting the host: pictures, the index and the settings then go there instead of into `data/`.
+Set `NYXDIFFUSION_DATA` to an empty folder before starting the host: pictures, the index and the settings then go there instead of into `data/`.
 
 - A1111 family: the page is also served with `--nowebui`, so a second instance on another port (`--port 7861`) with copies of the settings files (`--ui-settings-file`, `--ui-config-file`) leaves the first one alone.
-- ComfyUI: `--base-directory <an empty folder>` with NyxxWorks copied into its `custom_nodes`, and `--extra-model-paths-config` pointing at the models, gives an instance with nothing but NyxxWorks in it.
+- ComfyUI: `--base-directory <an empty folder>` with NyxDiffusion copied into its `custom_nodes`, and `--extra-model-paths-config` pointing at the models, gives an instance with nothing but NyxDiffusion in it.
 
 ## Conventions
 
 - Python 3.9: `typing.Dict` / `List` / `Optional`, no `X | Y`, no `match`.
-- The core (`nyxxworks/`) imports no host module at import time. What a host can do is asked through `Host` (`nyxxworks/host.py`), never by importing the host from the core.
+- The core (`nyxdiffusion/`) imports no host module at import time. What a host can do is asked through `Host` (`nyxdiffusion/host.py`), never by importing the host from the core.
 - A route is a plain function that returns `(status, body)`, added to the table in `routes()`. It then exists on both hosts.
 - Host page scripts of the A1111 family (`javascript/`) are ES5-style: no arrow functions, no template literals.
 - Nothing is downloaded at run time. A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
@@ -62,11 +62,11 @@ Set `NYXXWORKS_DATA` to an empty folder before starting the host: pictures, the 
 
 ## Copied code
 
-`nyxxworks/tools/` holds copies of other repositories that are not edited here. To carry a fix over, copy the files again from the commit you want and update `SOURCES.md` in the same commit. What had to differ is kept outside the copies: addresses and settings files are set in `nyxxworks/web.py`, and the editors' bridges are rewritten in `ui/src/stations/*/bridge.ts`.
+`nyxdiffusion/tools/` holds copies of other repositories that are not edited here. To carry a fix over, copy the files again from the commit you want and update `SOURCES.md` in the same commit. What had to differ is kept outside the copies: addresses and settings files are set in `nyxdiffusion/web.py`, and the editors' bridges are rewritten in `ui/src/stations/*/bridge.ts`.
 
 ## Adding a model family in ComfyUI
 
-A family is one entry of `FAMILIES` in `nyxxworks/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
+A family is one entry of `FAMILIES` in `nyxdiffusion/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
 
 ## Screenshots
 

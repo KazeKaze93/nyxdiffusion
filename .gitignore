@@ -8,7 +8,7 @@ ui/e2e/.run/
 ui/test-results/
 ui/playwright-report/
 *.tsbuildinfo
-# The user's own fonts go into fonts/; the ones that come with NyxxWorks are in fonts/bundled/.
+# The user's own fonts go into fonts/; the ones that come with NyxDiffusion are in fonts/bundled/.
 fonts/*.ttf
 fonts/*.otf
 fonts/*.ttc

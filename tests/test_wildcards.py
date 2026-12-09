@@ -1,4 +1,4 @@
-"""Style Grid's {sg:...} tokens (nyxxworks/wildcards.py) and favourite cards."""
+"""Style Grid's {sg:...} tokens (nyxdiffusion/wildcards.py) and favourite cards."""
 import io
 import os
 import shutil
@@ -9,9 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxxworks import wildcards  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import wildcards  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 POOL = {"hair": [{"name": "HAIR_Red", "prompt": "red hair", "negative_prompt": "blue hair", "source": "a.csv"},
                  {"name": "HAIR_Blue", "prompt": "blue hair", "negative_prompt": "red hair", "source": "a.csv"},

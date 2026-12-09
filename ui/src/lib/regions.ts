@@ -1,7 +1,7 @@
 import type { Picture, RegionCheck, Regions, SheetRequest } from '@/types'
 
 /* Regions: a frame split into parts, each with words of its own (handoff 15a §4), and the check
- * of the pictures made so (§5). What the server takes is in nyxxworks/regions.py `clean()`. */
+ * of the pictures made so (§5). What the server takes is in nyxdiffusion/regions.py `clean()`. */
 
 export const MOST_PARTS = 4
 /** The most words of a part, as the server cuts them (`MAX_WORDS`). */

@@ -74,7 +74,7 @@ test('regions: split, shares, parts, the request sent, and taken off with Undo',
   await page.keyboard.press('Escape')
   await expect(page.getByText('Regions · 2 parts')).toHaveCount(0)
   await expect(panel(page).getByRole('button', { name: /settings of the next sheet/ })).toContainText('· regions 2')
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/sheet') && asking.method() === 'POST')
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
   await page.getByRole('button', { name: /^Make a sheet of / }).click()
   const body = (await sent).postDataJSON() as { request: { regions: Record<string, unknown> } }
   expect(body.request.regions).toMatchObject({
@@ -111,7 +111,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
     'iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAQUlEQVR4nGM8YaPBQA3ARBVTGEYNGpqBzYIppLHlBDE6b/hY0MRFTKMGEQSjYUQYjIbRiA4jxtEKkiAYfLFGNYMAVq8FmcVXzlIAAAAASUVORK5CYII=',
     'base64',
   )
-  expect((await request.post('/nyxxworks/references/add?name=someone.png', { data: card })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/references/add?name=someone.png', { data: card })).ok()).toBe(true)
   await open(page)
   await goTo(page, 'Compose')
   await expect(panel(page)).toContainText('Regions 2 of 4')
@@ -131,7 +131,7 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
 
 /** The library as the server gives it, with a check put on each picture of the newest sheet. */
 async function withChecks(page: Page, checks: Record<string, unknown>[]) {
-  await page.route('**/nyxxworks/library', async (route) => {
+  await page.route('**/nyxdiffusion/library', async (route) => {
     const answer = await route.fetch()
     const body = await answer.json()
     body.sheets[0].pictures.forEach((picture: { params: Record<string, unknown> }, index: number) => {
@@ -186,7 +186,7 @@ test('the check: a chip on each checked tile, shorter on small tiles, and the se
 
 test('a lettered picture stays in the group it had reached, with the Lettered mark', async ({ page, request }) => {
   await makeSheet(request, 'a lighthouse', 2)
-  await page.route('**/nyxxworks/library', async (route) => {
+  await page.route('**/nyxdiffusion/library', async (route) => {
     const answer = await route.fetch()
     const body = await answer.json()
     const [first, second] = body.sheets[0].pictures

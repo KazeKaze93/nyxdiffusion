@@ -7,7 +7,7 @@ import { goTo, makeSheet, notice, open, sheets } from './helpers'
 test.describe.configure({ mode: 'serial' })
 
 test('the oldest of the kept sheets says what the next sheet deletes', async ({ page, request }) => {
-  const { keep } = await (await request.get('/nyxxworks/library')).json()
+  const { keep } = await (await request.get('/nyxdiffusion/library')).json()
   let made = (await sheets(request)).length
   // One sheet short of what is kept: no warning anywhere.
   while (made < keep - 1) await makeSheet(request, `sheet ${++made}`)
@@ -42,7 +42,7 @@ test('picking on the oldest sheet lowers the count, and the next sheet deletes e
   const marked = (await sheets(request)).at(-1)!
   const going = marked.pictures.filter((picture) => !picture.picked).map((picture) => picture.id)
   await makeSheet(request, 'one more')
-  const statuses = await Promise.all(marked.pictures.map(async (picture) => (await request.get(`/nyxxworks/image/${picture.id}/full`)).status()))
+  const statuses = await Promise.all(marked.pictures.map(async (picture) => (await request.get(`/nyxdiffusion/image/${picture.id}/full`)).status()))
   const gone = marked.pictures.filter((_, index) => statuses[index] === 404).map((picture) => picture.id)
   // What went is the drafts that were neither picked nor made into anything.
   expect(gone.length).toBe(marked.deletable)
@@ -66,7 +66,7 @@ test('a click on a picture deleted a moment ago is a calm notice, not an error',
 test('Statistics says what is on disk and how many drafts were deleted', async ({ page, request }) => {
   await open(page)
   await goTo(page, 'Statistics')
-  const { disk } = await (await request.get('/nyxxworks/stats')).json()
+  const { disk } = await (await request.get('/nyxdiffusion/stats')).json()
   const block = page.getByRole('heading', { name: 'On disk' }).locator('..')
   await expect(block).toContainText(`${disk.files} files`)
   await expect(block).toContainText(disk.folder)

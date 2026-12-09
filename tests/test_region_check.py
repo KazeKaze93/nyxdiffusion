@@ -1,4 +1,4 @@
-"""The check after a sheet with regions (nyxxworks/region_check.py), with a stand-in tagger."""
+"""The check after a sheet with regions (nyxdiffusion/region_check.py), with a stand-in tagger."""
 import os
 import shutil
 import sys
@@ -10,9 +10,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxxworks import region_check  # noqa: E402
-from nyxxworks.host import FakeHost  # noqa: E402
-from nyxxworks.web import Works  # noqa: E402
+from nyxdiffusion import region_check  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
 
 KNOWN = {"1girl", "2girls", "red hair", "blue hair", "green eyes", "smile", "school uniform", "standing", "maid"}
 GIVEN = {"across": True, "ratios": [1.0, 1.0], "prompts": ["(red hair:1.2), green eyes, maid", "blue_hair, school uniform, smile"]}

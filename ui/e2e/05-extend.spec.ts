@@ -16,17 +16,17 @@ async function openExtend(page: Page) {
 }
 
 test('Extend: sides by shape, by typing and by dragging, and what is sent', async ({ page, request }) => {
-  const { settings } = await (await request.get('/nyxxworks/options')).json()
-  const answer = await request.post('/nyxxworks/sheet', {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const answer = await request.post('/nyxdiffusion/sheet', {
     data: { request: { ...settings, prompt: 'a meadow with a lone tree', count: 1, width: 896, height: 1152, cards: [], refs: [] } },
   })
   expect(answer.ok()).toBe(true)
   await settled(request)
   const picture = (await sheets(request))[0].pictures[0]
-  expect((await request.post('/nyxxworks/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
   // Fix opens on this picture (the tray holds the pictures of the files before this one too).
   await page.addInitScript(
-    `window.localStorage.removeItem('nyxxworks.extend'); window.localStorage.setItem('nyxxworks.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`,
+    `window.localStorage.removeItem('nyxdiffusion.extend'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`,
   )
   await openExtend(page)
 
@@ -87,7 +87,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
 
   // 11. Words go as typed; 14. the strip at the press, the variants larger.
   await panel(page).getByLabel('What the whole frame should show').fill('a wide meadow, hills on the right')
-  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxxworks/fix/extend'))
+  const sent = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/extend'))
   await panel(page).getByRole('button', { name: /^Extend to 1344 × 1152/ }).click()
   const body = (await sent).postDataJSON() as { sides: Record<string, number>; prompt: string; strength: number; count: number; inpaint?: boolean }
   expect(body.sides).toEqual({ left: 0, right: 448, top: 0, bottom: 0 })
