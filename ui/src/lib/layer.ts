@@ -39,13 +39,18 @@ function guardTab() {
   useStore.subscribe(follow)
 }
 
+/** In the desktop app's window, its shell (app/src-tauri) asks before quitting: it is told the
+ * same two things the host page is told. */
+type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>
+const desktop = (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
+
 /** In the layer, tell the host whether a tool holds work that was not kept, and whether a job
- * is running: once now, then each time either of them changes. In a tab of its own, ask before
- * leaving instead. */
+ * is running: once now, then each time either of them changes. In the desktop app, tell its
+ * shell. In a tab of its own, ask before leaving instead. */
 let reporting = false
 export function reportToHost() {
   guardTab()
-  if (!inLayer || reporting) return
+  if ((!inLayer && !desktop) || reporting) return
   reporting = true
   let last = ''
   const tell = () => {
@@ -54,7 +59,8 @@ export function reportToHost() {
     const key = JSON.stringify(state)
     if (key === last) return
     last = key
-    post({ type: 'NYXD_STATE', ...state })
+    if (inLayer) post({ type: 'NYXD_STATE', ...state })
+    else desktop?.('page_state', state).catch(() => undefined)
   }
   tell()
   useStore.subscribe(tell)
