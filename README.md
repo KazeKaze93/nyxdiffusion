@@ -316,7 +316,7 @@ For Repaint, describe the spot, not the whole picture: `red balloon`, not `a gir
 
 For Extend, drag the edges of the frame or set each side in steps of 8, or pick a shape (1:1 to 9:16) that puts the picture in the middle. The words are for the whole larger frame; left empty, the picture's own are used. Each side grows by up to 1024 pixels and half the picture's shorter side, and the result by 4096 at most; a shape those limits do not allow is greyed with the reason. The variants are larger than the picture; after `Keep` the sides go back to 0. `Fit what is around` is the same switch as Repaint's.
 
-For Redraw, `What the picture should show` starts as the picture's own words: change the light, the colours or the scene. `How much is redrawn` is the strength: about 0.4 keeps the picture with new light and colours, about 0.75 draws the scene anew by the words. `Variants` says how many to choose from. Redraw does not draw cards: a `{sg:…}` token in the words is refused. The picture's regions, references and guides are left out; its sampling options and checkpoint mix go on.
+For Redraw, `What the picture should show` starts as the picture's own words: change the light, the colours or the scene. `Strength`: about 0.4 keeps the picture with new light and colours, about 0.75 draws the scene anew by the words. `Variants` says how many to choose from. Redraw does not draw cards: a `{sg:…}` token in the words is refused. The picture's regions, references and guides are left out; its sampling options and checkpoint mix go on.
 
 ![The anatomy tool](docs/images/fix-anatomy.jpg)
 
