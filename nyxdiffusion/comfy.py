@@ -16,6 +16,7 @@ pose (_posed) and the one in it (_like).
 Two kinds of models: a checkpoint, which holds the model, its text encoder and its VAE in one
 file, and a model that ComfyUI loads in parts, each from a folder of its own (FAMILIES).
 """
+import io
 import json
 import os
 import re
@@ -275,6 +276,98 @@ def _upscale_half(model, pixels):
     if not bool(torch.isfinite(made).all()):
         return None
     return torch.clamp(made.movedim(-3, -1), min=0, max=1.0)
+
+
+# The samplers a sheet can stop half-way with and go on later to the very same pixels: each
+# step of theirs needs the picture as it stands and the noise they draw, nothing that an
+# earlier step left behind. The others make their pictures in one go, as before.
+EARLY_SAMPLERS = ("euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "ddpm", "euler_cfg_pp", "euler_ancestral_cfg_pp")
+EARLY_SHARE = 0.5  # where a sheet stops: half of its steps, when the composition is settled
+
+
+def early_step(steps, share=EARLY_SHARE):
+    # type: (int, float) -> int
+    """The step a sheet of `steps` steps stops at: about `share` of them, one at the least and
+    one before the last at the most."""
+    return max(1, min(int(steps) - 1, int(int(steps) * float(share) + 0.5)))
+
+
+def _part_sampler(name, at=None, state=None):
+    """ComfyUI's sampler of that name on a part of the schedule. With `at`: the steps before
+    step `at`; it gives back its last guess of the clean picture, to be shown, and keeps in
+    .kept what going on needs: the picture as the sampler holds it (never scaled back and
+    forth, which moves it), the step and how many noises it drew. With `state` (such a .kept):
+    the steps from there to the end, the noise generator moved past the noises already drawn.
+    The model sees the whole schedule both times, so options that count steps by it count them
+    as in one run."""
+    import inspect
+
+    import comfy.samplers
+    from comfy.k_diffusion import sampling as k_sampling
+
+    base = comfy.samplers.sampler_object(name)
+
+    class Part(comfy.samplers.KSAMPLER):
+        kept = None
+
+        def sample(self, model_wrap, sigmas, extra_args, callback, noise, latent_image=None, denoise_mask=None, disable_pbar=False):
+            extra_args["denoise_mask"] = denoise_mask
+            model_k = comfy.samplers.KSamplerX0Inpaint(model_wrap, sigmas)
+            model_k.latent_image = latent_image
+            model_k.noise = noise
+            scaling = model_wrap.inner_model.model_sampling
+            total = len(sigmas) - 1
+            if state is None:
+                first = 0
+                x = scaling.noise_scaling(sigmas[0], noise, latent_image, self.max_denoise(model_wrap, sigmas))
+                part = sigmas[:int(at) + 1]
+            else:
+                first = int(state["at"])
+                x = state["x"].to(device=noise.device, dtype=noise.dtype)
+                part = sigmas[first:]
+            draw = k_sampling.default_noise_sampler(x, seed=extra_args.get("seed"))
+            for _ in range(int(state["drawn"]) if state is not None else 0):
+                draw(None, None)
+            drawn = [0]
+
+            def noise_sampler(sigma, sigma_next):
+                drawn[0] += 1
+                return draw(sigma, sigma_next)
+
+            last = {}
+
+            def k_callback(step):
+                last["denoised"] = step["denoised"]
+                if callback is not None:
+                    callback(first + step["i"], step["denoised"], step["x"], total)
+
+            options = dict(self.extra_options)
+            if "noise_sampler" in inspect.signature(self.sampler_function).parameters:
+                options["noise_sampler"] = noise_sampler
+            out = self.sampler_function(model_k, x, part, extra_args=extra_args, callback=k_callback, disable=disable_pbar, **options)
+            if state is None:
+                self.kept = {"x": out.detach().to("cpu"), "at": int(at), "steps": total, "drawn": drawn[0]}
+                return last["denoised"]
+            return scaling.inverse_noise_scaling(sigmas[-1], out)
+
+    return Part(base.sampler_function, base.extra_options, base.inpaint_options)
+
+
+def pack_state(state):
+    # type: (Dict[str, Any]) -> bytes
+    """A stopped picture's state as bytes, for the library to keep."""
+    import torch
+
+    buffer = io.BytesIO()
+    torch.save(state, buffer)
+    return buffer.getvalue()
+
+
+def unpack_state(data):
+    # type: (bytes) -> Dict[str, Any]
+    import torch
+
+    return torch.load(io.BytesIO(data), map_location="cpu", weights_only=True)
 
 
 def _schedule_node(name):
@@ -1035,10 +1128,16 @@ class ComfyHost(Host):
         made.apply(patched)
         return patched, positive, negative
 
-    def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None):
+    def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
+                early=None, resume=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
-        "like" the one of a seed is made."""
+        "like" the one of a seed is made.
+
+        early (a share of the steps): stop there, with a sampler of EARLY_SAMPLERS; what comes
+        back is the guess of the clean picture at that step, and self._kept what going on needs
+        (None when it ran to the end: another sampler, a second checkpoint or a mask). resume
+        (such a self._kept): go on from where that stopped, to the picture one run would give."""
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -1067,8 +1166,30 @@ class ComfyHost(Host):
             shown(step, x0, x, total_steps)
 
         self._part = 0.0
+        self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self.family(self._checkpoint)
+        parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None             and request["sampler"] in EARLY_SAMPLERS
+        if resume is not None and not parts:
+            raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
+        held = {}
+
+        def chosen(sigmas):
+            """The sampler to run on the schedule `sigmas`: ComfyUI's own, or one that stops
+            early or goes on (_part_sampler)."""
+            import comfy.samplers
+
+            if not parts:
+                return comfy.samplers.sampler_object(request["sampler"])
+            held["sampler"] = _part_sampler(request["sampler"], at=None if resume is not None else early_step(len(sigmas) - 1, early),
+                                            state=resume)
+            return held["sampler"]
+
+        def kept(samples):
+            if early is not None and held.get("sampler") is not None:
+                self._kept = held["sampler"].kept
+            return samples
+
         if request["scheduler"] == "align_your_steps_32":
             # reForge's schedule (nyxdiffusion/reforge_samplers, own engine only) has a table for
             # SDXL and one for SD 1.5, chosen by the model as Align Your Steps' are.
@@ -1103,9 +1224,9 @@ class ComfyHost(Host):
             if steps + more < len(sigmas) - 1:
                 sigmas = sigmas[-(steps + more + 1):]
             sigmas = dropped(sigmas)
-            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
-                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
-                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+            return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
+                                                   sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                                   callback=callback, disable_pbar=quiet, seed=int(seed)))
         if request["scheduler"] in SIGMA_SCHEDULES:
             # A schedule ComfyUI has as a node. The node takes the share of its steps that the
             # strength is, as steps_for does.
@@ -1122,9 +1243,9 @@ class ComfyHost(Host):
             else:
                 made = node.execute(1.20, max(2, int(request["steps"])) + more, min(1.0, float(denoise)))
             sigmas = dropped(getattr(made, "result", made)[0])
-            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
-                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
-                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+            return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
+                                                   sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                                   callback=callback, disable_pbar=quiet, seed=int(seed)))
         if switch is not None:
             # Two stages on one schedule, as KSamplerAdvanced does it: the first checkpoint for
             # the steps before switch["at"], left with its noise; the second for the rest, with
@@ -1141,12 +1262,14 @@ class ComfyHost(Host):
             return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
                                               switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
                                               callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
-        if discard:
+        if discard or parts:
+            # The schedule comfy.sample.sample would run, given to the sampler by hand: as one
+            # step less (Discard penultimate sigma), or for a sampler that stops or goes on.
             sigmas = dropped(comfy.samplers.KSampler(model, steps=steps + more, device=model.load_device, sampler=request["sampler"],
                                                      scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas)
-            return comfy.sample.sample_custom(model, noise, float(request["cfg"]), comfy.samplers.sampler_object(request["sampler"]),
-                                              sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
-                                              callback=callback, disable_pbar=quiet, seed=int(seed))
+            return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
+                                                   sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                                   callback=callback, disable_pbar=quiet, seed=int(seed)))
         return comfy.sample.sample(model, noise, steps, float(request["cfg"]), request["sampler"], request["scheduler"],
                                    positive, negative, latent_image, denoise=float(denoise), noise_mask=latent.get("noise_mask"),
                                    callback=callback, disable_pbar=quiet, seed=int(seed))
@@ -1705,6 +1828,10 @@ class ComfyHost(Host):
         self._check_sampling(request)
         self._check_mix(request.get("model"), request.get("mix"))
         variation = request.get("variation")
+        # A sheet may be shown at about half of its steps (request["early"]): each picture is
+        # then the guess of the clean picture there, and params["_early"] what going on needs
+        # (go_on), when its sampler can stop so.
+        early = EARLY_SHARE if request.get("early") else None
         for index in range(count):
             if stopped():
                 return
@@ -1713,44 +1840,69 @@ class ComfyHost(Host):
                 params["seed"] = int(request["seed"]) + index
             else:
                 params["subseed"] = int(request["subseed"]) + index
-
-            def work(params=params):
-                import torch
-
-                model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
-                                                                    request.get("steps") or 25)
-                model = self._mixed(model, request.get("mix"))
-                width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
-                model, positive, negative = self._regional(model, positive, negative, request, width, height)
-                model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
-                                       helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))))
-                latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
-                for one in references:
-                    if one["kind"] == "pose" and family == "anima":
-                        model = self._posed_anima(model, one, width, height)
-                    elif one["kind"] == "pose":
-                        positive, negative = self._posed(positive, negative, vae, one, width, height)
-                if request.get("_controls"):
-                    positive, negative = self._controlled(positive, negative, vae, request["_controls"], width, height)
-                looks = [one for one in references if one["kind"] == "character"]
-                if looks and family == "anima":
-                    model = self._like_anima(model, looks)
-                elif looks:
-                    model, latent = self._like(model, vae, looks, latent, width, height)
-                try:
-                    samples = self._sample(model, positive, negative, latent, request, params["seed"],
-                                           subseed=params.get("subseed"), strength=float(variation or 0.0),
-                                           switch=self._switched(request.get("switch"), request["prompt"], request["negative"]))
-                finally:
-                    if looks and family == "anima":
-                        self._unlike_anima(model)
-                return self._picture(vae, samples[-1:]), self._checkpoint  # the last: references stand before it
-
-            made = self._on_queue(work, stopped)
+            made = self._on_queue(lambda params=params: self._made(request, params, references, family, early=early), stopped)
             if made is None or stopped():
                 return  # a picture given up half-way is not a picture
             params["model"] = made[1]
+            params.pop("early", None)
+            if made[2] is not None:
+                params["_early"] = pack_state(made[2])
             on_image(made[0], params, "")
+
+    def can_stop_early(self):
+        return True
+
+    def early_samplers(self):
+        return [name for name in EARLY_SAMPLERS if name in self.samplers()]
+
+    def go_on(self, params, state, stopped):
+        """A sheet picture that stopped early carried on from where it stopped, with the request
+        it was made with (`params`, its references opened again) and the state generate() gave
+        (params["_early"], as bytes): the picture one run would have made, the same pixels.
+        None when it was given up."""
+        references = params.get("_references") or []
+        name = self._checkpoint_for(params.get("model")) if references else ""
+        family = self.family(name) if references else None
+        self._check_sampling(params)
+        self._check_mix(params.get("model"), params.get("mix"))
+        made = self._on_queue(lambda: self._made(params, params, references, family, resume=unpack_state(state)), stopped)
+        return None if made is None or stopped() else made[0]
+
+    def _made(self, request, params, references, family, early=None, resume=None):
+        """One picture of generate(): (picture, checkpoint, state to go on from or None)."""
+        import torch
+
+        variation = request.get("variation")
+        model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
+                                                            request.get("steps") or 25)
+        model = self._mixed(model, request.get("mix"))
+        width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
+        model, positive, negative = self._regional(model, positive, negative, request, width, height)
+        model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
+                               helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))))
+        latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+        for one in references:
+            if one["kind"] == "pose" and family == "anima":
+                model = self._posed_anima(model, one, width, height)
+            elif one["kind"] == "pose":
+                positive, negative = self._posed(positive, negative, vae, one, width, height)
+        if request.get("_controls"):
+            positive, negative = self._controlled(positive, negative, vae, request["_controls"], width, height)
+        looks = [one for one in references if one["kind"] == "character"]
+        if looks and family == "anima":
+            model = self._like_anima(model, looks)
+        elif looks:
+            model, latent = self._like(model, vae, looks, latent, width, height)
+        try:
+            samples = self._sample(model, positive, negative, latent, request, params["seed"],
+                                   subseed=params.get("subseed"), strength=float(variation or 0.0),
+                                   switch=self._switched(request.get("switch"), request["prompt"], request["negative"]),
+                                   early=early, resume=resume)
+        finally:
+            if looks and family == "anima":
+                self._unlike_anima(model)
+        # The last of the batch: references stand before it.
+        return self._picture(vae, samples[-1:]), self._checkpoint, self._kept if early is not None else None
 
     def enlarge(self, image, scale, upscaler):
         """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""
