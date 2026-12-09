@@ -578,7 +578,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

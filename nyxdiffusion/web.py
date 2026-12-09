@@ -11,6 +11,7 @@ import random
 import re
 import threading
 import time
+import traceback
 import uuid
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -587,6 +588,8 @@ class Works(object):
             return self._run_card_pictures(job)
         if job.kind == "go_on":
             return self._run_go_on(job)
+        if job.kind == "prepare":
+            return self._run_prepare(job)
         request = job.request
         early = []  # type: List[str]
 
@@ -610,8 +613,9 @@ class Works(object):
             self._make_sheet(job, request, on_image)
         finally:
             # Pictures shown half-way are carried on next, behind whatever is asked for meanwhile;
-            # also those of a sheet that was stopped.
+            # also those of a sheet that was stopped. The whole ones get their finish ready.
             self._go_on_later(early)
+            self._prepare_later([picture_id for picture_id in job.pictures if picture_id not in early])
 
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
@@ -671,6 +675,7 @@ class Works(object):
         asked for meanwhile before each."""
         waiting = list(job.request["ids"])
         failed = []  # type: List[str]
+        whole = []  # type: List[str]
         while waiting:
             self.queue.let_others_go(job)
             if job.stop:
@@ -684,9 +689,43 @@ class Works(object):
                     return
             except Exception as error:  # one that fails leaves the others to be carried on
                 failed.append(str(error) or type(error).__name__)
+            else:
+                whole.append(picture_id)
             job.done += 1
+        self._prepare_later(whole)
         if failed:
             raise RuntimeError(failed[0])
+
+    def _prepare_later(self, ids):
+        # type: (List[str]) -> None
+        """A job that gets the finish of these pictures ready (Host.prepare_finish) the way the
+        last pictures were finished, yielding to every job asked for meanwhile."""
+        if ids and self.host.can_prepare():
+            self.queue.submit("prepare", {"ids": list(ids)}, len(ids))
+
+    def _run_prepare(self, job):
+        # type: (Job) -> None
+        """Get the finish of a sheet's pictures ready while they are looked at: the picked ones
+        first. A picture still half-way, gone, or finished by enlarging alone is passed over; one
+        that fails is passed over too, its finish works it out again."""
+        waiting = list(job.request["ids"])
+        while waiting:
+            self.queue.let_others_go(job)
+            if job.stop:
+                return
+            records = [self.library.get(picture_id) for picture_id in waiting]
+            picked = [record["id"] for record in records if record and record.get("picked")]
+            picture_id = picked[0] if picked else waiting[0]
+            waiting.remove(picture_id)
+            record = self.library.get(picture_id)
+            image = self.library.open(picture_id) if record is not None and not record.get("early") else None
+            if image is not None:
+                how = self.finish_for(self.finish_settings(), record["params"].get("model"))
+                try:
+                    self.host.prepare_finish(image, record["params"], how)
+                except Exception:  # never more than time lost: the finish does it itself
+                    traceback.print_exc()
+            job.done += 1
 
     def _drawn(self, request, seed, index):
         # type: (Dict[str, Any], int, int) -> Dict[str, Any]
