@@ -352,6 +352,97 @@ class ReforgeSettingsTest(unittest.TestCase):
                 sampling.apply(model, sampling.clean({name: True}), node=lambda *a: None, helpers={"calc_cond_batch": None})
 
 
+class DeepCacheTest(unittest.TestCase):
+    """DeepCache: between whole passes only the outer blocks, from what the last whole pass kept."""
+
+    def test_off_unless_asked_for_and_the_whole_steps(self):
+        self.assertIsNone(sampling.clean({"deepcache": False}))
+        self.assertEqual(sampling.clean({"deepcache": True}), {"deepcache": {"every": 2, "depth": 3}})
+        self.assertEqual(sampling.clean({"deepcache": {"every": 9, "depth": 0}}), {"deepcache": {"every": 5, "depth": 1}})
+        sigmas = [float(25 - i) for i in range(26)]  # 25 steps
+        between = [i for i in range(25) if not sampling.deep_step(sigmas[i], sigmas, 2)]
+        self.assertEqual(between, [4, 6, 8, 10, 12, 14, 16, 18, 20, 22])  # whole: 0-3, every 2nd, the last two
+        between = [i for i in range(25) if not sampling.deep_step(sigmas[i], sigmas, 3)]
+        self.assertEqual(between, [4, 5, 7, 8, 10, 11, 13, 14, 16, 17, 19, 20, 22])
+
+    def test_a_step_between_runs_the_outer_blocks_from_what_was_kept(self):
+        import torch
+
+        ran = []
+
+        def blocks(module, h, emb, context, options, output_shape=None):
+            ran.append(module)
+            return h[:, : h.shape[1] // 2] + 1 if module.startswith("out") else h + 1
+
+        class Unet(object):
+            input_blocks = ["in0", "in1", "in2", "in3"]
+            output_blocks = ["out0", "out1", "out2", "out3"]
+            model_channels = 1
+            num_classes = None
+            predict_codebook_ids = False
+
+            @staticmethod
+            def time_embed(value):
+                return value
+
+            @staticmethod
+            def out(h):
+                return h
+
+        class Model(object):
+            def __init__(self):
+                self.model_options = {}
+                self.wrapper = None
+
+            def clone(self):
+                return self
+
+            def set_model_output_block_patch(self, patch):
+                self.model_options["output_block_patch"] = patch
+
+            def add_wrapper_with_key(self, kind, key, wrapper):
+                self.wrapper = (kind, key, wrapper)
+
+        whole = []
+
+        class Executor(object):
+            class_obj = Unet()
+
+            def __call__(self, x, timesteps, context, y, control, options, **kwargs):
+                whole.append(float(options["sigmas"][0]))
+                h = x
+                for number in range(4):
+                    options["block"] = ("output", number)
+                    h, _ = made.model_options["output_block_patch"](h * 0 + number + 10, None, options)
+                return h
+
+        helpers = {"patch_replace": None, "diffusion_wrapper": "diffusion_model",
+                   "timestep_embedding": lambda t, channels, repeat_only=False: t, "forward_timestep_embed": blocks}
+        made = sampling.apply(Model(), sampling.clean({"deepcache": {"every": 2, "depth": 1}}), helpers=helpers)
+        kind, key, forward = made.wrapper
+        self.assertEqual((kind, key), ("diffusion_model", "nyxdiffusion_deepcache"))
+        sigmas = torch.tensor([float(10 - i) for i in range(11)])
+        x = torch.zeros(2, 4, 1, 1)
+        for step in range(10):
+            del ran[:]
+            options = {"sample_sigmas": sigmas, "sigmas": sigmas[step:step + 1], "cond_or_uncond": [0, 1]}
+            out = forward(Executor(), x, torch.zeros(2), None, None, None, options)
+            if step in (4, 6):
+                # input blocks 0 and 1, then output blocks 2 and 3 from what output block 2 got last time
+                self.assertEqual(ran, ["in0", "in1", "out2", "out3"])
+                # what output block 2 was given in the last whole pass (12), through blocks 2 and 3
+                self.assertEqual(out.flatten().tolist(), [14.0] * 8)
+            else:
+                self.assertEqual(ran, [])
+        self.assertEqual(whole, [10.0, 9.0, 8.0, 7.0, 5.0, 3.0, 2.0, 1.0])
+        # Another batch, nothing kept for it yet, and a pass with ControlNet: whole.
+        options = {"sample_sigmas": sigmas, "sigmas": sigmas[4:5], "cond_or_uncond": [0]}
+        forward(Executor(), torch.zeros(1, 4, 1, 1), torch.zeros(1), None, None, None, options)
+        options = {"sample_sigmas": sigmas, "sigmas": sigmas[6:7], "cond_or_uncond": [0, 1]}
+        forward(Executor(), x, torch.zeros(2), None, None, {"input": []}, options)
+        self.assertEqual(whole[-2:], [6.0, 4.0])
+
+
 class LateCfgTest(unittest.TestCase):
     """Skip late CFG: the negative is not worked out in the last share of the steps."""
 
