@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NyxDiffusion",
+  "version": "0.1.0",
+  "identifier": "io.github.kazekaze93.nyxdiffusion",
+  "build": {
+    "frontendDist": "../splash"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "NyxDiffusion",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 700,
+        "center": true,
+        "backgroundColor": "#13161c"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "KazeKaze93",
+    "copyright": "KazeKaze93",
+    "license": "AGPL-3.0-only",
+    "shortDescription": "Make a sheet, pick the best, finish only those",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "resources": {
+      "../../__init__.py": "__init__.py",
+      "../../nyxdiffusion/": "nyxdiffusion/",
+      "../../comfy_web/": "comfy_web/",
+      "../../ui/dist/": "ui/dist/",
+      "../../fonts/": "fonts/",
+      "../../styles/README.txt": "styles/README.txt",
+      "../../LICENSE": "LICENSE",
+      "../../SOURCES.md": "SOURCES.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

@@ -1,0 +1,313 @@
+//! NyxDiffusion's desktop shell: one window, a tray icon, and the engine it starts and stops.
+//!
+//! The window first shows the app's own page (app/splash): setting up on the first run, the
+//! engine starting, or why it stopped. Once the engine answers, the window goes to the page the
+//! engine serves, the same NyxDiffusion page the hosts show.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod detect;
+mod engine;
+mod job;
+mod places;
+mod settings;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, Url, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+use engine::{Engine, Phase, Status};
+use places::Places;
+use settings::Settings;
+
+#[derive(Default, Clone, Copy)]
+struct PageState {
+    unkept: bool,
+    busy: bool,
+}
+
+pub struct AppState {
+    places: Places,
+    engine: Engine,
+    page: Mutex<PageState>,
+    splash: Mutex<Option<Url>>,
+}
+
+/// Go to the app's own page, at the given step (setup, start or failed).
+pub fn show_splash(app: &AppHandle, step: &str) {
+    let state = app.state::<AppState>();
+    *state.page.lock().unwrap() = PageState::default();
+    let Some(mut url) = state.splash.lock().unwrap().clone().or_else(own_page) else { return };
+    url.set_fragment(Some(step));
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.navigate(url);
+    }
+}
+
+/// Go to the page the engine serves. The window's address just before is the app's own page:
+/// it is kept to come back to (at start the webview has not loaded it yet, so it is read here).
+pub fn show_page(app: &AppHandle, address: &str) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    if let Ok(current) = window.url() {
+        if !current.as_str().starts_with("http://127.0.0.1") && current.scheme() != "about" {
+            let mut own = current;
+            own.set_fragment(None);
+            *app.state::<AppState>().splash.lock().unwrap() = Some(own);
+        }
+    }
+    if let Ok(url) = Url::parse(address) {
+        let _ = window.navigate(url);
+    }
+}
+
+/// The app's own page as Tauri serves it, for when it was never read from the window.
+fn own_page() -> Option<Url> {
+    let address = if cfg!(windows) { "http://tauri.localhost/index.html" } else { "tauri://localhost/index.html" };
+    Url::parse(address).ok()
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Quit, asking first while a job runs or a tool holds work that was not kept. Quitting ends
+/// the engine with the app (see job.rs).
+fn quit(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let page = *state.page.lock().unwrap();
+    if state.engine.phase() != Phase::Ready || !(page.busy || page.unkept) {
+        app.exit(0);
+        return;
+    }
+    let text = if page.busy {
+        "A job is still running. Quitting stops it, and what it has not made yet is lost."
+    } else {
+        "A tool holds work that was not kept. Quitting loses it."
+    };
+    show_window(app);
+    let handle = app.clone();
+    let mut ask = app.dialog().message(text);
+    // Owned by the window, so it stays above it (a dialog without an owner can open behind it).
+    if let Some(window) = app.get_webview_window("main") {
+        ask = ask.parent(&window);
+    }
+    ask
+        .title("Quit NyxDiffusion?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Stay".into()))
+        .show(move |go| {
+            if go {
+                handle.exit(0);
+            }
+        });
+}
+
+fn restart_engine(app: &AppHandle, step: &str) {
+    let state = app.state::<AppState>();
+    state.engine.stop();
+    state.places.note(&format!("engine stopped from the tray ({step})"));
+    show_splash(app, step);
+}
+
+// ---- commands of the app's own page --------------------------------------------------------
+
+#[derive(Serialize)]
+struct SetupInfo {
+    root: String,
+    configured: bool,
+    settings: Settings,
+    comfyui: Vec<String>,
+    models: Vec<String>,
+    old_data: Vec<String>,
+    library_has_data: bool,
+}
+
+#[tauri::command]
+fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
+    let places = &state.places;
+    let saved = settings::load(&places.settings);
+    SetupInfo {
+        root: places.root.to_string_lossy().into_owned(),
+        configured: saved.as_ref().is_some_and(|saved| detect::is_comfyui(&PathBuf::from(&saved.engine.comfyui))),
+        settings: saved.unwrap_or_default(),
+        comfyui: detect::comfyui_folders(&places.code),
+        models: detect::model_folders(),
+        old_data: detect::old_data(),
+        library_has_data: detect::has_library(&places.library),
+    }
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    comfyui: String,
+    models_layout: String,
+    models_root: String,
+    copy_from: String,
+}
+
+#[tauri::command]
+async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
+    let comfyui = PathBuf::from(setup.comfyui.trim());
+    if !detect::is_comfyui(&comfyui) {
+        return Err("That folder is not ComfyUI: it has no main.py and no comfy folder.".into());
+    }
+    if detect::find_python(&comfyui).is_none() {
+        return Err("That ComfyUI has no Python of its own (no venv and no python_embeded).".into());
+    }
+    let layout = if setup.models_layout == "stability-matrix" { "stability-matrix" } else { "comfyui" };
+    let models_root = setup.models_root.trim().to_string();
+    if layout == "stability-matrix" && !PathBuf::from(&models_root).is_dir() {
+        return Err("The models folder is not there.".into());
+    }
+    let state = app.state::<AppState>();
+    let mut saved = settings::load(&state.places.settings).unwrap_or_default();
+    saved.engine.comfyui = comfyui.to_string_lossy().into_owned();
+    saved.models.layout = layout.into();
+    saved.models.root = if layout == "stability-matrix" { models_root } else { String::new() };
+    settings::save(&state.places.settings, &saved)?;
+
+    let mut said = String::new();
+    let from = setup.copy_from.trim().to_string();
+    if !from.is_empty() && !detect::has_library(&state.places.library) {
+        let to = state.places.library.clone();
+        let source = PathBuf::from(&from);
+        let copied = tauri::async_runtime::spawn_blocking(move || detect::copy_library(&source, &to))
+            .await
+            .map_err(|error| error.to_string())??;
+        state.places.note(&format!("copied {copied} files of the library from {from}"));
+        said = format!("{copied} files copied from {from}.");
+    }
+    state.places.note(&format!("settings saved: {}", saved.engine.comfyui));
+    Ok(said)
+}
+
+#[tauri::command]
+fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
+    state.engine.start(&app);
+}
+
+#[tauri::command]
+fn engine_status(state: tauri::State<AppState>) -> Status {
+    state.engine.status()
+}
+
+#[tauri::command]
+fn open_log(app: AppHandle, state: tauri::State<AppState>) {
+    let _ = app.opener().open_path(state.places.engine_log().to_string_lossy(), None::<&str>);
+}
+
+/// From the engine's page: whether a job runs and whether a tool holds work not kept.
+#[tauri::command]
+fn page_state(state: tauri::State<AppState>, unkept: bool, busy: bool) {
+    *state.page.lock().unwrap() = PageState { unkept, busy };
+    state.places.note(&format!("page: busy {busy}, unkept {unkept}"));
+}
+
+// ---- tray ----------------------------------------------------------------------------------
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show NyxDiffusion", true, None::<&str>)?;
+    let pictures = MenuItem::with_id(app, "pictures", "Open the pictures folder", true, None::<&str>)?;
+    let log = MenuItem::with_id(app, "log", "Open the engine's log", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, "restart", "Restart the engine", true, None::<&str>)?;
+    let setup = MenuItem::with_id(app, "setup", "Settings…", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show,
+            &PredefinedMenuItem::separator(app)?,
+            &pictures,
+            &log,
+            &PredefinedMenuItem::separator(app)?,
+            &restart,
+            &setup,
+            &PredefinedMenuItem::separator(app)?,
+            &quit_item,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("NyxDiffusion")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_window(app),
+            "pictures" => {
+                let state = app.state::<AppState>();
+                let folder = state.places.pictures();
+                let _ = std::fs::create_dir_all(&folder);
+                let _ = app.opener().open_path(folder.to_string_lossy(), None::<&str>);
+            }
+            "log" => {
+                let state = app.state::<AppState>();
+                let _ = app.opener().open_path(state.places.engine_log().to_string_lossy(), None::<&str>);
+            }
+            "restart" => {
+                show_window(app);
+                restart_engine(app, "start");
+            }
+            "setup" => {
+                show_window(app);
+                restart_engine(app, "setup");
+            }
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_window(app)))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let places = Places::find(app.path().resource_dir().ok());
+            places.make();
+            places.note(&format!("started; root {} code {}", places.root.display(), places.code.display()));
+            app.manage(AppState {
+                places,
+                engine: Engine::new(),
+                page: Mutex::new(PageState::default()),
+                splash: Mutex::new(None),
+            });
+            build_tray(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                quit(window.app_handle());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            setup_info,
+            save_setup,
+            start_engine,
+            engine_status,
+            open_log,
+            page_state
+        ])
+        .run(tauri::generate_context!())
+        .expect("NyxDiffusion could not start");
+}

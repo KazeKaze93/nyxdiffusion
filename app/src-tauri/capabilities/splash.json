@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "splash",
+  "description": "The app's own start page: setting up, starting the engine, saying why it stopped.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "allow-setup-info",
+    "allow-save-setup",
+    "allow-start-engine",
+    "allow-engine-status",
+    "allow-open-log"
+  ]
+}

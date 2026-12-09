@@ -96,13 +96,15 @@ git clone https://github.com/KazeKaze93/nyxdiffusion.git
 
 Restart ComfyUI. NyxDiffusion adds no nodes: it is a page of its own beside the graph.
 
-**On its own, with ComfyUI as the engine.** NyxDiffusion can also run as an app of its own: ComfyUI does the work, but its address opens NyxDiffusion and there is no node graph. NyxDiffusion needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`.
+**The desktop app.** NyxDiffusion also runs as a program of its own, in its own window: ComfyUI's core does the work, and its node graph is not shown. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`). On the first start it asks three things, each filled in with what it finds on the machine: which ComfyUI runs as the engine (its Python and its models are used), whether to add a folder of models laid out as Stability Matrix's, and whether to copy the pictures, recipes and notes of an earlier install. Everything it keeps is beside the program: `Library` (pictures, recipes, notes), `Engine`, `Logs` and `settings.toml`; uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
+
+**On its own without the app.** The same start without a window of its own: ComfyUI does the work, its address opens NyxDiffusion, there is no node graph. NyxDiffusion needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`. Any Python 3.9 or newer runs it:
 
 ```
-nyxdiffusion.bat --comfyui D:\ComfyUI
+python nyxdiffusion/standalone.py --comfyui D:\ComfyUI
 ```
 
-On Linux or macOS `./nyxdiffusion.sh`. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxDiffusion uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxDiffusion also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
+On Linux or macOS `./nyxdiffusion.sh` does the same. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxDiffusion uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxDiffusion also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
 
 **Update** either one with `git pull` in the `nyxdiffusion` folder, then restart the host and refresh the browser page.
 

@@ -98,13 +98,15 @@ git clone https://github.com/KazeKaze93/nyxdiffusion.git
 
 重启 ComfyUI。NyxDiffusion 不添加任何节点：它是工作流旁边的一个独立页面。
 
-**独立运行，以 ComfyUI 为引擎。** NyxDiffusion 也可以作为独立应用运行：由 ComfyUI 完成生成，但它的地址打开的是 NyxDiffusion，没有节点图。为此不需要把 NyxDiffusion 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。
+**桌面应用。** NyxDiffusion 也可以作为独立程序在自己的窗口中运行：由 ComfyUI 的核心完成生成，不显示它的节点图。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问三件事，并自动填入在这台电脑上找到的内容：用哪个 ComfyUI 作为引擎（使用它的 Python 和模型），是否加入一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
+
+**不用应用的独立运行。** 同样的启动方式，只是没有自己的窗口：由 ComfyUI 完成生成，它的地址打开的是 NyxDiffusion，没有节点图。为此不需要把 NyxDiffusion 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。任何 Python 3.9 或更新版本都能运行：
 
 ```
-nyxdiffusion.bat --comfyui D:\ComfyUI
+python nyxdiffusion/standalone.py --comfyui D:\ComfyUI
 ```
 
-Linux 或 macOS 上用 `./nyxdiffusion.sh`。页面地址是 `http://127.0.0.1:8190/`。ComfyUI 使用它自己的 Python 和模型；它的节点包只加载 NyxDiffusion 用到的那些（`comfyui_controlnet_aux`、Impact Pack），其他的用 `--nodes 名称` 加上。第一次启动后会记住 ComfyUI 的文件夹，之后可以不写 `--comfyui`；不写时 NyxDiffusion 也会在自己附近查找 `ComfyUI` 文件夹。`--port`、`--listen 0.0.0.0`（局域网访问）和 `--no-browser` 改变其余设置；`--` 之后的内容原样交给 ComfyUI。在该窗口按 Ctrl+C 会同时停止两者。图片与在 ComfyUI 内使用时相同：同一个图库。
+Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://127.0.0.1:8190/`。ComfyUI 使用它自己的 Python 和模型；它的节点包只加载 NyxDiffusion 用到的那些（`comfyui_controlnet_aux`、Impact Pack），其他的用 `--nodes 名称` 加上。第一次启动后会记住 ComfyUI 的文件夹，之后可以不写 `--comfyui`；不写时 NyxDiffusion 也会在自己附近查找 `ComfyUI` 文件夹。`--port`、`--listen 0.0.0.0`（局域网访问）和 `--no-browser` 改变其余设置；`--` 之后的内容原样交给 ComfyUI。在该窗口按 Ctrl+C 会同时停止两者。图片与在 ComfyUI 内使用时相同：同一个图库。
 
 **更新**：在 `nyxdiffusion` 文件夹中执行 `git pull`，然后重启宿主并刷新浏览器页面。
 
