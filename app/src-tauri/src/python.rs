@@ -1,0 +1,157 @@
+//! NyxDiffusion's own Python, in Engine/python: made with the uv the app ships, from the lock
+//! the app ships (python.lock), on the first start that needs it, and again only when that lock
+//! changes. Every package is at the version of the lock, so a ComfyUI's node packs cannot
+//! change what the engine runs on.
+//!
+//! - interpreters/: the Python uv downloads (PYTHON_VERSION);
+//! - cache/: what uv downloaded, so a stopped install goes on from there;
+//! - venv/: the environment the engine runs in; venv/nyxdiffusion.lock is a copy of the lock
+//!   it was made from, written last, so a venv without it is not finished.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use crate::job::Job;
+
+pub const PYTHON_VERSION: &str = "3.12.12";
+/// What the first install downloads, said before it starts.
+pub const DOWNLOAD_SIZE: &str = "about 3–4 GB";
+
+pub struct OwnPython {
+    folder: PathBuf,
+}
+
+impl OwnPython {
+    pub fn new(engine: &Path) -> OwnPython {
+        OwnPython { folder: engine.join("python") }
+    }
+
+    pub fn venv(&self) -> PathBuf {
+        self.folder.join("venv")
+    }
+
+    pub fn python(&self) -> PathBuf {
+        self.venv().join("Scripts").join("python.exe")
+    }
+
+    fn stamp(&self) -> PathBuf {
+        self.venv().join("nyxdiffusion.lock")
+    }
+
+    /// Whether the venv is there and was made from this lock.
+    pub fn is_ready(&self, lock: &Path) -> bool {
+        let (Ok(wanted), Ok(made)) = (std::fs::read(lock), std::fs::read(self.stamp())) else { return false };
+        self.python().is_file() && wanted == made
+    }
+
+    /// Make the venv from the lock: the interpreter, the venv, then every package of the lock
+    /// (packages the lock does not name are taken out). Each line uv writes goes to `say`; each
+    /// process is put in `job`, so stopping the engine stops the install too.
+    pub fn make(&self, uv: &Path, lock: &Path, job: Option<&Arc<Job>>, say: &(dyn Fn(String) + Sync)) -> Result<(), String> {
+        std::fs::create_dir_all(&self.folder).map_err(|error| format!("{}: {error}", self.folder.display()))?;
+        let _ = std::fs::remove_file(self.stamp());
+        let venv_python = self.python();
+        if !venv_python.is_file() {
+            // Only into interpreters/: no python3.12.exe in ~/.local/bin, no entry in the registry.
+            self.uv(uv, job, say, &["python", "install", PYTHON_VERSION, "--no-bin", "--no-registry"])?;
+            let venv = self.venv();
+            let venv = venv.to_string_lossy();
+            self.uv(uv, job, say, &["venv", &venv, "--python", PYTHON_VERSION, "--python-preference", "only-managed"])?;
+        }
+        let lock_text = lock.to_string_lossy();
+        let python_text = venv_python.to_string_lossy();
+        // The lock names the torch index next to PyPI; a package is taken from where its
+        // locked version and hash are.
+        self.uv(uv, job, say, &["pip", "sync", &lock_text, "--python", &python_text, "--index-strategy", "unsafe-best-match"])?;
+        std::fs::copy(lock, self.stamp()).map_err(|error| format!("{}: {error}", self.stamp().display()))?;
+        Ok(())
+    }
+
+    fn uv(&self, uv: &Path, job: Option<&Arc<Job>>, say: &(dyn Fn(String) + Sync), args: &[&str]) -> Result<(), String> {
+        say(format!("uv {}", args.join(" ")));
+        let mut command = Command::new(uv);
+        command
+            .args(args)
+            .arg("--no-config")
+            .env("UV_PYTHON_INSTALL_DIR", self.folder.join("interpreters"))
+            .env("UV_CACHE_DIR", self.folder.join("cache"))
+            .env("UV_NO_PROGRESS", "1")
+            .env_remove("VIRTUAL_ENV")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command.spawn().map_err(|error| format!("uv could not be started: {error}"))?;
+        if let Some(job) = job {
+            job.add(&child);
+        }
+        std::thread::scope(|scope| {
+            for stream in [child.stdout.take().map(|out| Box::new(out) as Box<dyn Read + Send>),
+                           child.stderr.take().map(|err| Box::new(err) as Box<dyn Read + Send>)]
+                .into_iter()
+                .flatten()
+            {
+                scope.spawn(move || {
+                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                        let line = line.trim_end().to_string();
+                        if !line.is_empty() {
+                            say(line);
+                        }
+                    }
+                });
+            }
+        });
+        let status = child.wait().map_err(|error| format!("uv: {error}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("Installing NyxDiffusion's Python stopped at \"uv {}\" ({status}). The lines above say why; starting again goes on from there.", args[0]))
+        }
+    }
+}
+
+/// Whether this machine has an NVIDIA graphics card with its driver: the own Python carries
+/// torch for CUDA only.
+pub fn has_nvidia() -> bool {
+    let mut command = Command::new("nvidia-smi");
+    command.arg("-L").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .output()
+        .is_ok_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).contains("GPU"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_only_with_the_same_lock() {
+        let root = std::env::temp_dir().join(format!("nyxd-python-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let own = OwnPython::new(&root);
+        let lock = root.join("python.lock");
+        std::fs::create_dir_all(own.python().parent().unwrap()).unwrap();
+        std::fs::write(&lock, "torch==1\n").unwrap();
+        assert!(!own.is_ready(&lock), "no python yet");
+        std::fs::write(own.python(), "").unwrap();
+        assert!(!own.is_ready(&lock), "no stamp: an install that did not finish");
+        std::fs::copy(&lock, own.stamp()).unwrap();
+        assert!(own.is_ready(&lock));
+        std::fs::write(&lock, "torch==2\n").unwrap();
+        assert!(!own.is_ready(&lock), "a changed lock makes it again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
