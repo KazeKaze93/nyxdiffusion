@@ -5,6 +5,7 @@
   "identifier": "io.github.kazekaze93.nyxdiffusion",
   "build": {
     "frontendDist": "../splash",
+    "beforeDevCommand": { "script": "node scripts/core.mjs", "wait": true },
     "beforeBuildCommand": "node scripts/core.mjs"
   },
   "app": {
