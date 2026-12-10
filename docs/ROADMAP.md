@@ -245,3 +245,51 @@ Asked for on 2026-12-10. Each of these needs a design of its own (on a Design ca
 | A live picture of the work while a sheet is made, animated and drawn from the sampler and the other settings, as an option (off by default): for example the noise going down along the sampler's own schedule, the steps as a path with the ancestral samplers' added noise shown, the CFG's pull, a refiner or a second checkpoint taking over, the turbo engine or DeepCache skipping work. To settle: which kinds of picture and animation (several to choose from), what the engine sends while it works (steps, sigmas, previews) and how often, and that it costs the pass nothing measurable. Put aside on 2026-12-10 after two rounds of mock-ups that did not work: schedule charts, particles and a step ribbon read as one and the same to someone outside the field, and a developing picture with the path of one pixel was no clearer; a new approach is needed before it comes back | later | page, core (progress) |
 | Add-ons: scripts and extensions by other people, as the A1111 family and ComfyUI have them, but in a structure of NyxDiffusion's own, since theirs cannot be taken over one to one. To settle: what an add-on can add (a sampling option, a tool of Fix, a station or panel, a post-process, a node of the pass) and through which fixed entry points; how it is packaged, found, installed, turned off and updated; what it may touch (the pass, the library, files, the network) and how that is shown to the user; Python 3.9-compatible core, its page part in its own frame; and whether a ComfyUI custom node or an A1111 script can be wrapped as one. Stage 1 done 2026-12-10: add-ons of data only (packs of cards, LUTs, fonts, looks, recipes) in <data>/addons/<id>/ with a JSON manifest; a .zip is checked (data files only, no links, no paths out of its folder) and shown before it is added; switched on and off without a restart; Add-ons view beside Recipes. Stage 2 done 2026-12-10: sampling options, as a node of ComfyUI's core described in JSON or as the add-on's own patch() code, which loads only once the user trusts it (a hash of the code is kept; changed code asks again); ComfyUI and the own engine only. Next stages: post-processing, tools of Fix | stage 2 of 6 done | core, page, app |
 
+## 11. From popular extensions and the hosts' updates
+
+Decided on 2026-12-10, after a look at about 130 of the most popular A1111-family extensions and 230 ComfyUI node packs, and at what reForge (596038a → 4fb104bd) and ComfyUI (0.47.0 → 0.48.1) added. The measure is what users of WebUI and ComfyUI in general need: NyxDiffusion is meant to replace both, for every family of models (SD 1.5, SDXL, v-pred, FLUX, the diffusion transformers and what comes next), for words written as tags or as plain sentences, and for video, 3D and audio as well as pictures, without a graph. Nothing is taken over as code or as a page: each is built NyxDiffusion's own way, in a station, as a sampling option or as a kind of add-on. Models are used only when their files are already on disk. Page work starts from a design handoff. The notes behind each row are in REPORT_41 (survey) and REPORT_42 (batch size).
+
+Order of work: the waves below, one after another; inside a wave the rows are in the order to do them.
+
+| Item | Status | Layers |
+|---|---|---|
+| Clip skip as a setting of the request: SD 1.5's text encoder on NyxDiffusion's engine and ComfyUI, the host's own Clip skip on the A1111 family; in the PNG text | done | core, host glue, page |
+| VAE in place of the checkpoint's own: loaded once, refused when its latent is not the model's; the host's SD VAE for the pass on the A1111 family; in the PNG text | done | core, host glue, page |
+| **Wave 1, sampling.** ComfyUI core 0.47.0 → 0.48.1 (less VRAM at each step), with the engine's `_here` releasing dynamic models as ComfyUI's `execution.py` now does, comfy-aimdo 0.6.2 and comfy-kitchen 0.2.43; pixels checked against 0.47 on one seed | next | core, app |
+| NAG (normalized attention guidance) with a window over the steps, for models run at CFG 1 (FLUX.2 Klein, Z-Image Turbo) | next | core, host glue |
+| APG: its projection over all dimensions but the batch and in float32, so a 5-dimensional latent (Anima) is normed over its channels | next | core |
+| Detail Daemon: more or less fine detail without another layout, the model given a lower sigma along a curve; a Compare axis over its amount | planned | core, host glue, page |
+| For v-pred models and high CFG: Dynamic Thresholding, CFG Rescale, AutomaticCFG, Skimmed CFG as sampling options; measured on a v-pred model | planned | core, host glue |
+| Step caches for FLUX, the diffusion transformers and video: TeaCache, First Block Cache, EasyCache, MagCache (DeepCache and turbo stay for UNet models) | planned | core |
+| ComfyUI core samplers the descriptions do not name yet (er_sde, sa_solver, seeds_2/3 and the like): described and measured | planned | core |
+| **Wave 2, words.** The A1111 family's prompt syntax on NyxDiffusion's engine and ComfyUI: `[a:b:when]`, `[a\|b]`, BREAK, 75-token chunks, weights normalised as A1111 does (or as ComfyUI does, by choice), so a prompt from reForge or Civitai gives the same picture | planned | core |
+| NegPiP: a negative weight inside the prompt, `(tag:-1)`, on the tag's own place | planned | core |
+| Cutoff: colours kept on the thing they are written for in a frame of one character (blue hair, red dress) | planned | core, page |
+| Variants in the words, `{red\|blue\|green}`, and wildcard lists as .txt files, which add-ons can bring as a kind of data | planned | core, page |
+| Words as sentences: a captioner beside the tagger (Florence2, JoyCaption, Qwen-VL, when on disk), and a pass over the program for places that take words as comma-separated tags (merging tags, statistics, autocomplete) | planned | core, page |
+| Booru tags offered while typing (the tagger's own tag list on disk), with trigger words of the chosen LoRAs and card names; out of the way in sentences | planned | page |
+| TIPO: a short prompt written out into a whole one by a small model on the CPU, when it is on disk | planned | core, page |
+| **Wave 3, Fix.** Edit in another program: the editors installed are found (Photoshop, Krita, GIMP, Paint.NET, Clip Studio) and the chosen one remembered; with none, the version is saved to a folder of edits which is watched; the saved file comes back as a new version; a file dropped on the picture does the same | planned | core, app, page |
+| A brush that takes away: the spot filled from around it first (OpenCV, or LaMa when on disk), then a light pass | planned | core, page |
+| A mask by a click on a thing (SAM 2 when on disk), or by the face, hand and body detectors already loaded | planned | core, page |
+| No background: a PNG with alpha, and masks of the figure and of the background for Adjust and Repaint (BiRefNet or anime segmentation, when on disk) | planned | core, page |
+| LayerDiffuse: pictures made with a transparent background from the start (SDXL) | planned | core, host glue |
+| A face put on from another picture, with an engine of NyxDiffusion's own: the face found by the detectors, carried by the character reference inside the face's mask, then detailed; a face-identity model with an open licence when on disk (not insightface, whose weights are non-commercial) | planned | core, page |
+| Mock-ups: a picture placed on a template (shirt, framed poster, phone, mug, cover) with the template's perspective and light; templates as a kind of add-on | planned | core, page |
+| Collage: cut-out pictures of the tray laid on a canvas, then Redraw at 0.3–0.5 | planned | page, core |
+| Colours like another picture: its colour statistics carried over in Adjust | planned | core, page |
+| Repaint on models with no inpaint model (Anima, FLUX.2 Klein, Z-Image): LanPaint's way | later | core |
+| **Wave 4, models.** A Merge station: two or more checkpoints mixed by groups of blocks (and add difference), LoRAs baked in, a LoRA taken out of the difference of two checkpoints, a trial sheet before saving, the result saved with a sidecar note of how it was made | planned | core, page |
+| LoRA block weights on a LoRA's chip: presets such as "without its style" and "its style only", and a Compare axis over them | planned | core, page |
+| Batch size: several pictures in one pass, each the same picture its seed gives alone (REPORT_42); first without half-way sheets, then with them | planned | core, host glue, page |
+| GGUF models, and nunchaku's 4-bit models (FLUX, Qwen), when their files are on disk | planned | core |
+| **Wave 5, Compare and the library.** A library with search over words, cards, checkpoint, LoRA, date and picks | planned | core, page |
+| Compare axes: each card left out in turn; emotions of one character (sheets for visual novels and stickers) | planned | core, page |
+| The pose of a Pose guide edited by hand: joints moved, mirrored, a second figure; the same pose giving regions | planned | page, core |
+| FABRIC: the picks and rejects of Pick as examples the next sheet leans towards and away from | later | core |
+| DAAM: where on the picture a word looks, for finding leaks between regions | later | core, page |
+| **Wave 6, wider.** Themes of the page, and translations of the interface as locale files a user can add and change on their own machine | planned | page |
+| Video as a station without a graph (Wan, LTX, AnimateDiff, LivePortrait by family); 3D and audio after it, each with a plan of its own | planned | core, page, app |
+| DyPE: diffusion transformers drawing well past their own size | later | core |
+| Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
+| A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |
