@@ -18,7 +18,7 @@ import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 
 export const FIELD =
@@ -55,6 +55,20 @@ function EarlyField() {
       )}
     </Labeled>
   )
+}
+
+/** How many pictures of the sheet are made together in one pass, where the host can. */
+function BatchField() {
+  const can = useStore((state) => !!state.options?.batch?.can)
+  if (!can) return null
+  return <NumberField name="batch" label="Pictures at once" field="batch" fallback={1} />
+}
+
+/** Why the sheet goes one picture at a time though more at once are asked for. */
+function BatchNote() {
+  const why = useStore(batchBlock)
+  if (!why) return null
+  return <p className="-mt-1 text-[11px] leading-snug text-muted-foreground">{why}</p>
 }
 
 /** A transparent background from the start (LayerDiffuse on SDXL), where its files are on disk. */
@@ -204,8 +218,21 @@ export function ClearButton() {
 /** What the catalog says of a field of the form. */
 const useField = (key: string) => useStore((state) => state.options?.descriptions?.fields[key])
 
-function NumberField({ name, label, step = 1, field }: { name: keyof SheetRequest; label: string; step?: number; field: string }) {
-  const value = useStore((state) => state.request?.[name] as number | undefined)
+function NumberField({
+  name,
+  label,
+  step = 1,
+  field,
+  fallback,
+}: {
+  name: keyof SheetRequest
+  label: string
+  step?: number
+  field: string
+  /** What an absent value means. */
+  fallback?: number
+}) {
+  const value = useStore((state) => (state.request?.[name] as number | undefined) ?? fallback)
   const limits = useStore((state) => state.options?.limits[name])
   const setRequest = useStore((state) => state.setRequest)
   const entry = useField(field)
@@ -415,9 +442,11 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <ListField name="sampler" label="Sampler" choices={options.samplers} />
         <ListField name="scheduler" label="Schedule" choices={options.schedulers} />
         <NumberField name="seed" label="Seed (-1: new)" field="seed" />
-        <NumberField name="count" label="Pictures" field="count" />
         <NumberField name="clipSkip" label="Clip skip (0: the model’s)" field="clipSkip" />
+        <NumberField name="count" label="Pictures" field="count" />
+        <BatchField />
       </div>
+      <BatchNote />
       <EarlyField />
       <TurboField />
       <TransparentField />

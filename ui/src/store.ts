@@ -391,6 +391,25 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   return ''
 }
 
+/** Why the pictures of the sheet go one at a time though more at once are asked for, or ''
+ * (nyxdiffusion/batching.py why_not(), as far as the page can tell). */
+export function batchBlock(state: Pick<State, 'request' | 'options' | 'early' | 'turbo'>): string {
+  const { request, options } = state
+  if (!request || (request.batch ?? 1) <= 1) return ''
+  if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
+    return 'Words drawn for each picture make each picture a request of its own.'
+  if (request.refs.length) return 'References are followed one picture at a time.'
+  if (request.controls?.length) return 'Guides are followed one picture at a time.'
+  if (request.regions) return 'Regions are made one picture at a time.'
+  if (state.turbo) return 'Turbo’s engine is built for one picture at a time.'
+  // Half-way only where its sampler can stop there (EarlyField).
+  if (state.early && options?.early?.includes(request.sampler) && !request.sampling?.deepcache)
+    return 'A sheet shown half-way is made one picture at a time: turn that off for pictures at once.'
+  if (request.transparent) return 'Transparent pictures are made one at a time.'
+  if (!options?.batch?.samplers.includes(request.sampler)) return 'This sampler is made one picture at a time.'
+  return ''
+}
+
 /** The first thing that stops `Mix in`, or ''. */
 export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
   state.options?.host === 'comfyui' && familyOf(state) ? 'Works with SDXL-kind checkpoints only.' : ''
@@ -1253,7 +1272,7 @@ ${one.name}`, one])) } }))
       const { request, likeness, early, turbo } = get()
       if (!request) return
       try {
-        started((await api.like(id, likeness, request.count, early, turbo)).job)
+        started((await api.like(id, likeness, request.count, early, turbo, request.batch ?? 1)).job)
       } catch (error) {
         fail(error)
       }
