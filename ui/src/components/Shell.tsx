@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -1016,6 +1016,21 @@ export function Tray() {
             >
               <LayoutPanelTop className="size-3" aria-hidden />
               Make a comic page…
+            </button>
+          )}
+          {!inTool && (
+            <button
+              type="button"
+              disabled={!tray.length}
+              title={tray.length ? 'Pictures in work laid on a canvas, then redrawn as one' : 'Nothing in work to lay on a canvas'}
+              onClick={() => useStore.getState().setCollageOpen(true)}
+              className={cn(
+                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+                DISABLED,
+              )}
+            >
+              <Shapes className="size-3" aria-hidden />
+              Make a collage…
             </button>
           )}
           {!inTool && (

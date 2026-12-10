@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
+import { Collage } from './components/Collage'
 import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
@@ -115,6 +116,7 @@ export default function App() {
       {ready && <DraftPost />}
       {ready && <FileReading />}
       {ready && <ComicPage />}
+      {ready && <Collage />}
     </div>
   )
 }
