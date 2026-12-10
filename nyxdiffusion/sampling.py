@@ -93,6 +93,13 @@ OPTIONS = {
                                       "bias": (0.5, 0.0, 1.0), "exponent": (1.0, 0.0, 10.0), "start_offset": (0.0, -1.0, 1.0),
                                       "end_offset": (0.0, -1.0, 1.0), "fade": (0.0, 0.0, 1.0), "smooth": (True, None, None),
                                       "cfg_scale_override": (0.0, 0.0, 100.0)}, False),
+    # ComfyUI's own step caches (comfy_extras/nodes_easycache.py), for any model and video: a
+    # step whose input has changed little since the last one worked out is given that one's
+    # change instead of a pass of the model. The nodes' settings and defaults.
+    "easycache": ("nodes_easycache", "EasyCacheNode", {"reuse_threshold": (0.2, 0.0, 3.0), "start_percent": (0.15, 0.0, 1.0),
+                                                   "end_percent": (0.95, 0.0, 1.0)}, False),
+    "lazycache": ("nodes_easycache", "LazyCacheNode", {"reuse_threshold": (0.2, 0.0, 3.0), "start_percent": (0.15, 0.0, 1.0),
+                                                   "end_percent": (0.95, 0.0, 1.0)}, False),
     # Against a high CFG burning the picture, for v-pred models first (nyxdiffusion/cfg_fixes.py,
     # each with the settings, defaults and limits of the node it is taken from).
     "rescalecfg": (None, "RescaleCFG", {"multiplier": (0.7, 0.0, 1.0)}, False),
@@ -122,7 +129,7 @@ OPTIONS = {
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
-ORDER = ["deepcache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
+ORDER = ["deepcache", "easycache", "lazycache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
          "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
@@ -133,7 +140,10 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache")
+
+# Step caches: one at a time, as each keeps its own idea of the last step worked out.
+CACHES = ("deepcache", "easycache", "lazycache")
 
 # Options for some families alone: NAG works on the attention of FLUX's blocks (ComfyUI's
 # attention output patches, which Anima and Z-Image do not read, and which on a UNet reach
@@ -240,6 +250,9 @@ def conflict(request):
     if named and given.get("bound", 0) > 0:
         # Bounded regions replace self-attention themselves.
         return "%s cannot go together with bounded regions: turn one of them off." % _label(named[0])
+    caches = [name for name in CACHES if name in options]
+    if len(caches) > 1:
+        return "%s and %s are both step caches: turn one of them off." % (_label(caches[0]), _label(caches[1]))
     own = [name for name in OWN_CFG if name in options]
     if len(own) > 1:
         return "%s and %s each put the CFG together their own way: turn one of them off." % (_label(own[0]), _label(own[1]))
@@ -261,7 +274,7 @@ LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag":
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma", "nag": "NAG",
           "detail": "Detail Daemon", "rescalecfg": "CFG Rescale", "dynthres": "Dynamic Thresholding", "autocfg": "AutomaticCFG",
-          "skimmed": "Skimmed CFG"}
+          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache"}
 
 # Options that put the CFG together in a way of their own (a sampler CFG function): one at a
 # time, as each replaces the others'.
@@ -627,7 +640,10 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if node is None:
             raise RuntimeError("This host cannot apply %s." % _label(name))
-        model = node(module, kind, model, dict(options[name]))
+        settings = dict(options[name])
+        if name in ("easycache", "lazycache"):
+            settings["verbose"] = False
+        model = node(module, kind, model, settings)
     return model
 
 
