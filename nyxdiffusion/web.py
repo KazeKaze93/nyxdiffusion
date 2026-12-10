@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -723,6 +723,44 @@ class Works(object):
         """The figure of a picture as a grey mask, or None when the host has no model for it."""
         model = self._background_model()
         return (self.host.figure_mask(image, model), model) if model else (None, "")
+
+    def answer_collage(self, body):
+        """Pictures laid on a canvas made into a picture of their own (nyxdiffusion.collage): a
+        new sheet of one, picked, its words those of the pieces, its settings those of the first
+        piece. Answers with the picture and the tray; the page opens it in Redraw."""
+        try:
+            asked = collage.clean(body)
+        except collage.Refused as error:
+            return 400, {"error": str(error)}
+        records = []
+
+        def open_picture(picture_id):
+            source = self.library.latest(picture_id)
+            record = self.library.get(source) if source else None
+            if record is not None:
+                records.append(record)
+            return self.library.open(source) if record is not None else None
+
+        has_model = bool(self._background_model())
+        try:
+            made = collage.compose(asked, open_picture, (lambda image: self._figure(image)[0]) if has_model else None)
+        except collage.Refused as error:
+            return 404, {"error": str(error)}
+        # The background picture is opened first, when there is one; the pieces after it.
+        behind = records[0] if "id" in asked["background"] else None
+        pieces = records[1:] if behind is not None else records
+        params = dict(carried(pieces[0]["params"]))
+        # What was this piece's own and not the collage's: its own words and cards, its regions,
+        # what was done to it.
+        for key in ("own", "drawn", "repaint", "redraw", "extend", "fixed", "regions", "imported", "like", "references", "controls"):
+            params.pop(key, None)
+        words = collage.words_of([str(record["params"].get("prompt") or "") for record in pieces],
+                                 str(behind["params"].get("prompt") or "") if behind is not None else "")
+        params.update(prompt=words[:MAX_TEXT], width=asked["width"], height=asked["height"], collage=len(asked["pieces"]))
+        record = self.library.add(made, params, uuid.uuid4().hex)
+        self.library.mark(record["id"], {"picked": True})
+        return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray(),
+                     "cut": has_model}
 
     def answer_cutout(self, body):
         """The newest version of a picture with its background taken away: a PNG with alpha,
@@ -3525,7 +3563,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),

@@ -85,6 +85,9 @@ interface State {
   /** The tray's Make a comic page dialog. */
   comicOpen: boolean
   setComicOpen: (open: boolean) => void
+  /** The tray's Make a collage dialog. */
+  collageOpen: boolean
+  setCollageOpen: (open: boolean) => void
   /** Asks the Civitai station to open its key's popover: counts up on each ask. */
   keyAsked: number
   askKey: () => void
@@ -672,6 +675,8 @@ ${one.name}`, one])) } }))
     setDraftOpen: (draftOpen) => set({ draftOpen }),
     comicOpen: false,
     setComicOpen: (comicOpen) => set({ comicOpen }),
+    collageOpen: false,
+    setCollageOpen: (collageOpen) => set({ collageOpen }),
     shelfAsk: null,
     showOnShelf: (kind, file) => set({ shelfAsk: { kind, file }, station: 'compose', error: '', notice: '' }),
     keyAsked: 0,
