@@ -413,12 +413,19 @@ export function LookRow() {
             {inUse && (
               <>
                 <div className="my-1 h-px bg-border" />
-                <button type="button" className={MENU_ITEM} onClick={act(() => setRenaming(inUse.name))}>
-                  <span className="truncate">Rename “{inUse.name}”…</span>
-                </button>
-                <button type="button" className={MENU_ITEM} onClick={act(() => void remove(inUse.name))}>
-                  <span className="truncate">Delete “{inUse.name}”</span>
-                </button>
+                {inUse.addon ? (
+                  // A look of an add-on is changed by saving it under a name of one's own.
+                  <p className="px-2 py-1 text-xs text-muted-foreground">From the add-on “{inUse.addon}”</p>
+                ) : (
+                  <>
+                    <button type="button" className={MENU_ITEM} onClick={act(() => setRenaming(inUse.name))}>
+                      <span className="truncate">Rename “{inUse.name}”…</span>
+                    </button>
+                    <button type="button" className={MENU_ITEM} onClick={act(() => void remove(inUse.name))}>
+                      <span className="truncate">Delete “{inUse.name}”</span>
+                    </button>
+                  </>
+                )}
                 <button type="button" className={MENU_ITEM} onClick={act(() => setEvery(inUse))}>
                   <span className="truncate">Put “{inUse.name}” on every picture in work…</span>
                 </button>

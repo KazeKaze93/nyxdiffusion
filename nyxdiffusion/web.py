@@ -22,6 +22,7 @@ from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, descr
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .card_pictures import CardPictures, StyleGrid
+from .addons import Addons, Refused as AddonRefused, looks_in as addons_looks_in
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -242,13 +243,15 @@ class Works(object):
         self.host = host
         self.folder = folder or DATA_DIR
         styles = styles or STYLES_DIR
-        # The packs of NyxDiffusion's own folder come before the host's.
-        self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()))
+        # Add-ons: folders of data (packs, LUTs, fonts, looks, recipes) switched on (addons.py).
+        self.addons = Addons(os.path.join(self.folder, "addons"))
+        # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
+        self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
         self.library = Library(self.folder)
         self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
-        self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"))
+        self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"), lambda: self.addons.files("recipes"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
         self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
@@ -263,9 +266,10 @@ class Works(object):
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue =Queue(self._run, host.progress, host.interrupt)
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
-        self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"))
+        self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
-        self.luts = luts.Luts(os.path.join(self.folder, "luts"))
+        self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"))
+        self.addons.changed.append(self.luts.forget)
         adjust.use_luts(self.luts)
         self._copies = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
@@ -1554,7 +1558,11 @@ class Works(object):
         return 200, {"recipes": self.recipes.list()}
 
     def answer_recipe_delete(self, body):
-        if not self.recipes.delete(str((body or {}).get("id") or "")):
+        recipe_id = str((body or {}).get("id") or "")
+        if not self.recipes.delete(recipe_id):
+            recipe = self.recipes.get(recipe_id)
+            if recipe is not None and recipe.get("addon"):
+                return 400, {"error": "This recipe comes with the add-on “%s”: switch the add-on off to take it away." % recipe["addon"]}
             return 404, {"error": "There is no such recipe."}
         return 200, {"recipes": self.recipes.list()}
 
@@ -2671,6 +2679,71 @@ class Works(object):
             answer[extra] = got
         return 200, answer
 
+    def _addon_looks(self):
+        # type: () -> List[Tuple[Any, str]]
+        """The looks of the add-ons that are on, as given, each with its add-on's name."""
+        return [(look, label) for path, _addon_id, label in self.addons.files("looks") for look in addons_looks_in(path)]
+
+    # ------------------------------------------------------------ add-ons
+
+    def answer_addons(self, _query=None):
+        return 200, {"addons": self.addons.list()}
+
+    def answer_addon_stage(self, data):
+        """A .zip of an add-on: unpacked and checked, waiting for answer_addon_confirm."""
+        try:
+            return 200, self.addons.stage(data or b"")
+        except AddonRefused as error:
+            return 400, {"error": str(error)}
+
+    def answer_addon_confirm(self, body):
+        try:
+            about = self.addons.confirm(str((body or {}).get("token") or ""))
+        except AddonRefused as error:
+            return 400, {"error": str(error)}
+        return 200, {"addon": about, "addons": self.addons.list()}
+
+    def answer_addon_cancel(self, body):
+        self.addons.cancel(str((body or {}).get("token") or ""))
+        return 200, {"addons": self.addons.list()}
+
+    def answer_addon_switch(self, body):
+        body = body or {}
+        try:
+            self.addons.switch(str(body.get("id") or ""), body.get("on") is True)
+        except AddonRefused as error:
+            return 400, {"error": str(error)}
+        return 200, {"addons": self.addons.list()}
+
+    def answer_addon_remove(self, body):
+        try:
+            gone = self.addons.remove(str((body or {}).get("id") or ""))
+        except AddonRefused as error:
+            return 400, {"error": str(error)}
+        return 200, {"gone": gone, "addons": self.addons.list()}
+
+    def answer_addons_folder(self, body):
+        """Open the folder of the add-ons on the host's machine, as answer_open_folder does the
+        data folder: nothing in the request names a path."""
+        if not self.may_open(str((body or {}).get(CLIENT) or "")):
+            return 403, {"error": "The folder can be opened only on the machine the host runs on."}
+        try:
+            os.makedirs(self.addons.folder, exist_ok=True)
+            open_folder(os.path.realpath(self.addons.folder))
+        except Exception:
+            return 500, {"error": "The folder could not be opened."}
+        return 200, {}
+
+    def addon_cover_picture(self, addon_id):
+        # type: (str) -> Optional[Tuple[str, bytes, str]]
+        """(name, bytes, media type) of an add-on's cover, or None."""
+        path = self.addons.cover(addon_id)
+        if path is None:
+            return None
+        kind = {".png": "image/png", ".webp": "image/webp"}.get(os.path.splitext(path)[1].lower(), "image/jpeg")
+        with open(path, "rb") as handle:
+            return os.path.basename(path), handle.read(), kind
+
     def answer_looks(self, _body=None):
         return 200, {"looks": self.looks.list()}
 
@@ -2912,6 +2985,14 @@ def routes(works, tools):
         ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
+        ("GET", "/addons", "json", works.answer_addons),
+        ("GET", "/addons/{id}/cover", "picture", lambda parts: works.addon_cover_picture(parts["id"])),
+        ("POST", "/addons/stage", "bytes", lambda data, query: works.answer_addon_stage(data)),
+        ("POST", "/addons/confirm", "json", works.answer_addon_confirm),
+        ("POST", "/addons/cancel", "json", works.answer_addon_cancel),
+        ("POST", "/addons/switch", "json", works.answer_addon_switch),
+        ("POST", "/addons/remove", "json", works.answer_addon_remove),
+        ("POST", "/addons/folder", "json", wants_client(works.answer_addons_folder)),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
@@ -3162,6 +3243,7 @@ def register(app, host):
 
     lettering = attach_lettering(works.folder)
     anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    hook_addon_fonts(works.addons)
     anatomy.register(app, host.anatomy() or anatomy.Host())
     textfix.register(app, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
@@ -3192,6 +3274,7 @@ def register_aiohttp(table, host):
 
     lettering = attach_lettering(works.folder)
     anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    hook_addon_fonts(works.addons)
     anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
     textfix.register_aiohttp(table, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
@@ -3216,6 +3299,63 @@ def attach_lettering(folder):
     fonts.BUNDLED_DIR = os.path.join(fonts.FONTS_DIR, "bundled")
     os.makedirs(folder, exist_ok=True)
     return lettering
+
+
+_FONT_ADDONS = {"addons": None, "stamp": None, "fonts": {}}  # type: Dict[str, Any]
+
+
+def addon_fonts():
+    # type: () -> Dict[str, str]
+    """Display name -> path of the fonts of the add-ons that are on, scanned again when one of
+    their font folders changes."""
+    from .tools.lettering import fonts
+
+    addons = _FONT_ADDONS["addons"]
+    folders = addons.font_folders() if addons is not None else []
+    stamp = tuple((folder, os.path.getmtime(folder)) for folder in folders if os.path.isdir(folder))
+    if stamp != _FONT_ADDONS["stamp"]:
+        found = {}  # type: Dict[str, str]
+        for folder, _ in stamp:
+            fonts._scan(folder, found)
+        _FONT_ADDONS["stamp"], _FONT_ADDONS["fonts"] = stamp, found
+    return _FONT_ADDONS["fonts"]
+
+
+def _with_addon_fonts(listing):
+    # type: (Dict[str, str]) -> Dict[str, str]
+    """The fonts a tool found, then those of the add-ons under names it has not."""
+    merged = dict(listing)
+    for name, path in addon_fonts().items():
+        merged.setdefault(name, path)
+    return merged
+
+
+def hook_addon_fonts(addons):
+    """Let Letter and the text tool draw with the fonts of the add-ons that are on. Their copies
+    are not edited: as with their folders (attach_lettering, attach_textfix), module values are
+    set. Letter's list_fonts() asks its cached scan by a name looked up when it is called, so
+    that scan is wrapped; the text tool's list_fonts was imported by name into its web module,
+    so it is wrapped there and in its own module. Each is wrapped once."""
+    from .tools.lettering import fonts as letter_fonts
+    from .tools.textfix import fonts as text_fonts
+    from .tools.textfix import web as text_web
+
+    _FONT_ADDONS["addons"], _FONT_ADDONS["stamp"] = addons, None
+    if not getattr(letter_fonts._list_fonts_cached, "with_addons", False):
+        scan = letter_fonts._list_fonts_cached
+
+        def letter_scan(stamp):
+            return _with_addon_fonts(scan(stamp))
+        letter_scan.with_addons = True  # type: ignore[attr-defined]
+        letter_fonts._list_fonts_cached = letter_scan
+    if not getattr(text_fonts.list_fonts, "with_addons", False):
+        listing = text_fonts.list_fonts
+
+        def text_list():
+            return _with_addon_fonts(listing())
+        text_list.with_addons = True  # type: ignore[attr-defined]
+        text_fonts.list_fonts = text_list
+        text_web.list_fonts = text_list
 
 
 def attach_textfix(folder):
