@@ -906,6 +906,7 @@ export function ComposeStation() {
   // The chips' marks: the pictures of the chosen cards and of the cards in parts.
   const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
 
+  const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   const ready = !!composed?.prompt.trim()
@@ -1324,6 +1325,17 @@ export function ComposeStation() {
               </TagDrop>
             )}
           </Labeled>
+          {tipo && (
+            <button
+              type="button"
+              disabled={!request.prompt.trim()}
+              onClick={() => void useStore.getState().writeOut()}
+              title="TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back."
+              className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 disabled:hover:no-underline"
+            >
+              Write it out
+            </button>
+          )}
           {tokenLines.length > 0 && (
             <ul aria-label="The tokens in your words" className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
               {tokenLines.slice(0, 3).map((line) => (
