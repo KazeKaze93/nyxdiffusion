@@ -295,8 +295,14 @@ def _upscale_half(model, pixels):
 
 # The samplers a sheet can stop half-way with and go on later to the very same pixels: each
 # step of theirs needs the picture as it stands and the noise they draw, nothing that an
-# earlier step left behind. The others make their pictures in one go, as before.
-EARLY_SAMPLERS = ("euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "ddpm", "euler_cfg_pp", "euler_ancestral_cfg_pp")
+# earlier step left behind.
+STATELESS_SAMPLERS = ("euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "ddpm", "euler_cfg_pp", "euler_ancestral_cfg_pp")
+# DPM++ keeps what earlier steps gave (2M and 3M) or draws its noise from a Brownian tree laid
+# over the whole schedule (SDE): going on, they run again from the start, the model's answers
+# to the steps already made given back as they were kept, then on with the model.
+REPLAY_SAMPLERS = ("dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_sde_gpu", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_2m_sde_gpu",
+                   "dpmpp_2m_sde_heun", "dpmpp_2m_sde_heun_gpu", "dpmpp_3m_sde", "dpmpp_3m_sde_gpu")
+EARLY_SAMPLERS = STATELESS_SAMPLERS + REPLAY_SAMPLERS
 EARLY_SHARE = 0.5  # where a sheet stops: half of its steps, when the composition is settled
 
 
@@ -332,6 +338,8 @@ def _part_sampler(name, at=None, state=None):
             model_k.noise = noise
             scaling = model_wrap.inner_model.model_sampling
             total = len(sigmas) - 1
+            if name in REPLAY_SAMPLERS:
+                return self._replayed(model_k, scaling, sigmas, extra_args, callback, noise, latent_image, disable_pbar, model_wrap)
             if state is None:
                 first = 0
                 x = scaling.noise_scaling(sigmas[0], noise, latent_image, self.max_denoise(model_wrap, sigmas))
@@ -363,6 +371,51 @@ def _part_sampler(name, at=None, state=None):
             if state is None:
                 self.kept = {"x": out.detach().to("cpu"), "at": int(at), "steps": total, "drawn": drawn[0]}
                 return last["denoised"]
+            return scaling.inverse_noise_scaling(sigmas[-1], out)
+
+        def _replayed(self, model_k, scaling, sigmas, extra_args, callback, noise, latent_image, disable_pbar, model_wrap):
+            """The whole schedule, as one run has it. Stopping (`at`): the model's answers are
+            kept until it is asked for step `at`, and there it stops. Going on (`state`): the
+            kept answers stand in for the model until they run out."""
+            total = len(sigmas) - 1
+            kept = []  # type: List[Any]  # the answers of this run, when it stops
+            answers = [] if state is None else list(state["answers"])  # those of the run that stopped
+            given = [0]
+            seen = [-1]
+            stop = None if state is not None else float(sigmas[int(at)])
+            last = {}
+
+            class Stopped(Exception):
+                pass
+
+            def model(x, sigma, **kwargs):
+                if stop is not None and seen[0] == int(at) - 1 and float(sigma.reshape(-1)[0]) == stop:
+                    raise Stopped()
+                if given[0] < len(answers):
+                    given[0] += 1
+                    return answers[given[0] - 1].to(device=x.device, dtype=x.dtype)
+                made = model_k(x, sigma, **kwargs)
+                if stop is not None:
+                    kept.append(made.detach().to("cpu"))
+                return made
+
+            model.inner_model = model_k.inner_model
+
+            def k_callback(step):
+                seen[0] = step["i"]
+                last["denoised"] = step["denoised"]
+                if callback is not None:
+                    callback(step["i"], step["denoised"], step["x"], total)
+
+            x = scaling.noise_scaling(sigmas[0], noise, latent_image, self.max_denoise(model_wrap, sigmas))
+            try:
+                out = self.sampler_function(model, x, sigmas, extra_args=extra_args, callback=k_callback, disable=disable_pbar,
+                                            **self.extra_options)
+            except Stopped:
+                self.kept = {"answers": kept, "at": int(at), "steps": total}
+                return last["denoised"]
+            if given[0] < len(answers):
+                raise RuntimeError("This picture cannot be carried on from where it stopped: make it again.")
             return scaling.inverse_noise_scaling(sigmas[-1], out)
 
     return Part(base.sampler_function, base.extra_options, base.inpaint_options)
