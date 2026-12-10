@@ -83,6 +83,14 @@ OPTIONS = {
     # moves by 1.4 of 255 on average, 12% faster; 0.4 moves it by 3.0, 18% faster.
     "latecfg": (None, "SkipLateCFG", {"share": (0.3, 0.0, 1.0)}, False),
     "discardsigma": (None, "DiscardPenultimateSigma", {}, False),
+    # NyxDiffusion's own (detail_daemon_patch below), after Detail Daemon (muerrilla's for A1111,
+    # Jonseed's for ComfyUI; MIT): the model is told a lower sigma than the picture's along a
+    # curve over the steps, so it draws more fine detail, or less with a negative amount. The
+    # settings, defaults and limits are the ComfyUI node's; cfg_scale_override 0: the pass's CFG.
+    "detail": (None, "DetailDaemon", {"amount": (0.1, -5.0, 5.0), "start": (0.2, 0.0, 1.0), "end": (0.8, 0.0, 1.0),
+                                      "bias": (0.5, 0.0, 1.0), "exponent": (1.0, 0.0, 10.0), "start_offset": (0.0, -1.0, 1.0),
+                                      "end_offset": (0.0, -1.0, 1.0), "fade": (0.0, 0.0, 1.0), "smooth": (True, None, None),
+                                      "cfg_scale_override": (0.0, 0.0, 100.0)}, False),
     # NyxDiffusion's own (nag_patch below): normalized attention guidance (arXiv 2505.21179) as
     # ComfyUI's NAGuidance node has it, with the window over the steps that node leaves out and
     # reForge has. Scale, alpha and tau are the node's defaults.
@@ -98,7 +106,7 @@ OPTIONS = {
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
-ORDER = ["deepcache", "deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "perpneg", "skipcfg", "latecfg",
+ORDER = ["deepcache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "perpneg", "skipcfg", "latecfg",
          "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
@@ -232,7 +240,8 @@ def conflict(request):
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
-          "discardsigma": "Discard penultimate sigma", "nag": "NAG"}
+          "discardsigma": "Discard penultimate sigma", "nag": "NAG",
+          "detail": "Detail Daemon"}
 
 
 def _label(name):
@@ -451,13 +460,95 @@ def nag_patch(model, settings):
     return patched
 
 
-def apply(model, options, node=None, empty=None, helpers=None, family=None):
-    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str]) -> Any
+def detail_schedule(steps, start, end, bias, amount, exponent, start_offset, end_offset, fade, smooth):
+    # type: (int, float, float, float, float, float, float, float, float, bool) -> List[float]
+    """Detail Daemon's multiplier for each step (its make_schedule): rising from start to the
+    middle (bias of the way to end), falling to end, the offsets outside, all times 1 - fade."""
+    import math
+
+    def ramp(count, rising, offset):
+        if count <= 1:
+            values = [0.0 if rising else 1.0][:count]
+        else:
+            values = [(i / (count - 1.0)) if rising else (1.0 - i / (count - 1.0)) for i in range(count)]
+        if smooth:
+            values = [0.5 * (1.0 - math.cos(value * math.pi)) for value in values]
+        values = [value ** exponent for value in values]
+        if any(values):
+            values = [value * (amount - offset) + offset for value in values]
+        return values
+
+    start = min(start, end)
+    mid = start + bias * (end - start)
+    first, middle, last = [int(round(x * (steps - 1))) for x in (start, mid, end)]
+    made = [0.0] * steps
+    made[first:middle + 1] = ramp(middle - first + 1, True, start_offset)
+    made[middle:last + 1] = ramp(last - middle + 1, False, end_offset)
+    made[:first] = [start_offset] * first
+    made[last + 1:] = [end_offset] * max(0, steps - last - 1)
+    return [value * (1.0 - fade) for value in made[:steps]]
+
+
+def detail_at(sigma, sigmas, schedule):
+    # type: (float, List[float], List[float]) -> float
+    """The schedule's value at a sigma (Detail Daemon's get_dd_schedule): the nearest step's,
+    or between two steps' by how far between their sigmas it is; 0 outside the schedule."""
+    if len(schedule) < 2 or len(sigmas) < 2 or sigma <= 0 or not sigmas[-1] <= sigma <= sigmas[0]:
+        return 0.0
+    deltas = [abs(value - sigma) for value in sigmas[:-1]]
+    idx = deltas.index(min(deltas))
+    if (idx == 0 and sigma >= sigmas[0]) or (idx == len(schedule) - 1 and sigma <= sigmas[-2]) or deltas[idx] == 0:
+        return schedule[idx]
+    low, high = (idx, idx - 1) if sigma > sigmas[idx] else (idx + 1, idx)
+    if sigmas[high] == sigmas[low]:
+        return schedule[low]
+    ratio = min(1.0, max(0.0, (sigma - sigmas[low]) / (sigmas[high] - sigmas[low])))
+    return schedule[low] + (schedule[high] - schedule[low]) * ratio
+
+
+def detail_daemon_patch(model, settings, cfg):
+    # type: (Any, Dict[str, Any], Optional[float]) -> Any
+    """Detail Daemon on a clone of the model, through a model function wrapper: each call of the
+    model inside the schedule's sigmas gets sigma * (1 - value * 0.1 * CFG), the value as
+    detail_schedule gives it for the steps of the pass (the sampler's sample_sigmas). Both
+    hosts' samplers hand those to the model; without them the model is called as it was."""
+    scale = float(settings["cfg_scale_override"]) or float(cfg or 1.0)
+    made = {}  # type: Dict[str, Any]
+    patched = model.clone()
+    before = patched.model_options.get("model_function_wrapper")
+
+    def wrapper(apply_model, args):
+        sigma = args["timestep"]
+        listed = ((args.get("c") or {}).get("transformer_options") or {}).get("sample_sigmas")
+        if listed is not None and len(listed) > 1:
+            key = id(listed)
+            if made.get("key") != key:
+                sigmas = [float(value) for value in listed]
+                made.update(key=key, sigmas=sigmas, schedule=detail_schedule(
+                    len(sigmas) - 1, settings["start"], settings["end"], settings["bias"], settings["amount"],
+                    settings["exponent"], settings["start_offset"], settings["end_offset"], settings["fade"], settings["smooth"]))
+            sigmas = made["sigmas"]
+            now = float(sigma.max())
+            if sigmas[-1] + 1e-05 <= now <= sigmas[0]:
+                value = detail_at(now, sigmas, made["schedule"]) * 0.1
+                if value:
+                    args = dict(args)
+                    args["timestep"] = sigma * max(1e-06, 1.0 - value * scale)
+        if before is not None:
+            return before(apply_model, args)
+        return apply_model(args["input"], args["timestep"], **args["c"])
+
+    patched.set_model_unet_function_wrapper(wrapper)
+    return patched
+
+
+def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=None):
+    # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str], Optional[float]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
     the host's way to run one of its nodes: (module, class, model, settings) -> patched model.
     For Perp-Neg, empty() gives the encoding of empty words and helpers the host's sampling
     helpers (perp_neg_patch); for skip-layer guidance, family is the model's family
-    (slg_patch)."""
+    (slg_patch); for Detail Daemon, cfg is the pass's CFG."""
     options = options or {}
     gone = [name for name in options if not known(name)]
     if gone:
@@ -484,6 +575,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
             continue
         if name == "deepcache":
             model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)
+            continue
+        if name == "detail":
+            model = detail_daemon_patch(model, options[name], cfg)
             continue
         if name == "nag":
             if family not in FAMILY_ONLY["nag"]:
