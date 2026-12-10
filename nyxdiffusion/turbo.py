@@ -71,6 +71,8 @@ def why_not(request):
         return "Not with references."
     if request.get("mix"):
         return "Not with a second checkpoint mixed in."
+    if request.get("merge"):
+        return "Not on a merge that is not saved yet."
     if request.get("switch"):
         return "Not when going on with a second checkpoint."
     other = [name for name in (request.get("sampling") or {}) if name not in WITH_TURBO]

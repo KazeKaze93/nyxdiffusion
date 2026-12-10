@@ -42,6 +42,7 @@ import type {
   RefWay,
   Regions,
   Sheet,
+  MergeRecipe,
   SheetRequest,
   Stroke,
   Version,
@@ -75,7 +76,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai' | 'addons'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge'
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
   readDownloads: () => Promise<void>
@@ -204,6 +205,8 @@ name`. */
   setFinish: (changes: Partial<FinishHow>) => void
   setLikeness: (value: number) => void
   makeSheet: () => Promise<void>
+  /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown on Pick. */
+  trySheet: (merge: MergeRecipe) => Promise<void>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
@@ -313,7 +316,7 @@ let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
-const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai', 'addons']
+const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai', 'addons', 'merge']
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
@@ -545,6 +548,16 @@ export const useStore = create<State>((set, get) => {
               notice: `Finished ${job.done}. ${plain} ${plain === 1 ? 'was' : 'were'} finished the plain way: ${plain === 1 ? 'it has' : 'they have'} ${why}.`,
               noticeUndo: null,
             })
+            continue
+          }
+          // A merge saved or a LoRA taken out: the lists of models read again, and it is said where it went.
+          if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
+            if (job.state === 'done') {
+              const where = job.notes?.kind === 'loras' ? 'LoRAs' : 'checkpoints'
+              set({ notice: `Saved ${job.notes?.file ?? 'the file'} among the ${where}.`, noticeUndo: null })
+              void get().reloadOptions()
+              void get().readModels(job.notes?.kind === 'loras' ? 'loras' : 'checkpoints', true).catch(() => [])
+            } else if (job.state === 'failed') set({ error: job.error || 'It could not be saved.', notice: '' })
             continue
           }
           if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting' || was.state === 'paused')) continue
@@ -1217,6 +1230,20 @@ ${one.name}`, one])) } }))
       if (blocked) return set({ error: blocked, notice: '' })
       try {
         started((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    trySheet: async (merge) => {
+      const request = get().request
+      if (!request) return
+      const blocked = requestBlock(get())
+      if (blocked) return set({ error: blocked, notice: '' })
+      try {
+        const sent: SheetRequest = { ...sendable(get(), request), model: merge.a, merge, mix: undefined, switch: undefined }
+        started((await api.sheet(sent, get().early, false)).job)
+        get().goTo('pick')
       } catch (error) {
         fail(error)
       }

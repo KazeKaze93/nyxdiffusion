@@ -40,6 +40,7 @@
 - [配方](#配方)
 - [统计](#统计)
 - [Civitai](#civitai)
+- [Merge](#merge)
 - [附加组件](#附加组件)
 - [ComfyUI](#comfyui)
 - [两个宿主共用一个图库](#两个宿主共用一个图库)
@@ -71,6 +72,7 @@
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
 | **统计** | 哪些卡片和设置常被选中，哪些从来没被选过。 |
 | **Civitai** | 搜索、模型页面、下载到宿主的文件夹、已装模型的更新，以及从托盘直接发草稿帖。 |
+| **Merge** | 按每个块的比例合并 checkpoint、烘焙 LoRA、从两个 checkpoint 提取 LoRA；保存前先试出一张表。 |
 | **附加组件** | 其他人制作的卡片包、LUT、字体、调色方案、配方和采样选项：从 `.zip` 添加，无需重启即可开关。 |
 | **一个图库** | 每张图都是带生成参数的 PNG；选择在重启后仍然保留；两个宿主可以共用一个图库。 |
 
@@ -480,6 +482,17 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 - **你在 Civitai 上的模型**：`Look for newer versions…` 只在你点击时，把你模型文件的哈希发送给 Civitai，并列出有新版本的模型。
 - **发帖**：托盘旁边的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
 - **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在宿主运行的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
+
+## Merge
+
+顶栏右侧的 `Merge` 把多个 checkpoint 合成一个；在应用和 ComfyUI 页面中可用（A1111 一族有自己的合并工具）。
+
+- **Mix checkpoints**：`Weighted sum`（第一个的一部分加第二个的一部分）或 `Add difference`（第二个相对第三个学到的东西，加到第一个上），带比例。`By blocks` 让模型每个部分有自己的比例：`Base`、`In`、`Middle`、`Out`，或 `Each block…`（SD 1.5 为 IN00–OUT11，SDXL 为 IN00–OUT08），并有 `The second's look, the first's composition` 等预设。`Share of the second's text encoder` 混合文本编码器；0 保留第一个的。`LoRAs baked in` 把 LoRA 永久写入结果；不选第二个 checkpoint 时，只把 LoRA 烘焙进第一个。
+- **Try on a sheet** 用 Compose 上的请求在这个合并上出一张表，不写任何文件；图片记住这个合并，精修时也用它。
+- **Save** 把 checkpoint 写到第一个 checkpoint 所在文件夹里的 `NyxDiffusion` 子文件夹，旁边有一个说明做法的 `.json`（文件头里也有 `sd_merge_recipe`）。同名文件永远不会被覆盖。
+- **Take a LoRA out**：训练后的 checkpoint 与其原始 checkpoint 的差，存为你选择的秩（4–256）的 LoRA，写到旁边 LoRA 文件夹的 `NyxDiffusion` 子文件夹。键名是 A1111 一族的，所以在那里和 ComfyUI 中都能用。
+
+两种不同类型的 checkpoint（SD 1.5 与 SDXL）不会合并：加载前就会说明。分部件加载的模型（Anima、FLUX.2 Klein、Z-Image）暂不支持合并。
 
 ## 附加组件
 

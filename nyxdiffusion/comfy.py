@@ -26,7 +26,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import mixing, sampling, tiled
+from . import merging, mixing, sampling, tiled
 from .host import Host
 from .shared import tensors_of
 
@@ -536,6 +536,8 @@ class ComfyHost(Host):
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
         self._cutoff = None         # Cutoff's settings for the pass going on (_for_pass), None: off
         self._vae_choice = ""       # the VAE file of the pass going on (_for_pass), "": the model's own
+        self._merge = None          # the merge recipe of the pass going on (_for_pass), None: the checkpoint as it is
+        self._merge_parts = {}      # type: Dict[str, Any]  # name: (model, clip or None) of the other checkpoints of a merge
         self._vae_loaded = None     # type: Any  # (file, vae) of the VAE chosen last
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._patch = None          # type: Any  # (name, control patch) of the one used last
@@ -1050,7 +1052,227 @@ class ComfyHost(Host):
             loaded = (name, model, clip, vae)
             with self._lock:
                 self._loaded, self._checkpoint = loaded, name
-        return loaded[1], self._skipped(loaded[2]), self._chosen_vae(name, loaded[1], loaded[3])
+        model, clip = loaded[1], self._skipped(loaded[2])
+        if self._merge is not None and self._merge.get("a") == name:
+            model, clip = self._merged(model, clip, self._merge)
+        return model, clip, self._chosen_vae(name, loaded[1], loaded[3])
+
+    # ------------------------------------------------------------ the Merge station
+
+    def merges(self):
+        return _node_mappings() is not None
+
+    def merge_blocks(self, name):
+        import folder_paths
+
+        path = folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None
+        return merging.blocks_of(path) if path else []
+
+    def merge_path(self, kind, name, near):
+        # type: (str, str, str) -> str
+        """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") of that name goes:
+        the NyxDiffusion folder of the checkpoints folder `near` is in, or the LoRA folder beside
+        it (Stability Matrix's StableDiffusion and Lora, ComfyUI's checkpoints and loras); else
+        the first folder of that kind outside the engine's own."""
+        import folder_paths
+
+        def inside(path, folder):
+            return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
+
+        folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder)]
+        source = folder_paths.get_full_path("checkpoints", near) if near else None
+        home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        chosen = None
+        if home and kind == "checkpoints":
+            chosen = home
+        elif home:
+            parent = os.path.normcase(os.path.dirname(os.path.abspath(home)))
+            chosen = next((folder for folder in folders if os.path.normcase(os.path.dirname(os.path.abspath(folder))) == parent), None)
+        if chosen is None:
+            own = getattr(folder_paths, "models_dir", "")
+            chosen = next((folder for folder in folders if not (own and inside(folder, own))), folders[0] if folders else None)
+        if chosen is None:
+            raise RuntimeError("ComfyUI has no %s folder." % kind)
+        return os.path.join(chosen, merging.SUBFOLDER, name + ".safetensors")
+
+    def _merge_part(self, name, clip):
+        """(model, text encoder or None) of a checkpoint taken into a merge, loaded on its own
+        and kept while the merges use it."""
+        import comfy.sd
+        import folder_paths
+
+        kept = self._merge_parts.get(name)
+        if kept is None or (clip and kept[1] is None):
+            path = folder_paths.get_full_path("checkpoints", name)
+            if not path:
+                raise RuntimeError("The checkpoint %s is not in ComfyUI's checkpoints folder." % name)
+            made = comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=bool(clip))
+            kept = (made[0], made[1] if clip else None)
+            self._merge_parts[name] = kept
+        return kept
+
+    def _check_merge(self, names):
+        """Refuse checkpoints that cannot be merged: those of the families loaded in parts, and
+        two of different kinds (nyxdiffusion.mixing), before the others are loaded."""
+        import folder_paths
+
+        for name in names:
+            if self.family(name):
+                raise RuntimeError("Merging works with checkpoints of the A1111 family's kind (SD 1.5, SDXL and the like), not with %s." % name)
+        paths = [folder_paths.get_full_path("checkpoints", name) or name for name in names]
+        for other in paths[1:]:
+            why = mixing.problem(paths[0], other)
+            if why:
+                raise RuntimeError(why.replace("Mix in needs", "A merge needs").replace("Choose a second model", "Choose models"))
+
+    def _merged(self, model, clip, recipe):
+        """The model and the text encoder of a merge recipe (nyxdiffusion.merging), A being the
+        loaded checkpoint: B (and C) added as patches, a share for each block, the LoRAs baked
+        in last. Nothing is written; the patches are applied when the model is loaded."""
+        names = [recipe["a"]] + ([recipe["b"]] if recipe["b"] else []) + ([recipe["c"]] if recipe["method"] == "difference" else [])
+        self._check_merge(names)
+        for name in list(self._merge_parts):
+            if name not in names[1:]:
+                del self._merge_parts[name]
+        with_clip = recipe["clip"] > 0 and len(names) > 1
+        parts = [self._merge_part(name, with_clip) for name in names[1:]]
+        merged = model.clone()
+        added = [part[0].get_key_patches("diffusion_model.") for part in parts]
+        for key, patch in (added[0] if added else {}).items():
+            share = merging.ratio_of(key[len("diffusion_model."):], recipe)
+            if recipe["method"] == "sum":
+                if share:
+                    merged.add_patches({key: patch}, share, 1.0 - share)
+            elif share:
+                merged.add_patches({key: patch}, share, 1.0)
+                if key in added[1]:
+                    merged.add_patches({key: added[1][key]}, -share, 1.0)
+        if with_clip and clip is not None:
+            clip = clip.clone()
+            share = recipe["clip"]
+            words = [part[1].get_key_patches() for part in parts]
+            for key, patch in words[0].items():
+                if key.endswith(".position_ids") or key.endswith(".logit_scale"):
+                    continue
+                if recipe["method"] == "sum":
+                    clip.add_patches({key: patch}, share, 1.0 - share)
+                else:
+                    clip.add_patches({key: patch}, share, 1.0)
+                    if key in words[1]:
+                        clip.add_patches({key: words[1][key]}, -share, 1.0)
+        if recipe["loras"]:
+            merged, clip = self._with_loras(merged, clip, [(one["name"], one["weight"]) for one in recipe["loras"]])
+        return merged, clip
+
+    def save_merge(self, recipe, name, stopped):
+        path = self.merge_path("checkpoints", name, recipe["a"])
+
+        def work():
+            import comfy.model_base
+            import comfy.model_sampling
+            import comfy.sd
+            import torch
+
+            self._for_pass({"merge": recipe})
+            try:
+                model, clip, vae = self._models(recipe["a"])
+            finally:
+                self._merge = None
+            meta = merging.metadata(recipe)
+            extra = {}
+            # As ComfyUI's CheckpointSave keeps them: what kind of prediction the model makes.
+            sampling_of = model.get_model_object("model_sampling")
+            if model.model.model_type == comfy.model_base.ModelType.V_PREDICTION:
+                meta["modelspec.predict_key"] = "v"
+                extra["v_pred"] = torch.tensor([])
+                if getattr(sampling_of, "zsnr", False):
+                    extra["ztsnr"] = torch.tensor([])
+            elif model.model.model_type == comfy.model_base.ModelType.EPS:
+                meta["modelspec.predict_key"] = "epsilon"
+            if isinstance(sampling_of, comfy.model_sampling.ModelSamplingContinuousEDM) and isinstance(sampling_of, comfy.model_sampling.V_PREDICTION):
+                extra["edm_vpred.sigma_max"] = torch.tensor(sampling_of.sigma_max).float()
+                extra["edm_vpred.sigma_min"] = torch.tensor(sampling_of.sigma_min).float()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            part = path + ".part"
+            try:
+                comfy.sd.save_checkpoint(part, model, clip, vae, metadata=meta, extra_keys=extra)
+                os.replace(part, path)
+            finally:
+                if os.path.exists(part):
+                    os.remove(part)
+            return path
+
+        made = self._on_queue(work, stopped)
+        if made is None:
+            raise RuntimeError("The merge was stopped before it was saved.")
+        return made
+
+    def extract_lora(self, tuned, base, rank, name, stopped):
+        path = self.merge_path("loras", name, tuned)
+
+        def work():
+            import comfy.lora
+            import comfy.utils
+            import torch
+            from comfy_extras.nodes_lora_extract import LORAType, calc_lora_model
+
+            self._check_merge([tuned, base])
+            self._merge_parts = {}
+            tuned_model, tuned_clip = self._merge_part(tuned, True)
+            base_model, base_clip = self._merge_part(base, True)
+            try:
+                difference = tuned_model.clone()
+                for key, patch in base_model.get_key_patches("diffusion_model.").items():
+                    difference.add_patches({key: patch}, -1.0, 1.0)
+                found = calc_lora_model(difference, rank, "diffusion_model.", "diffusion_model.", {}, LORAType.STANDARD, bias_diff=False)
+                words = tuned_clip.clone()
+                for key, patch in base_clip.get_key_patches().items():
+                    if not (key.endswith(".position_ids") or key.endswith(".logit_scale")):
+                        words.add_patches({key: patch}, -1.0, 1.0)
+                found = calc_lora_model(words.patcher, rank, "", "text_encoders.", found, LORAType.STANDARD, bias_diff=False)
+                # The names the A1111 family's LoRAs have (kohya's), which ComfyUI reads too.
+                known = comfy.lora.model_lora_keys_clip(tuned_clip.cond_stage_model, {})
+                encoder_names = {}
+                for lora_key, model_key in sorted(known.items(), key=lambda item: (not item[0].startswith(("lora_te1_", "lora_te2_")), item[0])):
+                    if lora_key.startswith("lora_te") and isinstance(model_key, str):
+                        encoder_names.setdefault(model_key[:-len(".weight")], lora_key)
+            finally:
+                self._merge_parts = {}
+            made = {}
+            for key in found:
+                if not key.endswith(".lora_up.weight"):
+                    continue
+                stem = key[:-len(".lora_up.weight")]
+                up, down = found[key], found.get(stem + ".lora_down.weight")
+                if down is None or not float(up.abs().max()) or not float(down.abs().max()):
+                    continue  # a weight the two checkpoints have alike: nothing to keep
+                if stem.startswith("diffusion_model."):
+                    named = "lora_unet_" + stem[len("diffusion_model."):].replace(".", "_")
+                else:
+                    named = encoder_names.get(stem[len("text_encoders."):])
+                    if named is None:
+                        continue
+                made[named + ".lora_up.weight"] = up
+                made[named + ".lora_down.weight"] = down
+                made[named + ".alpha"] = torch.tensor(float(down.shape[0]))
+            if not made:
+                raise RuntimeError("The two checkpoints are the same: there is no difference to take out.")
+            meta = {"ss_network_module": "networks.lora", "ss_network_dim": str(rank), "ss_network_alpha": str(rank),
+                    "nyxdiffusion.extracted": json.dumps({"tuned": tuned, "base": base, "rank": rank})}
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            part = path + ".part"
+            try:
+                comfy.utils.save_torch_file(made, part, metadata=meta)
+                os.replace(part, path)
+            finally:
+                if os.path.exists(part):
+                    os.remove(part)
+            return path
+
+        made = self._on_queue(work, stopped)
+        if made is None:
+            raise RuntimeError("Taking the LoRA out was stopped before it was saved.")
+        return made
 
     def _for_pass(self, params):
         """The Clip skip, the VAE and Cutoff of the pass about to run, from the request or the
@@ -1061,6 +1283,8 @@ class ComfyHost(Host):
         self._cutoff = (sampling.clean(params.get("sampling")) or {}).get("cutoff")
         vae = params.get("vae")
         self._vae_choice = vae if isinstance(vae, str) else ""
+        merge = params.get("merge")
+        self._merge = merge if isinstance(merge, dict) else None
 
     def vaes(self):
         # ComfyUI's vae folder holds the VAEs of audio and video models too: those are left out.

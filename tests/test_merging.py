@@ -1,0 +1,209 @@
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from nyxdiffusion import merging, turbo  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+MODELS = ["one.safetensors", "two.safetensors", "three.safetensors"]
+
+
+def finished(works, job_id):
+    """The job once the queue has done it."""
+    for _ in range(200):
+        job = works.queue.get(job_id)
+        if job.state in ("done", "failed", "cancelled"):
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the job did not end")
+
+
+def header_file(folder, name, keys):
+    """A .safetensors file of a header alone, with these tensor names."""
+    header = dict((key, {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}) for key in keys)
+    data = json.dumps(header).encode("utf-8")
+    path = os.path.join(folder, name)
+    with open(path, "wb") as out:
+        out.write(struct.pack("<Q", len(data)) + data + b"\0\0")
+    return path
+
+
+class RecipeTest(unittest.TestCase):
+    def test_a_weights_block_is_named_as_the_a1111_family_names_it(self):
+        for key, block in (("input_blocks.0.0.weight", "IN00"), ("model.diffusion_model.input_blocks.11.0.x", "IN11"),
+                           ("diffusion_model.middle_block.2.x", "M00"), ("output_blocks.8.1.proj_out.weight", "OUT08"),
+                           ("time_embed.0.weight", "BASE"), ("out.2.bias", "BASE"), ("label_emb.0.0.weight", "BASE")):
+            self.assertEqual(merging.block_of(key), block, key)
+
+    def test_the_blocks_of_a_file_in_order(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        keys = ["model.diffusion_model.%s" % key for key in ("output_blocks.10.0.w", "input_blocks.2.0.w", "middle_block.1.w", "time_embed.0.w", "output_blocks.2.0.w")]
+        path = header_file(folder, "a.safetensors", keys + ["cond_stage_model.transformer.x", "first_stage_model.y"])
+        self.assertEqual(merging.blocks_of(path), ["BASE", "IN02", "M00", "OUT02", "OUT10"])
+        # A model of another kind, with no such blocks: merged as a whole.
+        self.assertEqual(merging.blocks_of(header_file(folder, "b.safetensors", ["model.diffusion_model.blocks.0.w"])), [])
+        self.assertEqual(merging.blocks_of(os.path.join(folder, "none.safetensors")), [])
+
+    def test_a_recipe_is_cleaned(self):
+        found = merging.clean({"a": "one.safetensors", "b": "two.safetensors", "c": "three.safetensors", "ratio": 0.3,
+                               "blocks": {"IN04": 0, "OUT01": 1}, "clip": 0.25, "loras": [{"name": "style", "weight": 0.8}]}, MODELS, ["style"])
+        self.assertEqual(found, {"a": "one.safetensors", "b": "two.safetensors", "c": "", "method": "sum", "ratio": 0.3,
+                                 "blocks": {"IN04": 0.0, "OUT01": 1.0}, "clip": 0.25, "loras": [{"name": "style", "weight": 0.8}]})
+        self.assertEqual(merging.ratio_of("input_blocks.4.1.x", found), 0.0)
+        self.assertEqual(merging.ratio_of("input_blocks.5.1.x", found), 0.3)
+        difference = merging.clean({"a": "one.safetensors", "b": "two.safetensors", "c": "three.safetensors", "method": "difference"}, MODELS)
+        self.assertEqual((difference["c"], difference["ratio"], difference["clip"]), ("three.safetensors", 0.5, 0.0))
+        # LoRAs baked into the first checkpoint alone.
+        alone = merging.clean({"a": "one.safetensors", "loras": [{"name": "style"}]}, MODELS, ["style"])
+        self.assertEqual((alone["b"], alone["loras"]), ("", [{"name": "style", "weight": 1.0}]))
+
+    def test_a_recipe_that_cannot_be_made_is_refused_with_its_reason(self):
+        good = {"a": "one.safetensors", "b": "two.safetensors"}
+        for wrong, said in (({"method": "average"}, "weighted sum"), ({"b": ""}, "second"), ({"b": "gone.safetensors"}, "not here"),
+                            ({"b": "one.safetensors"}, "different"), ({"method": "difference"}, "third"), ({"ratio": 1.5}, "share"),
+                            ({"ratio": True}, "share"), ({"blocks": {"IN99X": 0.5}}, "no block"), ({"blocks": {"OUT01": -0.1}}, "share"),
+                            ({"clip": "half"}, "text encoder"), ({"loras": [{"name": "gone"}]}, "not here"),
+                            ({"loras": [{"name": "style", "weight": 3}]}, "weight"), ({"loras": [{"name": "style"}] * 9}, "At most")):
+            with self.assertRaises(merging.Refused) as caught:
+                merging.clean(dict(good, **wrong), MODELS, ["style"])
+            self.assertIn(said, str(caught.exception), wrong)
+        with self.assertRaises(merging.Refused):
+            merging.clean("one and two", MODELS)
+
+    def test_names_and_ranks(self):
+        self.assertEqual(merging.clean_name("  my merge.safetensors "), "my merge")
+        for wrong in ("", "a/b", "a\\b", "con:", ".", None, "x" * 81):
+            with self.assertRaises(merging.Refused):
+                merging.clean_name(wrong)
+        self.assertEqual(merging.clean_rank(None), merging.RANK)
+        self.assertEqual(merging.clean_rank(64), 64)
+        for wrong in (2, 512, 32.0, True):
+            with self.assertRaises(merging.Refused):
+                merging.clean_rank(wrong)
+
+    def test_the_note_says_how_it_was_made(self):
+        recipe = merging.clean({"a": "sub\\one.safetensors", "b": "two.safetensors", "ratio": 0.3, "blocks": {"IN00": 0}, "clip": 0.5,
+                                "loras": [{"name": "style", "weight": 0.7}]}, ["sub\\one.safetensors", "two.safetensors"])
+        said = merging.describe(recipe)
+        for part in ("one at 70%", "two at 30%", "1 blocks", "text encoder at 50%", "style at 0.7"):
+            self.assertIn(part, said)
+        self.assertIn("the difference of two and three", merging.describe(
+            merging.clean({"a": "one.safetensors", "b": "two.safetensors", "c": "three.safetensors", "method": "difference"}, MODELS)))
+        note = merging.note(recipe, {})
+        self.assertEqual((note["description"], note["nyxdiffusion"]["merge"]), (said, recipe))
+        meta = merging.metadata(recipe)
+        self.assertEqual(json.loads(meta["nyxdiffusion.merge"]), recipe)
+        self.assertEqual(json.loads(meta["sd_merge_recipe"])["recipe"], recipe)
+        self.assertEqual(merging.extracted_note("a.safetensors", "b.safetensors", 32)["nyxdiffusion"]["extracted"]["rank"], 32)
+
+    def test_turbo_is_not_used_on_a_merge_not_saved(self):
+        self.assertEqual(turbo.why_not({"width": 1024, "height": 1024, "merge": {"a": "x"}}), "Not on a merge that is not saved yet.")
+
+
+class MergingHost(FakeHost):
+    def __init__(self, folder):
+        FakeHost.__init__(self)
+        self.folder = folder
+        self.saved = []
+
+    def models(self):
+        return list(MODELS)
+
+    def merges(self):
+        return True
+
+    def merge_blocks(self, name):
+        return ["BASE", "IN00", "M00", "OUT00"]
+
+    def merge_path(self, kind, name, near):
+        return os.path.join(self.folder, kind, merging.SUBFOLDER, name + ".safetensors")
+
+    def save_merge(self, recipe, name, stopped):
+        path = self.merge_path("checkpoints", name, recipe["a"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "wb").close()
+        self.saved.append((recipe, name))
+        return path
+
+    def extract_lora(self, tuned, base, rank, name, stopped):
+        path = self.merge_path("loras", name, tuned)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "wb").close()
+        return path
+
+
+class MergeRoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def works(self, host):
+        return Works(host, os.path.join(self.folder, "data"))
+
+    def test_a_host_that_cannot_merge_says_so(self):
+        works = self.works(FakeHost())
+        status, said = works.answer_sheet({"request": {"prompt": "a lake", "merge": {"a": "fake-a", "b": "fake-b"}}})
+        self.assertEqual(status, 400)
+        self.assertIn("cannot merge", said["error"])
+        self.assertEqual(works.answer_merge_save({"merge": {"a": "fake-a", "b": "fake-b"}, "name": "x"})[0], 400)
+        self.assertEqual(works.answer_merge_extract({"tuned": "fake-a", "base": "fake-b", "name": "x"})[0], 400)
+        self.assertNotIn("merge", works.clean({"prompt": "a lake", "merge": {"a": "fake-a", "b": "fake-b"}}))
+        self.assertFalse(works.answer_options()[1]["merge"]["can"])
+
+    def test_a_trial_sheet_carries_the_recipe_on_its_first_checkpoint(self):
+        works = self.works(MergingHost(self.folder))
+        request = works.clean({"prompt": "a lake", "model": "three.safetensors", "mix": {"model": "two.safetensors", "ratio": 0.5},
+                               "merge": {"a": "one.safetensors", "b": "two.safetensors", "ratio": 0.4}})
+        self.assertEqual((request["model"], request["merge"]["ratio"]), ("one.safetensors", 0.4))
+        self.assertNotIn("mix", request)
+        status, said = works.answer_sheet({"request": {"prompt": "a lake", "merge": {"a": "one.safetensors", "b": "one.safetensors"}}})
+        self.assertEqual((status, said["error"]), (400, "Choose different checkpoints."))
+        status, said = works.answer_sheet({"request": {"prompt": "a lake", "merge": {"a": "one.safetensors", "b": "two.safetensors"}}})
+        self.assertEqual(status, 200)
+        self.assertEqual(finished(works, said["job"]["id"]).request["merge"]["b"], "two.safetensors")
+        self.assertEqual(works.answer_merge_blocks({"model": "one.safetensors"}), (200, {"blocks": ["BASE", "IN00", "M00", "OUT00"]}))
+        self.assertEqual(works.answer_merge_blocks({"model": "gone.safetensors"})[0], 404)
+
+    def test_a_merge_is_saved_with_its_note_and_never_over_another_file(self):
+        host = MergingHost(self.folder)
+        works = self.works(host)
+        self.assertEqual(works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "a/b"})[0], 400)
+        status, said = works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors", "ratio": 0.3}, "name": "mine"})
+        self.assertEqual((status, said["file"]), (200, merging.SUBFOLDER + os.sep + "mine.safetensors"))
+        job = finished(works, said["job"]["id"])
+        self.assertEqual((job.state, job.error), ("done", ""))
+        self.assertEqual(job.notes, {"file": merging.SUBFOLDER + os.sep + "mine.safetensors", "kind": "checkpoints"})
+        with open(os.path.join(self.folder, "checkpoints", merging.SUBFOLDER, "mine.json"), encoding="utf-8") as source:
+            note = json.load(source)
+        self.assertIn("one at 70% and two at 30%", note["description"])
+        status, said = works.answer_merge_save({"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"})
+        self.assertEqual(status, 400)
+        self.assertIn("already", said["error"])
+
+    def test_a_lora_is_taken_out_of_two_different_checkpoints(self):
+        works = self.works(MergingHost(self.folder))
+        for body, said in (({"base": "two.safetensors", "name": "x"}, "trained on"), ({"tuned": "one.safetensors", "base": "one.safetensors", "name": "x"}, "different"),
+                           ({"tuned": "one.safetensors", "base": "gone.safetensors", "name": "x"}, "not here"),
+                           ({"tuned": "one.safetensors", "base": "two.safetensors", "rank": 1000, "name": "x"}, "rank")):
+            status, answer = works.answer_merge_extract(body)
+            self.assertEqual(status, 400)
+            self.assertIn(said, answer["error"])
+        status, said = works.answer_merge_extract({"tuned": "one.safetensors", "base": "two.safetensors", "rank": 64, "name": "learned"})
+        self.assertEqual(status, 200)
+        job = finished(works, said["job"]["id"])
+        self.assertEqual((job.state, job.notes["kind"]), ("done", "loras"))
+        with open(os.path.join(self.folder, "loras", merging.SUBFOLDER, "learned.json"), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["nyxdiffusion"]["extracted"], {"tuned": "one.safetensors", "base": "two.safetensors", "rank": 64})
+
+
+if __name__ == "__main__":
+    unittest.main()

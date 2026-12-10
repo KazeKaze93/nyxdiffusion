@@ -33,6 +33,8 @@ export interface SheetRequest {
   switch?: { model: string; at: number }
   /** A second checkpoint mixed in for this pass only: its share (0.05 to 0.95). */
   mix?: { model: string; ratio: number }
+  /** Checkpoints merged for this pass, nothing saved (the Merge station's trial sheet). */
+  merge?: MergeRecipe
   /** Sampling options that are on: `true` with every setting its default, else only the changed settings. */
   sampling?: SamplingRequest
 }
@@ -261,6 +263,19 @@ export interface RefPick {
 }
 
 /** A picture kept to be followed. */
+/** A merge of checkpoints (nyxdiffusion/merging.py): A·(1 − r) + B·r, or A + (B − C)·r; a share for
+ * each block of the UNet in place of r where given; the text encoder's share; LoRAs baked in. */
+export interface MergeRecipe {
+  a: string
+  b: string
+  c: string
+  method: 'sum' | 'difference'
+  ratio: number
+  blocks: Record<string, number>
+  clip: number
+  loras: { name: string; weight: number }[]
+}
+
 /** The colours of a picture in Lab, as Adjust's colour_match step keeps them. */
 export interface ColourStats {
   name: string
@@ -439,6 +454,8 @@ export interface Options {
   vaes?: string[]
   /** Whether a sheet can be made with a transparent background: LayerDiffuse's files are on disk. */
   transparent?: boolean
+  /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
+  merge?: { can: boolean; ranks: [number, number]; rank: number; loraWeights: [number, number]; mostLoras: number; folder: string }
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
@@ -630,7 +647,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'merge_save' | 'lora_extract'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
@@ -650,7 +667,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why. */
-  notes?: { plain?: number; why?: string[] }
+  notes?: { plain?: number; why?: string[]; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
 }
