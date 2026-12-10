@@ -52,7 +52,7 @@ class SamplingOptionsTest(unittest.TestCase):
         self.assertEqual(found["slg"]["models"], "dit")
         self.assertEqual(found["slg"]["hosts"], "comfy")
         self.assertEqual(found["apg"]["models"], "any")
-        self.assertEqual([name for name in sampling.ORDER if found[name]["hosts"] != "both"], ["deepcache", "slg", "nag", "skipcfg", "latecfg", "discardsigma"])
+        self.assertEqual([name for name in sampling.ORDER if found[name]["hosts"] != "both"], ["deepcache", "easycache", "lazycache", "slg", "nag", "skipcfg", "latecfg", "discardsigma"])
         self.assertEqual((found["nag"]["models"], found["nag"]["families"]), ("dit", ["flux2klein"]))
         self.assertNotIn("families", found["slg"])
         self.assertEqual(dict((name, found[name].get("clash")) for name in sampling.ORDER if found[name].get("clash")),
