@@ -20,6 +20,14 @@ installed); parse_attention, the chunking of tokenize_line and the "Original" em
 ported from modules/prompt_parser.py, sd_hijack_clip.py and sd_emphasis.py of
 stable-diffusion-webui (AGPL-3.0, as NyxDiffusion), with reForge's (word:xN) repeat.
 
+NegPiP (hako-mikan's sd-webui-negpip, AGPL-3.0), on the same CLIP models: a tag with a
+negative weight, (word:-1), is taken out of the words and encoded on its own at the size of
+its weight; its tokens are added to the cross-attention's context with the key as it is and
+the value turned over, so the picture moves away from what the tag shows while the tag is
+still attended to. The context carries keys and values side by side, row by row (as
+ComfyUI-ppm's port does), so a batch that ComfyUI joins keeps them paired; ControlNet gets
+the plain context. On other models a negative weight is ComfyUI's.
+
 Step ranges: each text of a prompt's schedule is a conditioning of its own marked with the
 share of the steps it covers (STEPS_KEY). A wrapper of the sampler (place_steps) turns the
 shares into noise levels on the very schedule the run has, so a text changes at the step
@@ -30,6 +38,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight tags, (1, n, C)
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
 FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
 LAST_TEXT_KEY = "nyxdiffusion_last_text"      # transformer_options: a finish, on the last texts
@@ -326,6 +335,37 @@ def chunks(parsed, tokenized, start, end, comma):
     return made
 
 
+# ------------------------------------------------------------ NegPiP
+
+# sd-webui-negpip's minusgetter: (words:-N), no brackets or colon inside the words
+NEGATIVE_WEIGHT = re.compile(r"\(((?:[^(:)\\]|\\.)*):\s*(-\d+(?:\.\d+)?)\s*\)")
+
+
+def negative_targets(text):
+    # type: (str) -> List[Tuple[str, float]]
+    return [(found.group(1), float(found.group(2))) for found in NEGATIVE_WEIGHT.finditer(text or "")
+            if found.group(1) != "BREAK"]
+
+
+def has_negative_weights(text):
+    # type: (Any) -> bool
+    return bool(NEGATIVE_WEIGHT.search(str(text or "")))
+
+
+def _negpip_rows(clip, parts, targets):
+    """The tokens of each tag, as sd-webui-negpip has them: "(words:N)" with N the size of
+    the weight encoded as the A1111 family does, its tokens and the end token after them."""
+    import torch
+
+    rows = []
+    tokenizer = parts[0][1]
+    for words, weight in targets:
+        conditioning = _encode_a1111(clip, parts, "(%s:%s)" % (words, -weight))
+        count = sum(len(_ids(tokenizer, piece)) for piece, mult in parse_attention(words) if not (piece == "BREAK" and mult == -1))
+        rows.append(conditioning[0][0][:, 1:count + 2])
+    return torch.cat(rows, dim=1) if rows else None
+
+
 # ------------------------------------------------------------ encoding
 
 def _clip_parts(clip):
@@ -459,16 +499,21 @@ def encode(clip, text, steps):
     # type: (Any, str, int) -> List[Any]
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
     of the steps when there is more than one."""
-    import nodes
-
     spans = ranges(text or "", steps)
     parts = None if "embedding:" in (text or "") else _clip_parts(clip)
+    targets = [negative_targets(one) if parts is not None else [] for one, _, _ in spans]
+    if parts is not None:
+        spans = [(NEGATIVE_WEIGHT.sub("", one), start, stop) for one, start, stop in spans]
+        text = NEGATIVE_WEIGHT.sub("", text or "")
     texts = [one for one, _, _ in spans]
     made = []
     if parts is None:
+        import nodes
+
         encoded = [nodes.CLIPTextEncode().encode(clip, _plain(one))[0] for one in texts]
     elif len(set(texts)) == 1:
-        encoded = [_encode_a1111(clip, parts, texts[0])]
+        # One text for every span (the same once NegPiP's tags are taken out of each).
+        encoded = [_encode_a1111(clip, parts, texts[0])] * len(texts)
     else:
         # The A1111 family encodes all the texts of a schedule (repeats too) as one batch,
         # and its emphasis takes the mean over the batch, a shorter text's missing chunks
@@ -492,12 +537,15 @@ def encode(clip, text, steps):
             means[key] = (sum(row[0] for row in rows) / count, sum(row[1] for row in rows) / count)
         done = dict((one, _encode_a1111(clip, parts, one, means=means)) for one in unique)
         encoded = [done[one] for one in texts]
-    if len(spans) == 1:
-        return encoded[0]
-    for conditioning, (_, start, stop) in zip(encoded, spans):
+    assert len(encoded) == len(spans) == len(targets)
+    for conditioning, (_, start, stop), tags in zip(encoded, spans, targets):
+        rows = _negpip_rows(clip, parts, tags) if tags else None
         for tensor, extra in conditioning:
             extra = dict(extra)
-            extra[STEPS_KEY] = (start, stop)
+            if len(spans) > 1:
+                extra[STEPS_KEY] = (start, stop)
+            if rows is not None:
+                extra[NEGPIP_KEY] = rows
             made.append([tensor, extra])
     return made
 
@@ -505,6 +553,35 @@ def encode(clip, text, steps):
 def has_steps(conditioning):
     # type: (Any) -> bool
     return any(STEPS_KEY in one[1] for one in (conditioning or []))
+
+
+def has_negpip(conditioning):
+    # type: (Any) -> bool
+    return any(NEGPIP_KEY in one[1] for one in (conditioning or []))
+
+
+def _side_by_side(cond):
+    """A conditioning's context with keys and values row by row: the context's own rows
+    twice, then the NegPiP tags' rows with their values turned over."""
+    import torch
+
+    context = cond["cross_attn"]
+    keys, values = context, context
+    rows = cond.get(NEGPIP_KEY)
+    if rows is not None:
+        rows = rows.to(context).expand(context.shape[0], -1, -1)
+        keys, values = torch.cat([context, rows], 1), torch.cat([context, -rows], 1)
+    paired = torch.stack([keys, values], dim=2).reshape(keys.shape[0], keys.shape[1] * 2, keys.shape[2])
+    made = dict(cond)
+    made["cross_attn"] = paired
+    made.setdefault("cross_attn_controlnet", context)
+    return made
+
+
+def negpip_attn2(n, context, value, extra_options):
+    """ComfyUI's attn2 patch: the keys from the even rows of the context, the values from
+    the odd ones."""
+    return n, context[:, 0::2], value[:, 1::2]
 
 
 # ------------------------------------------------------------ steps to noise levels
@@ -531,7 +608,8 @@ def levels(start, stop, sigmas, offset=0, last=False):
 
 def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs):
     """ComfyUI's OUTER_SAMPLE wrapper: the marked conditionings get the noise levels of their
-    steps on this run's schedule; a text the run does not reach is left out."""
+    steps on this run's schedule, a text the run does not reach left out; with NegPiP, every
+    conditioning of the run gets its keys and values side by side."""
     guider = executor.class_obj
     options = (guider.model_options or {}).get("transformer_options", {})
     full = options.get(FULL_SIGMAS_KEY)
@@ -541,9 +619,12 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
     if full is not None:
         first = float(sigmas[0])
         offset = min(range(len(whole)), key=lambda number: abs(whole[number] - first))
+    negpip = bool(options.get(NEGPIP_KEY))
     for kind, conds in list(guider.conds.items()):
         kept = []
         for cond in conds:
+            if negpip and "cross_attn" in cond:
+                cond = _side_by_side(cond)
             if STEPS_KEY not in cond:
                 kept.append(cond)
                 continue
@@ -562,14 +643,19 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
 
 
 def with_steps(model, positive, negative, full_sigmas=None, last=False):
-    """`model`, or a clone that places the marked conditionings' steps when there are any."""
-    if not (has_steps(positive) or has_steps(negative)):
+    """`model`, or a clone that places the marked conditionings' steps and puts NegPiP on
+    when the words have either."""
+    negpip = has_negpip(positive) or has_negpip(negative)
+    if not (has_steps(positive) or has_steps(negative) or negpip):
         return model
     import comfy.patcher_extension
 
     model = model.clone()
     model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, "nyxdiffusion_prompt_steps", place_steps)
     options = model.model_options.setdefault("transformer_options", {})
+    if negpip:
+        model.set_model_attn2_patch(negpip_attn2)
+        options[NEGPIP_KEY] = True
     if full_sigmas is not None:
         options[FULL_SIGMAS_KEY] = [float(one) for one in full_sigmas]
     if last:
