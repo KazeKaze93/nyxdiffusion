@@ -590,6 +590,12 @@ class Works(object):
             return self._run_go_on(job)
         if job.kind == "prepare":
             return self._run_prepare(job)
+        if job.kind == "turbo":
+            return self._run_turbo(job)
+        if job.kind == "turbo_install":
+            self.host.install_turbo(lambda line: print("turbo:", line, flush=True), lambda: job.stop)
+            job.done = job.total
+            return None
         request = job.request
         early = []  # type: List[str]
 
@@ -616,6 +622,7 @@ class Works(object):
             # also those of a sheet that was stopped. The whole ones get their finish ready.
             self._go_on_later(early)
             self._prepare_later([picture_id for picture_id in job.pictures if picture_id not in early])
+            self._turbo_later(request)
 
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
@@ -695,6 +702,58 @@ class Works(object):
         self._prepare_later(whole)
         if failed:
             raise RuntimeError(failed[0])
+
+    def _turbo_later(self, request):
+        # type: (Dict[str, Any]) -> None
+        """After a sheet with turbo asked for: a job that builds the engine for its set when
+        there is none, behind whatever is asked for meanwhile. Once for each set."""
+        if not request.get("turbo") or not self.host.can_turbo():
+            return
+        try:
+            state = self.host.turbo_for(request)
+        except Exception:
+            traceback.print_exc()
+            return
+        if state["state"] != "build":
+            return
+        for job in self.queue.state():
+            if job["kind"] == "turbo" and job["state"] in ("waiting", "running", "paused"):
+                return  # one at a time: the next sheet asks again
+        self.queue.submit("turbo", {"request": dict((key, value) for key, value in request.items() if not key.startswith("_"))}, 1)
+
+    def _run_turbo(self, job):
+        # type: (Job) -> None
+        self.queue.let_others_go(job)
+        if job.stop:
+            return
+        self.host.build_turbo(job.request["request"], lambda: job.stop)
+        job.done = 1
+
+    def answer_turbo(self, _body=None):
+        """Turbo for the page: whether the host has it, whether it is installed, the engines
+        kept; with body["request"], what it does for a sheet of that request."""
+        state = dict(self.host.turbo_state())
+        given = (_body or {}).get("request") if isinstance(_body, dict) else None
+        if isinstance(given, dict) and state.get("can"):
+            request = self.clean(given)
+            composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+            request["prompt"], request["negative"] = composed["prompt"], composed["negative"]
+            for key in ("regions", "controls", "references", "mix", "switch"):
+                if given.get(key):
+                    request[key] = given[key]
+            try:
+                state["for"] = self.host.turbo_for(request)
+            except Exception as error:
+                state["for"] = {"state": "off", "why": str(error) or type(error).__name__}
+        return 200, state
+
+    def answer_turbo_install(self, _body=None):
+        state = self.host.turbo_state()
+        if not state.get("can"):
+            return 400, {"error": state.get("why") or "Turbo is in NyxDiffusion's own engine only."}
+        if state.get("installed"):
+            return 200, {"installed": True}
+        return 200, {"job": self.queue.submit("turbo_install", {}, 1)}
 
     def _prepare_later(self, ids):
         # type: (List[str]) -> None
@@ -1011,6 +1070,10 @@ class Works(object):
         # is worked with), where the host can.
         if body.get("early") is True and self.host.can_stop_early():
             request["early"] = True
+        # Turbo (nyxdiffusion.turbo): its engine when this set has one; after the sheet it is
+        # built when it has none.
+        if body.get("turbo") is True and self.host.can_turbo():
+            request["turbo"] = True
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
@@ -2770,6 +2833,7 @@ def routes(works, tools):
 
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
+        ("GET", "/turbo", "json", works.answer_turbo),
         ("GET", "/jobs", "json", works.answer_jobs),
         ("GET", "/library", "json", works.answer_library),
         ("GET", "/cards", "json", works.answer_cards),
@@ -2806,6 +2870,7 @@ def routes(works, tools):
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
+                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),

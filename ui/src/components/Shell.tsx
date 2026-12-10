@@ -71,6 +71,8 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   card_pictures: 'Card picture',
   go_on: 'Carrying on',
   prepare: 'Getting finishing ready',
+  turbo: 'Building turbo for this set',
+  turbo_install: 'Installing turbo',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a

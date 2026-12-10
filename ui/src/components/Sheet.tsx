@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
@@ -18,8 +18,8 @@ import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { clearable, requestBlock, useStore, type TileSize } from '@/store'
-import type { Picture, Sheet as SheetData, SheetRequest } from '@/types'
+import { clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -53,6 +53,77 @@ function EarlyField() {
           )}
         </span>
       )}
+    </Labeled>
+  )
+}
+
+/** Turbo (TensorRT): a switch where the engine has it; installed when asked for, and said for the
+ * request as it stands whether this set is built, will be built after the next sheet, or why not. */
+function TurboField() {
+  const turbo = useStore((state) => state.turbo)
+  const setTurbo = useStore((state) => state.setTurbo)
+  const request = useStore((state) => state.request)
+  const options = useStore((state) => state.options)
+  const turboJobs = useStore((state) => state.jobs.filter((job) => job.kind === 'turbo' || job.kind === 'turbo_install').map((job) => job.id + job.state).join())
+  const [state, setState] = useState<TurboState | null>(null)
+  const [error, setError] = useState('')
+  const asked = request && options ? JSON.stringify(sendable({ request, options }, request)) : ''
+  useEffect(() => {
+    let gone = false
+    const timer = window.setTimeout(() => {
+      api
+        .turbo(asked ? (JSON.parse(asked) as SheetRequest) : null)
+        .then((found) => !gone && setState(found))
+        .catch(() => !gone && setState(null))
+    }, 400)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+  }, [asked, turboJobs])
+  if (!state?.can) return null
+  const installing = turboJobs.includes('turbo_install') && /(waiting|running|paused)/.test(turboJobs)
+  const install = () => {
+    setError('')
+    api
+      .turboInstall()
+      .then((answer) => {
+        if (answer.job) useStore.setState((current) => ({ jobs: [...current.jobs, answer.job as Job] }))
+      })
+      .catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
+  }
+  const said = state.for
+  const note = !said
+    ? ''
+    : said.state === 'ready'
+      ? 'Built for this checkpoint, LoRAs and size.'
+      : said.state === 'build'
+        ? 'Built after the next sheet, once for this checkpoint, LoRAs and size: about two minutes.'
+        : said.state === 'building'
+          ? 'Being built for this set.'
+          : said.state === 'failed'
+            ? `Could not be built: ${said.why}`
+            : `${said.why} Pictures are made without it.`
+  return (
+    <Labeled label="Turbo (TensorRT)" hint="Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time.">
+      {(id) =>
+        state.installed ? (
+          <span className="flex min-h-[26px] items-center gap-2">
+            <Switch id={id} checked={turbo} onCheckedChange={setTurbo} />
+            {turbo && note && <span className="text-[11px] leading-snug text-muted-foreground">{note}</span>}
+          </span>
+        ) : (
+          <span className="flex min-h-[26px] flex-wrap items-center gap-2">
+            <Button id={id} variant="outline" size="sm" onClick={install} disabled={installing}>
+              {installing ? 'Installing…' : 'Install turbo'}
+            </Button>
+            <span className="text-[11px] leading-snug text-muted-foreground">
+              Downloads {state.download} once ({state.disk} on disk).
+            </span>
+            {error && <span className="text-[11px] leading-snug text-destructive">{error}</span>}
+          </span>
+        )
+      }
     </Labeled>
   )
 }
@@ -302,6 +373,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <NumberField name="count" label="Pictures" field="count" />
       </div>
       <EarlyField />
+      <TurboField />
       <Labeled
         label="More like this: how different"
         describe={{ name: 'More like this', value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}

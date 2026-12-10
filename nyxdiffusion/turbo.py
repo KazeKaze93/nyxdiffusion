@@ -1,0 +1,385 @@
+"""Turbo: the UNet of a checkpoint built into a TensorRT engine, in NyxDiffusion's own engine.
+
+What it is for: many pictures with one set of checkpoint, LoRAs and size (a series, a pack).
+Each set is built once (about two minutes on an RTX 5080) and kept on disk (about 5 GB for an
+SDXL UNet, the newest KEEP of them); a step of the model then takes about 45% less time. The
+picture is the one the model gives otherwise to within a few levels of 255.
+
+- The packages (torch-tensorrt, TensorRT) are not in NyxDiffusion's own Python: they are
+  installed when asked for, into <engine folder>/turbo/site, at the versions PACKAGES names for
+  the torch the engine runs on (install()).
+- The engine is built from the UNet as ComfyUI has it loaded, with the prompt's LoRAs already
+  put into its weights (force_full_load): built before that, the LoRAs would be lost.
+- One engine has a batch of one or two (with and without the prompt) and 77 to 308 tokens.
+  Whatever else (regions, ControlNet, a pose, options that change the UNet's inside, a bigger
+  batch) is run as without turbo; why_not() says it for a request.
+
+Nothing here is imported by the A1111 family, nor by the ComfyUI extension.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+try:
+    from typing import Any, Callable, Dict, List, Optional  # noqa: F401
+except ImportError:  # pragma: no cover
+    pass
+
+# torch-tensorrt and TensorRT for each torch the engine may run on: (torch "major.minor", CUDA).
+PACKAGES = {
+    ("2.14", "13.0"): {
+        "indexes": ["https://download.pytorch.org/whl/cu130", "https://pypi.nvidia.com"],
+        "packages": ["torch_tensorrt==2.14.0+cu130", "tensorrt==11.1.0.106", "tensorrt_cu13==11.1.0.106",
+                     "tensorrt_cu13_libs==11.1.0.106", "tensorrt_cu13_bindings==11.1.0.106", "dllist==2.0.0"],
+        "download": "1.8 GB",
+        "disk": "2.3 GB",
+    },
+}
+KEEP = 2  # built engines kept on disk, the newest
+TOKENS = (77, 308)  # the prompt lengths one engine takes
+# Sampling options that work on what the model gives (the guidance), not inside the UNet: turbo
+# goes on with them. Every other option changes the UNet's inside.
+WITH_TURBO = ("fresca", "apg", "tcfg", "perpneg", "skipcfg", "latecfg", "discardsigma")
+
+
+def packages(torch_version, cuda):
+    # type: (str, Optional[str]) -> Optional[Dict[str, Any]]
+    """What to install for this torch ("2.14.1+cu130") and CUDA ("13.0"), or None."""
+    minor = ".".join(str(torch_version).split("+")[0].split(".")[:2])
+    return PACKAGES.get((minor, str(cuda or "")))
+
+
+def why_not(request):
+    # type: (Dict[str, Any]) -> Optional[str]
+    """Why a picture of this request is made without turbo, or None when it can have it."""
+    if request.get("regions"):
+        return "Not with regions."
+    if request.get("_controls") or request.get("controls"):
+        return "Not with ControlNet guides."
+    if request.get("_references") or request.get("references"):
+        return "Not with references."
+    if request.get("mix"):
+        return "Not with a second checkpoint mixed in."
+    if request.get("switch"):
+        return "Not when going on with a second checkpoint."
+    other = [name for name in (request.get("sampling") or {}) if name not in WITH_TURBO]
+    if other:
+        return "Not with the sampling option %s: it changes the model's inside." % other[0]
+    return None
+
+
+def key(checkpoint_file, loras, width, height):
+    # type: (str, List[Any], int, int) -> str
+    """What one engine is for: the checkpoint's file as it is now, the LoRAs at their weights
+    and the size of the latent."""
+    try:
+        stat = os.stat(checkpoint_file)
+        file_id = [os.path.normcase(os.path.abspath(checkpoint_file)), stat.st_size, int(stat.st_mtime)]
+    except OSError:
+        file_id = [checkpoint_file]
+    made = json.dumps([file_id, sorted([str(name).lower(), round(float(weight), 4)] for name, weight in loras),
+                       int(width) // 8, int(height) // 8])
+    return hashlib.sha1(made.encode("utf-8")).hexdigest()[:20]
+
+
+class Turbo(object):
+    """The turbo of one engine folder: its packages, its engines on disk and the one in use."""
+
+    def __init__(self, folder, uv=""):
+        # type: (str, str) -> None
+        self.folder = folder
+        self.uv = uv
+        self._lock = threading.Lock()
+        self._loaded = None  # type: Any  # (key, module)
+        self._building = set()  # type: Any
+        self._failed = {}  # type: Dict[str, str]
+
+    # ------------------------------------------------------------ the packages
+
+    def site(self):
+        return os.path.join(self.folder, "site")
+
+    def use_site(self):
+        """The installed packages put on sys.path (after everything else), when there are any."""
+        site = self.site()
+        if os.path.isdir(site) and site not in sys.path:
+            sys.path.append(site)
+
+    def installed(self):
+        # type: () -> bool
+        self.use_site()
+        try:
+            import tensorrt  # noqa: F401
+            import torch_tensorrt  # noqa: F401
+        except Exception:
+            return False
+        return True
+
+    def wanted(self):
+        # type: () -> Optional[Dict[str, Any]]
+        import torch
+
+        return packages(torch.__version__, torch.version.cuda)
+
+    def install(self, say, stopped):
+        # type: (Callable[[str], None], Callable[[], bool]) -> None
+        """Install the packages into the turbo folder: with the uv NyxDiffusion ships, else with
+        the Python's pip. A stopped install leaves nothing half there."""
+        wanted = self.wanted()
+        if wanted is None:
+            import torch
+
+            raise RuntimeError("Turbo has no TensorRT for torch %s here." % torch.__version__)
+        fresh = self.site() + ".new"
+        shutil.rmtree(fresh, ignore_errors=True)
+        os.makedirs(self.folder, exist_ok=True)
+        indexes = []  # type: List[str]
+        for one in wanted["indexes"]:
+            indexes += ["--extra-index-url", one]
+        if self.uv and os.path.isfile(self.uv):
+            command = [self.uv, "pip", "install", "--no-config", "--python", sys.executable, "--target", fresh, "--no-deps",
+                       "--index-strategy", "unsafe-best-match"] + indexes + wanted["packages"]
+            environment = dict(os.environ, UV_CACHE_DIR=os.path.join(self.folder, "cache"), UV_NO_PROGRESS="1")
+        else:
+            command = [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--target", fresh,
+                       "--no-deps", "--progress-bar", "off"] + indexes + wanted["packages"]
+            environment = dict(os.environ)
+        environment.pop("VIRTUAL_ENV", None)
+        # What the installers unpack on the way stays in the turbo folder, not in the system's temp.
+        scratch = os.path.join(self.folder, "tmp")
+        os.makedirs(scratch, exist_ok=True)
+        environment.update(TMP=scratch, TEMP=scratch, TMPDIR=scratch, PIP_NO_CACHE_DIR="1")
+        flags = 0x08000000 if os.name == "nt" else 0  # no console window
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                   env=environment, creationflags=flags)
+        stopper = threading.Thread(target=self._stop_when, args=(process, stopped))
+        stopper.daemon = True
+        stopper.start()
+        for line in iter(process.stdout.readline, b""):
+            text = line.decode("utf-8", "replace").rstrip()
+            if text:
+                say(text)
+        code = process.wait()
+        if stopped():
+            shutil.rmtree(fresh, ignore_errors=True)
+            return
+        if code != 0:
+            shutil.rmtree(fresh, ignore_errors=True)
+            raise RuntimeError("Installing turbo stopped (%s). Its lines are in the engine's log." % code)
+        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(self.site(), ignore_errors=True)
+        os.rename(fresh, self.site())
+        self.use_site()
+
+    @staticmethod
+    def _stop_when(process, stopped):
+        while process.poll() is None:
+            if stopped():
+                process.kill()
+                return
+            time.sleep(0.5)
+
+    # ------------------------------------------------------------ the engines
+
+    def engines(self):
+        return os.path.join(self.folder, "engines")
+
+    def _file(self, made_for):
+        return os.path.join(self.engines(), made_for + ".trt")
+
+    def ready(self, made_for):
+        # type: (str) -> bool
+        return os.path.isfile(self._file(made_for))
+
+    def building(self, made_for):
+        # type: (str) -> bool
+        with self._lock:
+            return made_for in self._building
+
+    def failed(self, made_for):
+        # type: (str) -> Optional[str]
+        return self._failed.get(made_for)
+
+    def kept(self):
+        # type: () -> List[Dict[str, Any]]
+        """The engines on disk, newest first: their key, what they are for and their size."""
+        found = []
+        folder = self.engines()
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if not name.endswith(".trt"):
+                continue
+            path = os.path.join(folder, name)
+            about = {}  # type: Dict[str, Any]
+            try:
+                with open(path[:-4] + ".json", encoding="utf-8") as file:
+                    about = json.load(file)
+            except (OSError, ValueError):
+                pass
+            found.append(dict(about, key=name[:-4], bytes=os.path.getsize(path), time=os.path.getmtime(path)))
+        return sorted(found, key=lambda one: -one["time"])
+
+    def _prune(self):
+        for one in self.kept()[KEEP:]:
+            for ending in (".trt", ".json"):
+                try:
+                    os.remove(os.path.join(self.engines(), one["key"] + ending))
+                except OSError:
+                    pass
+
+    def build(self, patcher, made_for, width, height, about):
+        # type: (Any, str, int, int, Dict[str, Any]) -> None
+        """Build the engine of this ModelPatcher (its LoRAs on it) for a latent of this size and
+        keep it on disk. Runs on ComfyUI's thread: it takes the graphics card for a while."""
+        import comfy.model_management as mm
+        import torch
+        import torch_tensorrt
+
+        with self._lock:
+            self._building.add(made_for)
+        try:
+            extra = sdxl_extra(patcher.model.diffusion_model)
+            if not extra:
+                raise RuntimeError("Turbo is made for SDXL checkpoints.")
+            dtype = patcher.model.get_dtype()
+            device = mm.get_torch_device()
+            # ComfyUI puts LoRAs on the weights as they are used (its dynamic VRAM), which an
+            # engine cannot follow: it is built from a plain copy of the UNet with the LoRAs
+            # put into its weights here, the same sums ComfyUI makes.
+            mm.unload_all_models()
+            mm.soft_empty_cache()
+            unet = baked_unet(patcher, dtype, device)
+            rows, columns = int(height) // 8, int(width) // 8
+            channels = int(getattr(unet, "in_channels", 4))
+            context = int(getattr(unet, "context_dim", 2048) or 2048)
+
+            class Core(torch.nn.Module):
+                def __init__(self, inner):
+                    super(Core, self).__init__()
+                    self.inner = inner
+
+                def forward(self, x, t, c, y):
+                    return self.inner(x, t, c, y)
+
+            def example(batch, tokens):
+                return (torch.randn(batch, channels, rows, columns, device=device, dtype=dtype), torch.full((batch,), 500.0, device=device),
+                        torch.randn(batch, tokens, context, device=device, dtype=dtype), torch.randn(batch, extra, device=device, dtype=dtype))
+
+            batch = torch.export.Dim("batch", min=1, max=2)
+            tokens = torch.export.Dim("tokens", min=TOKENS[0], max=TOKENS[1])
+            with torch.no_grad():
+                program = torch.export.export(Core(unet).eval(), example(2, TOKENS[0]),
+                                              dynamic_shapes=({0: batch}, {0: batch}, {0: batch, 1: tokens}, {0: batch}), strict=False)
+                shapes = [((1, channels, rows, columns), (2, channels, rows, columns), (2, channels, rows, columns), dtype),
+                          ((1,), (2,), (2,), torch.float32),
+                          ((1, TOKENS[0], context), (2, TOKENS[0], context), (2, TOKENS[1], context), dtype),
+                          ((1, extra), (2, extra), (2, extra), dtype)]
+                specs = [torch_tensorrt.Input(min_shape=low, opt_shape=usual, max_shape=high, dtype=kind) for low, usual, high, kind in shapes]
+                data = torch_tensorrt.dynamo.convert_exported_program_to_serialized_trt_engine(
+                    program, arg_inputs=specs, enabled_precisions={dtype}, truncate_double=True,
+                    timing_cache_path=os.path.join(self.folder, "timing_cache.bin"))
+            del program, unet
+            mm.soft_empty_cache()
+            os.makedirs(self.engines(), exist_ok=True)
+            fresh = self._file(made_for) + ".new"
+            with open(fresh, "wb") as file:
+                file.write(bytes(data))
+            with open(self._file(made_for)[:-4] + ".json", "w", encoding="utf-8") as file:
+                json.dump(dict(about, dtype=str(dtype).replace("torch.", ""), width=int(width), height=int(height)), file)
+            os.replace(fresh, self._file(made_for))
+            self._failed.pop(made_for, None)
+            self._prune()
+        except Exception as error:
+            self._failed[made_for] = "%s: %s" % (type(error).__name__, error)
+            raise
+        finally:
+            with self._lock:
+                self._building.discard(made_for)
+
+    def module(self, made_for):
+        """The engine of this key as a torch module, loaded from disk once; the one loaded before
+        is let go (an engine holds the UNet's weights on the graphics card)."""
+        with self._lock:
+            if self._loaded is not None and self._loaded[0] == made_for:
+                return self._loaded[1]
+            self._loaded = None
+        import tensorrt
+        from torch_tensorrt.dynamo.runtime import TorchTensorRTModule
+
+        with open(self._file(made_for), "rb") as file:
+            data = file.read()
+        engine = tensorrt.Runtime(tensorrt.Logger(tensorrt.Logger.WARNING)).deserialize_cuda_engine(data)
+        names = [engine.get_tensor_name(index) for index in range(engine.num_io_tensors)]
+        inputs = [name for name in names if engine.get_tensor_mode(name) == tensorrt.TensorIOMode.INPUT]
+        outputs = [name for name in names if name not in inputs]
+        del engine
+        made = TorchTensorRTModule(serialized_engine=data, input_binding_names=inputs, output_binding_names=outputs)
+        with self._lock:
+            self._loaded = (made_for, made)
+        return made
+
+    def let_go(self):
+        # type: () -> bool
+        """Let the loaded engine go; True when there was one."""
+        with self._lock:
+            had, self._loaded = self._loaded is not None, None
+        return had
+
+
+def baked_unet(patcher, dtype, device):
+    """A plain copy of the UNet of a ComfyUI ModelPatcher, on the graphics card, with the patcher's
+    patches (its LoRAs) put into the weights: comfy.lora.calculate_weight, as ComfyUI does."""
+    import comfy.lora
+    import comfy.ops
+    import torch
+
+    model = patcher.model
+    plain = type(model.diffusion_model)(**model.model_config.unet_config, device="meta", operations=comfy.ops.disable_weight_init)
+    found = model.diffusion_model.state_dict()
+    weights = {}
+    for name, tensor in found.items():
+        key = "diffusion_model." + name
+        value = tensor.to(device)
+        if key in patcher.patches:
+            value = comfy.lora.calculate_weight(patcher.patches[key], value.to(torch.float32), key)
+        weights[name] = value.to(dtype)
+    plain.load_state_dict(weights, strict=True, assign=True)
+    return plain.to(device=device).eval()
+
+
+def sdxl_extra(unet):
+    # type: (Any) -> int
+    """The size of the extra conditioning (size and crop) an SDXL UNet takes beside the prompt;
+    0 for any other model."""
+    if type(unet).__name__ != "UNetModel" or getattr(unet, "num_classes", None) != "sequential":
+        return 0
+    try:
+        return int(unet.label_emb[0][0].in_features)
+    except (AttributeError, IndexError, TypeError):
+        return 0
+
+
+def wrapper(module, dtype, latent):
+    # type: (Any, Any, Any) -> Callable[..., Any]
+    """A ComfyUI DIFFUSION_MODEL wrapper that runs the engine where it fits (the latent's size,
+    a batch of one or two, 77 to 308 tokens, nothing patched inside the UNet) and the model
+    itself everywhere else. .used counts the passes the engine made."""
+    rows, columns = int(latent[-2]), int(latent[-1])
+
+    def run(executor, x, timesteps, context, y=None, control=None, transformer_options=None, **kwargs):
+        options = transformer_options or {}
+        fits = (y is not None and control is None and tuple(x.shape[-2:]) == (rows, columns) and 1 <= x.shape[0] <= 2
+                and TOKENS[0] <= context.shape[1] <= TOKENS[1] and not options.get("patches") and not options.get("patches_replace")
+                and not kwargs)
+        if not fits:
+            return executor(x, timesteps, context, y, control, transformer_options, **kwargs)
+        run.used += 1
+        return module(x.to(dtype), timesteps.float(), context.to(dtype), y.to(dtype)).to(x.dtype)
+
+    run.used = 0
+    return run
