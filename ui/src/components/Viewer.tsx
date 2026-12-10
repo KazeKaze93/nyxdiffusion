@@ -330,6 +330,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
     params.width && params.height ? `${params.width} × ${params.height}` : `${picture.width} × ${picture.height}`,
     params.steps ? `${params.steps} steps` : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
+    params.clipSkip ? `clip skip ${params.clipSkip}` : '',
     named('sampler'),
     named('scheduler'),
   ]

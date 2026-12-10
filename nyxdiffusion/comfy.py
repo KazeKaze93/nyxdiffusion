@@ -533,6 +533,7 @@ class ComfyHost(Host):
         self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
+        self._clip_skip = 0         # the Clip skip of the pass going on (_skipping), 0: the model's own
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._patch = None          # type: Any  # (name, control patch) of the one used last
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
@@ -932,7 +933,22 @@ class ComfyHost(Host):
             loaded = (name, model, clip, vae)
             with self._lock:
                 self._loaded, self._checkpoint = loaded, name
-        return loaded[1], loaded[2], loaded[3]
+        return loaded[1], self._skipped(loaded[2]), loaded[3]
+
+    def _skipping(self, params):
+        """The Clip skip of the pass about to run, from the request or the picture's settings."""
+        value = params.get("clipSkip") if isinstance(params, dict) else 0
+        self._clip_skip = int(value) if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 12 else 0
+
+    def _skipped(self, clip):
+        """The text encoder reading its words from the layer the Clip skip says (ComfyUI's
+        CLIPSetLastLayer), on SD 1.5's encoder alone: SDXL and its line already read the layer
+        before the last, and the other families' encoders have no such layer to pick."""
+        if self._clip_skip < 1 or clip is None or type(getattr(clip, "cond_stage_model", None)).__name__ != "SD1ClipModel":
+            return clip
+        clip = clip.clone()
+        clip.clip_layer(-self._clip_skip)
+        return clip
 
     @staticmethod
     def _assembled(name, parts):
@@ -1965,6 +1981,7 @@ class ComfyHost(Host):
         """One picture of generate(): (picture, checkpoint, state to go on from or None)."""
         import torch
 
+        self._skipping(request)
         variation = request.get("variation")
         model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
                                                             request.get("steps") or 25)
@@ -2107,6 +2124,7 @@ class ComfyHost(Host):
             return
 
         def work():
+            self._skipping(request)
             model = self._conditioning(request.get("model"), request["prompt"], request["negative"], request.get("steps") or 25)[0]
             name = self._checkpoint_for(request.get("model"))
             from . import lora_steps
@@ -2177,6 +2195,7 @@ class ComfyHost(Host):
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]))
         key = prepared_key(image, width, height, how.get("upscaler") or "", self._checkpoint_for(params.get("model")))
+        self._skipping(params)
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         self._check_sampling(params)
@@ -2236,6 +2255,7 @@ class ComfyHost(Host):
         import numpy as np
         from PIL import Image
 
+        self._skipping(params)
         settings = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         rgb = np.asarray(image.convert("RGB"))
         area = np.asarray(mask.convert("L").resize(image.size)) > 127
@@ -2287,6 +2307,7 @@ class ComfyHost(Host):
                 return sorted(_files("controlnet"), key=str.lower)
 
             def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+                host._skipping({})  # the tool's own words, read as the model reads them
                 settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
                 follow = None
                 if guide is not None:
@@ -2343,6 +2364,7 @@ class ComfyHost(Host):
                 import numpy as np
                 from PIL import Image
 
+                host._skipping({})
                 rgb = np.asarray(image.convert("RGB"))
                 area = np.asarray(blend_mask(rgb.shape[:2], selection)).astype(bool)
                 if not area.any():

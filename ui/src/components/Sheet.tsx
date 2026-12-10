@@ -371,6 +371,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         <ListField name="scheduler" label="Schedule" choices={options.schedulers} />
         <NumberField name="seed" label="Seed (-1: new)" field="seed" />
         <NumberField name="count" label="Pictures" field="count" />
+        <NumberField name="clipSkip" label="Clip skip (0: the model’s)" field="clipSkip" />
       </div>
       <EarlyField />
       <TurboField />
@@ -444,6 +445,7 @@ export function RequestStrip() {
     `${request.width} × ${request.height}`,
     `${request.steps} steps`,
     `CFG ${request.cfg}`,
+    request.clipSkip ? `clip skip ${request.clipSkip}` : '',
     request.sampler,
     request.scheduler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
