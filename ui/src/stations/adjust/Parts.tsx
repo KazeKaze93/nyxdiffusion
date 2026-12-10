@@ -10,21 +10,22 @@ import { BrushMap, mapFrom, mapSize, meanOf, plane, lumaOf } from './masks'
 import { GREY_RAMP, Slider } from './Slider'
 import { MAX_PARTS, PART_SLIDERS, partId, type LuminanceMask, type Mask, type MaskKind, type Part, type PartSlider, type Stack } from './stack'
 import { useAdjust } from './store'
+import { t } from '@/lib/i18n'
 
 /* Parts (handoff 18 §4.5): local changes, each with its own mask and its own seven sliders. */
 
 export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium } as const
-export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: 'by brightness' }
+export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: t('by brightness') }
 
 const SLIDER_NAMES: Record<PartSlider, string> = {
-  brightness: 'Brightness',
-  contrast: 'Contrast',
-  temperature: 'Temperature',
-  tint: 'Tint',
-  saturation: 'Saturation',
-  clarity: 'Clarity',
-  sharpen: 'Sharpen',
-  fine_detail: 'Fine detail',
+  brightness: t('Brightness'),
+  contrast: t('Contrast'),
+  temperature: t('Temperature'),
+  tint: t('Tint'),
+  saturation: t('Saturation'),
+  clarity: t('Clarity'),
+  sharpen: t('Sharpen'),
+  fine_detail: t('Fine detail'),
 }
 
 export const withPart = (stack: Stack, id: string, change: (part: Part) => Part): Stack => ({
@@ -105,7 +106,7 @@ function newPart(kind: MaskKind, parts: Part[]): Part {
       : kind === 'gradient'
         ? { kind, invert: false, from: [0.5, 0.1], to: [0.5, 0.45] }
         : { kind, invert: false, from: 0, to: 35, soft: 10 }
-  return { id: partId(), name: `Part ${number}`, on: true, mask, adjust: {} }
+  return { id: partId(), name: t('Part {0}', number), on: true, mask, adjust: {} }
 }
 
 const ICON_BUTTON =
@@ -118,7 +119,7 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
     const index = state.stack.parts.findIndex((entry) => entry.id === part.id)
     state.apply({ ...state.stack, parts: state.stack.parts.filter((entry) => entry.id !== part.id) })
     if (state.chosen === part.id) state.choose(null)
-    const notice = `The part ${part.name} is deleted.`
+    const notice = t('The part {0} is deleted.', part.name)
     const run = () => {
       const now = useAdjust.getState()
       if (now.stack.parts.some((entry) => entry.id === part.id) || now.stack.parts.length >= MAX_PARTS) return
@@ -155,8 +156,8 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
         <button
           type="button"
           className={ICON_BUTTON}
-          aria-label={part.on ? `Turn ${part.name} off` : `Turn ${part.name} on`}
-          title={part.on ? 'Show the picture without this part' : 'Turn this part on again'}
+          aria-label={part.on ? t('Turn {0} off', part.name) : t('Turn {0} on', part.name)}
+          title={part.on ? t('Show the picture without this part') : t('Turn this part on again')}
           onClick={(event) => {
             event.stopPropagation()
             const state = useAdjust.getState()
@@ -168,8 +169,8 @@ function PartRow({ part, chosen }: { part: Part; chosen: boolean }) {
         <button
           type="button"
           className={cn(ICON_BUTTON, 'hover:text-destructive')}
-          aria-label={`Delete ${part.name}`}
-          title="Delete this part"
+          aria-label={t('Delete {0}', part.name)}
+          title={t('Delete this part')}
           onClick={(event) => {
             event.stopPropagation()
             remove()
@@ -282,7 +283,7 @@ function Rename({ part, onDone }: { part: Part; onDone: () => void }) {
       autoFocus
       value={name}
       maxLength={40}
-      aria-label="The part's name"
+      aria-label={t('The part\'s name')}
       onChange={(event) => setName(event.target.value)}
       onBlur={() => done(true)}
       onKeyDown={(event) => {
@@ -313,30 +314,28 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
             <b className="min-w-0 truncate text-xs">{part.name}</b>
             <span className="shrink-0 text-[11px] text-muted-foreground">
               · {KIND_NAMES[part.mask.kind]}
-              {coverage !== null && ` · ${Math.round(coverage * 100)}% of the picture`}
+              {coverage !== null && t(' · {0}% of the picture', Math.round(coverage * 100))}
             </span>
             <button type="button" className={cn(LINK, 'ml-auto shrink-0 text-[11px]')} onClick={() => setRenaming(true)}>
-              Rename
-            </button>
+              {t('Rename')}</button>
           </>
         )}
       </div>
       {part.mask.kind === 'luminance' && (
         <>
           <RangeBar part={part} mask={part.mask} />
-          <MaskSlider part={part} field="from" label="From" min={0} max={100} />
-          <MaskSlider part={part} field="to" label="To" min={0} max={100} />
-          <MaskSlider part={part} field="soft" label="Soft" min={0} max={50} />
+          <MaskSlider part={part} field="from" label={t('From')} min={0} max={100} />
+          <MaskSlider part={part} field="to" label={t('To')} min={0} max={100} />
+          <MaskSlider part={part} field="soft" label={t('Soft')} min={0} max={50} />
         </>
       )}
       {part.mask.kind !== 'brush' && (
         <label className="flex items-center gap-2 text-xs" title={invertWords?.summary}>
           <input type="checkbox" checked={!!part.mask.invert} onChange={invert} className="accent-[hsl(var(--foreground))]" />
-          Invert
-        </label>
+          {t('Invert')}</label>
       )}
-      {part.mask.kind === 'gradient' && <Muted>Drag on the picture: the full change where the drag starts, none where it ends.</Muted>}
-      {part.mask.kind === 'brush' && <Muted>Paint on the picture; the brush is under it.</Muted>}
+      {part.mask.kind === 'gradient' && <Muted>{t('Drag on the picture: the full change where the drag starts, none where it ends.')}</Muted>}
+      {part.mask.kind === 'brush' && <Muted>{t('Paint on the picture; the brush is under it.')}</Muted>}
       <div className="h-px bg-border" />
       {PART_SLIDERS.map((field) => (
         <PartSliderRow key={field} part={part} field={field} />
@@ -370,13 +369,13 @@ export function Parts({ size }: { size: { width: number; height: number } | null
     try {
       const found = await api.mask({ id: source, find: what })
       if (!found.mask) {
-        useStore.setState({ notice: 'No figure found on the picture.', noticeUndo: null })
+        useStore.setState({ notice: t('No figure found on the picture.'), noticeUndo: null })
         return
       }
       const map = await mapFrom(found.mask, size.width, size.height)
       const state = useAdjust.getState()
       if (state.stack.parts.length >= MAX_PARTS) return
-      const made: Part = { ...newPart('brush', state.stack.parts), name: what === 'figure' ? 'Figure' : 'Background', mask: { kind: 'brush', invert: false, map } }
+      const made: Part = { ...newPart('brush', state.stack.parts), name: what === 'figure' ? t('Figure') : t('Background'), mask: { kind: 'brush', invert: false, map } }
       state.apply({ ...state.stack, parts: [...state.stack.parts, made] })
       state.choose(made.id)
     } catch (error) {
@@ -398,10 +397,9 @@ export function Parts({ size }: { size: { width: number; height: number } | null
           className={cn('flex items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60', allOff && 'text-muted-foreground')}
         >
           <Chevron className="size-3.5" aria-hidden />
-          Parts
-        </button>
+          {t('Parts')}</button>
         <span className="text-[11px] font-normal text-muted-foreground">
-          {parts.length} of {MAX_PARTS}
+          {parts.length} {' '}{t('of')}{' '}{MAX_PARTS}
         </span>
         <span className="ml-auto flex items-center gap-2 font-normal">
           {parts.length > 0 && <i className="size-1.5 rounded-full bg-foreground" title="changed" />}
@@ -409,8 +407,8 @@ export function Parts({ size }: { size: { width: number; height: number } | null
             type="button"
             className={ICON_BUTTON}
             disabled={!parts.length}
-            aria-label={allOff ? 'Turn the parts on' : 'Turn the parts off'}
-            title={allOff ? 'Turn the parts on again' : 'Show the picture without the parts'}
+            aria-label={allOff ? t('Turn the parts on') : t('Turn the parts off')}
+            title={allOff ? t('Turn the parts on again') : t('Show the picture without the parts')}
             onClick={() => {
               const state = useAdjust.getState()
               state.apply({ ...state.stack, parts: state.stack.parts.map((entry) => ({ ...entry, on: allOff })) })
@@ -428,8 +426,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                 state.choose(null)
               }}
             >
-              Reset
-            </button>
+              {t('Reset')}</button>
           )}
         </span>
       </div>
@@ -439,7 +436,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
             <PartRow key={entry.id} part={entry} chosen={entry.id === chosen} />
           ))}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Add a part</span>
+            <span className="text-xs text-muted-foreground">{t('Add a part')}</span>
             {(['brush', 'gradient', 'luminance'] as MaskKind[]).map((kind) => {
               const Icon = KIND_ICONS[kind]
               return (
@@ -447,12 +444,12 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   key={kind}
                   type="button"
                   disabled={full}
-                  title={full ? 'Up to 8 parts' : words[kind]?.summary}
+                  title={full ? t('Up to 8 parts') : words[kind]?.summary}
                   onClick={() => add(kind)}
                   className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <Icon className="size-3.5" aria-hidden />
-                  {kind === 'brush' ? 'Brush' : kind === 'gradient' ? 'Gradient' : 'By brightness'}
+                  {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : t('By brightness')}
                 </button>
               )
             })}
@@ -462,12 +459,12 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   key={what}
                   type="button"
                   disabled={full || finding || !size}
-                  title={full ? 'Up to 8 parts' : `A part on the ${what}, found by ${cutout}; paint on it to change it like a brush part`}
+                  title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what, cutout)}
                   onClick={() => void addFound(what)}
                   className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <Brush className="size-3.5" aria-hidden />
-                  {what === 'figure' ? 'Figure' : 'Background'}
+                  {what === 'figure' ? t('Figure') : t('Background')}
                 </button>
               ))}
           </div>
@@ -500,22 +497,19 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
   return (
     <div className="flex flex-col items-center gap-1">
       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-2.5 py-1.5 text-xs">
-        {toolButton('brush', 'Brush (B)', Brush)}
-        {toolButton('erase', 'Erase (E)', Eraser)}
+        {toolButton('brush', t('Brush (B)'), Brush)}
+        {toolButton('erase', t('Erase (E)'), Eraser)}
         <label className="ml-1 flex items-center gap-2 text-muted-foreground">
-          Size
-          <input type="range" min={4} max={300} value={size} onChange={(event) => state().setSize(Number(event.target.value))} className="h-4 w-[90px] accent-[hsl(var(--foreground))]" />
-          <span className="w-12 tabular-nums">{size} px</span>
+          {t('Size')}<input type="range" min={4} max={300} value={size} onChange={(event) => state().setSize(Number(event.target.value))} className="h-4 w-[90px] accent-[hsl(var(--foreground))]" />
+          <span className="w-12 tabular-nums">{size} {' '}{t('px')}</span>
         </label>
         <label className="flex items-center gap-2 text-muted-foreground">
-          Soft edge
-          <input type="range" min={0} max={100} value={soft} onChange={(event) => state().setSoft(Number(event.target.value))} className="h-4 w-[70px] accent-[hsl(var(--foreground))]" />
+          {t('Soft edge')}<input type="range" min={0} max={100} value={soft} onChange={(event) => state().setSoft(Number(event.target.value))} className="h-4 w-[70px] accent-[hsl(var(--foreground))]" />
           <span className="w-6 tabular-nums">{soft}</span>
         </label>
         <label className="ml-1 flex items-center gap-1.5">
           <input type="checkbox" checked={show} onChange={(event) => state().setShowMask(event.target.checked)} className="accent-[hsl(var(--foreground))]" />
-          Show the mask
-        </label>
+          {t('Show the mask')}</label>
         <button
           type="button"
           className={LINK}
@@ -524,13 +518,12 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
             now.apply(withMask(now.stack, part.id, { invert: !part.mask.invert }))
           }}
         >
-          {part.mask.invert ? 'Inverted' : 'Invert'}
+          {part.mask.invert ? t('Inverted') : t('Invert')}
         </button>
         <button type="button" className={LINK} onClick={onClear}>
-          Clear
-        </button>
+          {t('Clear')}</button>
       </div>
-      <span className="text-[11px] text-muted-foreground">Keys: B brush, E erase, [ ] size, M show the mask, Ctrl+Z a stroke back.</span>
+      <span className="text-[11px] text-muted-foreground">{t('Keys: B brush, E erase, [ ] size, M show the mask, Ctrl+Z a stroke back.')}</span>
     </div>
   )
 }

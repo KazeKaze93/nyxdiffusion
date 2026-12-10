@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n'
 /** Style Grid's {sg:...} and {sgd:...} tokens in the words, read as the server reads them
  * (nyxdiffusion/wildcards.py): only to say on the page what each one will draw. The server draws. */
 
@@ -62,12 +63,12 @@ export function sliceOf(names: string[], category: string, spec: string): string
 /** What a token draws, in one line under the words. `count` is how many cards it draws from,
  * null when the page could not work it out; `known` whether any pack has its category. */
 export function tokenLine(token: Token, known: boolean, count: number | null, shown: string): string {
-  if (!known) return `No pack has the category ${token.category}: it is left out.`
-  if (count === 0) return `${token.text} no card of ${shown} matches: it is left out.`
-  if (count === null) return `${token.text} one card of ${shown} per picture.`
-  const cards = `one of ${count} ${count === 1 ? 'card' : 'cards'} per picture`
+  if (!known) return t('No pack has the category {0}: it is left out.', token.category)
+  if (count === 0) return t('{0} no card of {1} matches: it is left out.', token.text, shown)
+  if (count === null) return t('{0} one card of {1} per picture.', token.text, shown)
+  const cards = t('one of {0} {0|card|cards} per picture', count)
   if (token.spec) return `${token.text} ${cards}.`
-  return token.kind === 'sgd' ? `${token.text} ${cards}, none twice before all have come.` : `${token.text} ${cards}, drawn anew for each.`
+  return token.kind === 'sgd' ? t('{0} {1}, none twice before all have come.', token.text, cards) : t('{0} {1}, drawn anew for each.', token.text, cards)
 }
 
 /** A variant, {a|b}, or a wildcard list, __name__, at the top of the words, as
@@ -164,11 +165,11 @@ export function listSize(name: string, lists: Record<string, number>): number | 
  * page has not had them. */
 export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): string {
   const missing = (name: string) =>
-    `No wildcard list ${name}: ${variant.text} stays as written. Put ${name.includes('*') ? 'the .txt lists' : `${name}.txt`} into ${folder || 'the wildcards folder'}.`
+    t('No wildcard list {0}: {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? 'the .txt lists' : `${name}.txt`, folder || 'the wildcards folder')
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)
-    return size === null ? `${variant.text} one line of ${variant.name} per picture.` : `${variant.text} one of ${size} ${size === 1 ? 'line' : 'lines'} per picture.`
+    return size === null ? t('{0} one line of {1} per picture.', variant.text, variant.name) : t('{0} one of {1} {1|line|lines} per picture.', variant.text, size)
   }
   let options = variant.options
   if (variant.list) {
@@ -179,6 +180,6 @@ export function variantLine(variant: Variant, lists: Record<string, number> | nu
   const high = variant.high < 0 ? options : Math.min(variant.high, options)
   const low = Math.min(variant.low, high)
   const many = low === high ? `${high}` : `${low} to ${high}`
-  if (low === 1 && high === 1) return `${variant.text} one of ${options} per picture.`
-  return `${variant.text} ${many} of ${options}, none twice, per picture.`
+  if (low === 1 && high === 1) return t('{0} one of {1} per picture.', variant.text, options)
+  return t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options)
 }

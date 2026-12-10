@@ -6,6 +6,7 @@ import type { Pin, Region, SceneItem, Shape, Slot } from '../types'
 import { Button } from './controls'
 import { MarksBar } from './MarksBar'
 import { PagePanels } from './PagePanels'
+import { t } from '@/lib/i18n'
 
 /** The least a bubble put on the image is across, in image pixels. */
 const MIN_BUBBLE = 24
@@ -178,7 +179,7 @@ function placeOf(item: SceneItem): Place | null {
 const NAMES: Record<SceneItem['kind'], string> = {
   bubble: 'bubble',
   caption: 'caption',
-  balloon: 'drawn bubble',
+  balloon: t('drawn bubble'),
   sfx: 'effect',
   region: 'area',
   path: 'area',
@@ -621,7 +622,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
       <div
         role="button"
         tabIndex={0}
-        aria-label={`${NAMES[item.kind]}: ${item.text}. Drag to move.`}
+        aria-label={t('{0}: {1}. Drag to move.', NAMES[item.kind], item.text)}
         onPointerDown={begin('move')}
         onPointerMove={drag}
         onPointerUp={end}
@@ -646,12 +647,12 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
       />
       <span className={`pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-cl-bg px-1 text-[11px] leading-4 ${tone.text}`}>
         {NAMES[item.kind]}
-        {pinned ? ' · placed by hand' : ''}
+        {pinned ? t(' · placed by hand') : ''}
       </span>
       {selected && (
         <>
           <div
-            title="Drag to resize"
+            title={t('Drag to resize')}
             onPointerDown={begin('size')}
             onPointerMove={drag}
             onPointerUp={end}
@@ -663,8 +664,8 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
               {/* The knob stands clear of the frame, on a stem, so it is seen at once. */}
               <div className={`pointer-events-none absolute ${KNOBS.item.stem[spots.knob]} ${tone.fill}`} />
               <div
-                title="Drag to turn"
-                aria-label="Drag to turn"
+                title={t('Drag to turn')}
+                aria-label={t('Drag to turn')}
                 onPointerDown={begin('turn')}
                 onPointerMove={drag}
                 onPointerUp={end}
@@ -682,8 +683,7 @@ function Handle({ item, slot, scale, view, frames }: { item: SceneItem; slot: Sl
               onClick={() => clearPins(id)}
               className={`absolute ${buttonAt === 'bottom' ? '-bottom-7' : '-top-[46px]'} left-0 whitespace-nowrap rounded border border-cl-border bg-cl-raised px-1.5 text-[11px] leading-5 text-cl-text hover:border-cl-muted`}
             >
-              Place automatically
-            </button>
+              {t('Place automatically')}</button>
           )}
         </>
       )}
@@ -760,7 +760,7 @@ function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot:
       {ghost && <Ghost slot={slot} scale={scale} box={ghost.box} dx={ghost.dx} dy={ghost.dy} factor={ghost.factor} turn={-ghost.turn} />}
       <div
         ref={grip}
-        title="Click to edit this area, drag to move it"
+        title={t('Click to edit this area, drag to move it')}
         className={`absolute cursor-move touch-none ${picked ? `rounded-sm border ${tone.border} ${tone.wash}` : ''}`}
         onPointerEnter={() => useStore.getState().setHover(region.id)}
         onPointerLeave={() => useStore.getState().setHover(null)}
@@ -806,7 +806,7 @@ function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot:
         {handles && (
           <>
             <div
-              title="Drag to resize"
+              title={t('Drag to resize')}
               onPointerDown={beginReshape('size')}
               onPointerMove={reshape}
               onPointerUp={endReshape}
@@ -815,8 +815,8 @@ function AreaGrip({ region, slot, scale, view, frames }: { region: Region; slot:
             />
             <div className={`pointer-events-none absolute ${KNOBS.area.stem[knob]} ${tone.fill}`} />
             <div
-              title="Drag to turn"
-              aria-label="Drag to turn"
+              title={t('Drag to turn')}
+              aria-label={t('Drag to turn')}
               onPointerDown={beginReshape('turn')}
               onPointerMove={reshape}
               onPointerUp={endReshape}
@@ -866,7 +866,7 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
       {!textless(region) && (
         <div>
           <MarksBar
-            label="Area"
+            label={t('Area')}
             target={() => field.current}
             value={region.text}
             onChange={(next) => changeRegion(region.id, { text: next }, false)}
@@ -879,14 +879,14 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
             spellCheck={false}
             placeholder={
               region.kind === 'sfx'
-                ? 'One effect: BOOM, THUD x3'
+                ? t('One effect: BOOM, THUD x3')
                 : region.kind === 'mark'
-                  ? 'Pick a mark above'
+                  ? t('Pick a mark above')
                   : region.kind === 'card'
-                    ? 'Header, then one LABEL: value per line'
+                    ? t('Header, then one LABEL: value per line')
                     : region.kind === 'voice'
-                      ? 'What the speaker out of the panel says'
-                      : 'Text for this area'
+                      ? t('What the speaker out of the panel says')
+                      : t('Text for this area')
             }
             onChange={(event) => changeRegion(region.id, { text: event.target.value }, false)}
             onBlur={() => void render()}
@@ -901,15 +901,13 @@ function AreaField({ region, slot, scale }: { region: Region; slot: Slot; scale:
       )}
       <div className="flex items-center justify-between gap-2 text-[11px] text-cl-muted">
         <span>
-          {region.kind === 'keepout' ? 'Kept clear' : region.kind === 'censor' ? 'Covered' : region.auto ? 'Done places it automatically' : 'Ctrl+Enter when done'}
+          {region.kind === 'keepout' ? t('Kept clear') : region.kind === 'censor' ? t('Covered') : region.auto ? t('Done places it automatically') : t('Ctrl+Enter when done')}
         </span>
         <span className="flex items-center gap-2">
           <button type="button" className="hover:text-cl-danger" onClick={() => removeRegion(region.id)}>
-            Delete
-          </button>
+            {t('Delete')}</button>
           <button type="button" className="rounded bg-cl-accent/20 px-2 py-0.5 text-cl-accent-text hover:bg-cl-accent/30" onClick={done}>
-            Done
-          </button>
+            {t('Done')}</button>
         </span>
       </div>
     </div>
@@ -932,8 +930,8 @@ function TailGrip({ region, scale }: { region: Region; scale: number }) {
   return (
     <div
       role="button"
-      aria-label="Tail end: drag to the speaker's mouth; double-click to point it to its side again"
-      title="Drag to the speaker's mouth. Double-click: back to the side set in the panel."
+      aria-label={t('Tail end: drag to the speaker\'s mouth; double-click to point it to its side again')}
+      title={t('Drag to the speaker\'s mouth. Double-click: back to the side set in the panel.')}
       className="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-cl-bg bg-cl-hand shadow"
       style={{ left: end[0] * scale, top: end[1] * scale }}
       onPointerDown={(event) => {
@@ -1003,7 +1001,7 @@ function Picture({ slot }: { slot: Slot }) {
         <div className="relative" style={{ width: size.width, height: size.height }}>
           <img
             src={api.imageUrl(slot.session, which, which === 'original' ? (slot.revision ?? 0) : slot.version)}
-            alt={which === 'original' ? 'The original image' : 'The lettered image'}
+            alt={which === 'original' ? t('The original image') : t('The lettered image')}
             className="h-full w-full select-none"
             draggable={false}
           />
@@ -1059,9 +1057,9 @@ function DropZone() {
         over ? 'border-cl-accent text-cl-text' : 'border-cl-border text-cl-muted hover:border-cl-muted'
       }`}
     >
-      <span>Drop an image here, or click to choose one</span>
-      <span className="text-xs">PNG, JPEG or WebP. It stays on this machine.</span>
-      <span className="text-xs">Then type one line per bubble in Bubbles.</span>
+      <span>{t('Drop an image here, or click to choose one')}</span>
+      <span className="text-xs">{t('PNG, JPEG or WebP. It stays on this machine.')}</span>
+      <span className="text-xs">{t('Then type one line per bubble in Bubbles.')}</span>
       <input
         ref={input}
         type="file"
@@ -1091,7 +1089,7 @@ function FirstSteps({ title, steps }: { title: string; steps: [string, string, s
           ))}
         </ol>
         <div>
-          <Button onClick={() => useStore.getState().setSource('own')}>Letter your own image</Button>
+          <Button onClick={() => useStore.getState().setSource('own')}>{t('Letter your own image')}</Button>
         </div>
       </div>
     </div>
@@ -1109,26 +1107,26 @@ export function Canvas() {
   if (slot) body = <Picture slot={slot} />
   else if (source === 'own') body = <DropZone />
   else if (source === 'page')
-    body = <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-cl-muted">Building the page…</div>
+    body = <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-cl-muted">{t('Building the page…')}</div>
   else if (comfy)
     body = (
       <FirstSteps
-        title="The node has no image yet"
-        steps={['Run the workflow once.', 'Open this editor again from the node.', 'Type one line per bubble in Bubbles; the node keeps everything.']}
+        title={t('The node has no image yet')}
+        steps={[t('Run the workflow once.'), t('Open this editor again from the node.'), t('Type one line per bubble in Bubbles; the node keeps everything.')]}
       />
     )
   else if (hostImage)
     body = (
       <FirstSteps
-        title="Nothing to letter yet"
+        title={t('Nothing to letter yet')}
         steps={[
-          'Generate an image in txt2img or img2img.',
-          'Type one line per bubble in Bubbles on the right.',
-          'Press To gallery to put the lettered image back, or Save.',
+          t('Generate an image in txt2img or img2img.'),
+          t('Type one line per bubble in Bubbles on the right.'),
+          t('Press To gallery to put the lettered image back, or Save.'),
         ]}
       />
     )
-  else body = <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-cl-muted">Waiting for the image…</div>
+  else body = <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-cl-muted">{t('Waiting for the image…')}</div>
 
   return (
     <div

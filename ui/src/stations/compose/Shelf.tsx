@@ -9,6 +9,7 @@ import { modelOf, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
 
 import { NO_CHIPS, TriggerChips } from './LoraChips'
+import { t } from '@/lib/i18n'
 
 /* The models shelf (handoff 15b §3, variant D1): a kind of the host's models chosen in the pack
  * list, as tiles by folder, with a detail column at the right. The decisions of the owner of
@@ -16,17 +17,17 @@ import { NO_CHIPS, TriggerChips } from './LoraChips'
  * line only when both are known, and the hidden ones in a folded group at the bottom. */
 
 export const KIND_NAMES: Record<ModelKind, { many: string; one: string }> = {
-  checkpoints: { many: 'Checkpoints', one: 'checkpoint' },
+  checkpoints: { many: t('Checkpoints'), one: 'checkpoint' },
   loras: { many: 'LoRAs', one: 'LoRA' },
-  embeddings: { many: 'Embeddings', one: 'embedding' },
+  embeddings: { many: t('Embeddings'), one: 'embedding' },
 }
 
 const SORTS: { value: string; label: string; use?: boolean }[] = [
-  { value: '', label: 'By folder' },
-  { value: 'used', label: 'Most used', use: true },
-  { value: 'picked', label: 'Most picked', use: true },
-  { value: 'last', label: 'Last used', use: true },
-  { value: 'recent', label: 'Newest files' },
+  { value: '', label: t('By folder') },
+  { value: 'used', label: t('Most used'), use: true },
+  { value: 'picked', label: t('Most picked'), use: true },
+  { value: 'last', label: t('Last used'), use: true },
+  { value: 'recent', label: t('Newest files') },
 ]
 
 const FIELD = 'h-[30px] rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -49,13 +50,13 @@ const plain = (text: string) =>
 const megabytes = (size: number) => `${Math.max(1, Math.round(size / (1024 * 1024)))} MB`
 
 /** Base and line of a model, as one line: `SDXL · NoobAI`, or `base unknown`. */
-const baseLine = (entry: ModelEntry) => [entry.base || 'base unknown', entry.line].filter(Boolean).join(' · ')
+const baseLine = (entry: ModelEntry) => [entry.base || t('base unknown'), entry.line].filter(Boolean).join(' · ')
 
 /** What a tile says under its name. */
 function tileLine(entry: ModelEntry, other: string) {
   if (other) return other
-  const use = entry.use ? (entry.use.used ? `used ${entry.use.used} · picked ${entry.use.picked}` : 'never used') : ''
-  return [entry.base || 'base unknown', entry.line, use].filter(Boolean).join(' · ')
+  const use = entry.use ? (entry.use.used ? t('used {0} · picked {1}', entry.use.used, entry.use.picked) : t('never used')) : ''
+  return [entry.base || t('base unknown'), entry.line, use].filter(Boolean).join(' · ')
 }
 
 /** A model's picture, or the first letter of its name where it has none. */
@@ -86,7 +87,7 @@ function StarButton({ entry, onStar, className }: { entry: ModelEntry; onStar: (
     <button
       type="button"
       aria-pressed={on}
-      aria-label={on ? `Take ${entry.name} out of the favourites` : `Star ${entry.name}`}
+      aria-label={on ? t('Take {0} out of the favourites', entry.name) : t('Star {0}', entry.name)}
       onClick={(event) => {
         event.stopPropagation()
         onStar()
@@ -106,9 +107,9 @@ function useInRequest(): (entry: ModelEntry) => string {
   const host = useStore((state) => state.options?.host ?? '')
   const model = useStore(modelOf)
   return (entry) => {
-    if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? 'in the request' : ''
-    if (entry.kind === 'checkpoints') return model && entryOfCheckpoint(model, [entry]) ? 'in use' : ''
-    return prompt.includes(embeddingWord(entry, host)) ? 'in the words' : ''
+    if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in the request') : ''
+    if (entry.kind === 'checkpoints') return model && entryOfCheckpoint(model, [entry]) ? t('in use') : ''
+    return prompt.includes(embeddingWord(entry, host)) ? t('in the words') : ''
   }
 }
 
@@ -167,8 +168,7 @@ function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string
   useEffect(() => setText(entry.mine.note ?? ''), [entry.file, entry.mine.note])
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      Your note
-      <textarea
+      {t('Your note')}<textarea
         rows={2}
         maxLength={2000}
         value={text}
@@ -204,7 +204,7 @@ function Detail({
   const [more, setMore] = useState(false)
   useEffect(() => setMore(false), [entry?.file])
   if (!entry || !options) {
-    return <p className="text-xs text-muted-foreground">Choose a model to see what it is.</p>
+    return <p className="text-xs text-muted-foreground">{t('Choose a model to see what it is.')}</p>
   }
   const note = (changes: Parameters<typeof noteModel>[2]) =>
     void noteModel(entry.kind, entry.file, changes).then((mine) => {
@@ -235,7 +235,7 @@ function Detail({
           <p className={cn('whitespace-pre-line break-words text-xs leading-snug text-foreground/85', !more && 'line-clamp-6')}>{description}</p>
           {description.length > 300 && (
             <button type="button" className="text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setMore(!more)}>
-              {more ? 'Less' : 'More'}
+              {more ? t('Less') : t('More')}
             </button>
           )}
         </div>
@@ -244,7 +244,7 @@ function Detail({
         <>
           {words.length ? (
             <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">Trigger words: the ticked ones go into the words with it</span>
+              <span className="text-xs text-muted-foreground">{t('Trigger words: the ticked ones go into the words with it')}</span>
               <TriggerChips
                 words={words}
                 ticked={ticked}
@@ -255,11 +255,11 @@ function Detail({
               />
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">Its file names no trigger words.</p>
+            <p className="text-xs text-muted-foreground">{t('Its file names no trigger words.')}</p>
           )}
           <div className="flex flex-col gap-1">
             <SliderField
-              label="Weight"
+              label={t('Weight')}
               value={weight}
               min={-2}
               max={2}
@@ -276,7 +276,7 @@ function Detail({
               onCommit={(value) => note({ weight: Math.round(value * 100) / 100 })}
             />
             {Math.abs(weight - fileWeight) > 0.001 && (
-              <p className="text-xs text-muted-foreground">Its file says {weightText(fileWeight)}. Yours is kept for next time.</p>
+              <p className="text-xs text-muted-foreground">{t('Its file says')}{' '}{weightText(fileWeight)}{t('. Yours is kept for next time.')}</p>
             )}
           </div>
         </>
@@ -284,11 +284,11 @@ function Detail({
       <NoteField entry={entry} onNote={(text) => note({ note: text.trim() || null })} />
       {entry.kind === 'checkpoints' && (
         <>
-          <p className="text-xs leading-snug text-muted-foreground">{ownLine ? `Its own settings: ${ownLine}.` : 'No settings of its own.'}</p>
+          <p className="text-xs leading-snug text-muted-foreground">{ownLine ? t('Its own settings: {0}.', ownLine) : t('No settings of its own.')}</p>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0">Line</span>
+            <span className="shrink-0">{t('Line')}</span>
             <select
-              aria-label={`The line ${entry.name} belongs to`}
+              aria-label={t('The line {0} belongs to', entry.name)}
               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               value={own?.line ?? ''}
               onChange={(event) => {
@@ -300,11 +300,11 @@ function Detail({
                   .keepOwnSettings(
                     hostName || entry.file,
                     Object.keys(defaults).length ? defaults : null,
-                    line ? `${entry.name} is of the ${line} line.` : `${entry.name} has no line set.`,
+                    line ? t('{0} is of the {1} line.', entry.name, line) : t('{0} has no line set.', entry.name),
                   )
               }}
             >
-              <option value="">{entry.line ? `From its files: ${entry.line}` : 'Not set'}</option>
+              <option value="">{entry.line ? t('From its files: {0}', entry.line) : t('Not set')}</option>
               {LINES.map((line) => (
                 <option key={line} value={line}>
                   {line}
@@ -319,25 +319,22 @@ function Detail({
           tag ? (
             <>
               <Check className="size-4" aria-hidden />
-              In the request · take it out
-            </>
+              {t('In the request · take it out')}</>
           ) : (
             <>
               <Plus className="size-4" aria-hidden />
-              Put in the request
-            </>
+              {t('Put in the request')}</>
           )
         ) : entry.kind === 'checkpoints' ? (
           tag ? (
-            'In use'
+            t('In use')
           ) : (
-            'Use for the next sheet'
+            t('Use for the next sheet')
           )
         ) : (
           <>
             <Plus className="size-4" aria-hidden />
-            Put into the words
-          </>
+            {t('Put into the words')}</>
         )}
       </button>
     </div>
@@ -422,7 +419,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       if (name) pickModel(name)
       else
         useStore.setState({
-          error: 'The host does not list that checkpoint as one it can load.',
+          error: t('The host does not list that checkpoint as one it can load.'),
         })
     } else {
       const word = embeddingWord(entry, options.host)
@@ -447,7 +444,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       <section key={`${group.folder}:${index}`} className="flex flex-col gap-2">
         {grouped && (
           <h3 className="text-xs text-muted-foreground">
-            {group.folder || 'In the folder itself'} · {group.entries.length}
+            {group.folder || t('In the folder itself')} · {group.entries.length}
           </h3>
         )}
         <div className="flex flex-wrap gap-3">
@@ -478,10 +475,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden />
               <input
                 type="search"
-                aria-label={`Find ${names.many}`}
+                aria-label={t('Find {0}', names.many)}
                 className={cn(FIELD, 'w-full pl-7')}
                 value={query}
-                placeholder="Search names, trigger words, tags"
+                placeholder={t('Search names, trigger words, tags')}
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -496,9 +493,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               )}
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />
-              Favourites
-            </button>
-            <select aria-label="Sort" className={cn(FIELD, 'shrink-0 text-xs')} value={sort} onChange={(event) => setSort(event.target.value)}>
+              {t('Favourites')}</button>
+            <select aria-label={t('Sort')} className={cn(FIELD, 'shrink-0 text-xs')} value={sort} onChange={(event) => setSort(event.target.value)}>
               {sorts.map((entry) => (
                 <option key={entry.value} value={entry.value}>
                   {entry.label}
@@ -508,12 +504,12 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
             {found ? `${entries.length} ${entries.length === 1 ? names.one : names.many}` : names.many} ·{' '}
-            {against.base ? `made for ${[against.base, against.line].filter(Boolean).join(' · ')}` : 'base unknown'} ({loaded || 'none'})
+            {against.base ? t('made for {0}', [against.base, against.line].filter(Boolean).join(' · ')) : t('base unknown')} ({loaded || t('none')})
           </span>
         </div>
         {kind === 'loras' && !family && !against.line && model && (
           <p className="mx-4 mt-2 shrink-0 text-xs text-muted-foreground">
-            {loaded} has no line set.{' '}
+            {loaded} {' '}{t('has no line set.')}{' '}
             <button
               type="button"
               className="text-foreground underline-offset-2 hover:underline"
@@ -522,22 +518,20 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                 if (entry) onShowCheckpoint(entry.file)
               }}
             >
-              Set it
-            </button>{' '}
-            to hide LoRAs made for other bases.
-          </p>
+              {t('Set it')}</button>{' '}
+            {t('to hide LoRAs made for other bases.')}</p>
         )}
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
           {found === null ? (
-            <p className="text-xs text-muted-foreground">Reading the model folders…</p>
+            <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {query ? `Nothing matches “${query}”.` : favourites ? `No ${names.many} are starred.` : `No ${names.many} in the host’s folders.`}
+              {query ? t('Nothing matches “{0}”.', query) : favourites ? t('No {0} are starred.', names.many) : t('No {0} in the host’s folders.', names.many)}
             </p>
           ) : (
             <>
               {shown.length === 0 && (
-                <p className="text-sm text-muted-foreground">{query ? `Nothing matches “${query}” for this model.` : `None for this model.`}</p>
+                <p className="text-sm text-muted-foreground">{query ? t('Nothing matches “{0}” for this model.', query) : t('None for this model.')}</p>
               )}
               {tiles(shown, !sort)}
               {others.length > 0 && (
@@ -549,7 +543,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                     className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
                   >
                     <ChevronRight className={cn('size-3.5 transition-transform', othersOpen && 'rotate-90')} aria-hidden />
-                    For other bases ({others.length})
+                    {t('For other bases (')}{others.length})
                   </button>
                   {othersOpen && tiles(others, false)}
                 </section>
@@ -558,7 +552,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           )}
         </div>
       </div>
-      <aside aria-label="The chosen model" className="scroll-thin w-[300px] shrink-0 overflow-y-auto border-l py-3 pl-4 pr-2">
+      <aside aria-label={t('The chosen model')} className="scroll-thin w-[300px] shrink-0 overflow-y-auto border-l py-3 pl-4 pr-2">
         <Detail
           entry={chosen}
           tag={chosen ? inRequest(chosen) : ''}

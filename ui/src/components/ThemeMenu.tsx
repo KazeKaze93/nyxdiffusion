@@ -3,13 +3,14 @@ import { Check, Palette } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { applyTheme, chooseTheme, storedChoice, type Theme } from '@/lib/theme'
+import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
 
 const BUILT_IN: [string, string][] = [
-  ['system', 'Like the system'],
-  ['dark', 'Dark'],
-  ['light', 'Light'],
+  ['system', t('Like the system')],
+  ['dark', t('Dark')],
+  ['light', t('Light')],
 ]
 
 /** The theme of the page, chosen in the top bar: the built-in ones and those made by others. */
@@ -54,7 +55,7 @@ export function ThemeMenu() {
       <Check className={cn('size-3.5 shrink-0', choice !== id && 'invisible')} aria-hidden />
       <span className="min-w-0 flex-1">
         {label}
-        {own?.from && <span className="block truncate text-[11px] text-muted-foreground">from {own.from}</span>}
+        {own?.from && <span className="block truncate text-[11px] text-muted-foreground">{t('from')}{' '}{own.from}</span>}
       </span>
       {own && (
         <span aria-hidden className="flex shrink-0 gap-0.5">
@@ -76,8 +77,8 @@ export function ThemeMenu() {
       <Popover.Trigger asChild>
         <button
           type="button"
-          aria-label="Theme"
-          title="The theme of the page"
+          aria-label={t('Theme')}
+          title={t('The theme of the page')}
           className={cn(
             'ml-2 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
             open && 'bg-accent text-foreground',
@@ -89,7 +90,7 @@ export function ThemeMenu() {
       <Popover.Portal>
         <Popover.Content
           role="menu"
-          aria-label="Theme"
+          aria-label={t('Theme')}
           align="end"
           sideOffset={4}
           collisionPadding={8}
@@ -99,15 +100,9 @@ export function ThemeMenu() {
           {themes.length > 0 && <span aria-hidden className="my-1 h-px bg-border" />}
           {themes.map((theme) => row(`own:${theme.id}`, theme.name, theme))}
           <p className="px-2 pb-1 pt-2 text-[11px] leading-snug text-muted-foreground">
-            A theme of your own is a .json file of colours{folder ? ` in ${folder}` : ''}, or in an add-on’s themes folder.
-          </p>
+            {t('A theme of your own is a .json file of colours')}{folder ? ` in ${folder}` : ''}{t(', or in an add-on’s themes folder.')}</p>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   )
-}
-
-/** The theme kept from before, put on before the page is drawn. */
-export function startTheme() {
-  applyTheme(storedChoice())
 }

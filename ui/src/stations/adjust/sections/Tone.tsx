@@ -8,12 +8,13 @@ import { Curve } from '../Curve'
 import { Histogram, OutRow } from '../Histogram'
 import { LEVEL_NEUTRAL, withStep, type Channel, type Level } from '../stack'
 import { useAdjust } from '../store'
+import { t } from '@/lib/i18n'
 
 const CHANNEL_NAMES: [Channel, string][] = [
-  ['all', 'All'],
-  ['r', 'Red'],
-  ['g', 'Green'],
-  ['b', 'Blue'],
+  ['all', t('All')],
+  ['r', t('Red')],
+  ['g', t('Green')],
+  ['b', t('Blue')],
 ]
 
 /** Tone: levels and the curve, over one channel at a time; haze over the whole picture. */
@@ -42,14 +43,14 @@ export function Tone() {
 
   return (
     <>
-      <Segmented label="Channel" value={channel} options={CHANNEL_NAMES} onChange={(value) => useAdjust.getState().setChannel(value)} />
+      <Segmented label={t('Channel')} value={channel} options={CHANNEL_NAMES} onChange={(value) => useAdjust.getState().setChannel(value)} />
       <Histogram />
       <OutRow onAuto={() => void auto()} autoBusy={busy} />
-      <p className="pt-1 text-xs text-muted-foreground">Curve · {CHANNEL_NAMES.find(([key]) => key === channel)?.[1]}</p>
+      <p className="pt-1 text-xs text-muted-foreground">{t('Curve ·')}{' '}{CHANNEL_NAMES.find(([key]) => key === channel)?.[1]}</p>
       <Curve />
-      <Sub>Haze</Sub>
-      <StepSlider op="haze" field="amount" label="Amount" min={-100} max={100} />
-      <Muted>Below 0 takes the mist away; above 0 adds it, in the picture’s own light.</Muted>
+      <Sub>{t('Haze')}</Sub>
+      <StepSlider op="haze" field="amount" label={t('Amount')} min={-100} max={100} />
+      <Muted>{t('Below 0 takes the mist away; above 0 adds it, in the picture’s own light.')}</Muted>
     </>
   )
 }

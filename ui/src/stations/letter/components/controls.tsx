@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { SectionHead } from '@/components/ui/controls'
+import { t } from '@/lib/i18n'
 
 export function Label({ children }: { children: ReactNode }) {
   return <span className="text-xs text-cl-muted">{children}</span>
@@ -336,7 +337,7 @@ export function Slider({
         min={min}
         max={max}
         step={step}
-        aria-label={`${label}, as a number`}
+        aria-label={t('{0}, as a number', label)}
         onChange={(event) => {
           const parsed = Number(event.target.value)
           if (!Number.isNaN(parsed)) onChange(clamp(parsed))
@@ -399,7 +400,7 @@ export function ColorField({
             ref={input}
             type="color"
             value={picked ? value.toLowerCase() : last.current}
-            aria-label={`${label}: pick a colour`}
+            aria-label={t('{0}: pick a colour', label)}
             onChange={(event) => onDraft(event.target.value)}
             className="cl-swatch h-[22px] w-[22px] cursor-pointer rounded border border-cl-border bg-transparent p-0"
           />

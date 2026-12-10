@@ -25,18 +25,19 @@ import { fontFamilyOf } from '@/stations/text/fonts'
 import { cn } from '@/lib/utils'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
+import { t } from '@/lib/i18n'
 
 const fixed = (digits: number) => (value: number) => value.toFixed(digits)
 const percent = (value: number) => `${Math.round(value * 100)}%`
 
-const OFF = 'Off'
+const OFF = t('Off')
 
 const EFFECTS: { value: Effect; label: string }[] = [
-  { value: 'none', label: 'Paint' },
-  { value: 'embroidery', label: 'Embroidery' },
-  { value: 'stencil', label: 'Worn stencil' },
-  { value: 'neon', label: 'Neon' },
-  { value: 'engraving', label: 'Engraving' },
+  { value: 'none', label: t('Paint') },
+  { value: 'embroidery', label: t('Embroidery') },
+  { value: 'stencil', label: t('Worn stencil') },
+  { value: 'neon', label: t('Neon') },
+  { value: 'engraving', label: t('Engraving') },
 ]
 
 /** A color swatch with its hex code, as the Letters section shows it. */
@@ -90,28 +91,25 @@ function Lines() {
 
   return (
     <Section
-      title="Text"
+      title={t('Text')}
       aside={
         items.length > 0 && (
           <div className="flex items-center gap-1">
             {items.length > 1 && (
               <Tooltip content="Take all the selected lines as one block, as in a speech bubble or a sign: one text with line breaks">
                 <Button variant="ghost" size="sm" onClick={() => void joinItems()} className="h-6 px-2 text-muted-foreground">
-                  <Combine className="size-3.5" /> Join
-                </Button>
+                  <Combine className="size-3.5" /> {' '}{t('Join')}</Button>
               </Tooltip>
             )}
             <Button variant="ghost" size="sm" onClick={clearItems} className="h-6 px-2 text-muted-foreground">
-              Clear
-            </Button>
+              {t('Clear')}</Button>
           </div>
         )
       }
     >
       {items.length === 0 ? (
         <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs leading-relaxed text-muted-foreground">
-          Click the text to replace on the image. Each line you pick gets a number here and a field for its new text.
-        </p>
+          {t('Click the text to replace on the image. Each line you pick gets a number here and a field for its new text.')}</p>
       ) : (
         <ol className="space-y-2">
           {items.map((item, index) => {
@@ -141,7 +139,7 @@ function Lines() {
                     rows={lines}
                     disabled={item.erase}
                     onChange={(event) => setText(item.key, event.target.value)}
-                    placeholder={item.erase ? 'Erased: nothing is written here' : item.recipe.join ? 'One line per line of the block' : 'New text'}
+                    placeholder={item.erase ? t('Erased: nothing is written here') : item.recipe.join ? t('One line per line of the block') : t('New text')}
                     style={{ fontFamily: fontFamilyOf(look.font) }}
                     className="min-h-8 resize-none py-1 text-[15px] leading-snug"
                   />
@@ -155,7 +153,7 @@ function Lines() {
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => removeItem(item.key)}
-                    aria-label={`Remove line ${index + 1}`}
+                    aria-label={t('Remove line {0}', index + 1)}
                   >
                     <X />
                   </Button>
@@ -168,41 +166,37 @@ function Lines() {
                       className="h-6 px-2 text-xs"
                       onClick={() => setErase(item.key, !item.erase)}
                     >
-                      <Eraser className="size-3" /> Erase only
-                    </Button>
+                      <Eraser className="size-3" /> {' '}{t('Erase only')}</Button>
                   </Tooltip>
                   {item.recipe.shape && (
                     <Tooltip content="Put the place for the new text back where the letters gave it">
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void resetShape(item.key)}>
-                        <RotateCcw className="size-3" /> Shape
-                      </Button>
+                        <RotateCcw className="size-3" /> {' '}{t('Shape')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.paint && (
                     <Tooltip content="Remove the brush strokes of this line">
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearStrokes(item.key)}>
-                        <Brush className="size-3" /> Strokes {item.recipe.paint.length}
+                        <Brush className="size-3" /> {' '}{t('Strokes')}{' '}{item.recipe.paint.length}
                       </Button>
                     </Tooltip>
                   )}
                   {item.recipe.path && (
                     <Tooltip content="Write the new text where the old one was again, not along the drawn path">
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearPath(item.key)}>
-                        <PenTool className="size-3" /> Path
-                      </Button>
+                        <PenTool className="size-3" /> {' '}{t('Path')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.warp && (
                     <Tooltip content="Undo the hand warp of the letters">
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void clearWarp(item.key)}>
-                        <Grid3x3 className="size-3" /> Warp
-                      </Button>
+                        <Grid3x3 className="size-3" /> {' '}{t('Warp')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.join && (
                     <Tooltip content="Take the block apart into its lines again">
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void splitItem(item.key)}>
-                        <Split className="size-3" /> Split {item.recipe.join.length}
+                        <Split className="size-3" /> {' '}{t('Split')}{' '}{item.recipe.join.length}
                       </Button>
                     </Tooltip>
                   )}
@@ -217,10 +211,10 @@ function Lines() {
 }
 
 const SEARCHES: { value: Search; label: string }[] = [
-  { value: 'auto', label: 'Detector when it is here' },
-  { value: 'light', label: 'Detector, light' },
-  { value: 'full', label: 'Detector, full' },
-  { value: 'looks', label: 'By looks alone' },
+  { value: 'auto', label: t('Detector when it is here') },
+  { value: 'light', label: t('Detector, light') },
+  { value: 'full', label: t('Detector, full') },
+  { value: 'looks', label: t('By looks alone') },
 ]
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e8 ? 1 : 0)} MB`
@@ -241,12 +235,12 @@ function Finding() {
 
   const searchWords = usePage((state) => state.options?.descriptions?.tools.textfix?.search)
   return (
-    <Section title="Finding the text" defaultOpen={!options?.models?.ready.light}>
+    <Section title={t('Finding the text')} defaultOpen={!options?.models?.ready.light}>
       <Field
-        label="Search"
-        hint="The detector also finds large, heavy, faint and hand-written lettering, and is not fooled by hair or eyes as often as the search by looks."
+        label={t('Search')}
+        hint={t('The detector also finds large, heavy, faint and hand-written lettering, and is not fooled by hair or eyes as often as the search by looks.')}
       >
-        <Hinted hint={{ name: 'Search', value: label, entry: searchWords?.[SEARCHES.find((entry) => entry.label === label)?.value ?? ''] }}>
+        <Hinted hint={{ name: t('Search'), value: label, entry: searchWords?.[SEARCHES.find((entry) => entry.label === label)?.value ?? ''] }}>
         <Select
           value={label}
           onValueChange={(chosen) => void setSearch(SEARCHES.find((entry) => entry.label === chosen)?.value ?? 'auto')}
@@ -256,17 +250,17 @@ function Finding() {
         </Hinted>
       </Field>
       <p className="text-xs text-muted-foreground">
-        Looking now: <b>{inUse === 'looks' ? 'by looks alone' : `with the ${inUse} detector`}</b>
+        {t('Looking now:')}{' '}<b>{inUse === 'looks' ? t('by looks alone') : t('with the {0} detector', inUse)}</b>
       </p>
       {models && !models.onnx && (
-        <p className="text-xs text-amber-500">This host's Python has no onnxruntime: only the search by looks works.</p>
+        <p className="text-xs text-amber-500">{t('This host\'s Python has no onnxruntime: only the search by looks works.')}</p>
       )}
       {models?.onnx &&
         (['light', 'full'] as const).map((choice) =>
           models.ready[choice] ? null : (
             <div key={choice} className="flex items-center justify-between gap-2 text-xs">
               <span className="text-muted-foreground">
-                The {choice} detector is not here ({megabytes(models.missing[choice])})
+                {t('The')}{' '}{choice} {' '}{t('detector is not here (')}{megabytes(models.missing[choice])})
               </span>
               <Button
                 variant="outline"
@@ -275,8 +269,7 @@ function Finding() {
                 disabled={downloading}
                 onClick={() => void downloadModels(choice)}
               >
-                <Download /> Get it
-              </Button>
+                <Download /> {' '}{t('Get it')}</Button>
             </div>
           ),
         )}
@@ -291,8 +284,8 @@ function Finding() {
         </div>
       )}
       <SwitchField
-        label="Start with the old text"
-        hint="A new line's text field starts with what its old letters say, read by the detector's reader: correct the gibberish instead of typing it all"
+        label={t('Start with the old text')}
+        hint={t('A new line\'s text field starts with what its old letters say, read by the detector\'s reader: correct the gibberish instead of typing it all')}
         checked={readOld}
         onChange={setReadOld}
         disabled={!models?.ready.light && !models?.ready.full}
@@ -321,7 +314,7 @@ function Presets() {
         <Input
           autoFocus
           value={naming}
-          placeholder="A name for this look"
+          placeholder={t('A name for this look')}
           onChange={(event) => setNaming(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter') done()
@@ -330,9 +323,8 @@ function Presets() {
           className="h-8"
         />
         <Button size="sm" className="h-8" disabled={!naming.trim()} onClick={done}>
-          Save
-        </Button>
-        <Button variant="ghost" size="icon-sm" className="h-8" onClick={() => setNaming(null)} aria-label="Cancel">
+          {t('Save')}</Button>
+        <Button variant="ghost" size="icon-sm" className="h-8" onClick={() => setNaming(null)} aria-label={t('Cancel')}>
           <X />
         </Button>
       </div>
@@ -346,17 +338,16 @@ function Presets() {
           onValueChange={applyPreset}
           options={names}
           disabled={!names.length}
-          placeholder={names.length ? 'Pick a saved look' : 'No presets yet'}
+          placeholder={names.length ? t('Pick a saved look') : t('No presets yet')}
         />
       </div>
       <Tooltip content="Save the look as it is now under a name">
         <Button variant="outline" size="sm" className="h-8" onClick={() => setNaming(names.includes(preset) ? preset : '')}>
-          <Save /> Save
-        </Button>
+          <Save /> {' '}{t('Save')}</Button>
       </Tooltip>
       {names.includes(preset) && (
         <Tooltip content={`Delete “${preset}”`}>
-          <Button variant="ghost" size="icon-sm" className="h-8" onClick={() => void deletePreset(preset)} aria-label="Delete the preset">
+          <Button variant="ghost" size="icon-sm" className="h-8" onClick={() => void deletePreset(preset)} aria-label={t('Delete the preset')}>
             <Trash2 />
           </Button>
         </Tooltip>
@@ -379,11 +370,11 @@ function Letters() {
   const shown = matches && target && matches.key === target.key ? matches.fonts : null
 
   return (
-    <Section title="Letters">
-      <Field label="Preset" hint="The whole look (font, colours, outline, material and the rest) saved under a name">
+    <Section title={t('Letters')}>
+      <Field label={t('Preset')} hint={t('The whole look (font, colours, outline, material and the rest) saved under a name')}>
         <Presets />
       </Field>
-      <Field label="Font">
+      <Field label={t('Font')}>
         <div className="flex gap-2">
           <div className="min-w-0 flex-1">
             <Select
@@ -401,8 +392,7 @@ function Letters() {
               disabled={!target || matching}
               onClick={() => target && void matchFonts(target.key)}
             >
-              {matching ? <LoaderCircle className="animate-spin" /> : <ScanSearch />} Match
-            </Button>
+              {matching ? <LoaderCircle className="animate-spin" /> : <ScanSearch />} {' '}{t('Match')}</Button>
           </Tooltip>
         </div>
       </Field>
@@ -423,7 +413,7 @@ function Letters() {
         </div>
       )}
       <div className="flex items-end gap-3">
-        <Field label="Colour">
+        <Field label={t('Colour')}>
           <label
             className={cn(
               'flex h-8 w-24 cursor-pointer items-center gap-2 rounded-md border border-input px-2',
@@ -441,25 +431,25 @@ function Letters() {
         </Field>
         <div className="flex-1 pb-1.5">
           <SwitchField
-            label="Old letters' colour"
-            hint="Every line keeps the colour its old letters had. Picking a colour turns this off."
+            label={t('Old letters\' colour')}
+            hint={t('Every line keeps the colour its old letters had. Picking a colour turns this off.')}
             checked={look.ownColor}
             onChange={(ownColor) => setLook({ ownColor })}
           />
         </div>
       </div>
       <SwitchField
-        label="Second colour"
-        hint="The lower part of each line in a second colour, as on signs and logos"
+        label={t('Second colour')}
+        hint={t('The lower part of each line in a second colour, as on signs and logos')}
         checked={look.twoColors}
         onChange={(twoColors) => setLook({ twoColors })}
       />
       {look.twoColors && (
         <div className="grid grid-cols-[auto_1fr] items-end gap-3">
-          <ColorField label="Lower colour" value={look.color2} onChange={(color2) => setLook({ color2 })} />
+          <ColorField label={t('Lower colour')} value={look.color2} onChange={(color2) => setLook({ color2 })} />
           <SliderField
-            label="Sharp / smooth"
-            hint="0: the two colours meet at the middle of the line; 100%: one runs into the other"
+            label={t('Sharp / smooth')}
+            hint={t('0: the two colours meet at the middle of the line; 100%: one runs into the other')}
             value={look.split}
             onChange={(split) => setLook({ split })}
             min={0}
@@ -470,7 +460,7 @@ function Letters() {
         </div>
       )}
       <SliderField
-        label="Size"
+        label={t('Size')}
         hint="1.00 gives letters as tall as the old ones"
         value={look.size}
         onChange={(size) => setLook({ size })}
@@ -480,8 +470,8 @@ function Letters() {
         format={fixed(2)}
       />
       <SliderField
-        label="Spread to the old width"
-        hint="A text shorter than the old one is spread towards the old width: spacing first, then wider letters"
+        label={t('Spread to the old width')}
+        hint={t('A text shorter than the old one is spread towards the old width: spacing first, then wider letters')}
         value={look.fill}
         onChange={(fill) => setLook({ fill })}
         min={0}
@@ -490,12 +480,12 @@ function Letters() {
         format={percent}
       />
       <SwitchField
-        label="Strokes as thick as the old letters'"
+        label={t('Strokes as thick as the old letters\'')}
         checked={look.matchWeight}
         onChange={(matchWeight) => setLook({ matchWeight })}
       />
       <SliderField
-        label="Thinner / bolder"
+        label={t('Thinner / bolder')}
         value={look.weight}
         onChange={(weight) => setLook({ weight })}
         min={-1}
@@ -506,8 +496,8 @@ function Letters() {
       />
       <div className="grid grid-cols-[1fr_auto] items-end gap-3">
         <SliderField
-          label="Hand-made unevenness"
-          hint="Tilts, shifts and resizes each letter a little, as hand lettering is"
+          label={t('Hand-made unevenness')}
+          hint={t('Tilts, shifts and resizes each letter a little, as hand lettering is')}
           value={look.uneven}
           onChange={(uneven) => setLook({ uneven })}
           min={0}
@@ -534,12 +524,12 @@ function OutlineAndShadow() {
   const look = useStore((state) => state.look)
   const setLook = useStore((state) => state.setLook)
   return (
-    <Section title="Outline and shadow" defaultOpen={look.outline > 0 || look.shadow > 0}>
+    <Section title={t('Outline and shadow')} defaultOpen={look.outline > 0 || look.shadow > 0}>
       <div className="grid grid-cols-[auto_1fr] items-end gap-3">
-        <ColorField label="Outline" value={look.outlineColor} onChange={(outlineColor) => setLook({ outlineColor })} />
+        <ColorField label={t('Outline')} value={look.outlineColor} onChange={(outlineColor) => setLook({ outlineColor })} />
         <SliderField
-          label="Width"
-          hint="In letter heights; 0 for no outline"
+          label={t('Width')}
+          hint={t('In letter heights; 0 for no outline')}
           value={look.outline}
           onChange={(outline) => setLook({ outline })}
           min={0}
@@ -549,9 +539,9 @@ function OutlineAndShadow() {
         />
       </div>
       <div className="grid grid-cols-[auto_1fr] items-end gap-3">
-        <ColorField label="Shadow" value={look.shadowColor} onChange={(shadowColor) => setLook({ shadowColor })} />
+        <ColorField label={t('Shadow')} value={look.shadowColor} onChange={(shadowColor) => setLook({ shadowColor })} />
         <SliderField
-          label="Strength"
+          label={t('Strength')}
           hint="0 for no shadow"
           value={look.shadow}
           onChange={(shadow) => setLook({ shadow })}
@@ -563,7 +553,7 @@ function OutlineAndShadow() {
       </div>
       <div className="grid grid-cols-3 gap-3">
         <SliderField
-          label="Right"
+          label={t('Right')}
           value={look.shadowX}
           onChange={(shadowX) => setLook({ shadowX })}
           min={-0.5}
@@ -573,7 +563,7 @@ function OutlineAndShadow() {
           disabled={!look.shadow}
         />
         <SliderField
-          label="Down"
+          label={t('Down')}
           value={look.shadowY}
           onChange={(shadowY) => setLook({ shadowY })}
           min={-0.5}
@@ -583,7 +573,7 @@ function OutlineAndShadow() {
           disabled={!look.shadow}
         />
         <SliderField
-          label="Blur"
+          label={t('Blur')}
           value={look.shadowBlur}
           onChange={(shadowBlur) => setLook({ shadowBlur })}
           min={0}
@@ -600,12 +590,12 @@ function OutlineAndShadow() {
 function Material() {
   const look = useStore((state) => state.look)
   const setLook = useStore((state) => state.setLook)
-  const label = EFFECTS.find((effect) => effect.value === look.effect)?.label ?? 'Paint'
+  const label = EFFECTS.find((effect) => effect.value === look.effect)?.label ?? t('Paint')
   const materialWords = usePage((state) => state.options?.descriptions?.tools.textfix?.material)
   return (
-    <Section title="Material" defaultOpen={look.effect !== 'none'}>
-      <Field label="The letters are" hint="Paint, or a material with a look of its own">
-        <Hinted hint={{ name: 'The letters are', value: label, entry: materialWords?.[look.effect] }}>
+    <Section title={t('Material')} defaultOpen={look.effect !== 'none'}>
+      <Field label={t('The letters are')} hint={t('Paint, or a material with a look of its own')}>
+        <Hinted hint={{ name: t('The letters are'), value: label, entry: materialWords?.[look.effect] }}>
         <Select
           value={label}
           onValueChange={(chosen) => setLook({ effect: EFFECTS.find((effect) => effect.label === chosen)?.value ?? 'none' })}
@@ -615,7 +605,7 @@ function Material() {
         </Hinted>
       </Field>
       <SliderField
-        label="Strength"
+        label={t('Strength')}
         value={look.effectStrength}
         onChange={(effectStrength) => setLook({ effectStrength })}
         min={0}
@@ -633,7 +623,7 @@ function Surface() {
   const setLook = useStore((state) => state.setLook)
   return (
     <Section
-      title="On the surface"
+      title={t('On the surface')}
       aside={
         (look.shiftX !== 0 || look.shiftY !== 0) && (
           <Button
@@ -642,14 +632,13 @@ function Surface() {
             className="h-6 px-2 text-muted-foreground"
             onClick={() => setLook({ shiftX: 0, shiftY: 0 })}
           >
-            <RotateCcw className="size-3" /> Place
-          </Button>
+            <RotateCcw className="size-3" /> {' '}{t('Place')}</Button>
         )
       }
     >
       <SliderField
-        label="Light and shadow of the surface"
-        hint="Where the surface under a letter is brighter or darker, so is the letter"
+        label={t('Light and shadow of the surface')}
+        hint={t('Where the surface under a letter is brighter or darker, so is the letter')}
         value={look.shading}
         onChange={(shading) => setLook({ shading })}
         min={0}
@@ -658,8 +647,8 @@ function Surface() {
         format={percent}
       />
       <SliderField
-        label="Follow the folds"
-        hint="The letters bend with the folds and bumps of the surface, as its light and shadow show them"
+        label={t('Follow the folds')}
+        hint={t('The letters bend with the folds and bumps of the surface, as its light and shadow show them')}
         value={look.relief}
         onChange={(relief) => setLook({ relief })}
         min={0}
@@ -669,7 +658,7 @@ function Surface() {
       />
       <div className="grid grid-cols-2 gap-3">
         <SliderField
-          label="Opacity"
+          label={t('Opacity')}
           value={look.opacity}
           onChange={(opacity) => setLook({ opacity })}
           min={0.3}
@@ -678,7 +667,7 @@ function Surface() {
           format={percent}
         />
         <SliderField
-          label="Soft edges"
+          label={t('Soft edges')}
           value={look.soften}
           onChange={(soften) => setLook({ soften })}
           min={0}
@@ -687,8 +676,8 @@ function Surface() {
           format={(value) => `${value.toFixed(1)} px`}
         />
         <SliderField
-          label="Move right"
-          hint="In letter heights"
+          label={t('Move right')}
+          hint={t('In letter heights')}
           value={look.shiftX}
           onChange={(shiftX) => setLook({ shiftX })}
           min={-2}
@@ -697,8 +686,8 @@ function Surface() {
           format={fixed(2)}
         />
         <SliderField
-          label="Move down"
-          hint="In letter heights"
+          label={t('Move down')}
+          hint={t('In letter heights')}
           value={look.shiftY}
           onChange={(shiftY) => setLook({ shiftY })}
           min={-2}
@@ -723,11 +712,9 @@ function ModelPass() {
 
   if (options && !options.canBlend) {
     return (
-      <Section title="Pass of the model">
+      <Section title={t('Pass of the model')}>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          In ComfyUI the pass of the model belongs to the workflow: feed the node's <b>image</b> and <b>mask</b> outputs to an
-          inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.
-        </p>
+          {t('In ComfyUI the pass of the model belongs to the workflow: feed the node\'s')}{' '}<b>{t('image')}</b> {' '}{t('and')}{' '}<b>{t('mask')}</b> {' '}{t('outputs to an inpainting pass at a denoise of 0.25 to 0.35. What you select and type here is kept in the node.')}</p>
       </Section>
     )
   }
@@ -736,10 +723,10 @@ function ModelPass() {
   const controlnets = options?.controlnets ?? []
   const guide = model.guide && controlnets.includes(model.guide) ? model.guide : OFF
   return (
-    <Section title="Pass of the model">
+    <Section title={t('Pass of the model')}>
       <SliderField
-        label="Denoising strength"
-        hint="0.25 to 0.35 keeps the letters readable; higher brings the gibberish back"
+        label={t('Denoising strength')}
+        hint={t('0.25 to 0.35 keeps the letters readable; higher brings the gibberish back')}
         value={model.strength}
         onChange={(strength) => setModel({ strength })}
         min={0.05}
@@ -750,8 +737,8 @@ function ModelPass() {
       {controlnets.length > 0 && (
         <>
           <Field
-            label="Guide by the letters' edges"
-            hint="A ControlNet model (canny or lineart) holds the shapes of the letters, so the strength can go higher without the model changing them."
+            label={t('Guide by the letters\' edges')}
+            hint={t('A ControlNet model (canny or lineart) holds the shapes of the letters, so the strength can go higher without the model changing them.')}
           >
             <Select
               value={guide}
@@ -761,8 +748,8 @@ function ModelPass() {
           </Field>
           {model.guide && (
             <SliderField
-              label="Guide weight"
-              hint="How firmly the edges hold the letters"
+              label={t('Guide weight')}
+              hint={t('How firmly the edges hold the letters')}
               value={model.guideWeight}
               onChange={(guideWeight) => setModel({ guideWeight })}
               min={0.1}
@@ -774,28 +761,28 @@ function ModelPass() {
         </>
       )}
       <SliderField
-        label="Variants"
-        hint="Passes with different seeds, to pick the one whose letters came out right. Each takes as long as one pass."
+        label={t('Variants')}
+        hint={t('Passes with different seeds, to pick the one whose letters came out right. Each takes as long as one pass.')}
         value={model.variants}
         onChange={(variants) => setModel({ variants })}
         min={1}
         max={4}
         step={1}
       />
-      <Field label="Words" hint="Taken from the image when it carries them. Empty works too.">
-        <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder="Empty works too" />
+      <Field label={t('Words')} hint={t('Taken from the image when it carries them. Empty works too.')}>
+        <Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={3} placeholder={t('Empty works too')} />
       </Field>
       <SwitchField
-        label="Leave out words that ask for text"
-        hint="Tags such as “text on the shirt” or “sign that says …” make the model write letters of its own. They are left out of this pass, and “text, letters, watermark” goes into the negative."
+        label={t('Leave out words that ask for text')}
+        hint={t('Tags such as “text on the shirt” or “sign that says …” make the model write letters of its own. They are left out of this pass, and “text, letters, watermark” goes into the negative.')}
         checked={model.cleanPrompt}
         onChange={(cleanPrompt) => setModel({ cleanPrompt })}
       />
-      <Field label="Negative">
+      <Field label={t('Negative')}>
         <Textarea value={negative} onChange={(event) => setNegative(event.target.value)} rows={2} />
       </Field>
-      <Hinted hint={{ name: 'Sampler', value: model.sampler, entry: samplerWords?.[model.sampler] }}>
-      <Field label="Sampler">
+      <Hinted hint={{ name: t('Sampler'), value: model.sampler, entry: samplerWords?.[model.sampler] }}>
+      <Field label={t('Sampler')}>
         <Select
           value={model.sampler}
           onValueChange={(sampler) => setModel({ sampler })}
@@ -805,11 +792,11 @@ function ModelPass() {
       </Field>
       </Hinted>
       <div className="grid grid-cols-2 gap-3">
-        <SliderField label="Steps" value={model.steps} onChange={(steps) => setModel({ steps })} min={4} max={60} step={1} />
+        <SliderField label={t('Steps')} value={model.steps} onChange={(steps) => setModel({ steps })} min={4} max={60} step={1} />
         <SliderField label="CFG" value={model.cfg} onChange={(cfg) => setModel({ cfg })} min={1} max={15} step={0.5} />
         <SliderField
-          label="Resolution"
-          hint="The size the spot is enlarged to: 1024 for SDXL, 512 to 768 for SD 1.5"
+          label={t('Resolution')}
+          hint={t('The size the spot is enlarged to: 1024 for SDXL, 512 to 768 for SD 1.5')}
           value={model.resolution}
           onChange={(resolution) => setModel({ resolution })}
           min={512}
@@ -817,8 +804,8 @@ function ModelPass() {
           step={64}
         />
         <SliderField
-          label="Context"
-          hint="How much of the surroundings the model sees, in pixels"
+          label={t('Context')}
+          hint={t('How much of the surroundings the model sees, in pixels')}
           value={model.padding}
           onChange={(padding) => setModel({ padding })}
           min={16}
@@ -857,11 +844,11 @@ export function SidePanel() {
         <div className="flex flex-col gap-1.5 border-t p-3">
           <Button className={cn('h-9 w-full', DISABLED)} disabled={!ready || blending} onClick={() => void blend()} title="Ctrl+Enter">
             {blending && <LoaderCircle className="animate-spin" />}
-            Blend in · {variants} {variants === 1 ? 'variant' : 'variants'}
+            {t('Blend in · {0} {0|variant|variants}', variants)}
           </Button>
           {!ready && (
             <p className="text-[11px] leading-snug text-muted-foreground">
-              {session ? 'Type new text for a line, or erase one, first.' : 'Open an image first.'}
+              {session ? t('Type new text for a line, or erase one, first.') : t('Open an image first.')}
             </p>
           )}
         </div>

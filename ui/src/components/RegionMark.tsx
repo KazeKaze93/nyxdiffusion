@@ -3,6 +3,7 @@ import { Check, CircleAlert, CircleHelp } from 'lucide-react'
 import { checkMark, leaksOf, namesOf, regionColor, regionsOf } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import type { Picture } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The check after a sheet with regions (handoff 15a §5): its chip on a tile and in the large
  * view's strip, and the section `The regions` of the large view. */
@@ -40,7 +41,7 @@ export function RegionChip({ picture, fit, className }: { picture: Picture; fit?
 export const checkTitle = (picture: Picture) => {
   const mark = checkMark(picture.params.region_check)
   if (!mark) return ''
-  return mark.sentence || (mark.icon === 'check' ? `Regions: every part holds (${mark.text}).` : `Regions: ${mark.text}.`)
+  return mark.sentence || (mark.icon === 'check' ? t('Regions: every part holds ({0}).', mark.text) : t('Regions: {0}.', mark.text))
 }
 
 /** The section `The regions` of the large view, for a picture made with regions; nothing for
@@ -54,16 +55,16 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
   const faces = (check?.regions ?? []).reduce((sum, part) => sum + (part.figures || 0), 0)
   return (
     <section
-      aria-label="The regions"
+      aria-label={t('The regions')}
       onPointerEnter={() => onPoint?.(true)}
       onPointerLeave={() => onPoint?.(false)}
       className="flex flex-col gap-2 text-[13px] leading-snug"
     >
-      <h2 className="text-sm font-semibold">The regions</h2>
+      <h2 className="text-sm font-semibold">{t('The regions')}</h2>
       {!check ? (
-        <p className="text-xs text-muted-foreground">Not checked: no tagger is on disk.</p>
+        <p className="text-xs text-muted-foreground">{t('Not checked: no tagger is on disk.')}</p>
       ) : check.error ? (
-        <p className="text-xs text-muted-foreground">The check could not run on this picture: {check.error}</p>
+        <p className="text-xs text-muted-foreground">{t('The check could not run on this picture:')}{' '}{check.error}</p>
       ) : (
         <>
           {mark?.tone === 'bad' && (
@@ -86,23 +87,23 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
                   >
                     {index + 1}
                   </span>
-                  <span className="font-bold">{names[index] ?? `Part ${index + 1}`}</span>
+                  <span className="font-bold">{names[index] ?? t('Part {0}', index + 1)}</span>
                   {part.share !== null && (
                     <span className={cn('ml-auto text-xs tabular-nums', part.holds ? 'text-muted-foreground' : 'text-destructive')}>
-                      {part.holds ? 'holds' : 'does not hold'} · {part.found.length} of {part.own.length}
+                      {part.holds ? 'holds' : t('does not hold')} · {part.found.length} {' '}{t('of')}{' '}{part.own.length}
                     </span>
                   )}
                 </div>
                 {part.share === null ? (
-                  <p className="text-xs text-muted-foreground">Cannot be told: none of its words are ones the tagger knows.</p>
+                  <p className="text-xs text-muted-foreground">{t('Cannot be told: none of its words are ones the tagger knows.')}</p>
                 ) : (
                   <>
-                    {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">No face was found in this part.</p>}
-                    {part.found.length > 0 && <p className="text-xs text-muted-foreground">Seen: {part.found.join(', ')}</p>}
-                    {missing.length > 0 && <p className="text-xs text-muted-foreground">Not seen: {missing.join(', ')}</p>}
+                    {part.figures === 0 && check.by === 'faces' && <p className="text-xs text-muted-foreground">{t('No face was found in this part.')}</p>}
+                    {part.found.length > 0 && <p className="text-xs text-muted-foreground">{t('Seen:')}{' '}{part.found.join(', ')}</p>}
+                    {missing.length > 0 && <p className="text-xs text-muted-foreground">{t('Not seen:')}{' '}{missing.join(', ')}</p>}
                     {leaks.map((leak) => (
                       <p key={leak.from} className="text-xs text-foreground">
-                        {leak.from ? `From part ${leak.from}: ` : 'From another part: '}
+                        {leak.from ? t('From part {0}: ', leak.from) : t('From another part: ')}
                         <b>{leak.words.join(', ')}</b>
                       </p>
                     ))}
@@ -112,9 +113,7 @@ export function RegionsSection({ picture, onPoint }: { picture: Picture | undefi
             )
           })}
           <p className="text-xs text-muted-foreground">
-            {check.by === 'faces' ? `Read below the ${faces} ${faces === 1 ? 'face' : 'faces'} found.` : 'No faces found: each part of the frame was read.'} Words
-            the parts share, and the whole frame’s words, are not counted.
-          </p>
+            {check.by === 'faces' ? t('Read below the {0} {0|face|faces} found.', faces) : t('No faces found: each part of the frame was read.')} {' '}{t('Words the parts share, and the whole frame’s words, are not counted.')}</p>
         </>
       )}
     </section>

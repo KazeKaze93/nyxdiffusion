@@ -6,6 +6,7 @@ import { useWords } from './controls'
 import { GREY_RAMP, HISTOGRAM_FILLS as FILLS } from './Slider'
 import { levelOf, withStep, type Channel, type Level, type Stack } from './stack'
 import { useAdjust } from './store'
+import { t } from '@/lib/i18n'
 
 /* The histogram of the preview with the three level handles under it, and the output bar
  * (handoff 18 §4.4, Tone). Width 312, the histogram 70 high. */
@@ -113,16 +114,16 @@ export function Histogram() {
 
   return (
     <div className="flex flex-col gap-1">
-      <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block max-w-full rounded bg-background" aria-label="Histogram of the preview">
+      <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block max-w-full rounded bg-background" aria-label={t('Histogram of the preview')}>
         {histogram && shown.map((name) => <path key={name} d={path(histogram[name], top)} fill={FILLS[name]} />)}
       </svg>
       <div ref={bar} {...barEvents} className="relative h-[10px] touch-none" style={{ width: WIDTH, maxWidth: '100%' }}>
-        <Knob at={level.black} shade="black" label={`Black: ${words.black?.summary ?? ''}`} onPointerDown={start('black')} />
-        <Knob at={midOf(level)} shade="grey" label={`Midtones: ${words.gamma?.summary ?? ''}`} onPointerDown={start('mid')} />
-        <Knob at={level.white} shade="white" label={`White: ${words.white?.summary ?? ''}`} onPointerDown={start('white')} />
+        <Knob at={level.black} shade="black" label={t('Black: {0}', words.black?.summary ?? '')} onPointerDown={start('black')} />
+        <Knob at={midOf(level)} shade="grey" label={t('Midtones: {0}', words.gamma?.summary ?? '')} onPointerDown={start('mid')} />
+        <Knob at={level.white} shade="white" label={t('White: {0}', words.white?.summary ?? '')} onPointerDown={start('white')} />
       </div>
       <p className="text-[11px] tabular-nums text-muted-foreground">
-        In {level.black} · {level.gamma.toFixed(2)} · {level.white}
+        {t('In')}{' '}{level.black} · {level.gamma.toFixed(2)} · {level.white}
       </p>
     </div>
   )
@@ -139,14 +140,13 @@ export function OutRow({ onAuto, autoBusy }: { onAuto: () => void; autoBusy: boo
   return (
     <div className="flex items-center gap-2 text-xs">
       <span className="w-7 text-muted-foreground" title={outWords?.summary}>
-        Out
-      </span>
+        {t('Out')}</span>
       <span className="w-6 text-right tabular-nums text-muted-foreground">{level.out_black}</span>
       <div ref={bar} {...barEvents} className="relative h-4 min-w-0 flex-1 touch-none">
         <span className="absolute inset-x-0 top-0 h-[5px] rounded-sm" style={{ background: GREY_RAMP }} />
         <span className="absolute inset-x-0 top-[6px]">
-          <Knob at={level.out_black} shade="black" label="Output black" onPointerDown={start('out_black')} />
-          <Knob at={level.out_white} shade="white" label="Output white" onPointerDown={start('out_white')} />
+          <Knob at={level.out_black} shade="black" label={t('Output black')} onPointerDown={start('out_black')} />
+          <Knob at={level.out_white} shade="white" label={t('Output white')} onPointerDown={start('out_white')} />
         </span>
       </div>
       <span className="w-6 tabular-nums text-muted-foreground">{level.out_white}</span>
@@ -157,8 +157,7 @@ export function OutRow({ onAuto, autoBusy }: { onAuto: () => void; autoBusy: boo
         title={auto ? [auto.summary, auto.use].filter(Boolean).join(' ') : undefined}
         className={cn('h-[26px] rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60')}
       >
-        Auto
-      </button>
+        {t('Auto')}</button>
     </div>
   )
 }

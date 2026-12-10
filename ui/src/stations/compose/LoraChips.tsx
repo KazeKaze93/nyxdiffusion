@@ -7,6 +7,7 @@ import { firstWeight, otherBase, madeFor, overSteps, scheduleProblem, triggersOf
 import { cn } from '@/lib/utils'
 import { GOING_ON, modelOf, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The LoRAs of the request as chips (handoff 15b §4): the block in the request panel, each
  * chip with its popover, and the trigger words as check chips (used by the shelf's detail
@@ -68,9 +69,9 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   // A name the host takes: one of its LoRAs, or one's alias.
   const known = (name: string) =>
     options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
-  if (options && !known(chip.name.toLowerCase())) return 'Not in the host’s LoRA folders.'
+  if (options && !known(chip.name.toLowerCase())) return t('Not in the host’s LoRA folders.')
   const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
-  return other ? `It is ${other}, not for the model of the next sheet.` : ''
+  return other ? t('It is {0}, not for the model of the next sheet.', other) : ''
 }
 
 function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
@@ -96,14 +97,14 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
   return (
     <div
       role="dialog"
-      aria-label={`${chip.name}: its weight and words`}
+      aria-label={t('{0}: its weight and words', chip.name)}
       className="absolute left-0 top-full z-30 mt-1 flex w-[328px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-lg border bg-card p-3 text-left shadow-lg"
     >
       {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
       {chip.text ? (
         <div className="flex flex-col gap-1">
           <label className="text-xs text-muted-foreground" htmlFor={`chip-text-${index}`}>
-            {schedule ? 'Its weight over the steps' : 'Its weights, as written'}
+            {schedule ? t('Its weight over the steps') : t('Its weights, as written')}
           </label>
           <input
             id={`chip-text-${index}`}
@@ -127,7 +128,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
         </div>
       ) : (
         <SliderField
-          label="Weight"
+          label={t('Weight')}
           value={chip.weight ?? 1}
           min={-2}
           max={2}
@@ -139,7 +140,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
       <BlocksField chip={chip} index={index} />
       {words.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Trigger words that go with it</span>
+          <span className="text-xs text-muted-foreground">{t('Trigger words that go with it')}</span>
           <TriggerChips words={words} ticked={chip.triggers} onChange={(triggers) => change({ triggers })} />
         </div>
       )}
@@ -151,8 +152,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
             checked={!!chip.keep}
             onChange={(event) => change({ keep: event.target.checked }, event.target.checked)}
           />
-          Keep this weight and these words for next time
-        </label>
+          {t('Keep this weight and these words for next time')}</label>
       )}
     </div>
   )
@@ -167,8 +167,7 @@ function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
   return (
     <div className="flex flex-col gap-1">
       <label className="text-xs text-muted-foreground" htmlFor={`chip-blocks-${index}`}>
-        Where it works
-      </label>
+        {t('Where it works')}</label>
       <select
         id={`chip-blocks-${index}`}
         className={FIELD}
@@ -180,11 +179,10 @@ function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
             {preset.label}
           </option>
         ))}
-        {!known && <option value={chip.blocks}>As written: {chip.blocks}</option>}
+        {!known && <option value={chip.blocks}>{t('As written:')}{' '}{chip.blocks}</option>}
       </select>
       <p className="text-xs leading-snug text-muted-foreground">
-        Without its style keeps what it draws (a character, a thing) and not how it draws it; its style only, the other way round.
-      </p>
+        {t('Without its style keeps what it draws (a character, a thing) and not how it draws it; its style only, the other way round.')}</p>
     </div>
   )
 }
@@ -197,7 +195,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
   const presets = useStore((state) => state.options?.loraBlocks?.presets)
-  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? 'some blocks'}` : ''
+  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
   const shown = (overSteps(chip) ? 'over the steps' : weightText(firstWeight(chip) ?? 1)) + part
   const bad = !!problem || !!scheduleProblem(chip)
   return (
@@ -212,7 +210,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
         <button
           type="button"
           aria-expanded={open}
-          aria-label={`${chip.name} ${shown}: its weight and words`}
+          aria-label={t('{0} {1}: its weight and words', chip.name, shown)}
           title={problem || undefined}
           onClick={() => setOpen(!open)}
           className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -223,7 +221,7 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
         </button>
         <button
           type="button"
-          aria-label={`Take ${chip.name} out`}
+          aria-label={t('Take {0} out', chip.name)}
           onClick={() => useStore.getState().removeChip(index)}
           className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
         >
@@ -267,16 +265,15 @@ export function LorasBlock({ onBrowse }: { onBrowse: () => void }) {
   return (
     <section aria-label="LoRAs" className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>LoRAs</span>
-        <span className={cn('tabular-nums', count ? 'text-foreground' : 'text-muted-foreground')}>{count || 'none'}</span>
+        <span>{t('LoRAs')}</span>
+        <span className={cn('tabular-nums', count ? 'text-foreground' : 'text-muted-foreground')}>{count || t('none')}</span>
         <button
           type="button"
           onClick={onBrowse}
           className="ml-auto flex h-[26px] items-center gap-1 rounded-md border border-input px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           <Plus className="size-3.5" aria-hidden />
-          Browse
-        </button>
+          {t('Browse')}</button>
       </div>
       <ChipList />
     </section>

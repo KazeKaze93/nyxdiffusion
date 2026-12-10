@@ -20,6 +20,7 @@ import type {
   Models,
   Search,
 } from './types'
+import { t } from '@/lib/i18n'
 
 const FALLBACK_LOOK: Look = {
   font: 'Arial Bold',
@@ -55,7 +56,7 @@ const FALLBACK_MODEL: Model = {
   strength: 0.3,
   steps: 24,
   cfg: 5,
-  sampler: 'Euler a',
+  sampler: t('Euler a'),
   resolution: 1024,
   padding: 64,
   variants: 1,
@@ -64,7 +65,7 @@ const FALLBACK_MODEL: Model = {
   guideWeight: 0.6,
 }
 
-const HINT = 'Click the text to replace. Yellow outlines are what the search found.'
+const HINT = t('Click the text to replace. Yellow outlines are what the search found.')
 
 let nextKey = 1
 let previewTicket = 0
@@ -187,8 +188,8 @@ export const useStore = create<State>((set, get) => {
       negative: keepPrompt ? state.negative : session.negative,
       status: {
         text: session.found.length
-          ? `Found ${session.found.length}. ${HINT}`
-          : 'No text found by itself. Click right on a letter of the text to replace.',
+          ? t('Found {0}. {1}', session.found.length, HINT)
+          : t('No text found by itself. Click right on a letter of the text to replace.'),
         tone: 'info',
       },
     }))
@@ -202,7 +203,7 @@ export const useStore = create<State>((set, get) => {
       const { selections } = await api.resolve(session.session, [{ recipe, text: '' }])
       const shape = selections[0]
       if (!shape) {
-        set({ status: { text: 'That leaves nothing of the line: the change is not kept.', tone: 'warning' } })
+        set({ status: { text: t('That leaves nothing of the line: the change is not kept.'), tone: 'warning' } })
         return false
       }
       set((state) => ({
@@ -244,7 +245,7 @@ export const useStore = create<State>((set, get) => {
     picking: false,
     blending: false,
     blended: false,
-    status: { text: 'Drop an image here, paste one, or open a file.', tone: 'info' },
+    status: { text: t('Drop an image here, paste one, or open a file.'), tone: 'info' },
     active: null,
     brush: 12,
     matches: null,
@@ -277,7 +278,7 @@ export const useStore = create<State>((set, get) => {
     setTab: (tab) => set({ tab }),
 
     openFile: async (file, name) => {
-      set({ loading: true, status: { text: 'Opening the image and looking for text…', tone: 'info' } })
+      set({ loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
       try {
         opened(await api.upload(file, name))
       } catch (error) {
@@ -288,10 +289,10 @@ export const useStore = create<State>((set, get) => {
     },
 
     openUrl: async (url, name) => {
-      set({ loading: true, status: { text: 'Opening the image and looking for text…', tone: 'info' } })
+      set({ loading: true, status: { text: t('Opening the image and looking for text…'), tone: 'info' } })
       try {
         const response = await fetch(url)
-        if (!response.ok) throw new Error(`Could not load the image (${response.status}).`)
+        if (!response.ok) throw new Error(t('Could not load the image ({0}).', response.status))
         opened(await api.upload(await response.blob(), name))
       } catch (error) {
         fail(error)
@@ -301,7 +302,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     openNode: async (node, state) => {
-      set({ node, loading: true, status: { text: 'Opening the image the node received…', tone: 'info' } })
+      set({ node, loading: true, status: { text: t('Opening the image the node received…'), tone: 'info' } })
       if (state.look) set((current) => ({ look: { ...current.look, ...state.look } }))
       try {
         const session = await api.node(node)
@@ -333,7 +334,7 @@ export const useStore = create<State>((set, get) => {
       try {
         const answer = await api.pick(session.session, x, y, reach, extend)
         if (!answer.recipe || !answer.selection) {
-          set({ status: { text: 'No text found there. Click right on a letter, or widen the search area.', tone: 'warning' } })
+          set({ status: { text: t('No text found there. Click right on a letter, or widen the search area.'), tone: 'warning' } })
           return
         }
         const shape = answer.selection
@@ -357,8 +358,8 @@ export const useStore = create<State>((set, get) => {
             status: {
               text:
                 next.length > 1
-                  ? `${next.length} lines selected. Type the new text for each.`
-                  : `Selected: ${shape.width} × ${shape.height} px. Type the new text.`,
+                  ? t('{0} lines selected. Type the new text for each.', next.length)
+                  : t('Selected: {0} × {1} px. Type the new text.', shape.width, shape.height),
               tone: 'info',
             },
           }
@@ -399,7 +400,7 @@ export const useStore = create<State>((set, get) => {
           session: state.session ? { ...state.session, found } : state.session,
           items: [],
           active: null,
-          status: { text: found.length ? `Found ${found.length}. ${HINT}` : 'No text found by itself.', tone: 'info' },
+          status: { text: found.length ? t('Found {0}. {1}', found.length, HINT) : t('No text found by itself.'), tone: 'info' },
         }))
         tellNode()
       } catch (error) {
@@ -450,7 +451,7 @@ export const useStore = create<State>((set, get) => {
           resultVersion: answer.version,
           variants: state.variants ? { ...state.variants, chosen: index } : null,
           view: state.view === 'image' ? 'result' : state.view,
-          status: { text: `Variant ${index + 1} (seed ${variants.seeds[index]}) is the result.`, tone: 'info' },
+          status: { text: t('Variant {0} (seed {1}) is the result.', index + 1, variants.seeds[index]), tone: 'info' },
         }))
       } catch (error) {
         fail(error)
@@ -461,19 +462,19 @@ export const useStore = create<State>((set, get) => {
       const { session, items, look, model, prompt, negative, blending } = get()
       if (!session || blending) return
       if (!items.some((item) => item.text.trim() || item.erase)) {
-        set({ status: { text: 'Type the new text first, or mark a line as erase only.', tone: 'warning' } })
+        set({ status: { text: t('Type the new text first, or mark a line as erase only.'), tone: 'warning' } })
         return
       }
       previewTicket++ // a preview still on its way must not cover the blended result
-      set({ blending: true, status: { text: 'The model is blending the letters in…', tone: 'info' } })
+      set({ blending: true, status: { text: t('The model is blending the letters in…'), tone: 'info' } })
       try {
         const answer = await api.blend(session.session, bodyOf(items), look, { ...model, prompt, negative })
         const count = answer.variants ?? 0
-        const left = answer.removed?.length ? ` Left out of the prompt: ${answer.removed.join(', ')}.` : ''
+        const left = answer.removed?.length ? t(' Left out of the prompt: {0}.', answer.removed.join(', ')) : ''
         const done =
           count > 1
-            ? `${count} variants. Pick the one whose letters came out right, under the image.`
-            : 'Blended in. Save it, send it on, or use it as the image to go on.'
+            ? t('{0} variants. Pick the one whose letters came out right, under the image.', count)
+            : t('Blended in. Save it, send it on, or use it as the image to go on.')
         set((state) => ({
           resultVersion: answer.version,
           view: state.view === 'compare' ? 'compare' : 'result',
@@ -519,7 +520,7 @@ export const useStore = create<State>((set, get) => {
       if (!session) return
       try {
         const { path } = await api.save(session.session, tab)
-        set({ status: { text: `Saved: ${path}`, tone: 'success' } })
+        set({ status: { text: t('Saved: {0}', path), tone: 'success' } })
       } catch (error) {
         fail(error)
       }
@@ -550,7 +551,7 @@ export const useStore = create<State>((set, get) => {
       const item = get().items.find((entry) => entry.key === key)
       if (!item || !item.recipe.shape) return
       const { shape: _shape, ...recipe } = item.recipe
-      await remake(key, recipe, 'The place for the new text is the one the letters gave again.')
+      await remake(key, recipe, t('The place for the new text is the one the letters gave again.'))
     },
 
     addStroke: async (key, stroke) => {
@@ -563,7 +564,7 @@ export const useStore = create<State>((set, get) => {
       const item = get().items.find((entry) => entry.key === key)
       if (!item || !item.recipe.paint) return
       const { paint: _paint, ...recipe } = item.recipe
-      await remake(key, recipe, 'The brush strokes of the line are gone.')
+      await remake(key, recipe, t('The brush strokes of the line are gone.'))
     },
 
     joinItems: async () => {
@@ -574,7 +575,7 @@ export const useStore = create<State>((set, get) => {
       try {
         const { selections } = await api.resolve(session.session, [{ recipe, text: '' }])
         const shape = selections[0]
-        if (!shape) throw new Error('The lines could not be joined.')
+        if (!shape) throw new Error(t('The lines could not be joined.'))
         const key = `i${nextKey++}`
         const text = items
           .map((item) => item.text)
@@ -583,7 +584,7 @@ export const useStore = create<State>((set, get) => {
         set({
           items: [{ key, recipe, shape, text }],
           active: key,
-          status: { text: `${parts.length} lines joined into one block. Type its text: a line break starts a new line.`, tone: 'info' },
+          status: { text: t('{0} lines joined into one block. Type its text: a line break starts a new line.', parts.length), tone: 'info' },
         })
         tellNode()
       } catch (error) {
@@ -610,7 +611,7 @@ export const useStore = create<State>((set, get) => {
         set((state) => ({
           items: state.items.flatMap((item) => (item.key === key ? made : [item])),
           active: made.length ? made[0].key : null,
-          status: { text: `The block is ${made.length} lines again.`, tone: 'info' },
+          status: { text: t('The block is {0} lines again.', made.length), tone: 'info' },
         }))
         tellNode()
       } catch (error) {
@@ -624,14 +625,14 @@ export const useStore = create<State>((set, get) => {
       // A new place for the text: the hand shape and the warp were made for the old one.
       const { shape: _shape, warp: _warp, ...recipe } = item.recipe
       const rounded = points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Point)
-      await remake(key, { ...recipe, path: rounded }, 'The new text follows the line you drew.')
+      await remake(key, { ...recipe, path: rounded }, t('The new text follows the line you drew.'))
     },
 
     clearPath: async (key) => {
       const item = get().items.find((entry) => entry.key === key)
       if (!item || !item.recipe.path) return
       const { path: _path, warp: _warp, ...recipe } = item.recipe
-      await remake(key, recipe, 'The new text is back where the old one was.')
+      await remake(key, recipe, t('The new text is back where the old one was.'))
     },
 
     setWarp: async (key, warp) => {
@@ -647,7 +648,7 @@ export const useStore = create<State>((set, get) => {
       const item = get().items.find((entry) => entry.key === key)
       if (!item || !item.recipe.warp) return
       const { warp: _warp, ...recipe } = item.recipe
-      await remake(key, recipe, 'The letters are no longer bent by hand.')
+      await remake(key, recipe, t('The letters are no longer bent by hand.'))
     },
 
     setSearch: async (search) => {
@@ -673,14 +674,14 @@ export const useStore = create<State>((set, get) => {
     downloadModels: async (choice) => {
       try {
         let state = await api.models('download', choice)
-        set({ models: state, status: { text: 'Fetching the detector’s models…', tone: 'info' } })
+        set({ models: state, status: { text: t('Fetching the detector’s models…'), tone: 'info' } })
         while (state.download.running) {
           await new Promise((done) => window.setTimeout(done, 700))
           state = await api.models('status')
           set({ models: state })
         }
-        if (state.download.error) throw new Error(`The download failed: ${state.download.error}`)
-        set({ status: { text: 'The detector is here. Find text looks with it now.', tone: 'success' } })
+        if (state.download.error) throw new Error(t('The download failed: {0}', state.download.error))
+        set({ status: { text: t('The detector is here. Find text looks with it now.'), tone: 'success' } })
         if (get().session) await get().findAgain()
       } catch (error) {
         fail(error)
@@ -693,7 +694,7 @@ export const useStore = create<State>((set, get) => {
       const fonts = get().options?.fonts ?? []
       // A font the preset names but this host lacks leaves the current one in place.
       const look = { ...FALLBACK_LOOK, ...saved, font: fonts.includes(saved.font) ? saved.font : get().look.font }
-      set({ look, preset: name, status: { text: `The look of “${name}”.`, tone: 'info' } })
+      set({ look, preset: name, status: { text: t('The look of “{0}”.', name), tone: 'info' } })
       tellNode()
     },
 
@@ -702,7 +703,7 @@ export const useStore = create<State>((set, get) => {
       if (!clean) return
       try {
         const { presets } = await api.presets('save', clean, get().look)
-        set({ presets, preset: clean, status: { text: `The look is saved as “${clean}”.`, tone: 'success' } })
+        set({ presets, preset: clean, status: { text: t('The look is saved as “{0}”.', clean), tone: 'success' } })
       } catch (error) {
         fail(error)
       }
@@ -714,7 +715,7 @@ export const useStore = create<State>((set, get) => {
         set((state) => ({
           presets,
           preset: state.preset === name ? '' : state.preset,
-          status: { text: `“${name}” is deleted.`, tone: 'info' },
+          status: { text: t('“{0}” is deleted.', name), tone: 'info' },
         }))
       } catch (error) {
         fail(error)
@@ -731,8 +732,8 @@ export const useStore = create<State>((set, get) => {
         set({
           matches: { key, fonts },
           status: fonts.length
-            ? { text: `Closest to the old letters: ${fonts[0].name}. Pick one of the five below the font list.`, tone: 'info' }
-            : { text: 'The old letters are too few or too blurred to tell their font.', tone: 'warning' },
+            ? { text: t('Closest to the old letters: {0}. Pick one of the five below the font list.', fonts[0].name), tone: 'info' }
+            : { text: t('The old letters are too few or too blurred to tell their font.'), tone: 'warning' },
         })
       } catch (error) {
         fail(error)

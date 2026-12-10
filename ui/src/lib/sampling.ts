@@ -1,5 +1,6 @@
 import type { Options, SamplingOption, SamplingRequest, SamplingSetting, SheetRequest } from '@/types'
 import { DIT, familyName } from '@/lib/regions'
+import { t } from '@/lib/i18n'
 
 /* The sampling options of a request (handoff 15c §2, §3): which this model and host can take,
  * what blocks them, and how they are said. What the server takes is in nyxdiffusion/sampling.py
@@ -16,7 +17,7 @@ export const RARE: Record<string, string[]> = {
 }
 
 /** Skip-layer guidance's block −1: the family's own first block. */
-export const OWN_BLOCK = 'The model’s own'
+export const OWN_BLOCK = t('The model’s own')
 
 /** The options this model and host can take, in the order they go on the model. A diffusion
  * transformer on ComfyUI takes the options for any model and its own; anything else takes the
@@ -82,9 +83,9 @@ export function onLabels(options: Options | null, request: SheetRequest | null):
 export function clashLine(option: SamplingOption, request: SheetRequest | null): string {
   const regions = request?.regions
   if (!regions) return ''
-  if (option.clash === 'bound' && (regions.bound ?? 0) > 0) return 'Not with parts kept apart.'
-  if (option.clash === 'regions') return 'Not with regions.'
-  if (option.regionLora && regions.prompts.some((words) => LORA_IN_PART.test(words))) return 'Not with a LoRA in a part.'
+  if (option.clash === 'bound' && (regions.bound ?? 0) > 0) return t('Not with parts kept apart.')
+  if (option.clash === 'regions') return t('Not with regions.')
+  if (option.regionLora && regions.prompts.some((words) => LORA_IN_PART.test(words))) return t('Not with a LoRA in a part.')
   return ''
 }
 
@@ -99,7 +100,7 @@ export function clashingOn(options: Options | null, request: SheetRequest): Samp
 
 /** What the notice says of an option turned off by a regions action. */
 export const clashNotice = (option: SamplingOption) =>
-  `${option.label} is off: it can’t go with ${option.clash === 'regions' ? 'regions' : 'parts kept apart'}.`
+  option.clash === 'regions' ? t('{0} is off: it can’t go with regions.', option.label) : t('{0} is off: it can’t go with parts kept apart.', option.label)
 
 /** The options that are on and that the model `model` cannot take. */
 export function droppedFor(options: Options | null, request: SheetRequest, model: string): SamplingOption[] {
@@ -112,10 +113,10 @@ export function droppedFor(options: Options | null, request: SheetRequest, model
 /** What the notice says of options a model cannot take: `FreeU is off: Anima can't take it.` */
 export function droppedNotice(dropped: SamplingOption[], options: Options | null, model: string): string {
   const family = options?.modelDefaults?.[model]?.family ?? ''
-  const who = family ? familyName(family) : 'this model'
+  const who = family ? familyName(family) : t('this model')
   const labels = dropped.map((option) => option.label)
-  const named = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0]
-  return `${named} ${labels.length > 1 ? 'are' : 'is'} off: ${who} can’t take ${labels.length > 1 ? 'them' : 'it'}.`
+  const named = labels.length > 1 ? t('{0} and {1}', labels.slice(0, -1).join(', '), labels[labels.length - 1]) : labels[0]
+  return t('{0} {2|is|are} off: {1} can’t take {2|it|them}.', named, who, labels.length)
 }
 
 /** The request without the named options. */
@@ -129,7 +130,7 @@ export function without(sampling: SamplingRequest | undefined, names: string[]):
 export function samplingBlock(options: Options | null, request: SheetRequest | null): string {
   if (!request?.sampling) return ''
   const clashing = clashingOn(options, request)[0]
-  if (clashing) return `${clashing.label}: ${clashLine(clashing, request)} Turn it off under Sampling options.`
+  if (clashing) return t('{0}: {1} Turn it off under Sampling options.', clashing.label, clashLine(clashing, request))
   return ''
 }
 
@@ -170,28 +171,28 @@ export function samplingAxisProblem(
     for (const line of lines) {
       if (line === '-') continue
       const found = optionNamed(all, line)
-      if (!found) return `“${line}” is not a sampling option.`
-      if (!listed.includes(found)) return `${found.label} can’t go with this model.`
+      if (!found) return t('“{0}” is not a sampling option.', line)
+      if (!listed.includes(found)) return t('{0} can’t go with this model.', found.label)
     }
     return ''
   }
   const { option, setting } = axisChoice(listed, form.option, form.setting)
-  if (!option) return 'This model takes no sampling option.'
+  if (!option) return t('This model takes no sampling option.')
   for (const line of lines) {
     const word = line.toLowerCase()
     if (word === 'off' || word === 'on' || word === '-') continue
-    if (!setting) return `${option.label}: off and on only.`
+    if (!setting) return t('{0}: off and on only.', option.label)
     const number = Number(line.replace(',', '.'))
-    if (Number.isNaN(number)) return `“${line}” is not a number, off or on.`
-    if (number < (setting.min ?? number) || number > (setting.max ?? number)) return `${line} is out of ${setting.min} to ${setting.max}.`
+    if (Number.isNaN(number)) return t('“{0}” is not a number, off or on.', line)
+    if (number < (setting.min ?? number) || number > (setting.max ?? number)) return t('{0} is out of {1} to {2}.', line, setting.min, setting.max)
   }
   return ''
 }
 
 /** The heading of a sampling axis, as the server names it. */
 export function samplingAxisName(form: { which?: 'one' | 'several'; option?: string; setting?: string }, listed: SamplingOption[]): string {
-  if (form.which === 'several') return 'Sampling option'
+  if (form.which === 'several') return t('Sampling option')
   const { option, setting } = axisChoice(listed, form.option, form.setting)
-  if (!option) return 'Sampling option'
+  if (!option) return t('Sampling option')
   return `${option.label}${setting ? ` ${setting.key.replace(/_/g, ' ')}` : ''}`
 }

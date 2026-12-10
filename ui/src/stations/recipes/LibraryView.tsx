@@ -7,6 +7,7 @@ import { Field, Input, Select, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
+import { t } from '@/lib/i18n'
 
 type Found = LibraryFound['pictures'][number]
 type Mark = NonNullable<LibraryQuery['mark']>
@@ -14,10 +15,10 @@ type Mark = NonNullable<LibraryQuery['mark']>
 /** "Any" in a list: Radix's Select takes no empty value. */
 const ANY = 'any'
 const MARKS: { value: Mark | 'all'; label: string; hint: string }[] = [
-  { value: 'all', label: 'All', hint: 'Picked, rejected and not marked' },
-  { value: 'picked', label: 'Picked', hint: 'Only the pictures picked on their sheet' },
-  { value: 'rejected', label: 'Rejected', hint: 'Only the pictures rejected on their sheet' },
-  { value: 'unmarked', label: 'Not marked', hint: 'Neither picked nor rejected' },
+  { value: 'all', label: t('All'), hint: t('Picked, rejected and not marked') },
+  { value: 'picked', label: t('Picked'), hint: t('Only the pictures picked on their sheet') },
+  { value: 'rejected', label: t('Rejected'), hint: t('Only the pictures rejected on their sheet') },
+  { value: 'unmarked', label: t('Not marked'), hint: t('Neither picked nor rejected') },
 ]
 
 /** A day of an <input type="date"> as seconds since 1970, at the start of that day here; with
@@ -114,20 +115,20 @@ export function LibraryView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="search" aria-label="Search the library" className="flex flex-wrap items-end gap-3 border-b px-6 pb-3 pt-4">
+      <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-end gap-3 border-b px-6 pb-3 pt-4">
         <div className="w-[260px]">
-          <Field label="Words">
-            <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder="In the words or the negative" aria-label="Words" />
+          <Field label={t('Words')}>
+            <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the words or the negative')} aria-label={t('Words')} />
           </Field>
         </div>
         <div className="w-[200px]">
-          <Field label="Checkpoint">
+          <Field label={t('Checkpoint')}>
             <Select
-              label="Checkpoint"
+              label={t('Checkpoint')}
               value={model}
               onValueChange={setModel}
               options={[ANY, ...(choices?.models ?? []).map((one) => one.name)]}
-              renderOption={(option) => (option === ANY ? 'Any' : `${option} (${choices?.models.find((one) => one.name === option)?.count ?? 0})`)}
+              renderOption={(option) => (option === ANY ? t('Any') : `${option} (${choices?.models.find((one) => one.name === option)?.count ?? 0})`)}
             />
           </Field>
         </div>
@@ -138,42 +139,41 @@ export function LibraryView() {
               value={lora}
               onValueChange={setLora}
               options={[ANY, ...(choices?.loras ?? []).map((one) => one.name)]}
-              renderOption={(option) => (option === ANY ? 'Any' : `${option} (${choices?.loras.find((one) => one.name === option)?.count ?? 0})`)}
+              renderOption={(option) => (option === ANY ? t('Any') : `${option} (${choices?.loras.find((one) => one.name === option)?.count ?? 0})`)}
             />
           </Field>
         </div>
         <div className="w-[200px]">
-          <Field label="Card">
-            <Select label="Card" value={card} onValueChange={setCard} options={[ANY, ...cardKeys]} renderOption={(option) => (option === ANY ? 'Any' : cardTitle(option))} />
+          <Field label={t('Card')}>
+            <Select label={t('Card')} value={card} onValueChange={setCard} options={[ANY, ...cardKeys]} renderOption={(option) => (option === ANY ? t('Any') : cardTitle(option))} />
           </Field>
         </div>
-        <Field label="Made from">
-          <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Made from" className="w-[140px]" />
+        <Field label={t('Made from')}>
+          <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t('Made from')} className="w-[140px]" />
         </Field>
         <Field label="to">
-          <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Made up to" className="w-[140px]" />
+          <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label={t('Made up to')} className="w-[140px]" />
         </Field>
         <ToggleGroup value={mark} onValueChange={setMark} items={MARKS} />
         {filtered && (
           <Button variant="ghost" size="sm" onClick={clear}>
-            Show all
-          </Button>
+            {t('Show all')}</Button>
         )}
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
         {failed ? (
           <p className="text-sm text-destructive">{failed}</p>
         ) : !found ? (
-          <p className="text-sm text-muted-foreground">Looking…</p>
+          <p className="text-sm text-muted-foreground">{t('Looking…')}</p>
         ) : (
           <>
             <p className="mb-3 text-[13px] text-muted-foreground">
               {found.total === 0
                 ? filtered
-                  ? 'No picture kept matches.'
-                  : 'The library is empty: make a sheet first.'
-                : `${found.total} ${found.total === 1 ? 'picture' : 'pictures'}, the newest first.`}
-              {found.gone > 0 && ` ${found.gone} more matched, but were thrown away with their old sheets: only what was picked is kept for good.`}
+                  ? t('No picture kept matches.')
+                  : t('The library is empty: make a sheet first.')
+                : t('{0} {0|picture|pictures}, the newest first.', found.total)}
+              {found.gone > 0 && t(' {0} more matched, but were thrown away with their old sheets: only what was picked is kept for good.', found.gone)}
             </p>
             <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
               {found.pictures.map((picture, index) => (
@@ -183,7 +183,7 @@ export function LibraryView() {
             {found.pictures.length < found.total && (
               <div className="mt-4 flex justify-center">
                 <Button variant="outline" size="sm" onClick={showMore} disabled={more}>
-                  {more ? 'Looking…' : `Show more (${found.total - found.pictures.length} left)`}
+                  {more ? t('Looking…') : t('Show more ({0} left)', found.total - found.pictures.length)}
                 </Button>
               </div>
             )}
@@ -209,7 +209,7 @@ function FoundTile({ picture, ids, index, onPicked }: { picture: Found; ids: str
       .finally(() => setBusy(false))
   }
   const pick = () => void mark(picture.id, { picked: true }).then(() => onPicked(picture.id))
-  const line = [picture.params.model ? String(picture.params.model).replace(/\.[^.]+$/, '') : '', seed && `seed ${seed}`, when(picture.created)]
+  const line = [picture.params.model ? String(picture.params.model).replace(/\.[^.]+$/, '') : '', seed && t('seed {0}', seed), when(picture.created)]
     .filter(Boolean)
     .join(' · ')
   return (
@@ -217,7 +217,7 @@ function FoundTile({ picture, ids, index, onPicked }: { picture: Found; ids: str
       <button
         type="button"
         title={`${line}\n${picture.params.prompt ?? ''}`.trim()}
-        aria-label={`Seed ${seed}: press to open`}
+        aria-label={t('Seed {0}: press to open', seed)}
         onClick={() => view({ ids, index, beside: null })}
         className={cn(
           'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
@@ -239,17 +239,14 @@ function FoundTile({ picture, ids, index, onPicked }: { picture: Found; ids: str
       )}
       <p className="mt-1 truncate text-[11px] text-muted-foreground">{line}</p>
       <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-        <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={takeSettings} disabled={busy} title="Read how it was made, to take its settings into the form">
-          Settings
-        </Button>
+        <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={takeSettings} disabled={busy} title={t('Read how it was made, to take its settings into the form')}>
+          {t('Settings')}</Button>
         {picture.picked ? (
-          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={() => openFix(picture.id)} title="Open it in Fix">
-            Fix
-          </Button>
+          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={() => openFix(picture.id)} title={t('Open it in Fix')}>
+            {t('Fix')}</Button>
         ) : (
-          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={pick} title="Pick it: it goes to the tray and is kept for good">
-            Pick
-          </Button>
+          <Button size="sm" variant="secondary" className="h-6 px-2 text-[11px]" onClick={pick} title={t('Pick it: it goes to the tray and is kept for good')}>
+            {t('Pick')}</Button>
         )}
       </div>
     </div>

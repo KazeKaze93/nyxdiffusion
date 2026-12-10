@@ -12,6 +12,7 @@ import { Canvas } from './components/Canvas'
 import { TOOLS, ToolRail, TopBar, VariantStrip } from './components/Bars'
 import { SidePanel } from './components/SidePanel'
 import { close, hostOpened, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
+import { t } from '@/lib/i18n'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null
@@ -35,7 +36,7 @@ function Empty() {
   if (session) return null
   return (
     <div className="absolute inset-0 flex items-center justify-center">
-      <p className="text-sm text-muted-foreground">{busy ? 'Opening the picture…' : 'Pick a picture and send it here from the tray.'}</p>
+      <p className="text-sm text-muted-foreground">{busy ? t('Opening the picture…') : t('Pick a picture and send it here from the tray.')}</p>
     </div>
   )
 }
@@ -53,7 +54,7 @@ export function FixStation() {
   // Marks made or a result drawn, and not kept yet: leaving the page asks first.
   const marked = useStore((s) => s.past.length)
   const drawn = useStore((s) => s.resultVersion)
-  useUnkept('Anatomy has marks you have not kept', marked || drawn ? `${marked}:${drawn}` : '')
+  useUnkept(t('Anatomy has marks you have not kept'), marked || drawn ? `${marked}:${drawn}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has.
   const undone = useStore((s) => s.future.length)
   const opened = useStore((s) => !!s.session)
@@ -64,11 +65,11 @@ export function FixStation() {
     redo: redoMarks,
     canUndo: marked > 0,
     canRedo: undone > 0,
-    undoHint: 'Undo (Ctrl+Z)',
-    redoHint: 'Redo (Ctrl+Y)',
+    undoHint: t('Undo (Ctrl+Z)'),
+    redoHint: t('Redo (Ctrl+Y)'),
     keep: () => void toGallery(),
     canKeep: opened,
-    keepHint: 'Keep the chosen variant (or the image): it takes the place of this picture in the tray',
+    keepHint: t('Keep the chosen variant (or the image): it takes the place of this picture in the tray'),
     close,
   })
 
@@ -89,7 +90,7 @@ export function FixStation() {
       type: 'AF_INIT',
       theme: currentBase(),
       tab: 'txt2img',
-      image: { url: works.imageUrl(shown, 'full'), name: `seed ${String(picture?.params.seed ?? '')}` },
+      image: { url: works.imageUrl(shown, 'full'), name: t('seed {0}', String(picture?.params.seed ?? '')) },
     })
     // Only a change of the picture sent opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps

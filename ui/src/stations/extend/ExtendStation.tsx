@@ -10,6 +10,7 @@ import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore, type Sides } from '@/store'
+import { t } from '@/lib/i18n'
 
 /* Extend (handoff 14): the picture on a larger canvas, its new margins drawn by the model.
  * The frame is the picture with its four margins; an edge is dragged, a side typed, or a
@@ -30,8 +31,14 @@ const SHAPES: [string, number, number][] = [
   ['2:3', 2, 3],
   ['9:16', 9, 16],
 ]
-const NUMBERS = ['', 'one', 'two', 'three', 'four']
-const TIMES = ['', 'as long', 'twice as long', 'three times as long', 'four times as long']
+/** How much longer a frame grown on several sides takes, by how many sides it grows on. */
+const SLOWER = [
+  '',
+  '',
+  t('The model draws one side at a time, so two sides take about twice as long as one.'),
+  t('The model draws one side at a time, so three sides take about three times as long as one.'),
+  t('The model draws one side at a time, so four sides take about four times as long as one.'),
+]
 
 /** Strength, variants and the switch, kept across reloads; the sides are not. */
 const KEPT = 'nyxdiffusion.extend'
@@ -105,7 +112,7 @@ function SideField({
     <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       {label}
       <span className="flex items-center gap-1">
-        <button type="button" aria-label={`${label}: 8 less`} className={button} disabled={disabled || value <= 0} onClick={() => onChange(Math.max(0, value - STEP))}>
+        <button type="button" aria-label={t('{0}: 8 less', label)} className={button} disabled={disabled || value <= 0} onClick={() => onChange(Math.max(0, value - STEP))}>
           <Minus className="size-3.5" aria-hidden />
         </button>
         <input
@@ -127,7 +134,7 @@ function SideField({
             onBlur()
           }}
         />
-        <button type="button" aria-label={`${label}: 8 more`} className={button} disabled={disabled || value >= most} onClick={() => onChange(Math.min(most, value + STEP))}>
+        <button type="button" aria-label={t('{0}: 8 more', label)} className={button} disabled={disabled || value >= most} onClick={() => onChange(Math.min(most, value + STEP))}>
           <Plus className="size-3.5" aria-hidden />
         </button>
       </span>
@@ -221,9 +228,9 @@ export function ExtendStation() {
     const over = wide ? W + 2 * each : H + 2 * each
     const why =
       each > side
-        ? `${label} needs ${each} px on each side; one pass takes ${side} at most. Extend once, then again.`
+        ? t('{0} needs {1} px on each side; one pass takes {2} at most. Extend once, then again.', label, each, side)
         : over > LARGEST
-          ? `${label} would be ${over} px ${wide ? 'wide' : 'tall'}; ${LARGEST} is the most.`
+          ? t('{0} would be {1} px {2}; {3} is the most.', label, over, wide ? 'wide' : 'tall', LARGEST)
           : ''
     return { label, set, each, why, chosen: SIDES.every((which) => sides[which] === set[which]) }
   }).filter((shape) => shape.each > 0)
@@ -241,13 +248,13 @@ export function ExtendStation() {
     if (shown) await useStore.getState().promote(shown, 'extended')
   }
 
-  useUnkept('Extend has sides or variants you have not kept', grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
+  useUnkept(t('Extend has sides or variants you have not kept'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: sizeOf(picture),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: 'Keep the variant on show: it takes the place of this picture in the tray',
+    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -267,7 +274,7 @@ export function ExtendStation() {
   }, [sides, prompt, strength, count, inpaint, size])
 
   if (!fixing || !source) {
-    return <p className="m-auto text-sm text-muted-foreground">Pick a picture and send it here from the tray.</p>
+    return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
 
   // The frame, fitted into the canvas with room for the handles around it.
@@ -306,7 +313,7 @@ export function ExtendStation() {
       <div
         key={which}
         role="slider"
-        aria-label={`The ${which} side`}
+        aria-label={t('The {0} side', which)}
         aria-valuenow={sides[which]}
         aria-valuemin={0}
         aria-valuemax={maxOf(which)}
@@ -342,7 +349,7 @@ export function ExtendStation() {
     return (
       <div key={`label-${which}`} className="pointer-events-none absolute flex items-center justify-center" style={position}>
         <span className="whitespace-nowrap rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 py-0.5 text-xs tabular-nums">
-          +{sides[which]} px{sides[which] >= maxOf(which) ? ' · most' : ''}
+          +{sides[which]} {' '}{t('px')}{sides[which] >= maxOf(which) ? t(' · most') : ''}
         </span>
       </div>
     )
@@ -357,7 +364,7 @@ export function ExtendStation() {
         <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center bg-canvas p-3">
           <div ref={area} className="relative flex min-h-0 w-full flex-1 items-center justify-center">
             {!size ? (
-              <p className="text-sm text-muted-foreground">Opening the picture…</p>
+              <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
             ) : showVariant ? (
               <img src={api.imageUrl(shown, 'full')} alt="" className="max-h-full max-w-full object-contain" />
             ) : (
@@ -385,15 +392,15 @@ export function ExtendStation() {
           </div>
           {size && (
             <p className="shrink-0 pt-2 text-xs tabular-nums text-muted-foreground">
-              {grown ? `${width} × ${height} · was ${W} × ${H}` : `${W} × ${H}`}
+              {grown ? t('{0} × {1} · was {2} × {3}', width, height, W, H) : `${W} × ${H}`}
             </p>
           )}
         </div>
         {asked > 0 && (
           <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
-            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title="The picture with its new margins">
+            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture with its new margins')}>
               <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>Picture</span>
+              <span className={LABEL}>{t('Picture')}</span>
             </button>
             {variants.map((id, index) => (
               <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
@@ -417,14 +424,13 @@ export function ExtendStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              Hold to see the picture
-            </button>
+              {t('Hold to see the picture')}</button>
           </div>
         )}
       </div>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
         <div className="flex flex-col gap-1">
-          <Labeled label="What the whole frame should show">
+          <Labeled label={t('What the whole frame should show')}>
             {(id) => (
               <textarea
                 id={id}
@@ -432,17 +438,16 @@ export function ExtendStation() {
                 className={AREA}
                 value={prompt}
                 spellCheck={false}
-                placeholder="Empty: the picture’s own words"
+                placeholder={t('Empty: the picture’s own words')}
                 onChange={(event) => setPrompt(event.target.value)}
               />
             )}
           </Labeled>
           <span className="text-xs leading-snug text-muted-foreground">
-            Describe the whole scene, wider. Each margin is drawn together with the edge of the picture. Empty: the picture’s own words.
-          </span>
+            {t('Describe the whole scene, wider. Each margin is drawn together with the edge of the picture. Empty: the picture’s own words.')}</span>
         </div>
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Shape</span>
+          <span className="text-xs text-muted-foreground">{t('Shape')}</span>
           <div className="flex flex-wrap gap-1.5">
             {shapes.map((shape) => (
               <button
@@ -481,12 +486,12 @@ export function ExtendStation() {
               />
             ))}
           </div>
-          <span className="text-xs leading-snug text-muted-foreground">Or drag an edge of the frame. Each side up to {limit} px here, steps of 8.</span>
-          {wideFull && <span className="text-xs text-muted-foreground">The picture is {LARGEST} wide, the most there is.</span>}
-          {tallFull && <span className="text-xs text-muted-foreground">The picture is {LARGEST} tall, the most there is.</span>}
+          <span className="text-xs leading-snug text-muted-foreground">{t('Or drag an edge of the frame. Each side up to')}{' '}{limit} {' '}{t('px here, steps of 8.')}</span>
+          {wideFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('wide, the most there is.')}</span>}
+          {tallFull && <span className="text-xs text-muted-foreground">{t('The picture is')}{' '}{LARGEST} {' '}{t('tall, the most there is.')}</span>}
         </div>
         <SliderField
-          label="Strength"
+          label={t('Strength')}
           value={strength}
           min={limits?.limits.strength[0] ?? 0.5}
           max={limits?.limits.strength[1] ?? 1}
@@ -495,7 +500,7 @@ export function ExtendStation() {
           onChange={setStrength}
         />
         <SliderField
-          label="Variants"
+          label={t('Variants')}
           value={count}
           min={limits?.limits.count[0] ?? 1}
           max={limits?.limits.count[1] ?? 8}
@@ -505,31 +510,28 @@ export function ExtendStation() {
         {fitModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
-              <span className="text-[13px]">Fit what is around</span>
-              <span className="break-words text-xs leading-snug text-muted-foreground">Uses {fitModel}. The margins carry on what is at the edge.</span>
+              <span className="text-[13px]">{t('Fit what is around')}</span>
+              <span className="break-words text-xs leading-snug text-muted-foreground">{t('Uses')}{' '}{fitModel}{t('. The margins carry on what is at the edge.')}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
         )}
         <button type="button" disabled={!grown} onClick={() => setSides(NONE)} className={cn(QUIET, 'shrink-0')}>
-          Reset the sides
-        </button>
+          {t('Reset the sides')}</button>
         {grown >= 2 && (
           <p className="text-xs leading-snug text-muted-foreground">
-            The model draws one side at a time, so {NUMBERS[grown]} sides take about {TIMES[grown]} as one.
-          </p>
+            {SLOWER[grown]}</p>
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
                 className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-                Cancel
-              </button>
+                {t('Cancel')}</button>
             </div>
           )}
           <Button
@@ -539,9 +541,9 @@ export function ExtendStation() {
             disabled={!size || !grown}
             title="Ctrl+Enter"
           >
-            {grown ? `Extend to ${width} × ${height}` : 'Extend'} · {count} {count === 1 ? 'variant' : 'variants'}
+            {grown ? t('Extend to {0} × {1}', width, height) : t('Extend')} · {t('{0} {0|variant|variants}', count)}
           </Button>
-          {!grown && <span className="text-[11px] text-muted-foreground">Grow a side first: drag an edge or pick a shape.</span>}
+          {!grown && <span className="text-[11px] text-muted-foreground">{t('Grow a side first: drag an edge or pick a shape.')}</span>}
         </div>
       </aside>
     </div>

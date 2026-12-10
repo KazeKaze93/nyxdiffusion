@@ -1,3 +1,4 @@
+import type { Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   PoseFigure,
@@ -300,6 +301,8 @@ export const api = {
   /** The reference cards, and the ways this host can follow one. */
   /** The themes made by others, and the folder a theme of one's own goes into. */
   themes: () => get<{ themes: Theme[]; folder: string }>('/themes'),
+  /** The languages the page can be in besides English, and the folder a translation of one's own goes into. */
+  languages: () => get<{ languages: Language[]; folder: string }>('/locales'),
   references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
   addReference: (file: Blob, name: string) =>
     fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>

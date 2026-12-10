@@ -3,6 +3,7 @@ import { api } from '../api'
 import { dragGutter, layoutRects, MAX_ZOOM, readingOrder, UPSCALE_WARN, viewCrop, type Gutter, type Rect } from '../pageLayout'
 import { useStore } from '../store'
 import type { LayoutNode, PageImage, PanelFill, Slot } from '../types'
+import { t } from '@/lib/i18n'
 
 /** What an image dragged from Images carries. */
 export const TRAY_DRAG = 'application/x-comic-lettering-image'
@@ -127,7 +128,7 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
       ref={box}
       role="button"
       tabIndex={0}
-      aria-label={`Panel ${number}${fill ? `: ${fill.name}. Drag to move the image, wheel to zoom.` : ': empty. Drop an image here.'}`}
+      aria-label={t('Panel {0}{1}', number, fill ? `: ${fill.name}. Drag to move the image, wheel to zoom.` : ': empty. Drop an image here.')}
       className={`absolute touch-none overflow-hidden ${fill ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${
         picked ? 'outline outline-2 outline-cl-accent' : over ? 'outline outline-2 outline-cl-hand' : 'outline outline-1 outline-cl-accent/40 hover:outline-cl-accent'
       }`}
@@ -167,15 +168,15 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
       {preview}
       {!fill && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-cl-bg/60 text-center text-xs text-cl-muted">
-          <span className="text-cl-text">Panel {number} is empty</span>
-          <span>Drop an image here, or pick one in Page</span>
+          <span className="text-cl-text">{t('Panel')}{' '}{number} {' '}{t('is empty')}</span>
+          <span>{t('Drop an image here, or pick one in Page')}</span>
         </div>
       )}
       <span
         className={`pointer-events-none absolute left-1 top-1 rounded px-1.5 text-[11px] leading-5 ${
           soft ? 'bg-cl-warning text-cl-bg' : 'bg-cl-bg/80 text-cl-text'
         }`}
-        title={soft ? `Each source pixel becomes ${upscale?.toFixed(2)} panel pixels: the panel will look soft. Zoom out or use a larger image.` : undefined}
+        title={soft ? t('Each source pixel becomes {0} panel pixels: the panel will look soft. Zoom out or use a larger image.', upscale?.toFixed(2)) : undefined}
       >
         {number}
         {upscale !== null && ` · ×${upscale.toFixed(2)}${soft ? ' soft' : ''}`}
@@ -194,7 +195,7 @@ function GutterGrip({ gutter, scale, onDraft, onDone }: { gutter: Gutter; scale:
   const at = (event: ReactPointerEvent) => (across ? event.clientX : event.clientY)
   return (
     <div
-      title="Drag to resize the panels on both sides"
+      title={t('Drag to resize the panels on both sides')}
       className={`absolute z-10 touch-none rounded-sm hover:bg-cl-accent/40 ${across ? 'cursor-col-resize' : 'cursor-row-resize'}`}
       style={
         across

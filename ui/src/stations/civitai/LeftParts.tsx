@@ -9,6 +9,7 @@ import { useStore } from '@/store'
 import type { CivitaiDownload, CivitaiInstalled, CivitaiKey, ModelEntry, ModelKind } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
+import { t } from '@/lib/i18n'
 
 /* The left column's lower parts on the Civitai station (handoff 15d §3.5–3.7). */
 
@@ -41,7 +42,7 @@ export function DownloadsPart() {
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">
-          Downloads <span className="tabular-nums">{jobs.length}</span>
+          {t('Downloads')}{' '}<span className="tabular-nums">{jobs.length}</span>
         </span>
         {finished.length > 0 && (
           <button
@@ -52,36 +53,34 @@ export function DownloadsPart() {
               setTick((count) => count + 1)
             }}
           >
-            Clear finished
-          </button>
+            {t('Clear finished')}</button>
         )}
       </div>
       {jobs.length === 0 ? (
-        <span className="text-xs text-muted-foreground">Nothing downloading.</span>
+        <span className="text-xs text-muted-foreground">{t('Nothing downloading.')}</span>
       ) : (
-        <ul aria-label="Downloads" className="flex flex-col">
+        <ul aria-label={t('Downloads')} className="flex flex-col">
           {jobs.map((job) => (
             <li key={job.id} className="flex flex-col gap-1 py-1.5">
               <div className="flex items-center gap-2">
                 <span className={cn('min-w-0 flex-1 truncate text-xs font-semibold', job.state === 'failed' && 'text-destructive')} title={job.file}>
                   {job.name}
                 </span>
-                {job.state === 'waiting' && <span className="shrink-0 text-[11px] text-muted-foreground">waiting</span>}
+                {job.state === 'waiting' && <span className="shrink-0 text-[11px] text-muted-foreground">{t('waiting')}</span>}
                 {job.state === 'running' && (
                   <button type="button" className={QUIET_LINK} onClick={() => void api.civitaiCancel(job.id).then(() => useStore.getState().readDownloads())}>
-                    Cancel
-                  </button>
+                    {t('Cancel')}</button>
                 )}
                 {job.state === 'done' && <Check aria-label="done" className="size-3.5 shrink-0" />}
-                {job.state === 'failed' && <span className="shrink-0 text-[11px] text-destructive">failed</span>}
-                {job.state === 'cancelled' && <span className="shrink-0 text-[11px] text-muted-foreground">cancelled</span>}
+                {job.state === 'failed' && <span className="shrink-0 text-[11px] text-destructive">{t('failed')}</span>}
+                {job.state === 'cancelled' && <span className="shrink-0 text-[11px] text-muted-foreground">{t('cancelled')}</span>}
               </div>
-              {job.state === 'waiting' && <span className="text-[11px] text-muted-foreground">after the one running · {shortSize(job.size)}</span>}
+              {job.state === 'waiting' && <span className="text-[11px] text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size)}</span>}
               {job.state === 'running' && (
                 <>
                   <div
                     role="progressbar"
-                    aria-label={`Downloading ${job.name}`}
+                    aria-label={t('Downloading {0}', job.name)}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={job.size ? Math.round((job.done / job.size) * 100) : 0}
@@ -90,7 +89,7 @@ export function DownloadsPart() {
                     <div className="h-full bg-foreground transition-[width] duration-300" style={{ width: `${job.size ? Math.min(100, (job.done / job.size) * 100) : 0}%` }} />
                   </div>
                   <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {Math.round(job.done / 1024 ** 2)} of {shortSize(job.size)} · into {folderOf(job)}
+                    {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size)} {' '}{t('· into')}{' '}{folderOf(job)}
                   </span>
                 </>
               )}
@@ -107,23 +106,21 @@ export function DownloadsPart() {
                       showOnShelf(job.kind, entry?.file ?? '')
                     }}
                   >
-                    Show on the shelf
-                  </button>
+                    {t('Show on the shelf')}</button>
                 </>
               )}
               {job.state === 'failed' && (
                 <>
                   <span className="text-[11px] text-destructive">{job.error}</span>
                   <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>
-                    Try again
-                  </button>
+                    {t('Try again')}</button>
                 </>
               )}
             </li>
           ))}
         </ul>
       )}
-      <span className="text-[11px] text-muted-foreground">One at a time, in order. The list lives until the host restarts.</span>
+      <span className="text-[11px] text-muted-foreground">{t('One at a time, in order. The list lives until the host restarts.')}</span>
     </div>
   )
 }
@@ -163,21 +160,20 @@ export function UpdatesPart({
     <div className="flex flex-col gap-1.5">
       {updates ? (
         <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={onShow}>
-          Your models on Civitai · {newer} newer
-        </button>
+          {t('Your models on Civitai ·')}{' '}{newer} {' '}{t('newer')}</button>
       ) : (
-        <span className="text-xs text-muted-foreground">Your models on Civitai</span>
+        <span className="text-xs text-muted-foreground">{t('Your models on Civitai')}</span>
       )}
       <button type="button" disabled={!!asking} className={BORDERED} onClick={() => void ask()}>
         <RefreshCw className="size-3" aria-hidden />
-        {asking ? `Asking… ${asking}` : 'Look for newer versions…'}
+        {asking ? t('Asking… {0}', asking) : t('Look for newer versions…')}
       </button>
       {asking && (
         <div className="h-0.5 overflow-hidden rounded bg-secondary">
           <div className="h-full w-1/3 nx-moving bg-foreground" />
         </div>
       )}
-      <span className="text-[11px] text-muted-foreground">Sends the hashes of your model files to Civitai. Only when you press it.</span>
+      <span className="text-[11px] text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
       {problem && <span className="text-xs text-destructive">{problem}</span>}
     </div>
   )
@@ -205,14 +201,12 @@ export function UpdatesList({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className={cn(BORDERED, 'w-auto')} onClick={back}>
-          Back to the search
-        </button>
+          {t('Back to the search')}</button>
         <span className="text-xs text-muted-foreground">
-          {newer.length} {newer.length === 1 ? 'has' : 'have'} a newer version · {newest} {newest === 1 ? 'is' : 'are'} the newest · {unknown} not known to Civitai
-        </span>
+          {t('{0} {0|has|have} a newer version · {1} {1|is|are} the newest · {2} not known to Civitai', newer.length, newest, unknown)}</span>
       </div>
       {newer.length === 0 ? (
-        <p className="text-xs text-muted-foreground">All {updates.length} that Civitai knows are the newest.</p>
+        <p className="text-xs text-muted-foreground">{t('All')}{' '}{updates.length} {' '}{t('that Civitai knows are the newest.')}</p>
       ) : (
         <ul className="flex flex-col divide-y">
           {newer.map((one) => (
@@ -221,16 +215,14 @@ export function UpdatesList({
                 {one.file.replace(/^.*\//, '').replace(/\.[^.]+$/, '')}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">
-                {one.name ?? one.version} → newest
-              </span>
+                {one.name ?? one.version} {' '}{t('→ newest')}</span>
               <button
                 type="button"
                 disabled={one.model === null}
                 className={cn(BORDERED, 'h-[26px] w-auto')}
                 onClick={() => one.model !== null && open(one.model, one.latest)}
               >
-                Open
-              </button>
+                {t('Open')}</button>
             </li>
           ))}
         </ul>
@@ -283,9 +275,9 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
         <button ref={trigger} type="button" className="flex items-center gap-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
           <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 truncate">
-            {from === 'environment' ? `API key from the environment …${key?.end}` : from === 'file' ? `API key …${key?.end}` : 'No API key'}
+            {from === 'environment' ? t('API key from the environment …{0}', key?.end) : from === 'file' ? t('API key …{0}', key?.end) : t('No API key')}
           </span>
-          {from !== 'environment' && <span className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">{from === 'file' ? 'Change' : 'Set'}</span>}
+          {from !== 'environment' && <span className="shrink-0 text-muted-foreground underline-offset-2 hover:underline">{from === 'file' ? t('Change') : t('Set')}</span>}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -297,16 +289,16 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
           className="z-50 flex w-[300px] flex-col gap-2 rounded-lg border bg-card p-3 text-xs shadow-lg outline-none"
         >
           {from === 'environment' ? (
-            <p className="leading-snug text-muted-foreground">CIVITAI_API_KEY is set where the host runs; it wins over a kept key. Change it there.</p>
+            <p className="leading-snug text-muted-foreground">{t('CIVITAI_API_KEY is set where the host runs; it wins over a kept key. Change it there.')}</p>
           ) : (
             <>
-              <p className="leading-snug text-muted-foreground">Search works without one. Some downloads and every draft post need it.</p>
+              <p className="leading-snug text-muted-foreground">{t('Search works without one. Some downloads and every draft post need it.')}</p>
               <input
                 autoFocus
                 type="password"
                 autoComplete="off"
-                aria-label="Paste an API key"
-                placeholder="Paste an API key"
+                aria-label={t('Paste an API key')}
+                placeholder={t('Paste an API key')}
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => event.key === 'Enter' && text.trim() && void keep(text)}
@@ -315,16 +307,13 @@ export function KeyRow({ trigger }: { trigger: RefObject<HTMLButtonElement | nul
               {problem && <p className="text-destructive">{problem}</p>}
               <div className="flex items-center gap-3">
                 <button type="button" disabled={!text.trim()} className={cn(BORDERED, 'w-auto')} onClick={() => void keep(text)}>
-                  Keep
-                </button>
+                  {t('Keep')}</button>
                 {from === 'file' && (
                   <button type="button" className={QUIET_LINK} onClick={() => void keep('')}>
-                    Forget it
-                  </button>
+                    {t('Forget it')}</button>
                 )}
                 <a href="https://civitai.com/user/account" target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'ml-auto')}>
-                  Where to get one
-                </a>
+                  {t('Where to get one')}</a>
               </div>
             </>
           )}

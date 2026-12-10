@@ -6,6 +6,7 @@ import { categoryColor } from '@/lib/category'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardPictureKind, CardRef } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** What a mark or a hover picture needs of a card: where its picture is from and its version. */
 export type Pictured = CardRef & {
@@ -38,17 +39,17 @@ export const shortModel = (name: string) =>
 /** Where the picture a card shows is from, in words. `full` adds how a made one was made. */
 export function pictureFrom(card: Pictured | Card, full = false) {
   const when = day(card.pictureAt)
-  if (card.picture === 'stylegrid') return 'Style Grid’s picture'
-  if (card.picture === 'chosen') return when ? `chosen from a picture of ${when}` : 'chosen for it'
+  if (card.picture === 'stylegrid') return t('Style Grid’s picture')
+  if (card.picture === 'chosen') return when ? t('chosen from a picture of {0}', when) : t('chosen for it')
   if (card.picture === 'made') {
     const how = full
-      ? [card.pictureModel && shortModel(card.pictureModel), card.pictureSeed !== undefined && `seed ${card.pictureSeed}`, 'the base words of then']
+      ? [card.pictureModel && shortModel(card.pictureModel), card.pictureSeed !== undefined && t('seed {0}', card.pictureSeed), t('the base words of then')]
           .filter(Boolean)
           .join(', ')
       : ''
-    return `made for it${when ? `, ${when}` : ''}${how ? `, ${how}` : ''}`
+    return t('made for it{0}{1}', when ? `, ${when}` : '', how ? `, ${how}` : '')
   }
-  return 'no picture'
+  return t('no picture')
 }
 
 /** The picture of the card rested on, beside what was rested on, with where it is from under it. */

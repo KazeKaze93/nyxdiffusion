@@ -48,6 +48,7 @@ import type {
   Version,
   Viewing,
 } from './types'
+import { t } from '@/lib/i18n'
 
 interface State {
   options: Options | null
@@ -377,19 +378,19 @@ export const clearable = (request: SheetRequest | null) =>
     (request.loras?.length ?? 0) > 0)
 
 /** While the pass goes on with a second model: what cannot be put into the request (handoff 15b §5.5). */
-export const GOING_ON = 'Not with a second model going on. Set it to None first.'
+export const GOING_ON = t('Not with a second model going on. Set it to None first.')
 
 /** The first thing that stops `Go on with` (handoff 15b §5.5), or ''. */
 export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
   const { request, options } = state
   if (!request) return ''
-  if (request.regions) return 'Not with regions: take them off first.'
-  if (request.refs.length) return 'Not with reference pictures: take them out first.'
-  if (request.controls?.length) return 'Not with guides: take them out first.'
-  if (request.loras?.some(overSteps)) return 'Not with a LoRA’s weight over the steps.'
-  if (options?.host === 'comfyui' && familyOf(state)) return 'Works with SDXL-kind checkpoints only.'
-  if (options?.host === 'comfyui' && /align.?your.?steps|gits/i.test(request.scheduler)) return 'Not with the Align Your Steps or GITS schedule.'
-  if (Object.keys(request.sampling ?? {}).length) return 'Not with sampling options: turn them off first.'
+  if (request.regions) return t('Not with regions: take them off first.')
+  if (request.refs.length) return t('Not with reference pictures: take them out first.')
+  if (request.controls?.length) return t('Not with guides: take them out first.')
+  if (request.loras?.some(overSteps)) return t('Not with a LoRA’s weight over the steps.')
+  if (options?.host === 'comfyui' && familyOf(state)) return t('Works with SDXL-kind checkpoints only.')
+  if (options?.host === 'comfyui' && /align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
+  if (Object.keys(request.sampling ?? {}).length) return t('Not with sampling options: turn them off first.')
   return ''
 }
 
@@ -399,19 +400,19 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
   const { request, options } = state
   if (!request || (request.batch ?? 1) <= 1) return ''
   if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
-    return 'Words drawn for each picture make each picture a request of its own.'
-  if (request.refs.length) return 'References are followed one picture at a time.'
-  if (request.controls?.length) return 'Guides are followed one picture at a time.'
-  if (request.regions) return 'Regions are made one picture at a time.'
-  if (state.turbo) return 'Turbo’s engine is built for one picture at a time.'
-  if (request.transparent) return 'Transparent pictures are made one at a time.'
-  if (!options?.batch?.samplers.includes(request.sampler)) return 'This sampler is made one picture at a time.'
+    return t('Words drawn for each picture make each picture a request of its own.')
+  if (request.refs.length) return t('References are followed one picture at a time.')
+  if (request.controls?.length) return t('Guides are followed one picture at a time.')
+  if (request.regions) return t('Regions are made one picture at a time.')
+  if (state.turbo) return t('Turbo’s engine is built for one picture at a time.')
+  if (request.transparent) return t('Transparent pictures are made one at a time.')
+  if (!options?.batch?.samplers.includes(request.sampler)) return t('This sampler is made one picture at a time.')
   return ''
 }
 
 /** The first thing that stops `Mix in`, or ''. */
 export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
-  state.options?.host === 'comfyui' && familyOf(state) ? 'Works with SDXL-kind checkpoints only.' : ''
+  state.options?.host === 'comfyui' && familyOf(state) ? t('Works with SDXL-kind checkpoints only.') : ''
 
 /** Why the request cannot be made as it is, in one line; '' when it can. */
 export function requestBlock(state: Pick<State, 'request' | 'options'>): string {
@@ -420,7 +421,7 @@ export function requestBlock(state: Pick<State, 'request' | 'options'>): string 
   if (regions) return regions
   const chips = chipsBlock(request)
   if (chips) return chips
-  if (request?.switch && goOnBlock(state)) return `Going on with ${shortName(request.switch.model)}: ${goOnBlock(state)}`
+  if (request?.switch && goOnBlock(state)) return t('Going on with {0}: {1}', shortName(request.switch.model), goOnBlock(state))
   return samplingBlock(state.options, request)
 }
 
@@ -453,7 +454,7 @@ export function withTags(words: string, tags: string) {
 }
 
 /** At most three names, then how many more. */
-export const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
+export const namedFew = (names: string[]) => (names.length > 3 ? t('{0} and {1} more', names.slice(0, 3).join(', '), names.length - 3) : names.join(', '))
 
 const TURBO_KEY = 'nyxdiffusion.turbo'
 const readTurbo = () => {
@@ -516,7 +517,7 @@ export const useStore = create<State>((set, get) => {
           if (changes !== editsSeen) {
             editsSeen = changes
             await loadLibrary()
-            set({ versions: {}, notice: 'An edit came back as a new version.', noticeUndo: null })
+            set({ versions: {}, notice: t('An edit came back as a new version.'), noticeUndo: null })
             if (newest) showNewest(newest)
           }
           break
@@ -563,7 +564,7 @@ export const useStore = create<State>((set, get) => {
           if (job.kind === 'finish' && plain > 0 && job.state === 'done' && was && was.state !== 'done') {
             const why = [...new Set((job.notes?.why ?? []).map(plainWhy))].join(', ')
             set({
-              notice: `Finished ${job.done}. ${plain} ${plain === 1 ? 'was' : 'were'} finished the plain way: ${plain === 1 ? 'it has' : 'they have'} ${why}.`,
+              notice: t('Finished {0}. {1} {1|was|were} finished the plain way: {1|it has|they have} {2}.', job.done, plain, why),
               noticeUndo: null,
             })
             continue
@@ -571,30 +572,30 @@ export const useStore = create<State>((set, get) => {
           // The GGUF loader installed: the models read again, the GGUF ones among them.
           if (job.kind === 'gguf_install' && was && was.state !== job.state) {
             if (job.state === 'done') {
-              set({ notice: 'The GGUF loader is installed: the GGUF models are in the list of models.', noticeUndo: null })
+              set({ notice: t('The GGUF loader is installed: the GGUF models are in the list of models.'), noticeUndo: null })
               void get().reloadOptions()
-            } else if (job.state === 'failed') set({ error: job.error || 'The GGUF loader could not be installed.', notice: '' })
+            } else if (job.state === 'failed') set({ error: job.error || t('The GGUF loader could not be installed.'), notice: '' })
             continue
           }
           // A merge saved or a LoRA taken out: the lists of models read again, and it is said where it went.
           if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
             if (job.state === 'done') {
               const where = job.notes?.kind === 'loras' ? 'LoRAs' : 'checkpoints'
-              set({ notice: `Saved ${job.notes?.file ?? 'the file'} among the ${where}.`, noticeUndo: null })
+              set({ notice: t('Saved {0} among the {1}.', job.notes?.file ?? 'the file', where), noticeUndo: null })
               void get().reloadOptions()
               void get().readModels(job.notes?.kind === 'loras' ? 'loras' : 'checkpoints', true).catch(() => [])
-            } else if (job.state === 'failed') set({ error: job.error || 'It could not be saved.', notice: '' })
+            } else if (job.state === 'failed') set({ error: job.error || t('It could not be saved.'), notice: '' })
             continue
           }
           if (job.kind !== 'card_pictures' || !was || !(was.state === 'running' || was.state === 'waiting' || was.state === 'paused')) continue
           if (job.state !== 'done' && job.state !== 'cancelled') continue
           const what = (job.label ?? '').replace(/^Card pictures( · )?/, '')
-          const tail = what ? ` for ${what}` : ''
+          const tail = what ? t(' for {0}', what) : ''
           set({
             notice:
               job.state === 'done'
-                ? `Made ${job.done} card ${job.done === 1 ? 'picture' : 'pictures'}${tail}.`
-                : `Stopped: made ${job.done} of ${job.total} card pictures${tail}.`,
+                ? t('Made {0} card {0|picture|pictures}{1}.', job.done, tail)
+                : t('Stopped: made {0} of {1} card pictures{2}.', job.done, job.total, tail),
             noticeUndo: null,
           })
         }
@@ -810,7 +811,7 @@ ${one.name}`, one])) } }))
       if (!id) return false
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: `Kept: the ${made} picture stands in the tray in place of the one it was made from.` })
+        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
         return true
       } catch (error) {
         fail(error)
@@ -834,7 +835,7 @@ ${one.name}`, one])) } }))
         regions: request.regions,
         loras: request.loras ?? [],
       }
-      const notice = 'The request is cleared.'
+      const notice = t('The request is cleared.')
       const run = () => {
         const now = get().request
         if (!now) return
@@ -926,7 +927,7 @@ ${one.name}`, one])) } }))
     referenceFrom: async (id) => {
       try {
         const { card, cards } = await api.referenceFrom(id)
-        set({ refCards: cards, error: '', notice: `Kept as the reference card “${card.name || 'picture'}”. It is on Compose, under Reference pictures.` })
+        set({ refCards: cards, error: '', notice: t('Kept as the reference card “{0}”. It is on Compose, under Reference pictures.', card.name || 'picture') })
       } catch (error) {
         fail(error)
       }
@@ -1020,7 +1021,7 @@ ${one.name}`, one])) } }))
       const request = get().request
       const was = request?.regions
       if (!request || !was) return
-      const notice = 'Regions taken off.'
+      const notice = t('Regions taken off.')
       const run = () => {
         const now = get().request
         if (now) set({ request: { ...now, regions: now.regions ?? was }, notice: '', noticeUndo: null })
@@ -1043,7 +1044,7 @@ ${one.name}`, one])) } }))
       if (!request) return false
       try {
         const { recipe, recipes } = await api.saveRecipe({ name, note, request, finish, axes: withAxes ? { x: axisX, y: axisY } : null })
-        set({ recipes, error: '', notice: `Saved the recipe “${recipe.name}”.` })
+        set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
         return true
       } catch (error) {
         fail(error)
@@ -1054,7 +1055,7 @@ ${one.name}`, one])) } }))
     recipeFrom: async (id) => {
       try {
         const { recipe, recipes } = await api.recipeFrom(id)
-        set({ recipes, viewing: null, station: 'recipes', error: '', notice: `Saved how that picture was made as the recipe “${recipe.name}”.` })
+        set({ recipes, viewing: null, station: 'recipes', error: '', notice: t('Saved how that picture was made as the recipe “{0}”.', recipe.name) })
       } catch (error) {
         fail(error)
       }
@@ -1071,7 +1072,7 @@ ${one.name}`, one])) } }))
           axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
           station: 'pick',
           error: '',
-          notice: [`The forms are filled from the recipe “${recipe.name}”. Nothing is made until you ask.`, ...notes].join(' '),
+          notice: [t('The forms are filled from the recipe “{0}”. Nothing is made until you ask.', recipe.name), ...notes].join(' '),
         })
       } catch (error) {
         fail(error)
@@ -1097,7 +1098,7 @@ ${one.name}`, one])) } }))
     importRecipe: async (file) => {
       try {
         const { recipe, recipes } = await api.importRecipe(file)
-        set({ recipes, station: 'recipes', error: '', notice: `Took in the recipe “${recipe.name}”.` })
+        set({ recipes, station: 'recipes', error: '', notice: t('Took in the recipe “{0}”.', recipe.name) })
       } catch (error) {
         fail(error)
       }
@@ -1152,7 +1153,7 @@ ${one.name}`, one])) } }))
         const regions = request.regions
         const lists = regions.prompts.map((_, index) => regions.cards?.[index] ?? [])
         const mine = lists[target]
-        if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: `A part holds up to ${MOST_PART_CARDS} cards.` })
+        if (!mine.some(same) && mine.length >= MOST_PART_CARDS) return set({ error: t('A part holds up to {0} cards.', MOST_PART_CARDS) })
         lists[target] = mine.some(same) ? mine.filter((entry) => !same(entry)) : [...mine, { source: card.source, name: card.name }]
         const cards = lists.some((list) => list.length) ? lists : undefined
         return set({ request: { ...request, regions: { ...regions, cards } } })
@@ -1167,7 +1168,7 @@ ${one.name}`, one])) } }))
       try {
         await api.keepPage(session, name, page)
         await loadLibrary()
-        set({ error: '', unkept: '', kept: get().kept + 1, notice: 'Kept: the comic page is a new picture in the tray.' })
+        set({ error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the comic page is a new picture in the tray.') })
         return true
       } catch (error) {
         fail(error)
@@ -1191,7 +1192,7 @@ ${one.name}`, one])) } }))
           error: '',
           unkept: '',
           kept: get().kept + 1,
-          notice: `Kept: the ${lettered ? 'lettered' : 'fixed'} picture stands in the tray in place of the one it was made from.`,
+          notice: lettered ? t('Kept: the lettered picture stands in the tray in place of the one it was made from.') : t('Kept: the fixed picture stands in the tray in place of the one it was made from.'),
         })
       } catch (error) {
         fail(error)
@@ -1309,8 +1310,8 @@ ${one.name}`, one])) } }))
       if (!finish) return ''
       try {
         const { job, pictures, skipped } = await api.finishFolder(folder, finish, prompt)
-        const left = skipped.length ? ` · ${skipped.length} skipped: ${namedFew(skipped)}.` : ''
-        set({ error: '', notice: `${pictures} ${pictures === 1 ? 'picture' : 'pictures'} went in as one sheet on Pick.${left}`, noticeUndo: null })
+        const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
+        set({ error: '', notice: t('{0} {0|picture|pictures} went in as one sheet on Pick.{1}', pictures, left), noticeUndo: null })
         started(job)
         // The new sheet is on Pick as any sheet is.
         void loadLibrary().catch(fail)
@@ -1331,7 +1332,7 @@ ${one.name}`, one])) } }))
         if (!request) return
         const { text, added } = withTags(request.prompt, words)
         const library = !(from instanceof Blob)
-        const notice = added ? (said ?? `${added} ${added === 1 ? 'tag' : 'tags'} put in at the end of your words.`) : 'The words have all its tags already.'
+        const notice = added ? (said ?? t('{0} {0|tag|tags} put in at the end of your words.', added)) : t('The words have all its tags already.')
         const was = request.prompt
         const run = () => {
           const now = get().request
@@ -1352,7 +1353,7 @@ ${one.name}`, one])) } }))
     editElsewhere: async (id, editor) => {
       try {
         const made = await api.editOpen(id, editor)
-        set({ error: '', notice: `Opened in ${made.editor}. Save it there: it comes back here as a new version.`, noticeUndo: null })
+        set({ error: '', notice: t('Opened in {0}. Save it there: it comes back here as a new version.', made.editor), noticeUndo: null })
         watchEdits(made.draft)
       } catch (error) {
         fail(error)
@@ -1362,7 +1363,7 @@ ${one.name}`, one])) } }))
     takeEdit: async (id, file) => {
       try {
         const { picture, tray } = await api.editTake(id, file)
-        set({ tray, versions: {}, error: '', notice: 'The edited file is the newest version now.', noticeUndo: null })
+        set({ tray, versions: {}, error: '', notice: t('The edited file is the newest version now.'), noticeUndo: null })
         await loadLibrary()
         showNewest(picture.id)
       } catch (error) {
@@ -1374,13 +1375,13 @@ ${one.name}`, one])) } }))
       const request = get().request
       if (!request?.prompt.trim()) return
       try {
-        set({ error: '', notice: 'Writing your words out…', noticeUndo: null })
+        set({ error: '', notice: t('Writing your words out…'), noticeUndo: null })
         const made = await api.writeOut({ words: request.prompt, width: request.width, height: request.height, seed: -1 })
         const now = get().request
         if (!now) return
-        if (!made.added) return set({ notice: `${made.model} had nothing to add.` })
+        if (!made.added) return set({ notice: t('{0} had nothing to add.', made.model) })
         const was = now.prompt
-        const notice = `${made.model} wrote your words out.`
+        const notice = t('{0} wrote your words out.', made.model)
         const run = () => {
           const back = get().request
           if (back) set({ request: { ...back, prompt: was }, notice: '', noticeUndo: null })
@@ -1394,12 +1395,12 @@ ${one.name}`, one])) } }))
     putDescription: async (from) => {
       try {
         // A caption takes seconds, the first one longer: the model is loaded then.
-        set({ error: '', notice: 'Describing the picture…', noticeUndo: null })
+        set({ error: '', notice: t('Describing the picture…'), noticeUndo: null })
         const { text } = await api.describe(from)
         const request = get().request
         if (!request || !text) return
         const was = request.prompt
-        const notice = 'Its description put in at the end of your words.'
+        const notice = t('Its description put in at the end of your words.')
         const run = () => {
           const now = get().request
           if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
@@ -1451,7 +1452,7 @@ ${one.name}`, one])) } }))
       if (next.prompt !== request.prompt) next = await withChips(next)
       const was = request
       const run = () => set({ request: was, notice: '', noticeUndo: null })
-      const notice = key === 'all' ? `Took its settings from ${name}: ${lines.map((line) => line.said).join(', ')}.` : `Took its ${lines[0].said} from ${name}.`
+      const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Took its {0} from {1}.', lines[0].said, name)
       set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
       if ((next.model || '') !== (was.model || '')) void get().loadReferences()
     },
@@ -1466,7 +1467,7 @@ ${one.name}`, one])) } }))
           const { picture } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
         }
-        const notice = all ? `Added ${files.length} pictures to the library as one sheet.` : `Added ${files[0].name} to the library: a sheet of one. The request is as it was.`
+        const notice = all ? t('Added {0} pictures to the library as one sheet.', files.length) : t('Added {0} to the library: a sheet of one. The request is as it was.', files[0].name)
         set({ reading: null, error: '', notice, noticeUndo: null })
         await loadLibrary()
       } catch (error) {
@@ -1497,7 +1498,7 @@ ${one.name}`, one])) } }))
         const { picture, cleared, sheets, tray } = await api.mark(id, changes)
         // A picture of the oldest sheet that was deleted a moment ago: nothing to pick, and
         // nothing went wrong either. The sheet goes with the answer's sheets.
-        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: 'That sheet was just cleared, so nothing was picked.' })
+        if (cleared) return set({ tray, sheets: sheets ?? get().sheets, error: '', notice: t('That sheet was just cleared, so nothing was picked.') })
         if (!picture) return
         // How many drafts each sheet would lose follows the marks: it comes with the answer.
         const deletable = new Map((sheets ?? []).map((sheet) => [sheet.id, sheet.deletable]))
@@ -1600,27 +1601,27 @@ ${one.name}`, one])) } }))
       if (family) {
         const { family: name, ...rest } = family
         values = rest
-        source = `${familyName(name)}’s settings`
+        source = t('{0}’s settings', familyName(name))
       } else if (before) {
         const { steps, cfg, sampler, scheduler, width, height } = options.defaults
         values = { steps, cfg, sampler, scheduler, width, height }
-        source = 'The usual settings'
+        source = t('The usual settings')
       }
       const own = options.checkpointDefaults?.[next]
       const mine = own ? ownFormValues(own, options) : {}
       if (Object.keys(mine).length) {
         values = { ...values, ...mine }
-        source = `${shortName(next)}’s own settings`
+        source = t('{0}’s own settings', shortName(next))
       }
       let after: SheetRequest = { ...request, ...values, model }
       const notices: string[] = []
       const changed = changesLine(request, after)
-      if (changed) notices.push(`${source} taken: ${changed}.`)
+      if (changed) notices.push(t('{0} taken: {1}.', source, changed))
       // The model set as the second one is the model now: the second one is off.
       const second = request.switch?.model ?? request.mix?.model
       if (second && second === next) {
         after = { ...after, switch: undefined, mix: undefined }
-        notices.push(`${shortName(second)} is the model now, so the second model is off.`)
+        notices.push(t('{0} is the model now, so the second model is off.', shortName(second)))
       }
       // Sampling options this model cannot take go off (handoff 15c §3).
       const dropped = droppedFor(options, after, next)
@@ -1656,7 +1657,7 @@ ${one.name}`, one])) } }))
         const checkpoints = await get().readModels('checkpoints')
         const entry = entryOfCheckpoint(model, checkpoints)
         if (!entry) {
-          set({ error: 'That checkpoint is not in the index of the host’s folders, so it has no note.' })
+          set({ error: t('That checkpoint is not in the index of the host’s folders, so it has no note.') })
           return false
         }
         const mine = await get().noteModel('checkpoints', entry.file, { defaults })
