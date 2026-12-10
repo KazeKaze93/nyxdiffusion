@@ -241,6 +241,32 @@ class SheetTest(unittest.TestCase):
         self.assertEqual(asked[-1], (None, SHEET["width"]))
         self.assertEqual(len(host.built), 1)
 
+    def test_extend_with_turbo_uses_the_sheets_engine_and_has_it_built_after(self):
+        host = Fast()
+        asked = []
+        repaint = host.repaint
+
+        def remembered(image, mask, params, how):
+            asked.append(params.get("turbo"))
+            return repaint(image, mask, params, how)
+
+        host.repaint = remembered
+        works = Works(host, self.folder)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]["id"]
+        status, _ = works.answer_extend({"id": picture, "sides": {"right": 64, "left": 64}, "count": 1, "seed": 4, "turbo": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(asked, [True, True])  # a pass for each side
+        self.assertEqual([(one["width"], one["height"]) for one in host.built], [(SHEET["width"], SHEET["height"])])
+        job = works.answer_jobs()[1]["jobs"][-2]
+        self.assertNotIn("turbo", works.library.get(job["pictures"][0])["params"])
+        works.answer_extend({"id": picture, "sides": {"right": 64}, "count": 1, "seed": 5})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(asked[-1], None)
+        self.assertEqual(len(host.built), 1)
+
     def test_the_page_is_told_what_turbo_does_for_a_request(self):
         works = Works(Fast(), self.folder)
         answer = works.answer_turbo({"request": SHEET})[1]

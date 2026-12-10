@@ -661,7 +661,15 @@ ${one.name}`, one])) } }))
       const id = get().fixing
       if (!id) return null
       try {
-        const { job } = await api.extend({ id, sides, prompt, strength, count, ...(inpaint ? { inpaint: true } : {}) })
+        const { job } = await api.extend({
+          id,
+          sides,
+          prompt,
+          strength,
+          count,
+          ...(inpaint ? { inpaint: true } : {}),
+          ...(get().turbo ? { turbo: true } : {}),
+        })
         started(job)
         return job.id
       } catch (error) {

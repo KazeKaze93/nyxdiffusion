@@ -580,14 +580,14 @@ class Works(object):
             try:
                 return self._run_repaint(job)
             finally:
-                # The engine of the picture's sheet, built behind whatever is asked for meanwhile.
-                record = self.library.get(job.request["source"]) if job.request.get("turbo") else None
-                if record is not None:
-                    self._turbo_later(dict(record["params"], turbo=True))
+                self._turbo_after(job)
         if job.kind == "redraw":
             return self._run_redraw(job)
         if job.kind == "extend":
-            return self._run_extend(job)
+            try:
+                return self._run_extend(job)
+            finally:
+                self._turbo_after(job)
         if job.kind == "adjust":
             return self._run_adjust(job)
         if job.kind == "card_pictures":
@@ -708,6 +708,14 @@ class Works(object):
         self._prepare_later(whole)
         if failed:
             raise RuntimeError(failed[0])
+
+    def _turbo_after(self, job):
+        # type: (Job) -> None
+        """After a repaint or Extend with turbo asked for: the engine of the picture's sheet,
+        built behind whatever is asked for meanwhile."""
+        record = self.library.get(job.request["source"]) if job.request.get("turbo") else None
+        if record is not None:
+            self._turbo_later(dict(record["params"], turbo=True))
 
     def _turbo_later(self, request):
         # type: (Dict[str, Any]) -> None
@@ -2430,6 +2438,9 @@ class Works(object):
                    "strength": number("strength", EXTEND["strength"], *EXTEND_LIMITS["strength"]),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    "inpaint": body.get("inpaint") is True}
+        # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
+        if body.get("turbo") is True and self.host.can_turbo():
+            request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():
             return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
                                   "turn Inpaint model off."}
@@ -2449,6 +2460,7 @@ class Works(object):
         larger, spots = canvas.extended(image, request["sides"])
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
         params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
+        sheet = dict(params, turbo=True) if request.get("turbo") else params
         for index in range(job.total):
             if job.stop:
                 return
@@ -2461,7 +2473,7 @@ class Works(object):
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
-                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), params, dict(how, seed=how["seed"] + 1000 * number))
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=how["seed"] + 1000 * number))
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
