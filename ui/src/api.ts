@@ -45,6 +45,16 @@ type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
 const BASE = '/nyxdiffusion'
 
+/** An error the server answered with, and what else it said (an add-on asking for trust: `trust`). */
+export class Answered extends Error {
+  constructor(
+    message: string,
+    readonly body: Record<string, unknown>,
+  ) {
+    super(message)
+  }
+}
+
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
   try {
@@ -54,7 +64,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
-    throw new Error(message || `${response.status} ${response.statusText}`)
+    throw new Answered(message || `${response.status} ${response.statusText}`, body && typeof body === 'object' ? (body as Record<string, unknown>) : {})
   }
   return body as T
 }
@@ -252,9 +262,9 @@ export const api = {
     fetch(`${BASE}/addons/stage`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ token: string; addon: Addon; replaces: string | null }>(response),
     ),
-  confirmAddon: (token: string) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token }),
+  confirmAddon: (token: string, trust = false) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token, trust }),
   cancelAddon: (token: string) => post<{ addons: Addon[] }>('/addons/cancel', { token }),
-  switchAddon: (id: string, on: boolean) => post<{ addons: Addon[] }>('/addons/switch', { id, on }),
+  switchAddon: (id: string, on: boolean, trust = false) => post<{ addons: Addon[] }>('/addons/switch', { id, on, trust }),
   removeAddon: (id: string) => post<{ gone: boolean; addons: Addon[] }>('/addons/remove', { id }),
   openAddonsFolder: () => post<Record<string, never>>('/addons/folder', {}),
   addonCoverUrl: (id: string, version: string) => `${BASE}/addons/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(version)}`,

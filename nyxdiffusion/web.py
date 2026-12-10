@@ -22,7 +22,7 @@ from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, descr
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .card_pictures import CardPictures, StyleGrid
-from .addons import Addons, Refused as AddonRefused, looks_in as addons_looks_in
+from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from .jobs import Job, Queue
@@ -93,18 +93,24 @@ def sampling_table():
     regions; "regions": any regions; regionLora: a LoRA in a region) and its settings with
     the defaults and limits sampling.clean() holds them to."""
     table = []  # type: List[Dict[str, Any]]
-    for name in sampling.ORDER:
-        _, _, settings, unet = sampling.OPTIONS[name]
-        dit = name in sampling.DIT_ONLY
-        entry = {"name": name, "label": sampling.LABELS.get(name, name), "models": "dit" if dit else ("unet" if unet else "any"),
-                 "hosts": "comfy" if name in sampling.COMFY_ONLY else "both", "settings": []}  # type: Dict[str, Any]
+    for name in sampling.order():
+        added = sampling.ADDED.get(name)
+        if added is not None:
+            settings, models, words = added["settings"], added["models"], added.get("labels") or {}
+        else:
+            _, _, settings, unet = sampling.OPTIONS[name]
+            models = "dit" if name in sampling.DIT_ONLY else ("unet" if unet else "any")
+            words = SAMPLING_SETTING_LABELS.get(name, {})
+        entry = {"name": name, "label": sampling._label(name), "models": models,
+                 "hosts": "comfy" if added is not None or name in sampling.COMFY_ONLY else "both", "settings": []}  # type: Dict[str, Any]
+        if added is not None:
+            entry["addon"] = added["addon"]
         if name in sampling.SELF_ATTENTION:
             entry["clash"] = "bound"
         elif name == "perpneg":
             entry["clash"] = "regions"
         if name == "hypertile":
             entry["regionLora"] = True
-        words = SAMPLING_SETTING_LABELS.get(name, {})
         for key, (default, low, high) in settings.items():
             setting = {"key": key, "label": words.get(key, key.replace("_", " ").capitalize()), "default": default}  # type: Dict[str, Any]
             if isinstance(default, bool):
@@ -270,6 +276,9 @@ class Works(object):
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
         self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"))
         self.addons.changed.append(self.luts.forget)
+        # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
+        self.addons.changed.append(self.load_addon_sampling)
+        self.load_addon_sampling()
         adjust.use_luts(self.luts)
         self._copies = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
@@ -1348,7 +1357,11 @@ class Works(object):
             if kept:
                 notes.append("Sampling options in the request: %s." % ", ".join(kept))
             if dropped:
-                notes.append("Sampling options left out: %s." % ", ".join(dropped))
+                missing = [key for key in dropped if ":" in key]
+                if missing:
+                    notes.append("Sampling options of add-ons that are not on here, left out: %s." % ", ".join(missing))
+                if len(missing) < len(dropped):
+                    notes.append("Sampling options left out: %s." % ", ".join(key for key in dropped if ":" not in key))
         for key, kept_text, gone_text in (("mix", "The checkpoint %s is mixed in.", "The checkpoint %s to mix in is not here: left out."),
                                           ("switch", "The last steps go on with %s.", "The second checkpoint %s is not here: left out.")):
             other = given.get(key)
@@ -2679,6 +2692,42 @@ class Works(object):
             answer[extra] = got
         return 200, answer
 
+    def load_addon_sampling(self):
+        """Put the sampling options of the add-ons that are on into sampling.ADDED: a core node
+        only when this ComfyUI has it and it fits (addons.node_fits), code only when it is
+        trusted as it is now. What cannot be loaded is said in the add-on's "failed"."""
+        added, failed = {}, {}  # type: Dict[str, Dict[str, Any]], Dict[str, str]
+        for entry in self.addons.sampling():
+            addon_id = entry["addon"]
+            if entry.get("error"):
+                failed[addon_id] = entry["error"]
+                continue
+            if entry.get("code") and not entry["trusted"]:
+                failed[addon_id] = "Its code has changed since it was trusted: switch it off and on again to trust it as it is now."
+                continue
+            problems = []
+            for option in entry["options"]:
+                item = {"label": option["label"], "settings": option["settings"], "labels": option["labels"],
+                        "models": option["models"], "place": option["place"], "addon": entry["label"],
+                        "description": option["description"], "use": option["use"]}  # type: Dict[str, Any]
+                if "node" in option:
+                    why = addons_node_fits(option, self.host.node_inputs(*option["node"]))
+                    if why:
+                        problems.append(why)
+                        continue
+                    item["module"], item["kind"] = option["node"]
+                else:
+                    try:
+                        item["patch"] = addons_load_code(option["code"], addon_id)
+                    except Exception as error:
+                        problems.append("Its code sampling/%s could not be loaded: %s" % (os.path.basename(option["code"]), error))
+                        continue
+                added[addon_id + ":" + option["name"]] = item
+            if problems:
+                failed[addon_id] = " ".join(problems)
+        sampling.set_added(added)
+        self.addons.failed = failed
+
     def _addon_looks(self):
         # type: () -> List[Tuple[Any, str]]
         """The looks of the add-ons that are on, as given, each with its add-on's name."""
@@ -2697,8 +2746,11 @@ class Works(object):
             return 400, {"error": str(error)}
 
     def answer_addon_confirm(self, body):
+        body = body or {}
         try:
-            about = self.addons.confirm(str((body or {}).get("token") or ""))
+            about = self.addons.confirm(str(body.get("token") or ""), body.get("trust") is True)
+        except AddonNeedsTrust as error:
+            return 409, {"error": str(error), "trust": True}
         except AddonRefused as error:
             return 400, {"error": str(error)}
         return 200, {"addon": about, "addons": self.addons.list()}
@@ -2710,7 +2762,9 @@ class Works(object):
     def answer_addon_switch(self, body):
         body = body or {}
         try:
-            self.addons.switch(str(body.get("id") or ""), body.get("on") is True)
+            self.addons.switch(str(body.get("id") or ""), body.get("on") is True, body.get("trust") is True)
+        except AddonNeedsTrust as error:
+            return 409, {"error": str(error), "trust": True}
         except AddonRefused as error:
             return 400, {"error": str(error)}
         return 200, {"addons": self.addons.list()}
