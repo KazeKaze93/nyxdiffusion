@@ -118,6 +118,9 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
+  /** Short words written out by TIPO: more tags after tags, sentences carried on. */
+  writeOut: (body: { words: string; width: number; height: number; seed: number; model?: string }) =>
+    post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {
     const query = new URLSearchParams()
