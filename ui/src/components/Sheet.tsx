@@ -105,7 +105,7 @@ function TurboField() {
             ? `Could not be built: ${said.why}`
             : `${said.why} Pictures are made without it.`
   return (
-    <Labeled label="Turbo (TensorRT)" hint="Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time.">
+    <Labeled label="Turbo (TensorRT)" hint="Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time. The same build takes the finish of these pictures, up to twice their size.">
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
