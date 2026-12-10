@@ -1096,8 +1096,8 @@ ${one.name}`, one])) } }))
           ? null
           : form.kind.startsWith('cards:')
             ? { kind: 'cards', category: form.kind.slice('cards:'.length) }
-            : form.kind === 'lora'
-              ? { kind: 'lora', lora: form.lora ?? '', values: form.values }
+            : form.kind === 'lora' || form.kind === 'lora_blocks'
+              ? { kind: form.kind, lora: form.lora ?? '', values: form.values }
               : form.kind === 'sampling'
                 ? samplingAxis(form)
                 : { kind: form.kind, values: form.values }

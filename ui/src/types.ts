@@ -104,6 +104,8 @@ export interface LoraChip {
   text: string
   /** The trigger words ticked: they go into the words after the tag. */
   triggers: string[]
+  /** On some blocks of the model only (`lbw=` of the tag): a preset's name or a list of weights. */
+  blocks?: string
   /** Every change of the chip is written to the LoRA's note. */
   keep?: boolean
 }
@@ -454,6 +456,8 @@ export interface Options {
   vaes?: string[]
   /** Whether a sheet can be made with a transparent background: LayerDiffuse's files are on disk. */
   transparent?: boolean
+  /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
+  loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
   merge?: { can: boolean; ranks: [number, number]; rank: number; loraWeights: [number, number]; mostLoras: number; folder: string }
   defaults: SheetRequest

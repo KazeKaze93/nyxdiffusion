@@ -7,14 +7,14 @@ say and nothing more.
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from . import sampling
+from . import lora_blocks, sampling
 from .words import join as join_words
 
 MAX_VALUES = 12   # on one axis
 MAX_CELLS = 36    # pictures of one sheet
 MAX_FRAGMENT = 600
 NOTHING = "-"     # a text value that adds nothing: the picture to compare the others with
-KINDS = ("text", "cards", "cfg", "steps", "sampler", "lora", "sampling")
+KINDS = ("text", "cards", "cfg", "steps", "sampler", "lora", "lora_blocks", "sampling")
 NAMES = {"text": "Text", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler"}
 LORA_WEIGHTS = (-2.0, 3.0)   # the weights a LoRA axis may try
 OFF, ON = "off", "on"         # values of a sampling option's axis that turn it off, or on as it is
@@ -104,12 +104,16 @@ def with_sampling(options, change):
 def with_lora_weight(text, name, weight):
     # type: (str, str, float) -> str
     """The words with the LoRA `name` at `weight`: its tag's weight changed where the words
-    have it (a weight over the steps too), else the tag added at the end."""
-    pattern = re.compile(r"<lora:%s(?::[^>]*)?>" % re.escape(name), re.IGNORECASE)
-    tag = "<lora:%s:%g>" % (name, weight)
+    have it (a weight over the steps too), its block weights kept; else the tag added at the end."""
+    pattern = re.compile(r"<lora:%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
+
+    def tag(match):
+        kept = [part for part in match.group(1).split(":")[1:] if lora_blocks.PART.match(part)] if match else []
+        return "<lora:%s:%s>" % (name, ":".join(["%g" % weight] + kept))
+
     if pattern.search(text or ""):
-        return pattern.sub(lambda match: tag, text, count=1)
-    return join_words([text or "", tag])
+        return pattern.sub(tag, text, count=1)
+    return join_words([text or "", tag(None)])
 
 
 def _values(given):
@@ -142,7 +146,9 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
     "-" is a piece that adds nothing. "cards": given["category"] names a category, and the
     values are the cards of the request in it, one at a time instead of all together. "cfg",
     "steps", "sampler": given["values"] are the settings to try. "lora": given["lora"] names
-    one of the host's `loras`, and given["values"] are its weights to try. "sampling": with
+    one of the host's `loras`, and given["values"] are its weights to try. "lora_blocks": the
+    same LoRA on some blocks only, given["values"] the presets or lists of weights to try
+    (nyxdiffusion.lora_blocks; "ALL" all of it). "sampling": with
     given["option"] (a key of sampling.OPTIONS), the values are that option's numeric setting
     given["setting"] (its first one when none is named), "off" and "on" (as the request has
     it, else its defaults); without it, the values name options (by key or label), each
@@ -166,6 +172,19 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
             if number not in [value["lora"][1] for value in values] and len(values) < MAX_VALUES:
                 values.append({"label": "%g" % number, "lora": [name, number]})
         return {"kind": kind, "name": "LoRA " + name, "values": values} if values else None
+    if kind == "lora_blocks":
+        name = given.get("lora") if isinstance(given.get("lora"), str) else ""
+        if name not in list(loras):
+            return None
+        values = []
+        for raw in _values(given.get("values")):
+            try:
+                value = lora_blocks.clean(raw) if str(raw).strip() else ""
+            except ValueError:
+                continue
+            if value and value not in [one["blocks"][1] for one in values] and len(values) < MAX_VALUES:
+                values.append({"label": lora_blocks.label(value), "blocks": [name, value]})
+        return {"kind": kind, "name": "Blocks of " + name, "values": values} if values else None
     values = []  # type: List[Dict[str, Any]]
     seen = set()
 
@@ -254,6 +273,10 @@ def cells(request, x, y, card_of, compose):
             for value in here:
                 if "lora" in value:
                     cell["prompt"] = with_lora_weight(cell["prompt"], value["lora"][0], value["lora"][1])
+            # Its blocks after its weight: a weight's value writes the tag anew.
+            for value in here:
+                if "blocks" in value:
+                    cell["prompt"] = lora_blocks.with_blocks(cell["prompt"], value["blocks"][0], "" if value["blocks"][1] == "ALL" else value["blocks"][1])
             cell["matrix"] = {"x": column, "y": row, "xname": x["name"], "xs": [value["label"] for value in x["values"]],
                               "yname": y["name"] if y is not None else "",
                               "ys": [value["label"] for value in y["values"]] if y is not None else []}

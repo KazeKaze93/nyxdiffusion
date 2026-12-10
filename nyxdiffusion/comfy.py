@@ -26,7 +26,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import merging, mixing, sampling, tiled
+from . import lora_blocks, merging, mixing, sampling, tiled
 from .host import Host
 from .shared import tensors_of
 
@@ -1062,6 +1062,9 @@ class ComfyHost(Host):
     def merges(self):
         return _node_mappings() is not None
 
+    def lora_blocks(self):
+        return _node_mappings() is not None
+
     def merge_blocks(self, name):
         import folder_paths
 
@@ -1351,8 +1354,9 @@ class ComfyHost(Host):
         return current
 
     @staticmethod
-    def _with_loras(model, clip, tags):
-        """The model and the text encoder with the LoRAs of the prompt's tags on them."""
+    def _with_loras(model, clip, tags, blocks=None):
+        """The model and the text encoder with the LoRAs of the prompt's tags on them; one named
+        in `blocks` ({name in small letters: value}, nyxdiffusion.lora_blocks) on those blocks."""
         import nodes
 
         if not tags:
@@ -1364,7 +1368,53 @@ class ComfyHost(Host):
             file_name = by_name.get(name.lower())
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            model, clip = nodes.LoraLoader().load_lora(model, clip, file_name, weight, weight)
+            value = (blocks or {}).get(name.lower())
+            if value:
+                model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
+            else:
+                model, clip = nodes.LoraLoader().load_lora(model, clip, file_name, weight, weight)
+        return model, clip
+
+    @staticmethod
+    def _lora_on_blocks(model, clip, file_name, weight, value, name):
+        """A LoRA put on with a weight of its own for each block (<lora:NAME:W:lbw=VALUE>): its
+        patches, as ComfyUI's LoraLoader reads them, grouped by the block each one changes."""
+        import comfy.lora
+        import comfy.lora_convert
+        import comfy.utils
+        import folder_paths
+
+        config = getattr(getattr(model.model, "model_config", None), "unet_config", None) or {}
+        mult = config.get("channel_mult")
+        if not mult or "context_dim" not in config:
+            raise RuntimeError("Block weights work with LoRAs of SD 1.5 and SDXL checkpoints, not on this model (%s)." % name)
+        kind = "sdxl" if len(mult) == 3 else "sd15"
+        try:
+            weights = lora_blocks.factors(value, kind)
+        except ValueError as error:
+            raise RuntimeError("%s: %s" % (name, error))
+        lora = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("loras", file_name), safe_load=True)
+        key_map = comfy.lora.model_lora_keys_unet(model.model, {})
+        if clip is not None:
+            key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
+        loaded = comfy.lora.load_lora(comfy.lora_convert.convert_lora(lora), key_map)
+        on_model, on_clip = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[float, Dict[Any, Any]]
+        for key, patch in loaded.items():
+            target = key if isinstance(key, str) else key[0]
+            if target.startswith("diffusion_model."):
+                share = weights.get(merging.block_of(target[len("diffusion_model."):]), weights["BASE"])
+                on_model.setdefault(share, {})[key] = patch
+            else:
+                on_clip.setdefault(weights["BASE"], {})[key] = patch
+        model = model.clone()
+        for share, patches in on_model.items():
+            if share:
+                model.add_patches(patches, weight * share)
+        if clip is not None:
+            clip = clip.clone()
+            for share, patches in on_clip.items():
+                if share:
+                    clip.add_patches(patches, weight * share)
         return model, clip
 
     def _conditioning(self, request_model, prompt, negative, steps=25):
@@ -1375,10 +1425,14 @@ class ComfyHost(Host):
         from . import lora_steps
 
         model, clip, vae = self._models(self._checkpoint_for(request_model))
+        try:
+            blocks = lora_blocks.of_prompt(prompt)
+        except ValueError as error:
+            raise RuntimeError(str(error))
         prompt, over = lora_steps.split(prompt, int(steps or 25))
         text, tags = split_loras(prompt)
         later = dict((name.lower(), schedule) for name, schedule in over)
-        model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later])
+        model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
         if over:
             model, clip = self._over_steps(model, clip, over)
         from . import prompt_syntax
