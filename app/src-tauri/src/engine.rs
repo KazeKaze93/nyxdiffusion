@@ -295,6 +295,10 @@ fn run_engine(app: AppHandle, run: u64) {
         .arg(&places.library)
         .arg("--engine-dir")
         .arg(&places.engine);
+    // Turbo's packages are installed with the uv the app ships, when asked for.
+    if let Some(uv) = places.uv() {
+        command.arg("--uv").arg(uv);
+    }
     if settings.models.layout == "stability-matrix" && !settings.models.root.is_empty() {
         command.arg("--models-root").arg(&settings.models.root);
     }

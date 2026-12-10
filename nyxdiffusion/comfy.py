@@ -528,6 +528,7 @@ class ComfyHost(Host):
         # direct: NyxDiffusion's own engine (nyxdiffusion/engine.py), which has ComfyUI's core
         # but not its server or queue: a pass runs at once, one at a time (_here).
         self._direct = bool(direct)
+        self._turbo = None  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
         self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
@@ -1969,6 +1970,7 @@ class ComfyHost(Host):
             model = self._like_anima(model, looks)
         elif looks:
             model, latent = self._like(model, vae, looks, latent, width, height)
+        model = self._turbo_on(model, request, width, height)
         try:
             samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                    subseed=params.get("subseed"), strength=float(variation or 0.0),
@@ -1988,6 +1990,112 @@ class ComfyHost(Host):
     def can_prepare(self):
         # In NyxDiffusion's own engine only: in ComfyUI it would take turns in ComfyUI's own queue.
         return self._direct
+
+    # ------------------------------------------------------------ turbo (nyxdiffusion.turbo)
+
+    def use_turbo(self, folder, uv=""):
+        """Turbo with its packages and engines in `folder` (the engine sets it; the ComfyUI
+        extension never does)."""
+        from . import turbo
+
+        self._turbo = turbo.Turbo(folder, uv)
+        self._turbo.use_site()
+
+    def can_turbo(self):
+        return self._direct and getattr(self, "_turbo", None) is not None
+
+    def turbo_state(self):
+        if not self.can_turbo():
+            return {"can": False}
+        wanted = self._turbo.wanted()
+        if wanted is None:
+            import torch
+
+            return {"can": False, "why": "Turbo has no TensorRT for torch %s here." % torch.__version__}
+        return {"can": True, "installed": self._turbo.installed(), "download": wanted["download"], "disk": wanted["disk"],
+                "engines": [{"checkpoint": one.get("checkpoint", ""), "loras": one.get("loras", []), "width": one.get("width"),
+                             "height": one.get("height"), "bytes": one["bytes"]} for one in self._turbo.kept()]}
+
+    def _turbo_key(self, request):
+        """The key of the engine a sheet of this request would use, or (None, why)."""
+        from . import lora_steps, turbo
+
+        if not self.can_turbo():
+            return None, "Turbo is in NyxDiffusion's own engine only."
+        if not self._turbo.installed():
+            return None, "Turbo is not installed."
+        why = turbo.why_not(request)
+        if why:
+            return None, why
+        name = self._checkpoint_for(request.get("model"))
+        if self.family(name):
+            return None, "Turbo is made for SDXL checkpoints."
+        prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
+        if over:
+            return None, "Not with a LoRA whose weight changes over the steps."
+        import folder_paths
+
+        path = folder_paths.get_full_path("checkpoints", name) or name
+        return turbo.key(path, split_loras(prompt)[1], request["width"], request["height"]), None
+
+    def turbo_for(self, request):
+        made_for, why = self._turbo_key(request)
+        if made_for is None:
+            return {"state": "off", "why": why}
+        if self._turbo.ready(made_for):
+            return {"state": "ready", "why": ""}
+        if self._turbo.building(made_for):
+            return {"state": "building", "why": ""}
+        failed = self._turbo.failed(made_for)
+        if failed:
+            return {"state": "failed", "why": failed}
+        return {"state": "build", "why": ""}
+
+    def install_turbo(self, say, stopped):
+        if not self.can_turbo():
+            raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+        self._turbo.install(say, stopped)
+
+    def build_turbo(self, request, stopped):
+        """Build the engine for this request's checkpoint, LoRAs and size, on ComfyUI's queue."""
+        made_for, why = self._turbo_key(request)
+        if made_for is None:
+            raise RuntimeError(why)
+        if self._turbo.ready(made_for):
+            return
+
+        def work():
+            model = self._conditioning(request.get("model"), request["prompt"], request["negative"], request.get("steps") or 25)[0]
+            name = self._checkpoint_for(request.get("model"))
+            from . import lora_steps
+
+            tags = split_loras(lora_steps.split(request["prompt"], int(request.get("steps") or 25))[0])[1]
+            self._turbo.build(model, made_for, int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8,
+                              {"checkpoint": name, "loras": [[tag, weight] for tag, weight in tags]})
+            return True
+
+        self._on_queue(work, stopped)
+
+    def _turbo_on(self, model, request, width, height):
+        """The model with its engine in place of the UNet, when turbo was asked for and the engine
+        for this request is built; as it was otherwise."""
+        made_for = self._turbo_key(request)[0] if request.get("turbo") and self.can_turbo() else None
+        if made_for is None or not self._turbo.ready(made_for):
+            # An engine holds the UNet's weights on the graphics card: a pass without it lets it go.
+            if self._turbo is not None and self._turbo.let_go():
+                import comfy.model_management
+
+                comfy.model_management.soft_empty_cache()
+            return model
+        import comfy.patcher_extension
+
+        from . import turbo
+
+        module = self._turbo.module(made_for)
+        model = model.clone()
+        model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, "nyxdiffusion_turbo",
+                                   turbo.wrapper(module, model.model.get_dtype(), (height // 8, width // 8)))
+        return model
 
     def prepare_finish(self, image, params, how):
         """Work out ahead what a finish starts from: the picture enlarged and taken in by the VAE

@@ -1,0 +1,195 @@
+"""Turbo (TensorRT) without TensorRT: what may use it, its keys, the wrapper's choice and the job
+that builds an engine after a sheet. Plain Python, no host program needed.
+
+    python -m unittest discover tests
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxdiffusion import turbo  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+SHEET = {"prompt": "a cat", "count": 2, "seed": 40, "width": 256, "height": 320}
+
+
+def wait_for(condition, seconds=10.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Fast(FakeHost):
+    """The fake host with turbo: an engine is "built" by remembering its request."""
+
+    def __init__(self):
+        FakeHost.__init__(self)
+        self.built = []
+        self.asked = []
+
+    def can_turbo(self):
+        return True
+
+    def turbo_state(self):
+        return {"can": True, "installed": True, "download": "1 GB", "disk": "2 GB", "engines": []}
+
+    def turbo_for(self, request):
+        return {"state": "ready" if self.built else "build", "why": ""}
+
+    def build_turbo(self, request, stopped):
+        self.built.append(request)
+
+    def generate(self, request, count, on_image, stopped):
+        self.asked.append(request.get("turbo"))
+        return FakeHost.generate(self, request, count, on_image, stopped)
+
+
+class WhatMayUseItTest(unittest.TestCase):
+    def test_a_plain_request_may(self):
+        self.assertIsNone(turbo.why_not({"prompt": "a cat", "sampling": {"latecfg": {}, "discardsigma": {}, "skipcfg": {}}}))
+
+    def test_what_changes_the_unet_inside_may_not(self):
+        for request in ({"regions": [{}]}, {"_controls": [{}]}, {"_references": [{}]}, {"mix": {"model": "b"}},
+                        {"switch": {"model": "b"}}, {"sampling": {"freeu": {}}}, {"sampling": {"deepcache": {}}},
+                        {"sampling": {"pag": {}}}, {"sampling": {"hypertile": {}}}, {"sampling": {"deepshrink": {}}}):
+            self.assertTrue(turbo.why_not(request), request)
+
+    def test_packages_for_the_torch_of_the_lock(self):
+        self.assertEqual(turbo.packages("2.14.1+cu130", "13.0")["packages"][0], "torch_tensorrt==2.14.0+cu130")
+        self.assertIsNone(turbo.packages("2.13.0+cu128", "12.8"))
+
+
+class KeyTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+        self.file = os.path.join(self.folder, "model.safetensors")
+        with open(self.file, "wb") as file:
+            file.write(b"0" * 10)
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_the_same_set_has_the_same_key_whatever_the_order_of_its_loras(self):
+        one = turbo.key(self.file, [("Ink", 0.8), ("Rain", 1.0)], 896, 1152)
+        self.assertEqual(one, turbo.key(self.file, [("rain", 1), ("ink", 0.8)], 896, 1152))
+
+    def test_a_lora_weight_a_size_or_a_changed_file_is_another_set(self):
+        one = turbo.key(self.file, [("ink", 0.8)], 896, 1152)
+        self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.7)], 896, 1152))
+        self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.8)], 1152, 896))
+        self.assertNotEqual(one, turbo.key(self.file, [], 896, 1152))
+        with open(self.file, "wb") as file:
+            file.write(b"0" * 11)
+        self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.8)], 896, 1152))
+
+
+class Shape(object):
+    dtype = None
+
+    def __init__(self, *shape):
+        self.shape = tuple(shape)
+
+    def to(self, _dtype):
+        return self
+
+    def float(self):
+        return self
+
+
+class WrapperTest(unittest.TestCase):
+    """The wrapper runs the engine where it fits and the model itself everywhere else."""
+
+    def setUp(self):
+        self.engine_calls = []
+        self.model_calls = []
+
+        def engine(x, t, c, y):
+            self.engine_calls.append(x.shape)
+            return x
+
+        def model(x, t, c, y, control, options, **kwargs):
+            self.model_calls.append(x.shape)
+            return x
+
+        self.run = turbo.wrapper(engine, None, (144, 112))
+        self.model = model
+
+    def call(self, x, context=77, y=True, control=None, options=None, **kwargs):
+        return self.run(self.model, x, Shape(x.shape[0]), Shape(x.shape[0], context, 2048), Shape(x.shape[0], 2816) if y else None,
+                        control, options or {}, **kwargs)
+
+    def test_with_and_without_the_prompt_and_a_long_prompt_run_the_engine(self):
+        self.call(Shape(2, 4, 144, 112))
+        self.call(Shape(1, 4, 144, 112))
+        self.call(Shape(2, 4, 144, 112), context=231)
+        self.assertEqual(len(self.engine_calls), 3)
+        self.assertEqual(self.run.used, 3)
+        self.assertEqual(self.model_calls, [])
+
+    def test_anything_else_runs_the_model(self):
+        self.call(Shape(2, 4, 192, 128))  # another size (a finish)
+        self.call(Shape(3, 4, 144, 112))  # a bigger batch
+        self.call(Shape(2, 4, 144, 112), context=385)  # a longer prompt
+        self.call(Shape(2, 4, 144, 112), y=False)  # no size conditioning (not SDXL)
+        self.call(Shape(2, 4, 144, 112), control={"output": []})  # ControlNet
+        self.call(Shape(2, 4, 144, 112), options={"patches": {"output_block_patch": [1]}})  # FreeU and the like
+        self.call(Shape(2, 4, 144, 112), options={"patches_replace": {"attn1": {}}})  # PAG and the like
+        self.assertEqual(self.engine_calls, [])
+        self.assertEqual(len(self.model_calls), 7)
+
+
+class SheetTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_a_sheet_with_turbo_has_its_set_built_once_after_it(self):
+        host = Fast()
+        works = Works(host, self.folder)
+        works.answer_sheet({"request": SHEET, "turbo": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(len(host.built), 1)
+        self.assertEqual(host.built[0]["prompt"], "a cat")
+        works.answer_sheet({"request": SHEET, "turbo": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(len(host.built), 1)  # built: not again
+        self.assertEqual(host.asked, [True, True])
+        kinds = [job["kind"] for job in works.answer_jobs()[1]["jobs"]]
+        self.assertEqual(kinds, ["sheet", "turbo", "sheet"])
+
+    def test_without_asking_nothing_is_built(self):
+        host = Fast()
+        works = Works(host, self.folder)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(host.built, [])
+        self.assertEqual(host.asked, [None])
+
+    def test_a_host_without_turbo_says_so_and_ignores_the_flag(self):
+        works = Works(FakeHost(), self.folder)
+        self.assertEqual(works.answer_turbo({})[1], {"can": False})
+        self.assertEqual(works.answer_turbo_install({})[0], 400)
+        works.answer_sheet({"request": SHEET, "turbo": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual([job["kind"] for job in works.answer_jobs()[1]["jobs"]], ["sheet"])
+
+    def test_the_page_is_told_what_turbo_does_for_a_request(self):
+        works = Works(Fast(), self.folder)
+        answer = works.answer_turbo({"request": SHEET})[1]
+        self.assertTrue(answer["installed"])
+        self.assertEqual(answer["for"], {"state": "build", "why": ""})
+
+
+if __name__ == "__main__":
+    unittest.main()

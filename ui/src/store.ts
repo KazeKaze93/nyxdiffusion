@@ -60,6 +60,9 @@ interface State {
   /** Sheets are shown at half of their steps and carried on in the background (kept in this browser). */
   early: boolean
   setEarly: (early: boolean) => void
+  /** Whether sheets use turbo (TensorRT) where the engine has it: off unless turned on in this browser. */
+  turbo: boolean
+  setTurbo: (turbo: boolean) => void
   sheets: Sheet[]
   /** How many sheets the library keeps; the drafts of older ones are deleted (library.KEEP_SHEETS). */
   keep: number
@@ -416,6 +419,15 @@ export function withTags(words: string, tags: string) {
 /** At most three names, then how many more. */
 export const namedFew = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '))
 
+const TURBO_KEY = 'nyxdiffusion.turbo'
+const readTurbo = () => {
+  try {
+    return window.localStorage.getItem(TURBO_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 const EARLY_KEY = 'nyxdiffusion.early'
 /** Whether sheets are shown at half of their steps: on unless turned off in this browser. */
 const readEarly = () => {
@@ -513,6 +525,15 @@ export const useStore = create<State>((set, get) => {
     finish: null,
     likeness: 0.25,
     early: readEarly(),
+    turbo: readTurbo(),
+    setTurbo: (turbo) => {
+      try {
+        window.localStorage.setItem(TURBO_KEY, turbo ? '1' : '0')
+      } catch {
+        // Not kept: it still holds for this page.
+      }
+      set({ turbo })
+    },
     setEarly: (early) => {
       try {
         window.localStorage.setItem(EARLY_KEY, early ? '1' : '0')
@@ -1103,17 +1124,17 @@ ${one.name}`, one])) } }))
       const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
-        started((await api.sheet(sendable(get(), request), get().early)).job)
+        started((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
     },
 
     moreLike: async (id) => {
-      const { request, likeness, early } = get()
+      const { request, likeness, early, turbo } = get()
       if (!request) return
       try {
-        started((await api.like(id, likeness, request.count, early)).job)
+        started((await api.like(id, likeness, request.count, early, turbo)).job)
       } catch (error) {
         fail(error)
       }
