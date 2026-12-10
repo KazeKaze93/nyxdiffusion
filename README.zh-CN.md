@@ -8,11 +8,17 @@
 
 先生成一页便宜的草稿，挑出最好的几张，只在它们身上花昂贵的步骤：放大、细修面部和手、修正模型画错的地方、调色、加文字。整套工作方式可以保存为一份配方，交给别人使用。
 
-一个仓库，两个宿主：**AUTOMATIC1111 / Forge / reForge 的扩展**，以及 **ComfyUI 里的一个独立页面**，两边的工作站完全相同。
+有三种运行方式，工作站在每种方式里都相同：
+
+- **桌面应用**（Windows），带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。这是 NyxDiffusion 的主要方向：新功能先出现在这里，有些（Turbo、提前准备的精修）只有这里有。
+- **ComfyUI 里的一个独立页面**，在节点图旁边。
+- **AUTOMATIC1111 / Forge / reForge 的扩展。** 它保持可用并会修复问题，但新功能为应用和 ComfyUI 开发；它缺少什么，会在相关的地方说明。
+
+它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image 和 FLUX.2 klein。
 
 ![一页八张草稿，选中了三张，其中一张已精修并修正，另一张加了文字](docs/images/hero.jpg)
 
-> **状态：开发中。** 每个工作站在两个宿主上都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。
+> **状态：开发中。** 每个工作站在应用和 ComfyUI 里都能用，在 A1111 系列中以文中说明为准，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。
 
 ## 目录
 
@@ -34,6 +40,7 @@
 - [配方](#配方)
 - [统计](#统计)
 - [Civitai](#civitai)
+- [附加组件](#附加组件)
 - [ComfyUI](#comfyui)
 - [两个宿主共用一个图库](#两个宿主共用一个图库)
 - [文件存放位置](#文件存放位置)
@@ -49,12 +56,14 @@
 | **一页草稿，而不是单张图** | 一次请求生成一页草稿。点击选中，`X` 淘汰，`M` 再生成几张与某一张相似的。 |
 | **只精修选中的图** | 选中的草稿先用放大算法放大，再由模型重绘一遍；然后找出面部和手，放大重画。 |
 | **用卡片组成请求** | 一张卡片就是风格 CSV 卡包里的一个风格。选中的卡片和你自己写的词，按 [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer) 的规则拼成提示词。 |
+| **文字** | 标签或句子：输入时提示 booru 标签，从图中读出标签或用句子描述它，用 TIPO 把简短的提示词扩写成完整的，支持 A1111 系列的提示词语法以及 Dynamic Prompts 的变体和通配列表。 |
 | **模型** | Compose 上的模型架：大模型（Checkpoint）、LoRA 和嵌入（Embedding），带预览图、触发词、备注、收藏、大模型自己的设置，以及每个模型被用过和被选中的次数。 |
-| **采样选项与第二个模型** | 请求表单里有 Deep Shrink、HyperTile、FreeU、SAG、PAG 等；可以混入第二个大模型，或让它接手最后几步。 |
+| **采样选项与第二个模型** | 请求表单里有 Deep Shrink、HyperTile、FreeU、SAG、PAG、NAG、Detail Daemon、CFG Rescale、步骤缓存等；可以混入第二个大模型，或让它接手最后几步。 |
+| **速度** | 草稿页在一半步数时就显示，然后在后台继续完成；在应用的引擎上还有 Turbo（TensorRT），用于同一大模型和尺寸的一系列图，以及在你查看草稿页时提前准备的精修。 |
 | **参考图** | 让模型照着一张图来画：照它的姿势、照图里的人物，或照它的风格。 |
 | **引导** | 用参考图搭建最多四个 ControlNet 单元：线稿、边缘、深度、姿势、tile 等，并在图旁边显示模型从中看到了什么。 |
 | **分区** | 两到四个角色，各有各的词：条带、2 × 2 网格、手绘分区，或按姿势里的每个人物各分一区。 |
-| **修图** | 对选中的图有六个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画，以及调色。 |
+| **修图** | 对选中的图有六个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画，以及调色。也可以在 Photoshop、Krita、GIMP 或其他编辑器中打开图片，每次保存都会作为新版本回来。 |
 | **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、锐化、光效和颗粒，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
@@ -62,19 +71,24 @@
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
 | **统计** | 哪些卡片和设置常被选中，哪些从来没被选过。 |
 | **Civitai** | 搜索、模型页面、下载到宿主的文件夹、已装模型的更新，以及从托盘直接发草稿帖。 |
+| **附加组件** | 其他人制作的卡片包、LUT、字体、调色方案、配方和采样选项：从 `.zip` 添加，无需重启即可开关。 |
 | **一个图库** | 每张图都是带生成参数的 PNG；选择在重启后仍然保留；两个宿主可以共用一个图库。 |
 
 ## 环境要求
 
 | | |
 |---|---|
-| 宿主 | AUTOMATIC1111、Forge 或 reForge；或 ComfyUI |
-| 模型 | 两个宿主都支持 SD 和 SDXL 大模型。ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，见 [ComfyUI](#comfyui) |
+| 宿主 | Windows 10 或 11 上的桌面应用，需要 NVIDIA 显卡；或 ComfyUI；或 AUTOMATIC1111、Forge 或 reForge |
+| 模型 | 各处都支持 SD 1.5 和 SDXL 大模型。应用的引擎和 ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，见 [ComfyUI](#comfyui) |
 | Python 包 | `numpy`、`scipy`、`opencv-python`、`Pillow` 9.2 或更新。两个宿主本身都已自带 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | `ultralytics` 和检测模型，用于精修后细修局部：在 A1111 系列中随 ADetailer 安装，在 ComfyUI 中随 Impact Pack 安装。`onnxruntime` 供文字工具的检测器使用，没有它也能只凭外观工作。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
 
 ## 安装
+
+共有三种方式；先介绍桌面应用，因为它是 NyxDiffusion 的主要方向。两个扩展在它之后。
+
+**桌面应用。** NyxDiffusion 可以作为独立程序在自己的窗口中运行。它自带一份 ComfyUI 核心（0.48.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容。首先是用哪个 Python 运行引擎：NyxDiffusion 自己的 Python，在程序旁边安装一次，所有包都是测试过的版本（下载约 3–4 GB；目前只支持 NVIDIA 显卡），或者某个 ComfyUI 的 Python。然后是使用哪个 ComfyUI 的模型、Style Grid 包和预处理器模型（使用自己的 Python 时 ComfyUI 是可选的；那个 ComfyUI 自己的设置、节点包和输出保持不变），是否加入或只使用一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。安装中断后，下次启动会从中断处继续。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。在 `settings.toml` 中写 `[engine] kind = "comfyui"` 时，改用 ComfyUI 本身作为引擎，与之前的版本相同。
 
 **AUTOMATIC1111 / Forge / reForge。** 打开 `Extensions` → `Install from URL`，粘贴下面的地址，点击 `Install`，然后重启 web UI。
 
@@ -98,8 +112,6 @@ git clone https://github.com/KazeKaze93/nyxdiffusion.git
 
 重启 ComfyUI。NyxDiffusion 不添加任何节点：它是工作流旁边的一个独立页面。
 
-**桌面应用。** NyxDiffusion 也可以作为独立程序在自己的窗口中运行。它自带一份 ComfyUI 核心（0.48.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容。首先是用哪个 Python 运行引擎：NyxDiffusion 自己的 Python，在程序旁边安装一次，所有包都是测试过的版本（下载约 3–4 GB；目前只支持 NVIDIA 显卡），或者某个 ComfyUI 的 Python。然后是使用哪个 ComfyUI 的模型、Style Grid 包和预处理器模型（使用自己的 Python 时 ComfyUI 是可选的；那个 ComfyUI 自己的设置、节点包和输出保持不变），是否加入或只使用一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。安装中断后，下次启动会从中断处继续。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。在 `settings.toml` 中写 `[engine] kind = "comfyui"` 时，改用 ComfyUI 本身作为引擎，与之前的版本相同。
-
 **不用应用的独立运行。** 同样的启动方式，只是没有自己的窗口：由 ComfyUI 完成生成，它的地址打开的是 NyxDiffusion，没有节点图。为此不需要把 NyxDiffusion 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。任何 Python 3.9 或更新版本都能运行：
 
 ```
@@ -113,6 +125,7 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 ## 快速上手
 
 1. 打开页面。
+   - 桌面应用：从开始菜单启动。引擎启动后，它会打开 NyxDiffusion。
    - A1111 系列：点击宿主标签栏末尾的 `NyxDiffusion`。NyxDiffusion 会在同一个浏览器标签页里盖住宿主页面；最左边的按钮可以再把它收起，下面的宿主页面保持原样。也可以在宿主地址后加 `/nyxdiffusion/ui` 作为独立页面打开；宿主以 `--nowebui` 运行时也能这样打开。
    - ComfyUI：执行命令 `Open NyxDiffusion`（在 `Extensions` 菜单和命令搜索中），NyxDiffusion 会以同样方式盖住工作流。也可以在它的地址后加 `/nyxdiffusion/ui` 打开。
 2. 在 **Pick** 上，点击顶栏下方那一行左侧的请求：会打开表单。在里面写提示词，关闭表单，再点 `Make a sheet`（在提示词里按 `Ctrl+Enter` 效果相同）。
@@ -239,7 +252,17 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 - **模型**：当前加载的大模型，或宿主的其他大模型，下方是它自己的设置（见 [模型](#模型)）。
 - **第二个模型**：`None`；`Mix in`，为这一页混入另一个大模型，比例为 `Its share`；或 `Go on with`，`From this share of the steps` 起改由另一个模型继续，类似 refiner。宿主有同类的另一个大模型时才提供。
-- **采样选项**：Deep Shrink、HyperTile、FreeU、SAG、PAG、FreSca、APG、TCFG 和 Perp-Neg，以及 ComfyUI 上用于 Anima、Z-Image 和 FLUX.2 klein 的 skip-layer guidance。每个都是一个带自己设置的开关，默认全部关闭。每个都通过宿主自己的节点或脚本运行，用于草稿页的生成和精修。模型或请求无法接受的选项（扩散 Transformer 上的 FreeU、SAG 和 PAG，与分区同用时的 SAG 和 PAG）不会提供。
+- **采样选项**：每个都是一个带自己设置的开关，默认全部关闭，用于草稿页的生成和精修：
+  - 引导：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon；FLUX.2 klein 在 CFG 1 时的 NAG；用于 Anima、Z-Image 和 FLUX.2 klein 的 skip-layer guidance；
+  - 用于 v-pred 模型和高 CFG：CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG（一次只用一个）；
+  - UNet：Deep Shrink、HyperTile、FreeU；
+  - 文字：Cutoff（颜色留在它所写的东西上），用于 SD 1.5 和 SDXL；
+  - 速度：Skip late CFG；应用的引擎和 ComfyUI 上的 DeepCache、EasyCache 和 LazyCache。
+
+  模型或请求无法接受的选项（扩散 Transformer 上的 FreeU、SAG 和 PAG，与分区同用时的 SAG 和 PAG）不会提供。附加组件可以带来更多。
+- **Clip skip** 和替代大模型自带 VAE 的 **VAE**，两者都记录在图片的文本里。
+- **提示词**：A1111 系列的语法在应用的引擎和 ComfyUI 上也能用：`[a:b:when]`、`[a|b]`、权重、`BREAK`；在 SD 1.5 和 SDXL 上还有负权重 `(hat:-1)`，用来去掉某样东西（NegPiP）。
+- **Show the sheet half-way**，在 Pick 上（默认开启）：每张图在一半步数时显示，然后在后台继续完成，仅限允许这样做的采样器。在应用的引擎上，它下面的 `Turbo (TensorRT)` 为每组大模型、LoRA 和尺寸构建一次引擎，之后每步约少用 45% 的时间。
 
 ## 托盘与大图视图
 
@@ -444,9 +467,13 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 - **发帖**：托盘旁边的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
 - **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在宿主运行的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
 
+## 附加组件
+
+顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方和采样选项。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问；采样选项在应用的引擎和 ComfyUI 上可用。附加组件保存在数据文件夹的 `addons/` 中。
+
 ## ComfyUI
 
-NyxDiffusion 是工作流旁边的一个页面。NyxDiffusion 的生成任务作为一个节点 `NyxDiffusion (internal)` 在 ComfyUI 自己的队列中排队，这个节点不用于工作流。
+桌面应用的引擎就是 ComfyUI 的核心，所以这里关于模型的说明也适用于应用。在 ComfyUI 本身中，NyxDiffusion 是工作流旁边的一个页面。NyxDiffusion 的生成任务作为一个节点 `NyxDiffusion (internal)` 在 ComfyUI 自己的队列中排队，这个节点不用于工作流。
 
 在那里能用的：页面上的所有功能，宿主之间的差异在需要的地方已经说明（上文的参考图和引导，请求表单中的采样选项）。
 
@@ -498,10 +525,11 @@ reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另
 - Compose 不能编辑卡包。
 - AUTOMATIC1111 / Forge / reForge 只提供大模型：宿主也会列出其他程序放在其大模型文件夹里、它自己无法加载的扩散模型，NyxDiffusion 会把它们排除在外。
 - 参考图：ComfyUI 中没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
-- ComfyUI 中不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image、视频模型。它们不会被列出。
+- A1111 系列只做修复：那里没有 Turbo、提前准备的精修、步骤缓存、半步显示的草稿页，也没有在其他模型上的 A1111 语法。
+- 应用的引擎和 ComfyUI 中不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image、视频模型。它们不会被列出。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的两个 SDXL 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。未试过普通的 SD 1.5 大模型。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。应用只在带 NVIDIA 显卡的 Windows 上试过。
 
 ## 常见问题
 

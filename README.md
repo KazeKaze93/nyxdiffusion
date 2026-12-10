@@ -6,11 +6,17 @@
 
 Make a sheet of cheap drafts, pick the best, and spend the expensive passes only on those: enlarge them, go over faces and hands, fix what the model got wrong, grade them, letter them. The whole way of working can be kept as a recipe and handed to someone else.
 
-One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** and a **page of its own inside ComfyUI**, with the same stations in both.
+It runs three ways, with the same stations in each:
+
+- **A desktop app** for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs. This is where NyxDiffusion is going: new features come here first, and some (Turbo, the finish made ready in advance) are only here.
+- **A page of its own inside ComfyUI**, beside the graph.
+- **An extension for AUTOMATIC1111 / Forge / reForge.** It is kept working and gets fixes, but new features are made for the app and ComfyUI; what it lacks is said where it matters.
+
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image and FLUX.2 klein today.
 
 ![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
 
-> **Status: in development.** Every station works on both hosts and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
+> **Status: in development.** Every station works in the app and in ComfyUI, and on the A1111 family as far as said, and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
 
 ## Contents
 
@@ -32,6 +38,7 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 - [Recipes](#recipes)
 - [Statistics](#statistics)
 - [Civitai](#civitai)
+- [Add-ons](#add-ons)
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
 - [Where things are kept](#where-things-are-kept)
@@ -47,12 +54,14 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 | **Sheets instead of single pictures** | A request makes a sheet of drafts. Click picks, `X` rejects, `M` makes more like one of them. |
 | **Finishing only what was picked** | The picked drafts are enlarged with an upscaler and gone over by the model; faces and hands are then found and repainted large. |
 | **The request from cards** | A card is one style of a styles CSV pack. Chosen cards and your own words are put together into the prompt by [Style Grid](https://github.com/KazeKaze93/sd-webui-style-organizer)'s rules. |
+| **Words** | Tags or sentences: booru tags offered while typing, a picture's tags or a description of it in sentences read off it, a short prompt written out into a whole one by TIPO, the A1111 family's prompt syntax and Dynamic Prompts' variants and wildcards. |
 | **Models** | Checkpoints, LoRAs and embeddings as a shelf on Compose: previews, trigger words, notes, favourites, a checkpoint's own settings, and how often each was used and picked. |
-| **Sampling options and a second model** | Deep Shrink, HyperTile, FreeU, SAG, PAG and the rest in the request form; a second checkpoint mixed in, or taking over the last steps. |
+| **Sampling options and a second model** | Deep Shrink, HyperTile, FreeU, SAG, PAG, NAG, Detail Daemon, CFG Rescale, step caches and the rest in the request form; a second checkpoint mixed in, or taking over the last steps. |
+| **Speed** | A sheet shown at half of its steps and carried on in the background; on the app's engine also Turbo (TensorRT) for a series with one checkpoint and size, and the finish made ready while you look at the sheet. |
 | **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
 | **Guides** | Up to four ControlNet units built from reference pictures: lines, edges, depth, pose, tile and the rest, each with what the model sees shown beside the picture. |
 | **Regions** | Two to four characters with words of their own: bands, a 2 × 2 grid, painted parts, or one part per figure of a pose. |
-| **Fixing** | Six tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, and colour grading. |
+| **Fixing** | Six tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, and colour grading. Or the picture opened in Photoshop, Krita, GIMP or another editor, each save coming back as a new version. |
 | **Adjust** | Levels, curves, white balance, colour ranges, LUTs, sharpening, light and grain, with parts drawn by brush, gradient or brightness. Saved as looks, put on every picture in work or on a folder. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
@@ -60,19 +69,24 @@ One repository, two hosts: an **extension for AUTOMATIC1111 / Forge / reForge** 
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
 | **Civitai** | Search, a model's page, downloads into the host's folders, updates of installed models, and drafts posted from the tray. |
+| **Add-ons** | Packs of cards, LUTs, fonts, looks, recipes and sampling options from other people, added from a `.zip` and switched on and off without a restart. |
 | **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
 
 ## Requirements
 
 | | |
 |---|---|
-| Host | AUTOMATIC1111, Forge or reForge; or ComfyUI |
-| Models | SD and SDXL checkpoints on both hosts. In ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, see [ComfyUI](#comfyui) |
+| Host | The desktop app on Windows 10 or 11 with an NVIDIA graphics card; or ComfyUI; or AUTOMATIC1111, Forge or reForge |
+| Models | SD 1.5 and SDXL checkpoints everywhere. On the app's engine and in ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, see [ComfyUI](#comfyui) |
 | Python packages | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 or newer. Both hosts already ship them |
 | Node.js | Not needed. The page is shipped built |
 | Optional | `ultralytics` and detector models, for going over details after finishing: it comes with ADetailer on the A1111 family and with the Impact Pack in ComfyUI. `onnxruntime` for the text tool's detector, which works without it by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
 
 ## Install
+
+There are three ways in; the desktop app is described first, as the one NyxDiffusion is going to. The two extensions come after it.
+
+**The desktop app.** NyxDiffusion as a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.48.1) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`). On the first start it asks a few things, each filled in with what it finds on the machine. First, which Python runs the engine: NyxDiffusion's own, installed once beside the program with every package at a tested version (about 3–4 GB downloaded; NVIDIA graphics cards only for now), or the Python of a ComfyUI. Then which ComfyUI's models, Style Grid packs and preprocessor models it uses (with its own Python a ComfyUI is optional; that ComfyUI's own settings, node packs and outputs stay as they are), whether to add or use a folder of models laid out as Stability Matrix's, and whether to copy the pictures, recipes and notes of an earlier install. A stopped install goes on from where it was at the next start. Everything it keeps is beside the program: `Library` (pictures, recipes, notes), `Engine`, `Logs` and `settings.toml`; uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log. With `[engine] kind = "comfyui"` in `settings.toml` it runs ComfyUI itself as the engine instead, as earlier versions did.
 
 **AUTOMATIC1111 / Forge / reForge.** Open `Extensions` → `Install from URL`, paste the address below and press `Install`. Then restart the web UI.
 
@@ -96,8 +110,6 @@ git clone https://github.com/KazeKaze93/nyxdiffusion.git
 
 Restart ComfyUI. NyxDiffusion adds no nodes: it is a page of its own beside the graph.
 
-**The desktop app.** NyxDiffusion also runs as a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.48.1) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`). On the first start it asks a few things, each filled in with what it finds on the machine. First, which Python runs the engine: NyxDiffusion's own, installed once beside the program with every package at a tested version (about 3–4 GB downloaded; NVIDIA graphics cards only for now), or the Python of a ComfyUI. Then which ComfyUI's models, Style Grid packs and preprocessor models it uses (with its own Python a ComfyUI is optional; that ComfyUI's own settings, node packs and outputs stay as they are), whether to add or use a folder of models laid out as Stability Matrix's, and whether to copy the pictures, recipes and notes of an earlier install. A stopped install goes on from where it was at the next start. Everything it keeps is beside the program: `Library` (pictures, recipes, notes), `Engine`, `Logs` and `settings.toml`; uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log. With `[engine] kind = "comfyui"` in `settings.toml` it runs ComfyUI itself as the engine instead, as earlier versions did.
-
 **On its own without the app.** The same start without a window of its own: ComfyUI does the work, its address opens NyxDiffusion, there is no node graph. NyxDiffusion needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`. Any Python 3.9 or newer runs it:
 
 ```
@@ -111,6 +123,7 @@ On Linux or macOS `./nyxdiffusion.sh` does the same. The page opens at `http://1
 ## Quick start
 
 1. Open the page.
+   - The desktop app: start it from the Start menu. It opens on NyxDiffusion once its engine is up.
    - A1111 family: press `NyxDiffusion` at the end of the host's row of tabs. NyxDiffusion covers the host page in the same browser tab; the button at its far left hides it again, and the host page under it is as you left it. Or open `/nyxdiffusion/ui` on the host's address as a page of its own; that is also there when the host runs with `--nowebui`.
    - ComfyUI: run the command `Open NyxDiffusion` (in the `Extensions` menu and in the command search): NyxDiffusion covers the graph the same way. Or open `/nyxdiffusion/ui` on its address.
 2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
@@ -237,7 +250,17 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
 - **Model**: the loaded checkpoint or another of the host's, with its own settings under it (see [Models](#models)).
 - **A second model**: `None`; `Mix in` another checkpoint for this sheet, with `Its share`; or `Go on with` another one `From this share of the steps`, as a refiner would. Offered where the host has another checkpoint of the same kind.
-- **Sampling options**: Deep Shrink, HyperTile, FreeU, SAG, PAG, FreSca, APG, TCFG and Perp-Neg, and skip-layer guidance for Anima, Z-Image and FLUX.2 klein on ComfyUI. Each is a switch with its own settings, and all are off unless turned on. Each runs through the host's own node or script, in a sheet's pass and in finishing. What the model or the request cannot take (FreeU, SAG and PAG on a diffusion transformer, SAG and PAG with regions) is not offered.
+- **Sampling options**, each a switch with its own settings, all off unless turned on, in a sheet's pass and in finishing:
+  - guidance: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon; NAG for FLUX.2 klein at CFG 1; skip-layer guidance for Anima, Z-Image and FLUX.2 klein;
+  - for v-pred models and a high CFG: CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG (one at a time);
+  - the UNet: Deep Shrink, HyperTile, FreeU;
+  - words: Cutoff (colours kept on what they are written for) on SD 1.5 and SDXL;
+  - speed: Skip late CFG; DeepCache, EasyCache and LazyCache on the app's engine and ComfyUI.
+
+  What the model or the request cannot take (FreeU, SAG and PAG on a diffusion transformer, SAG and PAG with regions) is not offered. An add-on can bring more.
+- **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.
+- **The prompt**: the A1111 family's syntax works on the app's engine and in ComfyUI too: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5 and SDXL also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
+- **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. On the app's engine `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 
 ## The tray and the large view
 
@@ -442,9 +465,13 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 - **Posting**: `Post a draft to Civitai…` beside the tray sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
 - **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` where the host runs, which wins over a kept key.
 
+## Add-ons
+
+`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes and sampling options. `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder.
+
 ## ComfyUI
 
-NyxDiffusion is a page beside the graph. A pass of NyxDiffusion waits its turn in ComfyUI's own queue, as one node, `NyxDiffusion (internal)`, which is not for workflows.
+The desktop app's engine is ComfyUI's core, so what is said here of models holds for the app too. In ComfyUI itself NyxDiffusion is a page beside the graph. A pass of NyxDiffusion waits its turn in ComfyUI's own queue, as one node, `NyxDiffusion (internal)`, which is not for workflows.
 
 What works there: everything on the page, with the host differences said where they matter (reference pictures and guides above, the sampling options in the request form).
 
@@ -496,10 +523,11 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - Compose has no editing of packs.
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxDiffusion leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- Not put together in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
+- The A1111 family gets fixes only: Turbo, the finish made ready, the step caches, half-way sheets and the A1111 syntax on other models than its own are not there.
+- Not put together on the app's engine or in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
-- Tried with two SDXL checkpoints of the NoobAI line, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. Plain SD 1.5 checkpoints were not tried.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The app is tried on Windows with an NVIDIA card only.
 
 ## Troubleshooting
 
