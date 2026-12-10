@@ -15,6 +15,7 @@ import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
+import { WordsField } from '@/components/WordsField'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
@@ -1308,14 +1309,15 @@ export function ComposeStation() {
           <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
             {(id) => (
               <TagDrop>
-                <textarea
+                <WordsField
                   id={id}
                   rows={3}
                   className={AREA}
                   value={request.prompt}
+                  cards
                   spellCheck={false}
                   placeholder="What the cards do not say: who, how many, what is happening"
-                  onChange={(event) => setRequest({ prompt: event.target.value })}
+                  onChange={(text) => setRequest({ prompt: text })}
                   // A LoRA tag typed or pasted here becomes a chip when the field is left.
                   onBlur={() => useStore.getState().takeTags()}
                 />
@@ -1334,14 +1336,7 @@ export function ComposeStation() {
           )}
           <Labeled label="Negative">
             {(id) => (
-              <textarea
-                id={id}
-                rows={2}
-                className={AREA}
-                value={request.negative}
-                spellCheck={false}
-                onChange={(event) => setRequest({ negative: event.target.value })}
-              />
+              <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
             )}
           </Labeled>
           <div className="flex flex-col gap-1">
