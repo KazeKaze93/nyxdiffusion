@@ -19,6 +19,7 @@ file, and a model that ComfyUI loads in parts, each from a folder of its own (FA
 import collections
 import io
 import json
+import logging
 import os
 import re
 import threading
@@ -26,7 +27,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import lora_blocks, merging, mixing, sampling, tiled
+from . import batching, lora_blocks, merging, mixing, sampling, tiled
 from .host import Host
 from .shared import tensors_of
 
@@ -311,6 +312,90 @@ def early_step(steps, share=EARLY_SHARE):
     """The step a sheet of `steps` steps stops at: about `share` of them, one at the least and
     one before the last at the most."""
     return max(1, min(int(steps) - 1, int(int(steps) * float(share) + 0.5)))
+
+
+class _NoisePerPicture(object):
+    """While it is on, the step noise of the samplers (comfy.k_diffusion.sampling's and
+    nyxdiffusion.reforge_samplers') is drawn for each picture of a batch from a generator of its
+    own seed, as each would draw it alone: a batch's pictures are those of their seeds. A sampler
+    asks for its noise with the batch's first seed (or that plus one, in a second stage); each
+    picture's seed is moved by as much."""
+
+    NAMES = ("default_noise_sampler", "BrownianTreeNoiseSampler")
+
+    def __init__(self, seeds):
+        self.seeds = [int(seed) for seed in seeds]
+        self.kept = []  # type: List[Tuple[Any, str, Any]]
+
+    def __enter__(self):
+        import sys
+
+        from comfy.k_diffusion import sampling as k_sampling
+
+        modules = [k_sampling] + [module for module in (sys.modules.get(__package__ + ".reforge_samplers"),) if module is not None]
+        for module in modules:
+            for name in self.NAMES:
+                own = getattr(module, name, None)
+                if own is not None:
+                    self.kept.append((module, name, own))
+                    setattr(module, name, self._each(own))
+        return self
+
+    def __exit__(self, *_):
+        for module, name, own in self.kept:
+            setattr(module, name, own)
+        self.kept = []
+
+    def _each(self, make):
+        seeds = self.seeds
+
+        def made(x, *args, **kwargs):
+            seed = kwargs.get("seed")
+            if seed is None or isinstance(seed, (list, tuple)) or x.shape[0] != len(seeds):
+                return make(x, *args, **kwargs)
+            moved = int(seed) - seeds[0]
+            parts = [make(x[index:index + 1], *args, **dict(kwargs, seed=one + moved)) for index, one in enumerate(seeds)]
+
+            def draw(sigma, sigma_next):
+                import torch
+
+                return torch.cat([part(sigma, sigma_next) for part in parts])
+
+            return draw
+
+        return made
+
+
+class _Nothing(object):
+    """A `with` that does nothing."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def _out_of_memory(error):
+    # type: (BaseException) -> bool
+    """Whether an error is the card running out of memory."""
+    try:
+        import comfy.model_management
+
+        if isinstance(error, comfy.model_management.OOM_EXCEPTION):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return "out of memory" in str(error).lower()
+
+
+def _free_memory():
+    try:
+        import comfy.model_management
+
+        comfy.model_management.soft_empty_cache(True)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _part_sampler(name, at=None, state=None):
@@ -1065,6 +1150,9 @@ class ComfyHost(Host):
     def lora_blocks(self):
         return _node_mappings() is not None
 
+    def batches(self):
+        return _node_mappings() is not None
+
     def merge_blocks(self, name):
         import folder_paths
 
@@ -1652,7 +1740,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False):
+                early=None, resume=None, last_text=False, seeds=None, subseeds=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -1662,7 +1750,10 @@ class ComfyHost(Host):
         (None when it ran to the end: another sampler, a second checkpoint or a mask). resume
         (such a self._kept): go on from where that stopped, to the picture one run would give.
         last_text: a finish, which runs on the last text of each prompt's editing over the steps
-        (nyxdiffusion.prompt_syntax), as the A1111 family's hires pass does."""
+        (nyxdiffusion.prompt_syntax), as the A1111 family's hires pass does. seeds (and subseeds,
+        with a variation): a batch of pictures, one for each, `seed` the first
+        (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
+        has _NoisePerPicture on for the noise of the steps."""
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -1682,10 +1773,17 @@ class ComfyHost(Host):
         # The picture is the last of the batch; reference pictures, when there are any, stand
         # before it (_like). Its noise is the noise of its seed alone, with or without them.
         own = latent_image[-1:]
-        noise = comfy.sample.prepare_noise(own, int(seed))
-        if subseed is not None and strength > 0:
-            noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
-        if latent_image.shape[0] > 1:
+        if seeds is not None and len(seeds) > 1:
+            # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
+            noises = [comfy.sample.prepare_noise(own, int(one)) for one in seeds]
+            if subseeds is not None and strength > 0:
+                noises = [_slerp(one, comfy.sample.prepare_noise(own, int(other)), float(strength)) for one, other in zip(noises, subseeds)]
+            noise = torch.cat(noises)
+        else:
+            noise = comfy.sample.prepare_noise(own, int(seed))
+            if subseed is not None and strength > 0:
+                noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
+        if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
             noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], int(seed) + 1), noise])
         steps = steps_for(request["steps"], float(denoise))
         shown = latent_preview.prepare_callback(model, steps)
@@ -2407,22 +2505,46 @@ class ComfyHost(Host):
         # then the guess of the clean picture there, and params["_early"] what going on needs
         # (go_on), when its sampler can stop so.
         early = EARLY_SHARE if request.get("early") else None
-        for index in range(count):
+        # Several pictures at once where the request allows it (nyxdiffusion.batching); a pass
+        # the card has no memory for is made again with half as many.
+        # A sheet is shown half-way only where its sampler can stop there (_sample's `parts`).
+        halfway = early is not None and request["sampler"] in EARLY_SAMPLERS and "deepcache" not in (request.get("sampling") or {})
+        at_once = 1 if batching.why_not(dict(request, early=halfway)) else batching.size(request)
+        index = 0
+        while index < count:
             if stopped():
                 return
-            params = dict(request)
-            if variation is None:
-                params["seed"] = int(request["seed"]) + index
-            else:
-                params["subseed"] = int(request["subseed"]) + index
-            made = self._on_queue(lambda params=params: self._made(request, params, references, family, early=early), stopped)
+            batch = []
+            for number in range(index, min(count, index + at_once)):
+                params = dict(request)
+                if variation is None:
+                    params["seed"] = int(request["seed"]) + number
+                else:
+                    params["subseed"] = int(request["subseed"]) + number
+                batch.append(params)
+            try:
+                made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early if len(batch) < 2 else None,
+                                                                     batch=batch if len(batch) > 1 else None), stopped)
+            except Exception as error:  # noqa: BLE001 - only running out of memory is taken
+                if len(batch) < 2 or not _out_of_memory(error):
+                    raise
+                at_once = max(1, (len(batch) + 1) // 2)
+                logging.warning("[NyxDiffusion] Not enough memory for %d pictures at once: going on with %d.", len(batch), at_once)
+                _free_memory()
+                continue
             if made is None or stopped():
                 return  # a picture given up half-way is not a picture
-            params["model"] = made[1]
-            params.pop("early", None)
-            if made[2] is not None:
-                params["_early"] = pack_state(made[2])
-            on_image(made[0], params, "")
+            for params, picture in zip(batch, made[0]):
+                params["model"] = made[1]
+                params.pop("early", None)
+                if len(batch) > 1:
+                    params["batch"] = len(batch)  # what the pass was: the page shows a picture's own
+                else:
+                    params.pop("batch", None)
+                if made[2] is not None:
+                    params["_early"] = pack_state(made[2])
+                on_image(picture, params, "")
+            index += len(batch)
 
     def can_stop_early(self):
         return True
@@ -2441,10 +2563,12 @@ class ComfyHost(Host):
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
         made = self._on_queue(lambda: self._made(params, params, references, family, resume=unpack_state(state)), stopped)
-        return None if made is None or stopped() else made[0]
+        return None if made is None or stopped() else made[0][0]
 
-    def _made(self, request, params, references, family, early=None, resume=None):
-        """One picture of generate(): (picture, checkpoint, state to go on from or None)."""
+    def _made(self, request, params, references, family, early=None, resume=None, batch=None):
+        """The pictures of one pass of generate(): ([pictures], checkpoint, state to go on from or
+        None). One picture of `params`, or with `batch` (a params for each, the first `params`)
+        those of a pass of several (nyxdiffusion.batching)."""
         import torch
 
         self._for_pass(request)
@@ -2457,7 +2581,7 @@ class ComfyHost(Host):
         model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
                                helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))),
                                cfg=request.get("cfg"))
-        latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+        latent = {"samples": torch.zeros([len(batch) if batch else 1, 4, height // 8, width // 8])}
         for one in references:
             if one["kind"] == "pose" and family == "anima":
                 model = self._posed_anima(model, one, width, height)
@@ -2475,18 +2599,24 @@ class ComfyHost(Host):
             model = self._layered(model)  # no turbo: its engine is built without the patches
         else:
             model = self._turbo_on(model, request, width, height)
+        seeds = [int(one["seed"]) for one in batch] if batch else None
+        subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
         try:
-            samples = self._sample(model, positive, negative, latent, request, params["seed"],
-                                   subseed=params.get("subseed"), strength=float(variation or 0.0),
-                                   switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
-                                   early=early, resume=resume)
+            with _NoisePerPicture(seeds) if seeds else _Nothing():
+                samples = self._sample(model, positive, negative, latent, request, params["seed"],
+                                       subseed=params.get("subseed"), strength=float(variation or 0.0),
+                                       switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
+                                       early=early, resume=resume, seeds=seeds, subseeds=subseeds)
         finally:
             if looks and family == "anima":
                 self._unlike_anima(model)
+        if batch:
+            # Each picture decoded on its own: the memory of one, the same pixels.
+            return [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))], self._checkpoint, None
         # The last of the batch: references stand before it.
         if transparent:
-            return self._with_alpha(vae, samples), self._checkpoint, self._kept if early is not None else None
-        return self._picture(vae, samples[-1:]), self._checkpoint, self._kept if early is not None else None
+            return [self._with_alpha(vae, samples)], self._checkpoint, self._kept if early is not None else None
+        return [self._picture(vae, samples[-1:])], self._checkpoint, self._kept if early is not None else None
 
     def enlarge(self, image, scale, upscaler):
         """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""

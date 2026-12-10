@@ -89,8 +89,8 @@ export const api = {
   /** A sheet varied along one or two axes, every picture with the same seed. */
   matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),
   /** A sheet of pictures like one that is there. */
-  like: (id: string, strength: number, count: number, early = false, turbo = false) =>
-    post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count }, early, turbo }),
+  like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
+    post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
   /** Turbo (TensorRT): whether the engine has it, and what it does for a sheet of `request`. */
   turbo: (request: SheetRequest | null) => post<TurboState>('/turbo/for', request ? { request } : {}),
   turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
