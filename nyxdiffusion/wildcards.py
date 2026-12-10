@@ -9,8 +9,13 @@ by commas, "-name" leaving one out, "name*" every name that starts so. {sgd:...}
 a deck over the pictures of a sheet: no card again before every card has come. A token whose
 category no pack has is kept through three passes (it may be made by another token), then
 left out. The negative takes the card each positive token drew.
+
+Variants, {a|b}, and wildcard lists, __name__, as Dynamic Prompts writes them: see expand().
 """
+import fnmatch
 import hashlib
+import io
+import os
 import random
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -179,3 +184,216 @@ def resolve(text, by_category, field="prompt", seed=0, index=0, paired=()):
 
         text = TOKEN_PATTERN.sub(replace, text)
     return TOKEN_PATTERN.sub("", text), picks
+
+
+# ------------------------------------------------------------ variants and wildcard lists
+#
+# Dynamic Prompts' syntax (adieyal's dynamicprompts, MIT; see SOURCES.md), its random sampler:
+# {a|b|c} one of them; {0.5::a|b} weighted (1 when not said); {2$$a|b|c} two of them, none
+# twice, joined by ", "; {1-3$$...}, {-2$$...}, {2-$$...} a range of how many; {2$$ and $$a|b|c}
+# joined by " and "; __name__ a line of the list name.txt, __folder/name__ in a folder, __colours*__
+# and __people/**__ every list the pattern matches. A line and an option may hold variants and
+# lists again. {sg:...} and {sgd:...} are Style Grid's tokens, left for resolve(); \{ and \} are
+# braces as they are. A list no file has is left as written.
+
+WILDCARD = re.compile(r"__([A-Za-z0-9_\-./*]+?)__")
+_COUNT = re.compile(r"^\s*(\d*)\s*(-?)\s*(\d*)\s*\$\$")
+_WEIGHT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*::")
+_STYLE_GRID = re.compile(r"^\{sgd?:", re.IGNORECASE)
+DEPTH = 20
+LIST_FILE = ".txt"
+MAX_LIST_FILES = 5000
+MAX_LIST_BYTES = 2 * 1024 * 1024
+
+
+def has_variants(text):
+    # type: (Any) -> bool
+    """Whether the words have a variant or a wildcard list to draw."""
+    text = str(text or "")
+    for at, char in enumerate(text):
+        if char == "{" and (at == 0 or text[at - 1] != "\\") and not _STYLE_GRID.match(text[at:]):
+            return True
+    return bool(WILDCARD.search(text))
+
+
+def lines_of(data):
+    # type: (str) -> List[str]
+    """A list file's entries: its lines, without empty ones and those starting with #."""
+    found = []
+    for line in data.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            found.append(line)
+    return found
+
+
+def read_lists(folder, extra=()):
+    # type: (Optional[str], Sequence[Tuple[str, str]]) -> Dict[str, List[str]]
+    """{name: entries} of the .txt lists in `folder` and its folders (named by their path in
+    it, "/" between, lower case) and of `extra` (path, name) pairs; a name found twice keeps
+    the first."""
+    found = {}  # type: Dict[str, List[str]]
+    paths = []  # type: List[Tuple[str, str]]
+    if folder and os.path.isdir(folder):
+        for root, dirs, files in os.walk(folder):
+            dirs.sort(key=str.lower)
+            for name in sorted(files, key=str.lower):
+                if name.lower().endswith(LIST_FILE):
+                    path = os.path.join(root, name)
+                    relative = os.path.relpath(path, folder).replace(os.sep, "/")
+                    paths.append((path, relative[:-len(LIST_FILE)]))
+    paths.extend(extra)
+    for path, name in paths[:MAX_LIST_FILES]:
+        key = name.lower()
+        if key in found or os.path.islink(path):
+            continue
+        try:
+            if os.path.getsize(path) > MAX_LIST_BYTES:
+                continue
+            with io.open(path, encoding="utf-8-sig", errors="replace") as handle:
+                found[key] = lines_of(handle.read())
+        except (IOError, OSError):
+            continue
+    return found
+
+
+def list_entries(name, lists):
+    # type: (str, Dict[str, List[str]]) -> Optional[List[str]]
+    """The entries a __name__ draws from: its list, or with * every list the pattern matches;
+    None when none does."""
+    key = name.lower()
+    if "*" not in key:
+        return lists.get(key)
+    matched = [one for one in sorted(lists) if fnmatch.fnmatchcase(one, key)]
+    if not matched:
+        return None
+    return [entry for one in matched for entry in lists[one]]
+
+
+def _closing(text, at):
+    # type: (str, int) -> int
+    """Where the brace opened at `at` closes, -1 when it does not."""
+    depth = 0
+    index = at
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
+
+def _split_options(body):
+    # type: (str) -> List[str]
+    """A variant's options: its body cut at each | outside inner braces."""
+    options, depth, start, index = [], 0, 0, 0
+    while index < len(body):
+        char = body[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif char == "|" and depth == 0:
+            options.append(body[start:index])
+            start = index + 1
+        index += 1
+    options.append(body[start:])
+    return options
+
+
+def _variant(body, lists, rng, depth):
+    # type: (str, Dict[str, List[str]], random.Random, int) -> str
+    low, high, joiner = 1, 1, ", "
+    count = _COUNT.match(body)
+    if count and (count.group(1) or count.group(3) or count.group(2)):
+        body = body[count.end():]
+        if count.group(2):
+            low = int(count.group(1)) if count.group(1) else 1
+            high = int(count.group(3)) if count.group(3) else -1
+        else:
+            low = high = int(count.group(1) or count.group(3))
+        cut = body.find("$$")
+        if cut >= 0 and "|" not in body[:cut] and "{" not in body[:cut]:
+            joiner, body = body[:cut], body[cut + 2:]
+    options = _split_options(body)
+    if len(options) == 1:
+        alone = WILDCARD.fullmatch(options[0].strip())
+        entries = list_entries(alone.group(1), lists) if alone else None
+        if entries is not None:
+            options = entries
+    weighted = []
+    for option in options:
+        weight = _WEIGHT.match(option)
+        weighted.append((float(weight.group(1)), option[weight.end():]) if weight else (1.0, option))
+    if high < 0:
+        high = len(weighted)
+    low, high = max(0, min(low, len(weighted))), max(0, min(high, len(weighted)))
+    many = rng.randint(min(low, high), high) if high else 0
+    chosen = []
+    pool = [one for one in weighted if one[0] > 0]
+    for _ in range(min(many, len(pool))):
+        total = sum(weight for weight, _ in pool)
+        point = rng.random() * total
+        for number, (weight, option) in enumerate(pool):
+            point -= weight
+            if point < 0 or number == len(pool) - 1:
+                chosen.append(option)
+                del pool[number]
+                break
+    return joiner.join(_expand(option, lists, rng, depth + 1).strip() for option in chosen)
+
+
+def _expand(text, lists, rng, depth):
+    # type: (str, Dict[str, List[str]], random.Random, int) -> str
+    if depth > DEPTH:
+        return text
+    out = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text) and text[index + 1] in "{}":
+            out.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == "{":
+            end = _closing(text, index)
+            if end < 0:
+                out.append(text[index:])
+                break
+            if _STYLE_GRID.match(text[index:]):
+                out.append(text[index:end + 1])
+            else:
+                out.append(_variant(text[index + 1:end], lists, rng, depth))
+            index = end + 1
+            continue
+        found = WILDCARD.match(text, index) if char == "_" else None
+        if found:
+            entries = list_entries(found.group(1), lists)
+            if entries:
+                out.append(_expand(rng.choice(entries), lists, rng, depth + 1))
+            else:
+                out.append(found.group(0))
+            index = found.end()
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def expand(text, lists, seed=0, index=0, salt=""):
+    # type: (str, Dict[str, List[str]], int, int, str) -> str
+    """The words with their variants and wildcard lists drawn, the same for the same seed,
+    picture and salt (the prompt and the negative draw apart); \\{ and \\} become braces."""
+    rng = random.Random("%s%s%s%svariants%s" % (seed, DECK_ID_SEPARATOR, index, DECK_ID_SEPARATOR, salt))
+    made = _expand(str(text or ""), lists, rng, 0)
+    return made.replace("\\{", "{").replace("\\}", "}")

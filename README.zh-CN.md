@@ -140,6 +140,7 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 - 提示词按 Style Grid 的规则拼接：先是你的词，然后是按选择顺序排列的卡片；包含 `{prompt}` 的卡片会把它前面的内容放到这个位置；重复的标签只保留一次，取较高的权重；提示词里也要的负面标签会被去掉。
 - `Make a sheet of N` 生成草稿页并转到 Pick。草稿页的设置在按钮上方，显示为一行；点击它会打开与 Pick 上相同的表单。
 - 你的词里可以使用 Style Grid 的标记：`{sg:lighting}` 为每张图从该分类抽一张卡片（同一种子抽到同一张），`{sgd:lighting}` 像发牌一样在整页草稿中分发，所有卡片都出现一遍之前不会重复。每张图都会保存抽取后的词和抽到的卡片。
+- 支持 Dynamic Prompts 写法的变体与通配符列表：`{red|blue|green}` 每张图取一个，`{2$$hat|scarf|gloves}` 取两个，`{0.2::rare|common}` 带权重。`__places__` 从 NyxDiffusion 数据目录下 `wildcards` 文件夹里的 `places.txt` 取一行（也支持子文件夹：`__places/indoor__`、`__places/*__`）；附加组件也可以带来列表。Compose 会在词的下方说明每一项会抽出什么。
 - 磁盘上有打标器时，把图片拖到你的词上会出现 `Take its tags into the words`：读取它的 booru 标签并追加到末尾。
 - 图片在 PNG 文本里带着完整的提示词，所以在哪里都能打开。另一段 NyxDiffusion 自己的文本 `nyxdiffusion` 单独保存你的词和所用的卡片，这样另一个宿主上的 NyxDiffusion 也能认出它们。
 
