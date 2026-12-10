@@ -154,6 +154,8 @@ AXES = {
     "sampler": ("Samplers side by side on the same seed.", ""),
     "lora": ("One LoRA at several weights, side by side on the same seed.",
              "Where it starts to show and where it starts to overcook the picture."),
+    "lora_blocks": ("One LoRA on all of the model, without its style and with its style only, side by side on the same seed.",
+                    "Whether a character LoRA can keep its character and leave the checkpoint's look, or a style LoRA the other way round."),
     "sampling": ("One sampling option off and at several strengths, or several options side by side, on the same seed.",
                  "Whether an option is worth its time on this model, and how strong to set it."),
 }
