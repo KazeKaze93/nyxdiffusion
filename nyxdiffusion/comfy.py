@@ -622,6 +622,76 @@ class ComfyHost(Host):
         have = {"sampler": self.samplers(), "scheduler": self.schedulers()}
         return dict((key, value) for key, value in wanted.items() if value in have[key])
 
+    def _layer_files(self):
+        """LayerDiffuse's two files (nyxdiffusion.layers), or None."""
+        from . import layers
+
+        try:
+            import folder_paths
+        except Exception:
+            return None
+        if "layer_model" in getattr(folder_paths, "folder_names_and_paths", {}):
+            own = list(folder_paths.get_folder_paths("layer_model"))
+        else:
+            own = [os.path.join(getattr(folder_paths, "models_dir", ""), "layer_model")]
+        return layers.find(layers.folders_of(self.model_folders(), own))
+
+    def transparent(self):
+        return self._layer_files() is not None
+
+    def _layered(self, model):
+        """The model with LayerDiffuse's attention patches on, as a LoRA is put on (SDXL only)."""
+        import comfy.supported_models
+        import comfy.utils
+
+        from . import layers
+
+        files = self._layer_files()
+        if files is None:
+            raise RuntimeError("A transparent background needs LayerDiffuse's files: put %s and %s into a "
+                               "layer_model folder of the models." % (layers.ATTN, layers.DECODER))
+        if not isinstance(model.model.model_config, comfy.supported_models.SDXL):
+            raise RuntimeError("A transparent background is made with SDXL checkpoints only.")
+        kept = getattr(self, "_layer_patches", None)
+        if kept is None or kept[0] != files[0]:
+            self._layer_patches = kept = (files[0], layers.patches(comfy.utils.load_torch_file(files[0], safe_load=True)))
+        layered = model.clone()
+        layered.add_patches(kept[1], 1.0)
+        return layered
+
+    def _with_alpha(self, vae, samples):
+        """The picture of what was sampled with LayerDiffuse on: RGBA, the colours and the
+        alpha both read by its transparent decoder from the VAE's picture and the latent."""
+        import comfy.model_management as memory
+        import comfy.utils
+        import numpy as np
+        import torch
+        import torch.nn.functional as F
+        from PIL import Image
+
+        from . import layers
+
+        files = self._layer_files()
+        kept = getattr(self, "_layer_decoder", None)
+        if kept is None or kept[0] != files[1]:
+            dtype = torch.float16 if memory.should_use_fp16() else torch.float32
+            self._layer_decoder = kept = (files[1], layers.Decoder(comfy.utils.load_torch_file(files[1], safe_load=True),
+                                                                    memory.get_torch_device(), dtype))
+        latent = samples[-1:].float()
+        decoded = vae.decode(samples[-1:])
+        if decoded.dim() == 5:
+            decoded = decoded.reshape(-1, *decoded.shape[-3:])
+        pixels = decoded[:1, :, :, :3].movedim(-1, 1).float()
+        height, width = pixels.shape[2], pixels.shape[3]
+        # The decoder works on multiples of 64: the edges are carried out that far, then cut off.
+        right, bottom = (-width) % 64, (-height) % 64
+        if right or bottom:
+            pixels = F.pad(pixels, (0, right, 0, bottom), mode="replicate")
+            latent = F.pad(latent, (0, right // 8, 0, bottom // 8), mode="replicate")
+        read = kept[1].read(pixels, latent)[0, :, :height, :width]
+        rgba = torch.cat([read[1:], read[:1]], dim=0).movedim(0, -1).numpy()
+        return Image.fromarray((rgba * 255.0).round().clip(0, 255).astype(np.uint8), "RGBA")
+
     def background_models(self):
         try:
             import comfy.bg_removal_model  # noqa: F401  ComfyUI's core has it since 0.4x
@@ -2113,7 +2183,11 @@ class ComfyHost(Host):
             model = self._like_anima(model, looks)
         elif looks:
             model, latent = self._like(model, vae, looks, latent, width, height)
-        model = self._turbo_on(model, request, width, height)
+        transparent = bool(request.get("transparent"))
+        if transparent:
+            model = self._layered(model)  # no turbo: its engine is built without the patches
+        else:
+            model = self._turbo_on(model, request, width, height)
         try:
             samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                    subseed=params.get("subseed"), strength=float(variation or 0.0),
@@ -2123,6 +2197,8 @@ class ComfyHost(Host):
             if looks and family == "anima":
                 self._unlike_anima(model)
         # The last of the batch: references stand before it.
+        if transparent:
+            return self._with_alpha(vae, samples), self._checkpoint, self._kept if early is not None else None
         return self._picture(vae, samples[-1:]), self._checkpoint, self._kept if early is not None else None
 
     def enlarge(self, image, scale, upscaler):

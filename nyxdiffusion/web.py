@@ -352,6 +352,9 @@ class Works(object):
             request["model"] = given["model"]
         # A VAE the host does not have is the checkpoint's own.
         request["vae"] = given["vae"] if isinstance(given.get("vae"), str) and given["vae"] in self.host.vaes() else ""
+        # A transparent background (LayerDiffuse, SDXL), where the host has its files.
+        if given.get("transparent") is True and self.host.transparent():
+            request["transparent"] = True
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
@@ -1267,6 +1270,11 @@ class Works(object):
                     raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
                 if job.stop:
                     return
+            # A picture made with a transparent background stays so: its alpha, enlarged.
+            alpha = self.library.alpha(picture_id)
+            if alpha is not None:
+                out = out.convert("RGB")
+                out.putalpha(alpha.resize(out.size, Image.LANCZOS))
             final = self.library.add(out, params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
             # A finished picture goes on to the next station.
             self.library.mark(picture_id, {"station": "fix"})
@@ -1287,7 +1295,7 @@ class Works(object):
                      "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
-                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(),
+                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(), "transparent": host.transparent(),
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),

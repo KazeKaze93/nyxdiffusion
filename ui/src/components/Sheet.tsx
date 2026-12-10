@@ -57,6 +57,26 @@ function EarlyField() {
   )
 }
 
+/** A transparent background from the start (LayerDiffuse on SDXL), where its files are on disk. */
+function TransparentField() {
+  const can = useStore((state) => !!state.options?.transparent)
+  const on = useStore((state) => !!state.request?.transparent)
+  const setRequest = useStore((state) => state.setRequest)
+  if (!can) return null
+  return (
+    <Labeled
+      label="Transparent background"
+      hint="The pictures come with no background, as PNGs with alpha: LayerDiffuse, with SDXL checkpoints only. Not with Turbo."
+    >
+      {(id) => (
+        <span className="flex min-h-[26px] items-center gap-2">
+          <Switch id={id} checked={on} onCheckedChange={(value) => setRequest({ transparent: value || undefined })} />
+        </span>
+      )}
+    </Labeled>
+  )
+}
+
 /** Turbo (TensorRT): a switch where the engine has it; installed when asked for, and said for the
  * request as it stands whether this set is built, will be built after the next sheet, or why not. */
 function TurboField() {
@@ -400,6 +420,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       </div>
       <EarlyField />
       <TurboField />
+      <TransparentField />
       <Labeled
         label="More like this: how different"
         describe={{ name: 'More like this', value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
@@ -472,6 +493,7 @@ export function RequestStrip() {
     `CFG ${request.cfg}`,
     request.clipSkip ? `clip skip ${request.clipSkip}` : '',
     request.vae ? `VAE ${shortModel(request.vae)}` : '',
+    request.transparent && options.transparent ? 'transparent' : '',
     request.sampler,
     request.scheduler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
