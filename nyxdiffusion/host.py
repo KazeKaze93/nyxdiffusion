@@ -119,6 +119,12 @@ class Host(object):
         sd-webui-lora-block-weight extension is installed."""
         return False
 
+    def batches(self):
+        # type: () -> bool
+        """Whether several pictures of a sheet can be made in one pass (request["batch"],
+        nyxdiffusion.batching), each the picture of its seed alone."""
+        return False
+
     def merges(self):
         # type: () -> bool
         """Whether checkpoints can be merged (the Merge station, nyxdiffusion.merging): a pass

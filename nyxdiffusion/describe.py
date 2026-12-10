@@ -52,6 +52,9 @@ FIELDS = {
     "variation": ("Pictures close to a chosen one: its seed with a second noise mixed in.",
                   "Low changes small things (hands, folds); high makes a new picture of the same idea."),
     "count": ("How many pictures a sheet makes.", ""),
+    "batch": ("How many pictures of the sheet the model makes together in one pass. Each is the picture its seed gives alone.",
+              "Quicker where the card has memory to spare, often by a tenth to a quarter, not by as many times; "
+              "a pass that does not fit is made again with half as many."),
     "early": ("The sheet is shown at half of its steps, as each picture looks there; then every picture is carried on to the end in the background, "
               "the picked ones first, and any picture is made whole before it is finished or fixed.",
               "The sheet is there in about half the time, and the whole pictures are the same as without it, pixel for pixel. "

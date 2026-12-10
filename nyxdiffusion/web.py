@@ -29,7 +29,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import detail, file_read, lora_blocks, merging
+from . import batching, detail, file_read, lora_blocks, merging
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +55,8 @@ DEFAULTS = {
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
     "count": (1, 64), "clipSkip": (0, 12),
+    # Pictures made together in one pass of the model, where the host can (nyxdiffusion.batching).
+    "batch": (1, 8),
 }
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
@@ -360,6 +362,9 @@ class Works(object):
             request[key] = float(value) if key == "cfg" else int(round(value))
         for key in ("width", "height"):
             request[key] = max(LIMITS[key][0], int(round(request[key] / 8.0)) * 8)
+        # One picture at a time is said by leaving it out, and so on a host that makes no other way.
+        if request.get("batch", 1) <= 1 or not self.host.batches():
+            request.pop("batch", None)
         for key, names in (("sampler", self.host.samplers()), ("scheduler", self.host.schedulers())):
             if isinstance(given.get(key), str) and given[key] in names:
                 request[key] = given[key]
@@ -1493,6 +1498,8 @@ class Works(object):
                      # A LoRA on some blocks only: whether this host can, and the presets, in the page's words.
                      "loraBlocks": {"can": host.lora_blocks(), "presets": [{"value": value, "label": lora_blocks.label(value)} for value in lora_blocks.all_presets()]},
                      # The Merge station: whether this host merges, and the ranks of a LoRA taken out.
+                     # Several pictures in one pass: whether this host can, how many at most, the samplers tried.
+                     "batch": {"can": host.batches(), "most": batching.MOST, "samplers": [name for name in batching.SAMPLERS if name in host.samplers()]},
                      "merge": {"can": host.merges(), "ranks": list(merging.RANKS), "rank": merging.RANK, "loraWeights": list(merging.LORA_WEIGHT),
                                "mostLoras": merging.MOST_LORAS, "folder": merging.SUBFOLDER},
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
@@ -1544,7 +1551,7 @@ class Works(object):
     def answer_sheet(self, body):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
 
-        With body["like"] = {"id", "strength", "count"} the sheet is of pictures like that one:
+        With body["like"] = {"id", "strength", "count", "batch"} the sheet is of pictures like that one:
         its prompt and settings, its seed, and a variation seed for each."""
         body = body or {}
         like = body.get("like") if isinstance(body.get("like"), dict) else None
@@ -1552,7 +1559,8 @@ class Works(object):
             base = self.library.get(str(like.get("id") or ""))
             if base is None:
                 return 404, {"error": "That picture is not in the library."}
-            request = self.clean(dict(base["params"], count=like.get("count", 8)))
+            # Pictures at once as the form has them now, not as the picture was made.
+            request = self.clean(dict(base["params"], count=like.get("count", 8), batch=like.get("batch", 1)))
             if request["seed"] < 0:
                 return 400, {"error": "That picture does not say what seed it was made with."}
             strength = like.get("strength")
