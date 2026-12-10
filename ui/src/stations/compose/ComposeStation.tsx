@@ -26,6 +26,7 @@ import { LorasBlock } from './LoraChips'
 import { ChosenReferences, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { KIND_NAMES, Shelf } from './Shelf'
+import { t } from '@/lib/i18n'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
@@ -81,7 +82,7 @@ function RowMore({ label, item, onPick, className, children }: { label: string; 
       {children}
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
-          aria-label={`More for ${label}`}
+          aria-label={t('More for {0}', label)}
           className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:opacity-100 data-[state=open]:opacity-100"
         >
           <MoreHorizontal className="size-3.5" aria-hidden />
@@ -175,14 +176,14 @@ function PackList({
     </button>
   )
   return (
-    <nav aria-label="Packs of cards" className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-      <span className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">Models</span>
+    <nav aria-label={t('Packs of cards')} className="scroll-thin flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
+      <span className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">{t('Models')}</span>
       {KINDS.map((kind) => row(KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
       <hr className="my-1" />
-      {row('Reference pictures', references, source === REFERENCES, () => choose(REFERENCES, ''))}
+      {row(t('Reference pictures'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
       <RowMore
-        label="Favourites"
-        item="Make pictures for your favourites…"
+        label={t('Favourites')}
+        item={t('Make pictures for your favourites…')}
         onPick={() => make({ kind: 'favourites' })}
         className={source === FAVOURITES ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
       >
@@ -193,12 +194,12 @@ function PackList({
           className={cn(ROW, 'min-w-0 flex-1 items-center', source !== FAVOURITES && 'hover:bg-accent hover:text-foreground')}
         >
           <Star className="size-3 shrink-0" fill="currentColor" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">Favourites</span>
+          <span className="min-w-0 flex-1 truncate">{t('Favourites')}</span>
           {favourites !== null && <span className="shrink-0 tabular-nums opacity-70">{favourites}</span>}
         </button>
       </RowMore>
       <hr className="my-1" />
-      {row('All packs', total, source === '', () => choose('', ''))}
+      {row(t('All packs'), total, source === '', () => choose('', ''))}
       {packs.map((pack) => {
         const name = packName(pack.source)
         const chosen = source === pack.source
@@ -209,14 +210,14 @@ function PackList({
           <div key={pack.source} className="flex flex-col gap-0.5">
             <RowMore
               label={name}
-              item="Make pictures for this pack…"
+              item={t('Make pictures for this pack…')}
               onPick={() => make({ kind: 'pack', source: pack.source, name })}
               className={on ? 'bg-secondary text-foreground' : 'text-muted-foreground'}
             >
               <button
                 type="button"
                 aria-expanded={open}
-                aria-label={`${open ? 'Hide' : 'Show'} the categories of ${name}`}
+                aria-label={open ? t('Hide the categories of {0}', name) : t('Show the categories of {0}', name)}
                 onClick={() => fold(pack.source, !open)}
                 className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
               >
@@ -332,7 +333,7 @@ const CardTile = memo(function CardTile({
       <button
         type="button"
         aria-pressed={place > 0}
-        title={[card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
+        title={[card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Holds back: {0}', card.negative)].filter(Boolean).join('\n\n')}
         onClick={() => toggle(card)}
         onPointerEnter={enter}
         onPointerLeave={() => {
@@ -361,7 +362,7 @@ const CardTile = memo(function CardTile({
         {/* A card that adds nothing and only holds back: the one thing about a card that
             changes what a click on it does, so it is said on the tile itself. */}
         {!card.prompt && !!card.negative && (
-          <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+          <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
             −
           </span>
         )}
@@ -370,7 +371,7 @@ const CardTile = memo(function CardTile({
         </span>
         {place > 0 && <Place place={place} />}
         {parts && (
-          <span aria-label={`In part ${parts.split('').join(' and ')}`} className="flex shrink-0 gap-[2px]">
+          <span aria-label={t('In part {0}', parts.split('').join(' and '))} className="flex shrink-0 gap-[2px]">
             {parts.split('').map((number) => (
               <span
                 key={number}
@@ -386,9 +387,9 @@ const CardTile = memo(function CardTile({
       {/* Beside the tile's button, not in it: a click marks the card and does not choose it. */}
       <button
         type="button"
-        aria-label={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+        aria-label={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
         aria-pressed={liked}
-        title={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+        title={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
         onClick={() => star(card)}
         className={cn(
           'absolute right-1.5 top-1/2 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[5px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -447,7 +448,7 @@ const PictureTile = memo(function PictureTile({
         type="button"
         aria-pressed={place > 0}
         aria-label={card.title}
-        title={[card.title, card.prompt && `Adds: ${card.prompt}`, card.negative && `Holds back: ${card.negative}`].filter(Boolean).join('\n\n')}
+        title={[card.title, card.prompt && t('Adds: {0}', card.prompt), card.negative && t('Holds back: {0}', card.negative)].filter(Boolean).join('\n\n')}
         onClick={() => toggle(card)}
         onPointerEnter={() => point(card)}
         onFocus={() => point(card)}
@@ -471,7 +472,7 @@ const PictureTile = memo(function PictureTile({
             >
               {place === 0 && <span aria-hidden className="mb-[3px] h-[14px] w-[3px] shrink-0 rounded-[2px]" style={{ background: stripe }} />}
               {holds && (
-                <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[12px] font-semibold text-muted-foreground">
+                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[12px] font-semibold text-muted-foreground">
                   −
                 </span>
               )}
@@ -483,7 +484,7 @@ const PictureTile = memo(function PictureTile({
             {place === 0 && <span aria-hidden className="absolute bottom-3 left-[7px] top-3 w-[3px] rounded-[2px]" style={{ background: stripe }} />}
             <span className="flex h-full items-center gap-1.5 pl-[18px] pr-3">
               {holds && (
-                <span role="img" aria-label="only holds back" title="Adds nothing to the prompt: it only holds back" className="shrink-0 text-[13px] font-semibold text-muted-foreground">
+                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
                   −
                 </span>
               )}
@@ -503,7 +504,7 @@ const PictureTile = memo(function PictureTile({
           <span className="absolute left-1.5 top-1.5 flex flex-col items-start gap-1">
             {place > 0 && <Place place={place} />}
             {parts && (
-              <span aria-label={`In part ${parts.split('').join(' and ')}`} className="flex gap-[2px]">
+              <span aria-label={t('In part {0}', parts.split('').join(' and '))} className="flex gap-[2px]">
                 {parts.split('').map((number) => (
                   <span
                     key={number}
@@ -520,8 +521,7 @@ const PictureTile = memo(function PictureTile({
         {making && (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[hsl(var(--canvas)/0.6)] text-xs font-semibold">
             <Loader2 className="size-4 animate-spin" aria-hidden />
-            Making…
-          </span>
+            {t('Making…')}</span>
         )}
         {!making && waiting && (
           <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
@@ -531,8 +531,8 @@ const PictureTile = memo(function PictureTile({
       <span className="absolute right-1.5 top-1.5 flex gap-1">
         <button
           type="button"
-          aria-label={`The picture of ${card.title}`}
-          title="Its picture"
+          aria-label={t('The picture of {0}', card.title)}
+          title={t('Its picture')}
           onClick={(event) => {
             event.stopPropagation()
             menu(event)
@@ -543,9 +543,9 @@ const PictureTile = memo(function PictureTile({
         </button>
         <button
           type="button"
-          aria-label={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+          aria-label={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
           aria-pressed={liked}
-          title={liked ? 'Favourite: take the mark off' : 'Mark as favourite'}
+          title={liked ? t('Favourite: take the mark off') : t('Mark as favourite')}
           onClick={(event) => {
             event.stopPropagation()
             star(card)
@@ -572,13 +572,13 @@ function InfoLine() {
           <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
           <span className="shrink-0 text-muted-foreground">
             {card.category} · {packName(card.source)}
-            {!card.prompt && card.negative ? ' · only holds back' : ''}
+            {!card.prompt && card.negative ? t(' · only holds back') : ''}
           </span>
           <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
           <span className="shrink-0 text-muted-foreground">{pictureFrom(card)}</span>
         </>
       ) : (
-        <span className="text-muted-foreground">Point at a card to read what it adds.</span>
+        <span className="text-muted-foreground">{t('Point at a card to read what it adds.')}</span>
       )}
     </p>
   )
@@ -618,12 +618,12 @@ function TokenChip({ category, words, put }: { category: string; words: string; 
     <button
       type="button"
       disabled={there}
-      title={`Each picture of the sheet draws one card of ${category}`}
+      title={t('Each picture of the sheet draws one card of {0}', category)}
       onClick={() => put(category)}
       className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
     >
       <Braces className="size-3" aria-hidden />
-      {there ? 'In the words' : 'One of these per picture'}
+      {there ? t('In the words') : t('One of these per picture')}
     </button>
   )
 }
@@ -934,11 +934,11 @@ export function ComposeStation() {
     const many = categories.get(category.toLowerCase())?.count
     const pictures = now.count
     const part = cardTargetOf(useStore.getState())
-    const draws = `each of the ${pictures} ${pictures === 1 ? 'picture' : 'pictures'} draws one of ${many ?? 'the'} ${category} cards.`
+    const draws = many == null ? t('each of the {0} {0|picture|pictures} draws one of the {1} cards.', pictures, category) : t('each of the {0} {0|picture|pictures} draws one of {1} {2} cards.', pictures, many, category)
     if (part >= 0 && now.regions) {
       // Into the words of the part `Cards go to` names.
       const was = now.regions
-      const notice = `${token} is in part ${part + 1}’s words: ${draws}`
+      const notice = t('{0} is in part {1}’s words: {2}', token, part + 1, draws)
       const run = () => {
         const after = useStore.getState().request
         if (after) useStore.setState({ request: { ...after, regions: after.regions ? { ...after.regions, prompts: was.prompts } : after.regions }, notice: '', noticeUndo: null })
@@ -948,7 +948,7 @@ export function ComposeStation() {
       return
     }
     const was = now.prompt
-    const notice = `${token} is in your words: ${draws}`
+    const notice = t('{0} is in your words: {1}', token, draws)
     const run = () => {
       const after = useStore.getState().request
       if (after) useStore.setState({ request: { ...after, prompt: was }, notice: '', noticeUndo: null })
@@ -1049,7 +1049,7 @@ export function ComposeStation() {
         ) : guideView.mode === 'pick' ? (
           <ReferenceGrid
             picking={{
-              title: guideView.what === 'mask' ? `Pick a mask for guide ${guideView.index + 1}` : `Pick the card for guide ${guideView.index + 1}`,
+              title: guideView.what === 'mask' ? t('Pick a mask for guide {0}', guideView.index + 1) : t('Pick the card for guide {0}', guideView.index + 1),
               onPick: picked,
               onBack: () => setGuideView(guideView.what === 'new' ? { mode: 'none' } : { mode: 'edit', index: guideView.index }),
             }}
@@ -1067,40 +1067,38 @@ export function ComposeStation() {
           <ReferenceGrid />
         ) : packs && packs.length === 0 ? (
           <div className="m-auto max-w-md p-8 text-center text-sm text-muted-foreground">
-            <p className="text-foreground">No packs of cards found.</p>
+            <p className="text-foreground">{t('No packs of cards found.')}</p>
             <p className="mt-2">
-              A pack is a styles CSV file. Put packs into the <code>styles</code> folder of NyxDiffusion, or beside the host&apos;s own{' '}
-              <code>styles.csv</code>, and open this station again. The text on the right works without them.
-            </p>
+              {t('A pack is a styles CSV file. Put packs into the')}{' '}<code>{t('styles')}</code> {' '}{t('folder of NyxDiffusion, or beside the host\'s own')}{' '}
+              <code>{t('styles.csv')}</code>{t(', and open this station again. The text on the right works without them.')}</p>
           </div>
         ) : (
           <>
             <div className="flex shrink-0 items-center gap-3 px-4 pt-[10px]">
               <input
                 type="search"
-                aria-label="Find a card"
+                aria-label={t('Find a card')}
                 className={cn(FIELD, 'min-w-[160px] max-w-[420px] shrink-[4]')}
                 value={query}
-                placeholder="Find a card by its name, its description or its tags"
+                placeholder={t('Find a card by its name, its description or its tags')}
                 spellCheck={false}
                 onChange={(event) => setQuery(event.target.value)}
               />
               {/* While pictures are made the run line takes the room: the count keeps its numbers, the hint goes. */}
               <span
-                title="The number on a chosen card is its place in the prompt."
+                title={t('The number on a chosen card is its place in the prompt.')}
                 className={cn(
                   'text-xs tabular-nums text-muted-foreground',
                   run ? 'shrink-0 whitespace-nowrap' : searching ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
                 )}
               >
-                {found.total} {found.total === 1 ? 'card' : 'cards'} · {cards.length} chosen
-              </span>
+                {t('{0} {0|card|cards} · {1} chosen', found.total, cards.length)}</span>
               {searching && !run && (
                 <>
                   <MakeChip
                     without={0}
                     making={false}
-                    label={`Make pictures for these ${counted(found.total)}`}
+                    label={t('Make pictures for these {0}', counted(found.total))}
                     onClick={() =>
                       setMakeAsk({
                         kind: 'search',
@@ -1120,18 +1118,17 @@ export function ComposeStation() {
                     {jobLine(run)}
                   </span>
                   <Button variant="outline" size="sm" className="shrink-0" onClick={() => void useStore.getState().cancel(run.id)}>
-                    Stop
-                  </Button>
+                    {t('Stop')}</Button>
                 </span>
               )}
-              <div role="group" aria-label="Size of the tiles" className="flex shrink-0 items-center gap-1">
-                <span className="mr-1 text-xs text-muted-foreground">Tiles</span>
+              <div role="group" aria-label={t('Size of the tiles')} className="flex shrink-0 items-center gap-1">
+                <span className="mr-1 text-xs text-muted-foreground">{t('Tiles')}</span>
                 {(['S', 'M', 'L'] as CardTiles[]).map((size) => (
                   <button
                     key={size}
                     type="button"
                     aria-pressed={tiles === size}
-                    title={`Tiles at least ${CARD_TILE_WIDTH[size]} pixels wide`}
+                    title={t('Tiles at least {0} pixels wide', CARD_TILE_WIDTH[size])}
                     onClick={() => setTiles(size)}
                     className={cn(
                       'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -1144,8 +1141,8 @@ export function ComposeStation() {
               </div>
             </div>
             {request.regions && (
-              <div role="toolbar" aria-label="Cards go to" className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
-                <span className="mr-1 shrink-0 text-xs text-muted-foreground">Cards go to</span>
+              <div role="toolbar" aria-label={t('Cards go to')} className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">
+                <span className="mr-1 shrink-0 text-xs text-muted-foreground">{t('Cards go to')}</span>
                 {[-1, ...request.regions.prompts.map((_, index) => index)].map((place) => (
                   <button
                     key={place}
@@ -1159,11 +1156,11 @@ export function ComposeStation() {
                     )}
                   >
                     {place >= 0 && <span aria-hidden className="size-[10px] rounded-full" style={{ background: regionColor(place) }} />}
-                    {place < 0 ? 'Whole frame' : partNames[place]}
+                    {place < 0 ? t('Whole frame') : partNames[place]}
                   </button>
                 ))}
                 <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-                  A click puts a card into {target < 0 ? 'the whole frame' : `part ${target + 1} · ${partNames[target]}`}
+                  {t('A click puts a card into')}{' '}{target < 0 ? t('the whole frame') : t('part {0} · {1}', target + 1, partNames[target])}
                 </span>
               </div>
             )}
@@ -1183,8 +1180,8 @@ export function ComposeStation() {
               {packs && found.total === 0 ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {source === FAVOURITES && !query.trim()
-                    ? 'No favourite cards yet. Mark one with the star on its tile.'
-                    : 'No card matches. Try fewer words or another pack.'}
+                    ? t('No favourite cards yet. Mark one with the star on its tile.')
+                    : t('No card matches. Try fewer words or another pack.')}
                 </p>
               ) : (
                 <div className="grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${CARD_TILE_WIDTH[tiles]}px, 1fr))` }}>
@@ -1194,8 +1191,7 @@ export function ComposeStation() {
               {found.cards.length < found.total && (
                 <div className="mt-3 flex justify-center">
                   <Button variant="outline" size="sm" onClick={more}>
-                    Show more ({found.total - found.cards.length} left)
-                  </Button>
+                    {t('Show more (')}{found.total - found.cards.length} {' '}{t('left)')}</Button>
                 </div>
               )}
             </div>
@@ -1209,23 +1205,22 @@ export function ComposeStation() {
       <aside className="flex w-[360px] shrink-0 flex-col border-l bg-card">
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
           <div className="-my-1 flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">The request</span>
+            <span className="text-xs text-muted-foreground">{t('The request')}</span>
             <span className="ml-auto">
               <ClearButton />
             </span>
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-              <span>Chosen cards, in prompt order</span>
+              <span>{t('Chosen cards, in prompt order')}</span>
               <span className="tabular-nums text-foreground">{cards.length}</span>
               {cards.length > 0 && (
                 <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                  Take all out
-                </button>
+                  {t('Take all out')}</button>
               )}
             </div>
             {cards.length === 0 ? (
-              <p className="text-xs leading-snug text-muted-foreground">None yet. Click a card to put it into the request; click it again to take it out.</p>
+              <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to put it into the request; click it again to take it out.')}</p>
             ) : (
               <ul className="flex flex-wrap gap-1">
                 {cards.map((card, index) => {
@@ -1234,8 +1229,8 @@ export function ComposeStation() {
                     <li key={keyOf(card)} className="max-w-full">
                       <button
                         type="button"
-                        aria-label={`Take out ${known?.title ?? card.name}, number ${index + 1} in the prompt`}
-                        title={`${known?.category ?? ''} · ${packName(card.source)}. Click to take out.`}
+                        aria-label={t('Take out {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
+                        title={t('{0} · {1}. Click to take out.', known?.category ?? '', packName(card.source))}
                         onClick={() => toggleCard(card)}
                         className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
@@ -1263,8 +1258,8 @@ export function ComposeStation() {
                       <button
                         key={keyOf(card)}
                         type="button"
-                        aria-label={`Take ${cardTitle(card.name)} out of part ${index + 1}`}
-                        title={`${packName(card.source)}. Click to take out of part ${index + 1}.`}
+                        aria-label={t('Take {0} out of part {1}', cardTitle(card.name), index + 1)}
+                        title={t('{0}. Click to take out of part {1}.', packName(card.source), index + 1)}
                         onClick={() => {
                           const regions = useStore.getState().request?.regions
                           if (!regions?.cards) return
@@ -1307,7 +1302,7 @@ export function ComposeStation() {
               setRegionsOpen(true)
             }}
           />
-          <Labeled label="Your own words" hint="Go before the cards. Everything can be written here with no cards at all.">
+          <Labeled label={t('Your own words')} hint={t('Go before the cards. Everything can be written here with no cards at all.')}>
             {(id) => (
               <TagDrop>
                 <WordsField
@@ -1317,7 +1312,7 @@ export function ComposeStation() {
                   value={request.prompt}
                   cards
                   spellCheck={false}
-                  placeholder="What the cards do not say: who, how many, what is happening"
+                  placeholder={t('What the cards do not say: who, how many, what is happening')}
                   onChange={(text) => setRequest({ prompt: text })}
                   // A LoRA tag typed or pasted here becomes a chip when the field is left.
                   onBlur={() => useStore.getState().takeTags()}
@@ -1330,33 +1325,32 @@ export function ComposeStation() {
               type="button"
               disabled={!request.prompt.trim()}
               onClick={() => void useStore.getState().writeOut()}
-              title="TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back."
+              title={t('TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back.')}
               className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 disabled:hover:no-underline"
             >
-              Write it out
-            </button>
+              {t('Write it out')}</button>
           )}
           {tokenLines.length > 0 && (
-            <ul aria-label="The tokens in your words" className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+            <ul aria-label={t('The tokens in your words')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
               {tokenLines.slice(0, 3).map((line) => (
                 <li key={line} className="break-words">
                   {line}
                 </li>
               ))}
-              {tokenLines.length > 3 && <li>and {tokenLines.length - 3} more</li>}
+              {tokenLines.length > 3 && <li>{t('and {0} more', tokenLines.length - 3)}</li>}
             </ul>
           )}
-          <Labeled label="Negative">
+          <Labeled label={t('Negative')}>
             {(id) => (
               <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
             )}
           </Labeled>
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">The prompt as it will be</span>
+            <span className="text-xs text-muted-foreground">{t('The prompt as it will be')}</span>
             <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-              {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">Nothing yet.</span>}
+              {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
             </p>
-            <span className="text-xs text-muted-foreground">Tags said twice are said once.</span>
+            <span className="text-xs text-muted-foreground">{t('Tags said twice are said once.')}</span>
           </div>
           {composed?.negative && (
             <div className="flex flex-col gap-1">
@@ -1374,7 +1368,7 @@ export function ComposeStation() {
                 className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
-                Held back{heldTags > 0 && ` · ${heldTags} ${heldTags === 1 ? 'tag' : 'tags'}`}
+                {t('Held back')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
               </button>
               {held && (
                 <>
@@ -1383,7 +1377,7 @@ export function ComposeStation() {
                   </p>
                   {composed.dropped.length > 0 && (
                     <p className="text-xs leading-snug text-muted-foreground">
-                      Left out of the negative because the prompt asks for them: {composed.dropped.join(', ')}
+                      {t('Left out of the negative because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
                     </p>
                   )}
                 </>
@@ -1396,8 +1390,8 @@ export function ComposeStation() {
             <button
               type="button"
               aria-expanded={form}
-              aria-label={`The settings of the next sheet: ${settings}${samplingLabels ? ` · ${samplingLabels}` : ''}. Press to change them.`}
-              title="The model, the size and the rest of the next sheet"
+              aria-label={t('The settings of the next sheet: {0}{1}. Press to change them.', settings, samplingLabels ? ` · ${samplingLabels}` : '')}
+              title={t('The model, the size and the rest of the next sheet')}
               onClick={(event) => {
                 // The sampling options' part of the sentence opens the form at them.
                 if ((event.target as Element).closest('[data-sampling-part]')) {
@@ -1425,8 +1419,7 @@ export function ComposeStation() {
           </div>
           <div className="flex items-center gap-2">
             <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              Pictures
-              <input
+              {t('Pictures')}<input
                 type="number"
                 className="h-9 w-11 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
                 min={limits?.[0]}
@@ -1445,9 +1438,9 @@ export function ComposeStation() {
                 void makeSheet()
                 goTo('pick')
               }}
-              title="Makes the sheet and goes to Pick"
+              title={t('Makes the sheet and goes to Pick')}
             >
-              Make a sheet of {request.count}
+              {t('Make a sheet of')}{' '}{request.count}
             </Button>
           </div>
           {blocked && <p className="text-xs leading-snug text-muted-foreground">{blocked}</p>}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { LineFate } from '../lines'
+import { t } from '@/lib/i18n'
 
 const MARK = 18 // a marker's height, in pixels
 const PILL = 'flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none'
@@ -10,17 +11,17 @@ function Marker({ fate }: { fate: LineFate }) {
   // The bubble is left empty on purpose: its number, hollow.
   if (fate.kind === 'skip') return <span className={`${PILL} border border-dashed border-cl-accent text-cl-accent-text`}>{fate.number}</span>
   if (fate.kind === 'pending') return <span className={`${PILL} border border-dashed border-cl-border text-cl-muted`}>{fate.number}</span>
-  if (fate.kind === 'caption') return <span className="flex h-[18px] items-center text-[10px] text-cl-muted">cap</span>
+  if (fate.kind === 'caption') return <span className="flex h-[18px] items-center text-[10px] text-cl-muted">{t('cap')}</span>
   return <span className="flex h-[18px] items-center px-1 text-[10px] text-cl-warning">—</span>
 }
 
 /** The same, said in words for someone who cannot see the gutter. */
 function spoken(fate: LineFate, line: number) {
-  if (fate.kind === 'bubble') return `Line ${line}: bubble ${fate.number}.`
-  if (fate.kind === 'skip') return `Line ${line}: empty, leaves bubble ${fate.number} empty.`
-  if (fate.kind === 'caption') return `Line ${line}: caption.`
-  if (fate.kind === 'pending') return `Line ${line}: not drawn yet.`
-  return `Line ${line}: fits no bubble.`
+  if (fate.kind === 'bubble') return t('Line {0}: bubble {1}.', line, fate.number)
+  if (fate.kind === 'skip') return t('Line {0}: empty, leaves bubble {1} empty.', line, fate.number)
+  if (fate.kind === 'caption') return t('Line {0}: caption.', line)
+  if (fate.kind === 'pending') return t('Line {0}: not drawn yet.', line)
+  return t('Line {0}: fits no bubble.', line)
 }
 
 /** The Bubbles text field, with a gutter that says for each line where it went.
@@ -148,7 +149,7 @@ export function BubblesField({
           ))}
         </div>
       </div>
-      {explain && <p className="mt-1 text-[11px] leading-snug text-cl-muted">cap: went to the caption · —: did not fit any bubble</p>}
+      {explain && <p className="mt-1 text-[11px] leading-snug text-cl-muted">{t('cap: went to the caption · —: did not fit any bubble')}</p>}
       <span id={summaryId} className="sr-only" aria-live="polite">
         {fates.map((fate, index) => spoken(fate, index + 1)).join(' ')}
       </span>

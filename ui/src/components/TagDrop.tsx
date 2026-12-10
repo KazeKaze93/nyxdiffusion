@@ -4,6 +4,7 @@ import { Tag } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { tagsRead, useStore } from '@/store'
+import { t } from '@/lib/i18n'
 
 /** A words field that takes a picture's tags when a picture is dropped on it. While a file is
  * dragged over the page the field is outlined over the page's own drop sign (so it lies in a
@@ -52,9 +53,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
       {children}
       {dragging && !tagger && (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          No tagger on disk: a picture dropped here is read, as anywhere on the page. Put a WD tagger’s folder (model.onnx and selected_tags.csv) into a Taggers folder
-          beside the models to read its tags.
-        </p>
+          {t('No tagger on disk: a picture dropped here is read, as anywhere on the page. Put a WD tagger’s folder (model.onnx and selected_tags.csv) into a Taggers folder beside the models to read its tags.')}</p>
       )}
       {shown &&
         inView &&
@@ -64,7 +63,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
               className="fixed z-[60] flex items-center justify-center rounded-md bg-[hsl(var(--canvas)/0.6)] px-2 text-center text-xs text-foreground"
               style={place}
             >
-              Reading its tags…{reading === 'first' && ' the first time takes a few seconds'}
+              {t('Reading its tags…')}{reading === 'first' && t(' the first time takes a few seconds')}
             </div>
           ) : (
             <div
@@ -80,7 +79,7 @@ export function TagDrop({ children }: { children: ReactNode }) {
               style={place}
             >
               <Tag className="pointer-events-none size-4 shrink-0" aria-hidden />
-              <span className="pointer-events-none">Take its tags into the words</span>
+              <span className="pointer-events-none">{t('Take its tags into the words')}</span>
             </div>
           ),
           document.body,

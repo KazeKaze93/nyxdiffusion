@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { ChevronsLeftRight } from 'lucide-react'
+import { t } from '@/lib/i18n'
 
 const LOW = 0.02
 const HIGH = 0.98
@@ -101,7 +102,7 @@ export function SplitView({
           <div
             role="slider"
             tabIndex={0}
-            aria-label="Where before ends"
+            aria-label={t('Where before ends')}
             aria-valuemin={Math.round(LOW * 100)}
             aria-valuemax={Math.round(HIGH * 100)}
             aria-valuenow={Math.round(clamp(at) * 100)}

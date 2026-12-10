@@ -7,6 +7,7 @@ import { GOING_ON, familyOf, useStore } from '@/store'
 import { cn } from '@/lib/utils'
 import { RARE, clashLine, listedOptions, onLabels, settingNumber, shownValue, valuesOf, withSetting } from '@/lib/sampling'
 import type { SamplingOption, SamplingSetting } from '@/types'
+import { t } from '@/lib/i18n'
 
 const SMALL_FIELD =
   'h-[26px] w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -123,12 +124,11 @@ function OptionRow({
           <div className="flex gap-3 text-xs text-muted-foreground">
             {changed && (
               <button type="button" className="outline-none hover:text-foreground hover:underline focus-visible:underline" onClick={() => useStore.getState().setSampling(option.name, true)}>
-                Back to its defaults
-              </button>
+                {t('Back to its defaults')}</button>
             )}
             {rare.length > 0 && (
               <button type="button" className="outline-none hover:text-foreground hover:underline focus-visible:underline" onClick={() => setMore(!more)}>
-                {more ? 'Fewer settings' : 'More settings'}
+                {more ? t('Fewer settings') : t('More settings')}
               </button>
             )}
           </div>
@@ -161,19 +161,19 @@ export function SamplingOptions() {
         onClick={() => setOpen(!open)}
         className="flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-md border border-input px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
       >
-        <span className="shrink-0 font-medium">Sampling options</span>
+        <span className="shrink-0 font-medium">{t('Sampling options')}</span>
         {labels && <span className="min-w-0 truncate text-muted-foreground">· {labels}</span>}
         <ChevronDown className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
       {locked && <p className="text-[11px] leading-[1.35] text-muted-foreground">{GOING_ON}</p>}
       {open && (
-        <div role="group" aria-label="Sampling options" className="flex flex-col px-0.5">
+        <div role="group" aria-label={t('Sampling options')} className="flex flex-col px-0.5">
           {listed
             .filter((option) => !option.addon)
             .map((option) => (
               <OptionRow key={option.name} option={option} shown={showing === option.name} onShow={() => setShown(option.name)} locked={locked} />
             ))}
-          {listed.some((option) => option.addon) && <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">From add-ons</p>}
+          {listed.some((option) => option.addon) && <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">{t('From add-ons')}</p>}
           {listed
             .filter((option) => option.addon)
             .map((option) => (

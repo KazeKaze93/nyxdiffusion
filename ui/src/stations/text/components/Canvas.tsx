@@ -7,6 +7,7 @@ import type { Item, Point, Shape, Stroke } from '@/stations/text/types'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, Tooltip } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 8
@@ -76,7 +77,7 @@ function WarpGrid({
             className="cursor-move"
             onPointerDown={(event) => onGrab(r, c, event)}
           >
-            <title>Drag to bend the letters here</title>
+            <title>{t('Drag to bend the letters here')}</title>
           </circle>
         )),
       )}
@@ -190,7 +191,7 @@ function Handles({
           className="cursor-move"
           onPointerDown={grab(i as Grip)}
         >
-          <title>Drag the corner</title>
+          <title>{t('Drag the corner')}</title>
         </rect>
       ))}
       <circle
@@ -203,7 +204,7 @@ function Handles({
         className="cursor-ns-resize"
         onPointerDown={grab('bend')}
       >
-        <title>Drag to bend the line</title>
+        <title>{t('Drag to bend the line')}</title>
       </circle>
       <circle
         cx={middle[0]}
@@ -215,7 +216,7 @@ function Handles({
         className="cursor-grab"
         onPointerDown={grab('move')}
       >
-        <title>Drag to move the place of the text</title>
+        <title>{t('Drag to move the place of the text')}</title>
       </circle>
     </g>
   )
@@ -388,7 +389,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     box.current?.setPointerCapture(event.pointerId)
     if (mode === 'path' && event.button === 0) {
       if (!activeItem) {
-        setStatus('Pick a line first: the path is where its new text goes.', 'warning')
+        setStatus(t('Pick a line first: the path is where its new text goes.'), 'warning')
         return
       }
       const first = imagePoint(event)
@@ -398,7 +399,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     }
     if (mode === 'brush' && event.button === 0) {
       if (!activeItem) {
-        setStatus('Pick a line first: the brush adds to what is erased with it.', 'warning')
+        setStatus(t('Pick a line first: the brush adds to what is erased with it.'), 'warning')
         return
       }
       const first = imagePoint(event)
@@ -475,7 +476,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
     if (done.kind === 'path') {
       if (done.points.length < 2) {
         setDrawing(null)
-        setStatus('Drag along where the new text should go, from where it starts to where it ends.', 'info')
+        setStatus(t('Drag along where the new text should go, from where it starts to where it ends.'), 'info')
         return
       }
       void setPath(done.key, done.points).finally(() => setDrawing(null))
@@ -512,8 +513,8 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             className="flex max-w-md flex-col items-center gap-3 rounded-xl border-2 border-dashed border-input px-12 py-10 text-center text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
           >
             <ImageUp className="size-10" />
-            <span className="text-base font-medium text-foreground">Drop an image here</span>
-            <span>or paste it, or click to open a file. From the WebUI, the editor opens with the image the gallery shows.</span>
+            <span className="text-base font-medium text-foreground">{t('Drop an image here')}</span>
+            <span>{t('or paste it, or click to open a file. From the WebUI, the editor opens with the image the gallery shows.')}</span>
           </button>
         )}
       </div>
@@ -706,7 +707,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
             <div className="flex items-center gap-2 rounded-full bg-popover px-4 py-2 text-sm shadow-lg">
               <LoaderCircle className="size-4 animate-spin" />
-              {blending ? 'Blending the letters in…' : 'Looking for text…'}
+              {blending ? t('Blending the letters in…') : t('Looking for text…')}
             </div>
           </div>
         )}
@@ -718,12 +719,12 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             value={comparing ? 'compare' : showResult ? 'result' : 'image'}
             onValueChange={(value) => setView(value)}
             items={[
-              { value: 'image', label: 'Original', hint: 'The image as it is, with the outlines to click (O)' },
-              { value: 'result', label: 'Result', hint: 'The image with the new text (O)' },
+              { value: 'image', label: t('Original'), hint: t('The image as it is, with the outlines to click (O)') },
+              { value: 'result', label: t('Result'), hint: t('The image with the new text (O)') },
               {
                 value: 'compare',
-                label: 'Side by side',
-                hint: 'Before on the left, after on the right: drag the divider across the text',
+                label: t('Side by side'),
+                hint: t('Before on the left, after on the right: drag the divider across the text'),
               },
             ]}
             className="border-0"
@@ -745,7 +746,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
               >
                 <Closeup
                   src={api.imageUrl(session.session, `variant-${index}`, variants.version)}
-                  alt={`Variant ${index + 1}`}
+                  alt={t('Variant {0}', index + 1)}
                   width={session.width}
                   height={session.height}
                   area={textArea(items.map((item) => item.shape.outline))}

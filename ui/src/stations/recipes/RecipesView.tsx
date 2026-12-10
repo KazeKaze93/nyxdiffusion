@@ -10,6 +10,7 @@ import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AxisForm, Recipe } from '@/types'
+import { t } from '@/lib/i18n'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -23,7 +24,7 @@ const shortModel = (name: string) =>
     ?.replace(/\.(safetensors|ckpt)$/, '') ?? ''
 
 const axisWords = (form?: AxisForm) =>
-  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? `cards of ${form.kind.slice(6)}` : form.kind
+  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('cards of {0}', form.kind.slice(6)) : form.kind
 
 const NO_STEPS: { name: string }[] = []
 
@@ -31,22 +32,22 @@ const NO_STEPS: { name: string }[] = []
 function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { name: string }[]) {
   const request = recipe.request
   const found = []
-  if (request.prompt) found.push(['Words', request.prompt])
-  if (request.cards.length) found.push([`Cards (${request.cards.length})`, request.cards.map((card) => card.title || card.name).join(' · ')])
-  if (request.negative) found.push(['Negative', request.negative])
+  if (request.prompt) found.push([t('Words'), request.prompt])
+  if (request.cards.length) found.push([t('Cards ({0})', request.cards.length), request.cards.map((card) => card.title || card.name).join(' · ')])
+  if (request.negative) found.push([t('Negative'), request.negative])
   const settings = [
     request.model && shortModel(request.model),
     request.width && request.height && `${request.width} × ${request.height}`,
-    request.steps && `${request.steps} steps`,
+    request.steps && t('{0} {0|step|steps}', request.steps),
     request.cfg && `CFG ${request.cfg}`,
     request.sampler,
     request.scheduler,
-    request.seed !== undefined && request.seed >= 0 && `seed ${request.seed}`,
+    request.seed !== undefined && request.seed >= 0 && t('seed {0}', request.seed),
   ].filter(Boolean)
-  if (settings.length) found.push(['Settings', settings.join(' · ')])
+  if (settings.length) found.push([t('Settings'), settings.join(' · ')])
   if (recipe.finish?.scale)
     found.push([
-      'Finishing',
+      t('Finishing'),
       finishingSentence({
         upscaler: recipe.finish.upscaler,
         scale: recipe.finish.scale,
@@ -58,7 +59,7 @@ function lines(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'>, detail: { na
       }),
     ])
   const across = axisWords(recipe.axes?.x)
-  if (across) found.push(['Axes', [across, axisWords(recipe.axes?.y)].filter(Boolean).join(' × ')])
+  if (across) found.push([t('Axes'), [across, axisWords(recipe.axes?.y)].filter(Boolean).join(' × ')])
   return found
 }
 
@@ -78,7 +79,7 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
     <article className="flex flex-col gap-2.5 rounded-lg border bg-card p-3.5">
       <div className="flex items-center gap-2">
         <input
-          aria-label="Name of the recipe"
+          aria-label={t('Name of the recipe')}
           className="-mx-1 min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-sm font-bold outline-none hover:bg-secondary focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring/60"
           value={name}
           maxLength={80}
@@ -89,7 +90,7 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
           }}
         />
         <span className="shrink-0 text-xs text-muted-foreground">
-          {recipe.addon ? `From the add-on “${recipe.addon}”` : new Date(recipe.created * 1000).toLocaleDateString()}
+          {recipe.addon ? t('From the add-on “{0}”', recipe.addon) : new Date(recipe.created * 1000).toLocaleDateString()}
         </span>
       </div>
       {recipe.note && <p className="text-xs text-muted-foreground">{recipe.note}</p>}
@@ -116,28 +117,24 @@ ${card.name}`}>
         <button
           type="button"
           onClick={() => void useRecipe(recipe.id)}
-          title="Fills the forms and goes to Pick. Nothing is made until you ask."
+          title={t('Fills the forms and goes to Pick. Nothing is made until you ask.')}
           className="h-[30px] rounded-md bg-foreground px-3 text-[13px] font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          Use
-        </button>
+          {t('Use')}</button>
         <a
           href={api.recipeFileUrl(recipe.id)}
           download
           className="inline-flex h-[30px] items-center rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-          title="The recipe as a file to hand to someone else"
+          title={t('The recipe as a file to hand to someone else')}
         >
-          Download
-        </a>
+          {t('Download')}</a>
         <span className="flex-1" />
         {recipe.addon ? null : sure ? (
           <>
             <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
-              Keep
-            </Button>
+              {t('Keep')}</Button>
             <Button variant="destructive" size="sm" onClick={() => void deleteRecipe(recipe.id)}>
-              Delete for good
-            </Button>
+              {t('Delete for good')}</Button>
           </>
         ) : (
           <button
@@ -145,8 +142,7 @@ ${card.name}`}>
             onClick={() => setSure(true)}
             className="h-[30px] rounded-md px-2 text-xs text-destructive outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            Delete
-          </button>
+            {t('Delete')}</button>
         )}
       </div>
     </article>
@@ -181,7 +177,7 @@ export function RecipesView() {
     axes: withAxes && hasAxes ? { x: axisX, y: axisY } : undefined,
   }, detail)
   const save = async () => {
-    if (await saveRecipe(name.trim() || 'Recipe', note, withAxes && hasAxes)) {
+    if (await saveRecipe(name.trim() || t('Recipe'), note, withAxes && hasAxes)) {
       setName('')
       setNote('')
     }
@@ -190,23 +186,22 @@ export function RecipesView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
-        <h2 className="text-sm font-medium">Save the way you work now</h2>
-        <Labeled label="Name">
+        <h2 className="text-sm font-medium">{t('Save the way you work now')}</h2>
+        <Labeled label={t('Name')}>
           {(id) => (
-            <input id={id} className={FIELD} value={name} maxLength={80} placeholder="Park in a coat" onChange={(event) => setName(event.target.value)} />
+            <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('Park in a coat')} onChange={(event) => setName(event.target.value)} />
           )}
         </Labeled>
-        <Labeled label="Note" hint="For whoever opens the recipe: what it is for, what to change">
+        <Labeled label={t('Note')} hint={t('For whoever opens the recipe: what it is for, what to change')}>
           {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}
         </Labeled>
         {hasAxes && (
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={withAxes} onChange={(event) => setWithAxes(event.target.checked)} />
-            With the axes of Compare
-          </label>
+            {t('With the axes of Compare')}</label>
         )}
         <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 rounded-[6px] border bg-background p-2.5 text-xs">
-          {now.length === 0 && <dd className="col-span-2 text-muted-foreground">Nothing to save yet: the request is empty.</dd>}
+          {now.length === 0 && <dd className="col-span-2 text-muted-foreground">{t('Nothing to save yet: the request is empty.')}</dd>}
           {now.map(([label, text]) => (
             <div key={label} className="contents">
               <dt className="text-muted-foreground">{label}</dt>
@@ -217,12 +212,9 @@ export function RecipesView() {
           ))}
         </dl>
         <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
-          Save as a recipe
-        </Button>
+          {t('Save as a recipe')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is
-          saved as it is on Pick; -1 means a new one each time.
-        </p>
+          {t('A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is saved as it is on Pick; -1 means a new one each time.')}</p>
         <hr />
         <input
           ref={file}
@@ -236,23 +228,18 @@ export function RecipesView() {
           }}
         />
         <Button variant="outline" className="h-9 shrink-0" onClick={() => file.current?.click()}>
-          Open a recipe file
-        </Button>
+          {t('Open a recipe file')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          Or drop a <code>.nyxd.json</code> file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by
-          itself.
-        </p>
+          {t('Or drop a')}{' '}<code>.nyxd.json</code> {' '}{t('file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by itself.')}</p>
       </aside>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {recipes.length === 0 ? (
           <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
-            No recipes yet. Set up a request you like, save it on the left, and it is here to use again or to hand to someone else. A picture
-            opened large can also be saved as a recipe of how it was made.
-          </p>
+            {t('No recipes yet. Set up a request you like, save it on the left, and it is here to use again or to hand to someone else. A picture opened large can also be saved as a recipe of how it was made.')}</p>
         ) : (
           <>
             <p className="mb-2 text-xs tabular-nums text-muted-foreground">
-              {recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}
+              {t('{0} {0|recipe|recipes}', recipes.length)}
             </p>
             {/* A card is as tall as its own content: the cards of a row stand at their tops. */}
             <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>

@@ -1,4 +1,5 @@
 import type { LayoutNode, PageDoc, PanelFill } from './types'
+import { t } from '@/lib/i18n'
 
 /** x0, y0, x1, y1 in page pixels. */
 export type Rect = [number, number, number, number]
@@ -10,10 +11,10 @@ export const UPSCALE_WARN = 1.5
 export const MAX_ZOOM = 8
 
 export const PAGE_PRESETS: { label: string; size: [number, number] }[] = [
-  { label: '1600 × 2100 (portrait)', size: [1600, 2100] },
-  { label: '1600 × 2040 (portrait)', size: [1600, 2040] },
-  { label: '1200 × 1700 (portrait)', size: [1200, 1700] },
-  { label: '2100 × 1600 (landscape)', size: [2100, 1600] },
+  { label: t('1600 × 2100 (portrait)'), size: [1600, 2100] },
+  { label: t('1600 × 2040 (portrait)'), size: [1600, 2040] },
+  { label: t('1200 × 1700 (portrait)'), size: [1200, 1700] },
+  { label: t('2100 × 1600 (landscape)'), size: [2100, 1600] },
 ]
 
 const leaf = (id: string): LayoutNode => ({ panel: id })
@@ -22,18 +23,18 @@ const cols = (sizes: number[], children: LayoutNode[]): LayoutNode => ({ split: 
 
 /** The layouts a page starts from. Each can be cut further by hand. */
 export const TEMPLATES: { id: string; name: string; layout: LayoutNode }[] = [
-  { id: 'one', name: 'One panel', layout: leaf('1') },
-  { id: 'two-rows', name: 'Two rows', layout: rows([1, 1], [leaf('1'), leaf('2')]) },
-  { id: 'two-cols', name: 'Two columns', layout: cols([1, 1], [leaf('1'), leaf('2')]) },
-  { id: 'three-rows', name: 'Three rows', layout: rows([1, 1, 1], [leaf('1'), leaf('2'), leaf('3')]) },
-  { id: 'one-two', name: 'One over two', layout: rows([1, 1], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')])]) },
-  { id: 'two-one', name: 'Two over one', layout: rows([1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), leaf('3')]) },
-  { id: 'grid', name: 'Two by two', layout: rows([1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), cols([1, 1], [leaf('3'), leaf('4')])]) },
-  { id: 'one-two-one', name: 'One, two, one', layout: rows([1, 1, 1], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')]), leaf('4')]) },
-  { id: 'tall-left', name: 'Tall panel left', layout: cols([1, 1], [leaf('1'), rows([1, 1], [leaf('2'), leaf('3')])]) },
-  { id: 'tall-right', name: 'Tall panel right', layout: cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]) },
-  { id: 'tall-left-4', name: 'Tall left, row under', layout: rows([2, 1], [cols([1, 1], [leaf('1'), rows([1, 1], [leaf('2'), leaf('3')])]), leaf('4')]) },
-  { id: 'tall-right-4', name: 'Tall right, row under', layout: rows([2, 1], [cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]), leaf('4')]) },
+  { id: 'one', name: t('One panel'), layout: leaf('1') },
+  { id: 'two-rows', name: t('Two rows'), layout: rows([1, 1], [leaf('1'), leaf('2')]) },
+  { id: 'two-cols', name: t('Two columns'), layout: cols([1, 1], [leaf('1'), leaf('2')]) },
+  { id: 'three-rows', name: t('Three rows'), layout: rows([1, 1, 1], [leaf('1'), leaf('2'), leaf('3')]) },
+  { id: 'one-two', name: t('One over two'), layout: rows([1, 1], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')])]) },
+  { id: 'two-one', name: t('Two over one'), layout: rows([1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), leaf('3')]) },
+  { id: 'grid', name: t('Two by two'), layout: rows([1, 1], [cols([1, 1], [leaf('1'), leaf('2')]), cols([1, 1], [leaf('3'), leaf('4')])]) },
+  { id: 'one-two-one', name: t('One, two, one'), layout: rows([1, 1, 1], [leaf('1'), cols([1, 1], [leaf('2'), leaf('3')]), leaf('4')]) },
+  { id: 'tall-left', name: t('Tall panel left'), layout: cols([1, 1], [leaf('1'), rows([1, 1], [leaf('2'), leaf('3')])]) },
+  { id: 'tall-right', name: t('Tall panel right'), layout: cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]) },
+  { id: 'tall-left-4', name: t('Tall left, row under'), layout: rows([2, 1], [cols([1, 1], [leaf('1'), rows([1, 1], [leaf('2'), leaf('3')])]), leaf('4')]) },
+  { id: 'tall-right-4', name: t('Tall right, row under'), layout: rows([2, 1], [cols([1, 1], [rows([1, 1], [leaf('1'), leaf('2')]), leaf('3')]), leaf('4')]) },
 ]
 
 export function isLeaf(node: LayoutNode): node is { panel: string } {
@@ -173,10 +174,10 @@ export function splitPanel(root: LayoutNode, id: string, axis: 'rows' | 'cols'):
  * before), all its panels taken in. Returns the ids that went, or why it cannot be done. */
 export function mergePanel(root: LayoutNode, id: string): { layout: LayoutNode; removed: string[] } | { error: string } {
   const path = pathOf(root, id)
-  if (!path || !path.length) return { error: 'One panel fills the page: there is nothing to join it with.' }
+  if (!path || !path.length) return { error: t('One panel fills the page: there is nothing to join it with.') }
   const parentPath = path.slice(0, -1)
   const parent = nodeAt(root, parentPath)
-  if (isLeaf(parent)) return { error: 'Nothing to join.' }
+  if (isLeaf(parent)) return { error: t('Nothing to join.') }
   const index = path[path.length - 1]
   const single = [index + 1, index - 1].find((candidate) => {
     const sibling = parent.children[candidate]

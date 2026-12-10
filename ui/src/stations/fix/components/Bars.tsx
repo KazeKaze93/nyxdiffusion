@@ -14,17 +14,18 @@ import {
   useStore,
 } from '@/stations/fix/store'
 import type { Showing, ToolId } from '@/stations/fix/types'
+import { t } from '@/lib/i18n'
 
 export const TOOLS: { id: ToolId; label: string; key: string; icon: React.ReactNode }[] = [
-  { id: 'mask', label: 'Mask: paint over the bad area', key: 'KeyM', icon: <Brush /> },
-  { id: 'bones', label: 'Bones: one stroke per finger, base to tip', key: 'KeyB', icon: <Spline /> },
-  { id: 'fan', label: 'Fan of five: a whole hand or foot from one line', key: 'KeyF', icon: <Hand /> },
-  { id: 'split', label: 'Split: part two fused fingers', key: 'KeyS', icon: <Scissors /> },
-  { id: 'donor', label: 'Donor: copy a good fragment over a bad one', key: 'KeyD', icon: <Copy /> },
-  { id: 'eye', label: 'Eye: redraw an eye from its corners and iris', key: 'KeyE', icon: <ScanEye /> },
-  { id: 'teeth', label: 'Teeth: redraw the teeth of an open mouth', key: 'KeyT', icon: <Smile /> },
-  { id: 'model', label: '3D: a posed hand or foot laid over the picture', key: 'KeyR', icon: <Box /> },
-  { id: 'move', label: 'Move: drag handles, select, pan', key: 'KeyV', icon: <Move /> },
+  { id: 'mask', label: t('Mask: paint over the bad area'), key: 'KeyM', icon: <Brush /> },
+  { id: 'bones', label: t('Bones: one stroke per finger, base to tip'), key: 'KeyB', icon: <Spline /> },
+  { id: 'fan', label: t('Fan of five: a whole hand or foot from one line'), key: 'KeyF', icon: <Hand /> },
+  { id: 'split', label: t('Split: part two fused fingers'), key: 'KeyS', icon: <Scissors /> },
+  { id: 'donor', label: t('Donor: copy a good fragment over a bad one'), key: 'KeyD', icon: <Copy /> },
+  { id: 'eye', label: t('Eye: redraw an eye from its corners and iris'), key: 'KeyE', icon: <ScanEye /> },
+  { id: 'teeth', label: t('Teeth: redraw the teeth of an open mouth'), key: 'KeyT', icon: <Smile /> },
+  { id: 'model', label: t('3D: a posed hand or foot laid over the picture'), key: 'KeyR', icon: <Box /> },
+  { id: 'move', label: t('Move: drag handles, select, pan'), key: 'KeyV', icon: <Move /> },
 ]
 
 export function ToolRail() {
@@ -58,12 +59,12 @@ export function TopBar() {
   const seed = useStore((s) => s.seed)
 
   const views: { value: Showing; label: React.ReactNode; hint: string }[] = [
-    { value: 'image', label: <><Eye /> Image</>, hint: 'The picture as it is' },
-    { value: 'draft', label: <><Brush /> Draft</>, hint: 'What the model gets: the picture with the tools applied' },
-    { value: 'levels', label: <><Layers /> Strength</>, hint: 'How strongly each place may be repainted (white: most)' },
+    { value: 'image', label: <><Eye /> {' '}{t('Image')}</>, hint: t('The picture as it is') },
+    { value: 'draft', label: <><Brush /> {' '}{t('Draft')}</>, hint: t('What the model gets: the picture with the tools applied') },
+    { value: 'levels', label: <><Layers /> {' '}{t('Strength')}</>, hint: t('How strongly each place may be repainted (white: most)') },
   ]
-  if (draft?.guide) views.push({ value: 'guide', label: <><Waypoints /> Guide</>, hint: 'What the ControlNet follows' })
-  if (seed !== null) views.push({ value: 'variant', label: `Variant ${seed}`, hint: 'The variant chosen below' })
+  if (draft?.guide) views.push({ value: 'guide', label: <><Waypoints /> {' '}{t('Guide')}</>, hint: t('What the ControlNet follows') })
+  if (seed !== null) views.push({ value: 'variant', label: t('Variant {0}', seed), hint: t('The variant chosen below') })
 
   return (
     // In NyxDiffusion the name, the seed, undo and redo, Keep and Close are in the top bar of the page.
@@ -80,10 +81,10 @@ export function TopBar() {
         <Button size="icon-sm" variant="ghost" disabled={!past.length && !session} onClick={clearMarks}><Trash2 /></Button>
       </Tooltip>
       {session && session.history > 0 && (
-        <Button size="sm" variant="ghost" onClick={() => void undoImage()}>Undo image</Button>
+        <Button size="sm" variant="ghost" onClick={() => void undoImage()}>{t('Undo image')}</Button>
       )}
       {!embedded && seed !== null && (
-        <Button size="sm" variant="secondary" onClick={() => void goOn()}>Go on from this</Button>
+        <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Go on from this')}</Button>
       )}
     </header>
   )
@@ -123,7 +124,7 @@ export function VariantStrip() {
                   'absolute bottom-1 left-1 rounded px-1.5 text-[11px] font-medium tabular-nums',
                   variant.asymmetry === bestShape ? 'bg-chosen text-black' : 'bg-background/85',
                 )}
-                title="How unlike the two eyes, or a copy and its fragment, are (0: alike). A hint, not a judge."
+                title={t('How unlike the two eyes, or a copy and its fragment, are (0: alike). A hint, not a judge.')}
               >
                 {variant.asymmetry.toFixed(2)}
               </span>
@@ -131,9 +132,9 @@ export function VariantStrip() {
             {variant.tips !== null && (
               <span
                 className={cn('absolute bottom-1 left-1 rounded px-1.5 text-[11px] font-medium', right ? 'bg-chosen text-black' : 'bg-warning text-black')}
-                title="Tips counted in the fixed area: a hint, not a judge"
+                title={t('Tips counted in the fixed area: a hint, not a judge')}
               >
-                {variant.tips} tip{variant.tips === 1 ? '' : 's'}
+                {t('{0} {0|tip|tips}', variant.tips)}
               </span>
             )}
           </button>
@@ -147,8 +148,8 @@ export function VariantStrip() {
         ))}
       {run.done && seed !== null && (
         <div className="flex shrink-0 flex-col justify-center gap-2 pl-2">
-          <Button size="sm" variant="secondary" onClick={() => void goOn()}>Go on from this</Button>
-          <p className="max-w-48 text-[11px] text-muted-foreground">Fix more on the chosen variant: it becomes the image.</p>
+          <Button size="sm" variant="secondary" onClick={() => void goOn()}>{t('Go on from this')}</Button>
+          <p className="max-w-48 text-[11px] text-muted-foreground">{t('Fix more on the chosen variant: it becomes the image.')}</p>
         </div>
       )}
     </div>

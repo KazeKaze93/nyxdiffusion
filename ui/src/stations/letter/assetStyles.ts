@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { api } from './api'
 import type { Options } from './types'
+import { t } from '@/lib/i18n'
 
 /** How a mark is painted: its shape cut out of a square in the color of the text around it.
  * A mark without a mask is the plain character, asked to be drawn as text and not as a color emoji. */
@@ -34,5 +35,5 @@ export function useAssetStyles(options: Options | null) {
     document.head.appendChild(style)
     return () => style.remove()
   }, [options])
-  return (name: string) => (families.has(name) ? `'${families.get(name)}', sans-serif` : undefined)
+  return (name: string) => (families.has(name) ? t('\'{0}\', sans-serif', families.get(name)) : undefined)
 }

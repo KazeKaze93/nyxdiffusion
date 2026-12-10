@@ -12,6 +12,7 @@ import { TemplateIcon } from '@/stations/letter/components/PageSection'
 import { layoutRects, panelIds, readingOrder, TEMPLATES } from '@/stations/letter/pageLayout'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { Picture } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* Make a comic page (handoff 16, CP2): pictures in work chosen in order, the order being the
  * order of the panels; Letter's layouts for that many; a preview; then Letter opens on the page. */
@@ -78,7 +79,7 @@ export function ComicPage() {
       const chosen = ids.map((id) => {
         const found = images.find((image) => image.id === id)
         const picture = tray.find((entry) => entry.id === id)
-        return { id, path: found?.path ?? '', name: found?.name ?? `seed ${String(picture?.params.seed ?? '')}` }
+        return { id, path: found?.path ?? '', name: found?.name ?? t('seed {0}', String(picture?.params.seed ?? '')) }
       })
       useLetter.getState().requestPage({ kind: 'start', pictures: chosen, layoutId: layout.id })
       close()
@@ -99,16 +100,15 @@ export function ComicPage() {
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[760px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Make a comic page</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Make a comic page')}</Dialog.Title>
           <div className="flex min-h-0 gap-4">
             <div className="flex w-[344px] shrink-0 flex-col gap-2">
               <div className="flex items-center gap-3 text-xs">
-                <span className="flex-1 text-muted-foreground">Pictures in work · {count} chosen</span>
+                <span className="flex-1 text-muted-foreground">{t('Pictures in work ·')}{' '}{count} {' '}{t('chosen')}</span>
                 <button type="button" className={QUIET} onClick={() => setIds([])}>
-                  None
-                </button>
+                  {t('None')}</button>
               </div>
-              <div role="group" aria-label="Pictures in work" className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
+              <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
                 {pictures.map((picture) => {
                   const place = ids.indexOf(picture.id)
                   return (
@@ -117,7 +117,7 @@ export function ComicPage() {
                       type="button"
                       role="checkbox"
                       aria-checked={place >= 0}
-                      aria-label={`Seed ${String(picture.params.seed ?? '')}${place >= 0 ? `, panel ${place + 1}` : ''}`}
+                      aria-label={t('Seed {0}{1}', String(picture.params.seed ?? ''), place >= 0 ? `, panel ${place + 1}` : '')}
                       onClick={() => tick(picture.id)}
                       className={cn(
                         'relative h-[132px] w-[104px] overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -135,16 +135,16 @@ export function ComicPage() {
                 })}
               </div>
               <p className={cn('text-[11px] leading-snug', full ? 'text-destructive' : 'text-muted-foreground')} aria-live="polite">
-                {full ? 'A page holds up to 4 pictures.' : 'The order you choose them in is the order of the panels. Up to 4.'}
+                {full ? t('A page holds up to 4 pictures.') : t('The order you choose them in is the order of the panels. Up to 4.')}
               </p>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">Panels · for {count === 1 ? '1 picture' : `${count} pictures`}</span>
+              <span className="text-xs text-muted-foreground">{t('Panels · for')}{' '}{count === 1 ? '1 picture' : t('{0} {0|picture|pictures}', count)}</span>
               {!count || !layout ? (
-                <p className="text-[11px] text-muted-foreground">Choose pictures first.</p>
+                <p className="text-[11px] text-muted-foreground">{t('Choose pictures first.')}</p>
               ) : (
                 <>
-                  <div role="radiogroup" aria-label="Layouts" className="flex flex-wrap gap-1.5">
+                  <div role="radiogroup" aria-label={t('Layouts')} className="flex flex-wrap gap-1.5">
                     {layouts.map((template) => (
                       <button
                         key={template.id}
@@ -173,13 +173,11 @@ export function ComicPage() {
             </p>
           )}
           <div className="flex items-center justify-end gap-2">
-            {filled && <span className="mr-auto text-[11px] text-muted-foreground">Letter’s open page is replaced. Undo in Letter brings it back.</span>}
+            {filled && <span className="mr-auto text-[11px] text-muted-foreground">{t('Letter’s open page is replaced. Undo in Letter brings it back.')}</span>}
             <Button variant="ghost" onClick={close}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button className={DISABLED} disabled={!count || !layout || opening} onClick={() => void openInLetter()}>
-              Open in Letter
-            </Button>
+              {t('Open in Letter')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -197,7 +195,7 @@ function Preview({ layout, pictures }: { layout: Parameters<typeof layoutRects>[
   return (
     <div className="flex justify-center rounded-md bg-canvas p-2">
       <div
-        aria-label="The page"
+        aria-label={t('The page')}
         className="relative shrink-0"
         style={{ width: page.size[0] * scale, height: PREVIEW_HEIGHT, background: page.background }}
       >

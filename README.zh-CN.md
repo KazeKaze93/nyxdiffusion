@@ -42,6 +42,7 @@
 - [Civitai](#civitai)
 - [Merge](#merge)
 - [主题](#主题)
+- [语言](#语言)
 - [附加组件](#附加组件)
 - [ComfyUI](#comfyui)
 - [两个宿主共用一个图库](#两个宿主共用一个图库)
@@ -507,6 +508,12 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 顶栏右端的调色板按钮用来选择页面主题：`Like the system`（跟随 Windows、macOS 或浏览器的深色/浅色，并随之变化）、`Dark`（默认）或 `Light`，以及其他人制作的主题。选择保存在浏览器中，各个站点（包括 Letter 和 Fix）都会跟随。
 
 自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（菜单会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29` 等。文件中的其他内容都会被忽略：主题只设置颜色。磁盘上修改过的文件会在下次打开菜单时重新读取。
+
+## 语言
+
+调色板旁边的语言按钮用来选择页面语言：English、Русский，以及其他人制作的翻译。页面会用所选语言重新绘制，选择保存在浏览器中。翻译中没有的文本保持英文。来自服务器的一些句子（任务和工具写出的提示）目前仍是英文。中文翻译还没有。
+
+自己的翻译是数据文件夹 `locales/` 中的一个 `.json` 文件（菜单会显示位置），或者放在已启用附加组件的 `locales/` 文件夹中：`{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`。每个键是页面英文原文，值是该语言的同一文本；`{0}`、`{1}` 是稍后填入的值，可以调换位置；`{0|单数形式|其他形式}` 是随数字 `{0}` 变化的词，按语言的复数类别依次给出（中文只需一种形式）。与内置语言代码相同的文件会修改或补充它的文本。包含页面全部文本的模板是 `nyxdiffusion/locales/template.json`。
 
 ## 附加组件
 
