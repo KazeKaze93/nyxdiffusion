@@ -108,6 +108,8 @@ interface State {
   /** Put a reference card into the request, or take it out. */
   toggleRef: (id: string) => void
   setRef: (id: string, changes: Partial<Pick<RefPick, 'kind' | 'weight'>>) => void
+  /** A reference of the request swapped for another card (a pose set by hand), as it was chosen. */
+  replaceRef: (id: string, next: string, cards: ReferenceCard[]) => void
   /** Put a guide into the request, at the end; gives its place, or -1 when there is no room. */
   addGuide: (guide: Guide) => number
   setGuide: (index: number, changes: Partial<Guide>) => void
@@ -956,6 +958,11 @@ ${one.name}`, one])) } }))
     setRef: (id, changes) => {
       const request = get().request
       if (request) set({ request: { ...request, refs: request.refs.map((pick) => (pick.id === id ? { ...pick, ...changes } : pick)) } })
+    },
+
+    replaceRef: (id, next, cards) => {
+      const request = get().request
+      set({ refCards: cards, request: request ? { ...request, refs: request.refs.map((pick) => (pick.id === id ? { ...pick, id: next } : pick)) } : request })
     },
 
     addGuide: (guide) => {

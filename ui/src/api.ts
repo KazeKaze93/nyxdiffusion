@@ -1,4 +1,5 @@
 import type {
+  PoseFigure,
   Finds,
   MergeRecipe,
   ColourStats,
@@ -309,6 +310,12 @@ export const api = {
    * of the frame, how many parts, the bones at half the frame (PNG, base64) and maybe a note. */
   regionsFromPose: (ref: string, width: number, height: number) =>
     post<{ map: string; figures: number; skeleton: string; note?: string }>('/regions/from-pose', { ref, width, height }),
+  /** The figures of a Pose reference in a frame of this size, to set its pose by hand. */
+  poseRead: (ref: string, width: number, height: number) =>
+    post<{ figures: PoseFigure[]; width: number; height: number; note?: string }>('/pose/read', { ref, width, height }),
+  /** Keep a pose set by hand as a reference card of its own. */
+  poseSave: (figures: PoseFigure[], width: number, height: number, name: string) =>
+    post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/pose/save', { figures, width, height, name }),
   recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm } | null }) =>
