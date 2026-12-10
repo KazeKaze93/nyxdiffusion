@@ -71,6 +71,11 @@ class Host(object):
         """What a picture can be enlarged with before it is finished."""
         return []
 
+    def vaes(self):
+        # type: () -> List[str]
+        """The VAE files a request can use in place of the checkpoint's own."""
+        return []
+
     def model_defaults(self):
         # type: () -> Dict[str, Dict[str, Any]]
         """For the models that are not made for the usual values of a request: the values each
@@ -364,6 +369,9 @@ class FakeHost(Host):
 
     def upscalers(self):
         return ["Lanczos", "Nearest"]
+
+    def vaes(self):
+        return ["sdxl_vae.safetensors"]
 
     def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]

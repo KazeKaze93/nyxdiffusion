@@ -3,7 +3,7 @@ import { wordsWithChips } from '@/lib/loras'
 import type { FileRead, Options, SheetRequest } from '@/types'
 
 /** The lines of a reading, in the order the window shows them (handoff 28, 3.2). */
-export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'clipSkip' | 'seed' | 'model' | 'loras'
+export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras'
 
 export interface ReadLine {
   key: ReadKey
@@ -65,6 +65,10 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   if (s.clipSkip != null) {
     const now = request.clipSkip ?? 0
     line('clipSkip', 'Clip skip', 'clip skip', String(s.clipSkip), now ? String(now) : 'the model’s', { clipSkip: take.clipSkip }, take.clipSkip !== undefined && take.clipSkip !== now)
+  }
+  if (s.vae) {
+    const now = request.vae ?? ''
+    line('vae', 'VAE', 'VAE', s.vae, now || 'the model’s own', { vae: take.vae }, take.vae !== undefined && take.vae !== now)
   }
   if (s.seed != null) {
     const now = request.seed === -1 ? 'random' : String(request.seed)

@@ -235,6 +235,30 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
+const OWN_VAE = 'The model’s own'
+
+/** The VAE the pictures are made with: the checkpoint's own, or a file of the host's. */
+function VaeField() {
+  const vaes = useStore((state) => state.options?.vaes ?? [])
+  const value = useStore((state) => state.request?.vae ?? '')
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('vae')
+  if (!vaes.length) return null
+  return (
+    <Labeled label="VAE" describe={{ name: 'VAE', value: value || OWN_VAE, entry }}>
+      {(id) => (
+        <Select
+          id={id}
+          className="h-8 bg-background px-2"
+          value={value || OWN_VAE}
+          options={[OWN_VAE, ...vaes]}
+          onValueChange={(choice) => setRequest({ vae: choice === OWN_VAE ? '' : choice })}
+        />
+      )}
+    </Labeled>
+  )
+}
+
 /** Type a part of a LoRA's name, pick it, and it goes into the request as a chip. */
 function LoraField() {
   const loras = useStore((state) => state.options?.loras ?? [])
@@ -362,6 +386,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         )}
       </Labeled>
       <ModelPart />
+      <VaeField />
       <div className="grid grid-cols-2 gap-2">
         <NumberField name="width" label="Width" step={8} field="size" />
         <NumberField name="height" label="Height" step={8} field="size" />
@@ -446,6 +471,7 @@ export function RequestStrip() {
     `${request.steps} steps`,
     `CFG ${request.cfg}`,
     request.clipSkip ? `clip skip ${request.clipSkip}` : '',
+    request.vae ? `VAE ${shortModel(request.vae)}` : '',
     request.sampler,
     request.scheduler,
     request.seed < 0 ? 'new seed' : `seed ${request.seed}`,

@@ -48,6 +48,8 @@ DEFAULTS = {
     # The layer of the text encoder the words are taken from, counted from the last (A1111's
     # "Clip skip"); 0: the model's own (SD 1.5: the last; SDXL and its line: the one before).
     "clipSkip": 0,
+    # The VAE file the picture is made with in place of the checkpoint's own; "": its own.
+    "vae": "",
 }
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
@@ -318,6 +320,8 @@ class Works(object):
         # "" is the checkpoint the host has loaded; a name the host does not have is taken as that.
         if isinstance(given.get("model"), str) and given["model"] in self.host.models():
             request["model"] = given["model"]
+        # A VAE the host does not have is the checkpoint's own.
+        request["vae"] = given["vae"] if isinstance(given.get("vae"), str) and given["vae"] in self.host.vaes() else ""
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
@@ -1038,7 +1042,7 @@ class Works(object):
                      "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
-                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers,
+                     "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(),
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
@@ -2173,6 +2177,12 @@ class Works(object):
             take["scheduler"] = scheduler
         if match is not None:
             take["model"] = match
+        if isinstance(settings.get("vae"), str) and settings["vae"]:
+            # Written with or without its extension; taken when this host has that file.
+            stem = os.path.splitext(settings["vae"])[0].lower()
+            vae = next((name for name in self.host.vaes() if os.path.splitext(os.path.basename(name))[0].lower() == stem), None)
+            if vae is not None:
+                take["vae"] = vae
         if take:
             # In the request's own terms and limits; only the keys the file gave.
             cleaned = self.clean(dict(take, cards=take.get("cards") or []))

@@ -13,6 +13,8 @@ export interface SheetRequest {
   count: number
   /** The text encoder's layer, counted from the last (A1111's Clip skip); 0: the model's own. */
   clipSkip?: number
+  /** The VAE file used in place of the checkpoint's own; '' or absent: its own. */
+  vae?: string
   /** '': the checkpoint the host has loaded. */
   model: string
   /** The cards the request is put together from, beside the text; in their order. */
@@ -413,6 +415,8 @@ export interface Options {
   samplers: string[]
   schedulers: string[]
   upscalers: string[]
+  /** The VAE files a request can use in place of the checkpoint's own. */
+  vaes?: string[]
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
@@ -683,7 +687,7 @@ export interface CivitaiPicture {
   width: number | null
   height: number | null
   nsfwLevel: number | null
-  settings: Partial<Pick<SheetRequest, 'prompt' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'width' | 'height' | 'clipSkip'>> & { negative?: string }
+  settings: Partial<Pick<SheetRequest, 'prompt' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'width' | 'height' | 'clipSkip' | 'vae'>> & { negative?: string }
 }
 
 export interface CivitaiVersion {
@@ -778,7 +782,7 @@ export interface FileRead {
   height: number
   words: string | null
   negative: string | null
-  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null; clipSkip?: number | null }
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
   /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null
@@ -789,7 +793,7 @@ export interface FileRead {
   raw: string | null
   comfy: { samplers: number; read_from: string | null; why: string | null } | null
   /** The file's values in this host's terms, only those that can be taken. */
-  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip'>>
+  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip' | 'vae'>>
 }
 
 /** Turbo (TensorRT) as the engine has it; `for`: what it does for a sheet of the request asked about. */
