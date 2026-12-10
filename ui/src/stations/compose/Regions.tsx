@@ -1,3 +1,4 @@
+import { WordsField } from '@/components/WordsField'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, PersonStanding, Plus, Rows2 } from 'lucide-react'
 
@@ -953,8 +954,8 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       <span className="text-xs tabular-nums text-muted-foreground">{partShares[index] ?? 0}%</span>
                     </div>
                     <Hinted hint={{ name: `${names[index]}: its words`, entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
-                      <textarea
-                        ref={(element) => {
+                      <WordsField
+                        areaRef={(element) => {
                           words.current[index] = element
                         }}
                         rows={3}
@@ -964,7 +965,7 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                         value={text}
                         spellCheck={false}
                         placeholder="Who is here: hair, eyes, clothes"
-                        onChange={(event) => setPart(index, 'prompts', event.target.value)}
+                        onChange={(text) => setPart(index, 'prompts', text)}
                       />
                     </Hinted>
                     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -988,13 +989,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                       <Hinted hint={{ name: 'Not in this part', entry: fields?.region_negative }}>
                         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                           Not in this part
-                          <textarea
+                          <WordsField
                             rows={1}
                             maxLength={MAX_WORDS}
                             className={AREA}
                             value={against}
                             spellCheck={false}
-                            onChange={(event) => setPart(index, 'negatives', event.target.value)}
+                            onChange={(text) => setPart(index, 'negatives', text)}
                           />
                         </label>
                       </Hinted>

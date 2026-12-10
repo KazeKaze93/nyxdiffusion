@@ -108,9 +108,9 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await panel(page).getByLabel('Your own words').fill('two knights')
   await words(page, 1).fill('red hair')
   await words(page, 2).fill('blue hair')
-  await expect(words(page, 2).locator('xpath=../..')).toContainText('Choose cards in the grid')
+  await expect(words(page, 2).locator('xpath=../../..')).toContainText('Choose cards in the grid')
   // The link closes the editor and sets the target to that part.
-  await words(page, 2).locator('xpath=../..').getByRole('button', { name: 'Choose cards in the grid' }).click()
+  await words(page, 2).locator('xpath=../../..').getByRole('button', { name: 'Choose cards in the grid' }).click()
   const row = page.getByRole('toolbar', { name: 'Cards go to' })
   await expect(row.getByRole('button', { name: 'Right' })).toHaveAttribute('aria-pressed', 'true')
   await expect(row).toContainText('A click puts a card into part 2 · Right')
@@ -132,7 +132,7 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
 
   // The editor's part names its cards.
   await panel(page).getByRole('button', { name: /^Open the regions:/ }).click()
-  await expect(words(page, 2).locator('xpath=../..')).toContainText('Cards: Red Coat')
+  await expect(words(page, 2).locator('xpath=../../..')).toContainText('Cards: Red Coat')
   await page.keyboard.press('Escape')
 
   const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
