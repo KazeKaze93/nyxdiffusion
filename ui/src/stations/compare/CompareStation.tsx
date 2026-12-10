@@ -22,12 +22,15 @@ const HINTS: Record<string, string> = {
   steps: 'One number of steps on each line.',
   sampler: 'One sampler on each line, by its name.',
   lora: 'From −2 to 3. 0 is the picture without it. 12 at most.',
+  lora_blocks:
+    'ALL is all of it, NOSTYLE without its style, STYLE its style only, NONE the picture without it; or block weights as sd-webui-lora-block-weight writes them.',
 }
 const SAMPLES: Record<string, string> = {
   text: 'from above\nfrom below\nfrom side\n-',
   cfg: '3\n5\n7',
   steps: '15\n25\n40',
   lora: '0\n0.4\n0.8\n1.2',
+  lora_blocks: 'ALL\nNOSTYLE\nSTYLE',
 }
 
 /** No names: one array, so a selector gives the same thing each time. */
@@ -41,6 +44,7 @@ const KIND_LABELS: Record<string, string> = {
   steps: 'Steps',
   sampler: 'Sampler',
   lora: 'LoRA weight',
+  lora_blocks: 'LoRA blocks',
   sampling: 'Sampling option',
 }
 
@@ -159,7 +163,13 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
       </datalist>
       {name && (
         <p className="text-xs leading-snug text-muted-foreground">
-          {inWords ? 'In the words already: its weight there is changed on each picture.' : 'Not in the words: it is added at the end, at each weight.'}
+          {form.kind === 'lora_blocks'
+            ? inWords
+              ? 'In the words already: its weight stays, its blocks change on each picture.'
+              : 'Not in the words: it is added at the end, at weight 1.'
+            : inWords
+              ? 'In the words already: its weight there is changed on each picture.'
+              : 'Not in the words: it is added at the end, at each weight.'}
         </p>
       )}
     </div>
@@ -195,6 +205,7 @@ function AxisField({
   const category = form.kind.startsWith('cards:') ? form.kind.slice('cards:'.length) : null
   const base = category !== null ? 'cards' : form.kind
   const chosen = form.kind === 'sampling' && form.which !== 'several' ? axisChoice(listed, form.option, form.setting).option : undefined
+  const blocksCan = useStore((state) => !!state.options?.loraBlocks?.can)
   return (
     <Labeled
       label={label}
@@ -218,9 +229,10 @@ function AxisField({
             <option value="steps">Steps</option>
             <option value="sampler">Sampler</option>
             <option value="lora">LoRA weight</option>
+            {blocksCan && <option value="lora_blocks">LoRA blocks: its style, the rest</option>}
             {listed.length > 0 && <option value="sampling">Sampling option</option>}
           </select>
-          {form.kind === 'lora' && <WhichLora which={which} />}
+          {(form.kind === 'lora' || form.kind === 'lora_blocks') && <WhichLora which={which} />}
           {form.kind === 'sampling' ? (
             <SamplingAxis which={which} label={label} />
           ) : category !== null ? (
@@ -231,8 +243,9 @@ function AxisField({
             form.kind !== 'none' && (
               <>
                 {form.kind === 'lora' && <span className="text-xs text-muted-foreground">Weights, one per line</span>}
+                {form.kind === 'lora_blocks' && <span className="text-xs text-muted-foreground">Blocks, one per line</span>}
                 <textarea
-                  aria-label={form.kind === 'lora' ? `${label}: weights, one per line` : `${label}: values`}
+                  aria-label={form.kind === 'lora' ? `${label}: weights, one per line` : form.kind === 'lora_blocks' ? `${label}: blocks, one per line` : `${label}: values`}
                   rows={4}
                   className={AREA}
                   value={form.values}
@@ -477,9 +490,9 @@ export function CompareStation() {
   const total = across * (axisY.kind === 'none' ? 1 : down)
   const same =
     axisX.kind === axisY.kind &&
-    (axisX.kind !== 'lora' || (axisX.lora ?? '') === (axisY.lora ?? '')) &&
+    ((axisX.kind !== 'lora' && axisX.kind !== 'lora_blocks') || (axisX.lora ?? '') === (axisY.lora ?? '')) &&
     (axisX.kind !== 'sampling' || ((axisX.which ?? 'one') === (axisY.which ?? 'one') && (axisX.which === 'several' || axisX.option === axisY.option)))
-  const noLora = [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
+  const noLora = [axisX, axisY].some((form) => (form.kind === 'lora' || form.kind === 'lora_blocks') && !form.lora)
   const listed = listedOptions(options, familyOf({ request, options }))
   const samplingProblem = [axisX, axisY]
     .filter((form) => form.kind === 'sampling')
@@ -488,7 +501,9 @@ export function CompareStation() {
   const problem = !composed?.prompt.trim()
     ? 'The request is empty: write its words on Pick or choose cards on Compose.'
     : noLora
-      ? 'Choose which LoRA’s weight changes.'
+      ? [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
+        ? 'Choose which LoRA’s weight changes.'
+        : 'Choose which LoRA’s blocks change.'
       : samplingProblem
       ? samplingProblem
       : across === 0
@@ -523,9 +538,13 @@ export function CompareStation() {
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line && !seen.has(line.toLowerCase()) && !!seen.add(line.toLowerCase()))
+        // A preset is headed in the page's words, as the sheet will be.
+        .map((line) => (form.kind === 'lora_blocks' ? (options.loraBlocks?.presets.find((preset) => preset.value === line.toUpperCase())?.label ?? line) : line))
       const name =
         form.kind === 'lora'
           ? `LoRA ${form.lora ?? ''}`
+          : form.kind === 'lora_blocks'
+            ? `Blocks of ${form.lora ?? ''}`
           : form.kind === 'sampling'
             ? samplingAxisName(form, listed)
             : ({ text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')

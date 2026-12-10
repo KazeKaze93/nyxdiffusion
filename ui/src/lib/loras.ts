@@ -40,8 +40,15 @@ export function newChip(name: string, entry: ModelEntry | undefined): LoraChip {
   return { name, weight: startWeight(entry), text: '', triggers: entry?.mine.triggers ?? words.slice(0, 1) }
 }
 
-/** A chip of a tag as written. */
+/** A chip of a tag as written; its blocks (`lbw=`) apart from its weight. */
 function chipOfTag(name: string, rest: string | undefined): LoraChip {
+  const parts = (rest ?? '').split(':')
+  const lbw = parts.find((part) => /^\s*lbw\s*=/i.test(part))
+  const chip = plainChip(name, parts.filter((part) => part !== lbw).join(':'))
+  return lbw ? { ...chip, blocks: lbw.replace(/^\s*lbw\s*=\s*/i, '').replace(/\s+/g, '') } : chip
+}
+
+function plainChip(name: string, rest: string | undefined): LoraChip {
   const text = (rest ?? '').trim()
   if (text === '') return { name, weight: 1, text: '', triggers: [] }
   const plain = Number(text)
@@ -51,7 +58,7 @@ function chipOfTag(name: string, rest: string | undefined): LoraChip {
 }
 
 /** The tag of a chip, as it goes into the words. */
-export const tagOf = (chip: LoraChip) => `<lora:${chip.name}:${chip.text || tagNumber(chip.weight ?? 1)}>`
+export const tagOf = (chip: LoraChip) => `<lora:${chip.name}:${chip.text || tagNumber(chip.weight ?? 1)}${chip.blocks ? `:lbw=${chip.blocks}` : ''}>`
 
 /** The first weight a tag of another form says, for the chip. */
 export function firstWeight(chip: LoraChip): number | null {
@@ -102,7 +109,7 @@ export function takeChips(
   const made = [...chips]
   const put = (chip: LoraChip) => {
     const at = made.findIndex((one) => one.name.toLowerCase() === chip.name.toLowerCase())
-    if (at >= 0) made[at] = { ...made[at], weight: chip.weight, text: chip.text, triggers: chip.triggers.length ? chip.triggers : made[at].triggers }
+    if (at >= 0) made[at] = { ...made[at], weight: chip.weight, text: chip.text, blocks: chip.blocks, triggers: chip.triggers.length ? chip.triggers : made[at].triggers }
     else made.push(chip)
     return at >= 0 ? at : made.length - 1
   }

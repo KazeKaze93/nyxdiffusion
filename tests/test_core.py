@@ -1439,6 +1439,35 @@ class AxesTest(Temp):
         self.assertEqual(ask(x={"kind": "lora", "lora": "not_a_lora", "values": [0.5, 1]}), 400)
         self.assertEqual(ask(x={"kind": "lora", "lora": "example_style", "values": "x"}), 400)
 
+    def test_a_lora_on_some_blocks_only(self):
+        class BlocksHost(FakeHost):
+            def lora_blocks(self):
+                return True
+
+        packs = self.packs()
+        works = Works(BlocksHost(), self.folder, packs)
+        request = {"prompt": "1girl, <lora:example_style:0.7>"}
+        pictures = self.matrix(works, request=request, x={"kind": "lora_blocks", "lora": "example_style", "values": "all\nNOSTYLE\nstyle\nx\nSTYLE"})
+        first = pictures[0]["params"]["matrix"]
+        self.assertEqual((first["xname"], first["xs"]), ("Blocks of example_style", ["All of it", "Without its style", "Its style only"]))
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, <lora:example_style:0.7>", "1girl, <lora:example_style:0.7:lbw=NOSTYLE>", "1girl, <lora:example_style:0.7:lbw=STYLE>"])
+        # With its weight on the other axis, each picture has both.
+        pictures = self.matrix(works, request=request, x={"kind": "lora_blocks", "lora": "example_style", "values": "STYLE"},
+                               y={"kind": "lora", "lora": "example_style", "values": "0.5\n1"})
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, <lora:example_style:0.5:lbw=STYLE>", "1girl, <lora:example_style:1:lbw=STYLE>"])
+        # Block weights that cannot be read are refused before the sheet.
+        status, body = works.answer_sheet({"request": {"prompt": "a cat, <lora:example_style:1:lbw=1,0>"}})
+        self.assertEqual(status, 400)
+        self.assertIn("12, 17, 20 or 26", body["error"])
+        # A host that does not put them on itself leaves the tag to the A1111 family's extension
+        # (its own presets too), and has no such axis.
+        other = Works(FakeHost(), self.folder, packs)
+        self.assertEqual(other.answer_sheet({"request": {"prompt": "a cat, <lora:example_style:1:lbw=MIDD>"}})[0], 200)
+        self.assertTrue(wait_for(lambda: not other.queue.busy()))
+        self.assertEqual(other.answer_matrix({"request": {"prompt": "a cat"}, "x": {"kind": "lora_blocks", "lora": "example_style", "values": "STYLE"}})[0], 400)
+
     def test_a_sampling_option_off_and_at_several_strengths(self):
         works = Works(FakeHost(), self.folder, self.packs())
         # One option's setting: "off", numbers kept in its limits, "on" as the request has it.

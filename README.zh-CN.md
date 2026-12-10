@@ -179,7 +179,7 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
 - 选中模型的那一栏：它的图片、你对它的备注、它所属的系列（NoobAI、Illustrious 等）、它的触发词，LoRA 还有权重。勾选的触发词会随它一起加入词中；设定的权重会记住供下次使用。
 - 为不同于当前大模型的底模制作的 LoRA 会被收进折叠的 `For other bases (N)`。NoobAI 和 Illustrious 算作同一系列。
 - 大模型可以有自己的设置：选中它时，这些设置会取代表单里的设置。请求表单里的 `Keep the form's settings as X's own…` 用来保存它们。
-- 请求中的 LoRA 是一个带权重的标签，位于请求面板的 `LoRAs` 下；`Browse` 打开模型架。LoRA 的权重可以随步数变化：`<lora:name:0@0,1@0.5>` 开始时不起作用，从一半步数起以全权重生效。
+- 请求中的 LoRA 是一个带权重的标签，位于请求面板的 `LoRAs` 下；`Browse` 打开模型架。LoRA 的权重可以随步数变化：`<lora:name:0@0,1@0.5>` 开始时不起作用，从一半步数起以全权重生效。标签中的 `Where it works` 让 LoRA 只作用于模型的部分块（SD 1.5 与 SDXL）：`Without its style` 保留它画的内容而不要它的画风，`Its style only` 则相反。标签写法与 sd-webui-lora-block-weight 扩展相同，`<lora:name:1:lbw=STYLE>`，按其顺序写的块权重列表也可用。
 
 ## 参考图
 
@@ -442,6 +442,7 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 | 某个分类中选中的卡片 | 在 Compose 上选中的这个分类的卡片，每次只用一张，而不是全部一起用。其他分类的卡片在每张图里都有 |
 | CFG、Steps、Sampler | 每行一个值 |
 | LoRA 权重 | 请求中的一个 LoRA 取多个权重，范围 −2 到 3 |
+| LoRA 块 | LoRA 作用于整个模型、去掉画风、只取画风，或其他块权重 |
 | 采样选项 | 一个选项的某项设置取多个值，或多个选项并列 |
 
 请求就是 Compose 和 Pick 上的那个请求。每条轴最多 12 个值，每页最多 36 张图。草稿页以表格显示，第一条轴横向，第二条轴纵向；可以像在 Pick 上一样直接在表格里选中、淘汰图片或以大图打开，大图视图中的 `C` 会把一张固定在旁边，与下一张同步缩放。同一页也会作为普通草稿页出现在 Pick 上。

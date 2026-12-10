@@ -177,7 +177,7 @@ Packs are only read. The pack in the screenshots is a small demonstration pack, 
 - The column of the chosen model: its picture, your own note on it, the line it belongs to (NoobAI, Illustrious and so on), its trigger words, and for a LoRA its weight. The ticked trigger words go into the words with it; a weight you set is kept for next time.
 - A LoRA made for another base than the checkpoint's is put away under `For other bases (N)`, folded. NoobAI and Illustrious count as one line.
 - A checkpoint can have settings of its own: picking it then takes them over the form's. `Keep the form's settings as X's own…`, in the request form, saves them.
-- A LoRA in the request is a chip with its weight, under `LoRAs` in the request panel; `Browse` opens the shelf. A LoRA's weight can change over the steps: `<lora:name:0@0,1@0.5>` is off at first and at full weight from half of the steps.
+- A LoRA in the request is a chip with its weight, under `LoRAs` in the request panel; `Browse` opens the shelf. A LoRA's weight can change over the steps: `<lora:name:0@0,1@0.5>` is off at first and at full weight from half of the steps. `Where it works` in the chip puts a LoRA on some blocks of the model only, on SD 1.5 and SDXL: `Without its style` keeps what it draws and not how it draws it, `Its style only` the other way round. The tag is the one of the sd-webui-lora-block-weight extension, `<lora:name:1:lbw=STYLE>`, and a list of block weights in its order works too.
 
 ## Reference pictures
 
@@ -440,6 +440,7 @@ Every picture of such a sheet has the same seed and the same settings, and diffe
 | Chosen cards of a category | The cards of that category chosen on Compose, one at a time instead of all together. The cards of other categories are in every picture |
 | CFG, Steps, Sampler | One value on each line |
 | LoRA weight | A LoRA of the request at several weights, from −2 to 3 |
+| LoRA blocks | A LoRA on all of the model, without its style and with its style only, or other block weights |
 | Sampling option | One option at several values of a setting, or several options side by side |
 
 The request is the one of Compose and Pick. An axis has 12 values at most, a sheet 36 pictures. The sheet is shown as a table with the first axis across and the second down; pictures are picked, rejected and opened large from it as on Pick, and `C` in the large view keeps one beside the next, zoomed together. The same sheet is also on Pick, as a plain one.

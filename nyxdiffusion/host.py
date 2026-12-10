@@ -112,6 +112,13 @@ class Host(object):
         [{"image", "weight"}], the face followed inside the spot as a character reference is."""
         return False
 
+    def lora_blocks(self):
+        # type: () -> bool
+        """Whether a LoRA can be put on some blocks of the model only (<lora:NAME:W:lbw=VALUE>,
+        nyxdiffusion.lora_blocks). The A1111 family reads such tags itself where its
+        sd-webui-lora-block-weight extension is installed."""
+        return False
+
     def merges(self):
         # type: () -> bool
         """Whether checkpoints can be merged (the Merge station, nyxdiffusion.merging): a pass
