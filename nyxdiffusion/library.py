@@ -581,7 +581,8 @@ def stroke_mask(size, strokes):
 
 PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
 READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": ("scheduler", str),
-        "CFG scale": ("cfg", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int)}
+        "CFG scale": ("cfg", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int),
+        "VAE": ("vae", str)}
 
 
 def unquoted(value):
@@ -636,7 +637,8 @@ def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
     parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
-             ("Model", params.get("model")), ("Clip skip", params.get("clipSkip") or None)]
+             ("Model", params.get("model")), ("Clip skip", params.get("clipSkip") or None),
+             ("VAE", params.get("vae") or None)]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

@@ -186,6 +186,15 @@ try:
             except Exception:
                 return []
 
+        def vaes(self):
+            # The host's own list of VAE files: what its "SD VAE" setting takes.
+            try:
+                from modules import sd_vae
+
+                return sorted(sd_vae.vae_dict, key=str.lower)
+            except Exception:
+                return []
+
         def detectors(self):
             # Where the ADetailer extension keeps its models: models/adetailer, then the models
             # it brings itself (face_yolov8s.pt and the like), which it has fetched into the
@@ -876,6 +885,13 @@ try:
                     # changing it back after every picture would load it twice per picture.
                     p.override_settings = {"sd_model_checkpoint": request["model"]}
                     p.override_settings_restore_afterwards = False
+                # The VAE of the request: the host's "SD VAE" for this pass, then the user's again.
+                vae = request.get("vae") if isinstance(request.get("vae"), str) else ""
+                kept_vae = getattr(shared.opts, "sd_vae", None)
+                if vae and kept_vae != vae:
+                    p.override_settings = dict(p.override_settings or {}, sd_vae=vae)
+                else:
+                    vae = ""
                 # The scripts of the host page (ADetailer, style pickers, letterers) take no
                 # part: NyxDiffusion does those things at its own stations. reForge reads
                 # p.scripts, so it gets a runner with nothing in it rather than None.
@@ -897,6 +913,13 @@ try:
                     shared.state.end()
                     if skip and kept_skip is not None:
                         shared.opts.CLIP_stop_at_last_layers = kept_skip
+                    if vae and not p.override_settings_restore_afterwards and kept_vae is not None:
+                        # The checkpoint was changed for good, which keeps every setting of the
+                        # pass: the VAE goes back by hand.
+                        from modules import sd_vae
+
+                        shared.opts.sd_vae = kept_vae
+                        sd_vae.reload_vae_weights()
                     p.close()
             if not interrupted:
                 self._checked(checks)
@@ -1080,7 +1103,8 @@ try:
                 checks.append((tiles.seen, "The tiled finish did not take part in the pass; see the host's console."))
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
-            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip")},
+            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip"),
+                                         "vae": params.get("vae")},
                                       "nyxdiffusion finish", runner, units)
             self._checked(checks)
             if not processed.images:
@@ -1133,7 +1157,8 @@ try:
                 do_not_save_samples=True,
                 do_not_save_grid=True,
             )
-            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip")},
+            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip"),
+                                         "vae": params.get("vae")},
                                       "nyxdiffusion repaint", runner, args)
             # A repaint meant to follow the inpainting model must not pass for one that did.
             if guide is not None and not done:

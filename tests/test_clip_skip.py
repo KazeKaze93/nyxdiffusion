@@ -40,13 +40,13 @@ class ClipSkipTest(unittest.TestCase):
     def test_only_sd15s_encoder_is_moved(self):
         host = ComfyHost()
         sd15, sdxl = FakeClip(SD1ClipModel()), FakeClip(SDXLClipModel())
-        host._skipping({"clipSkip": 2})
+        host._for_pass({"clipSkip": 2})
         moved = host._skipped(sd15)
         self.assertEqual(moved.layer, -2)
         self.assertIsNone(sd15.layer)  # the loaded one is left as it is
         self.assertIs(host._skipped(sdxl), sdxl)
         for given in ({}, {"clipSkip": 0}, {"clipSkip": True}, {"clipSkip": 40}, {"clipSkip": "2"}):
-            host._skipping(given)
+            host._for_pass(given)
             self.assertIs(host._skipped(sd15), sd15, given)
 
     def test_a_dropped_png_gives_it(self):
