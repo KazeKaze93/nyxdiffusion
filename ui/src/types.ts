@@ -438,7 +438,14 @@ export interface Options {
   /** The samplers a sheet can be shown at half of its steps with; empty where the host cannot. */
   early?: string[]
   /** Repainting a spot: the strength and the number of variants it starts with, and their limits. */
-  repaint: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; inpaintModel?: string }
+  repaint: {
+    strength: number
+    count: number
+    limits: { strength: [number, number]; count: [number, number] }
+    inpaintModel?: string
+    /** Taking a thing away: its own strength (0 is the fill alone) and LaMa's file, '' when OpenCV fills. */
+    take?: { strength: number; limits: { strength: [number, number] }; lama: string }
+  }
   /** Redrawing a whole picture with new words: the strength and the number of variants it starts with, and their limits. */
   redraw?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
   /** Extending the canvas: strength and variants it starts with and their limits; `most` a side in one go, `side` the largest result. */
