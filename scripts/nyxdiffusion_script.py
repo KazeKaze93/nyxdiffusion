@@ -34,6 +34,13 @@ try:
     from nyxdiffusion.tools.textfix import blend_mask as textfix_mask  # noqa: E402
     from nyxdiffusion.tools.textfix import web as textfix_web  # noqa: E402
 
+    def _pass_cfg(p):
+        """The CFG of the pass that is about to sample: the hires pass's own when it has one
+        (reForge's hr_cfg, set to the first pass's when 0), else the first pass's."""
+        if getattr(p, "is_hr_pass", False) and float(getattr(p, "hr_cfg", 0) or 0) > 0:
+            return float(p.hr_cfg)
+        return float(getattr(p, "cfg_scale", 1.0) or 1.0)
+
     def _backend(name):
         """A module of the host's ComfyUI backend: comfy.NAME where reForge carries ComfyUI's own
         package (since it took in ComfyUI 0.47), ldm_patched.modules.NAME where it has the older
@@ -656,7 +663,7 @@ try:
                     helpers = {"convert_cond": sampler_helpers.convert_cond, "encode_model_conds": host_samplers.encode_model_conds,
                                "calc_cond_batch": host_samplers.calc_cond_batch}
                     p.sd_model.forge_objects.unet = sampling.apply(p.sd_model.forge_objects.unet, options, node=node,
-                                                                   empty=empty, helpers=helpers)
+                                                                   empty=empty, helpers=helpers, cfg=_pass_cfg(p))
                     applied.append(sorted(options))
 
             script = Options()

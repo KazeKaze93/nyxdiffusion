@@ -114,6 +114,8 @@ SAMPLING = {
     "tcfg": ("Aligns the negative with the positive: cleaner results from the negative words.", "Mild. Any model."),
     "perpneg": ("Takes out the part of the negative that runs along the prompt: the negative words hold back what they name, not what the prompt asks for.",
                 "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
+    "detail": ("Detail Daemon: the model is told the picture is a little less noisy than it is, in the middle steps, so it adds fine detail; a negative amount takes detail away.",
+               "More texture without another layout: the framing stays, the small things change. It scales with CFG: about 0.1–0.3 at CFG 4–5 (SDXL, Anima), 0.5–1 at CFG 1 (FLUX.2 Klein, Z-Image); twice that turns to noise."),
     "nag": ("Normalized attention guidance: the negative words work inside the attention, also at CFG 1.",
             "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",

@@ -2037,7 +2037,8 @@ class ComfyHost(Host):
         width, height = int(request["width"]) // 8 * 8, int(request["height"]) // 8 * 8
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
         model = sampling.apply(model, request.get("sampling"), node=self._node, empty=lambda: self._empty(request.get("model")),
-                               helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))))
+                               helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))),
+                               cfg=request.get("cfg"))
         latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
         for one in references:
             if one["kind"] == "pose" and family == "anima":
@@ -2267,7 +2268,8 @@ class ComfyHost(Host):
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
             # The sampling options it was made with go on in finishing too.
             model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
-                                   helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))))
+                                   helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))),
+                                   cfg=request.get("cfg"))
             # A pose reference kept in finishing (how["pose"]: the core opens it into
             # "_references"), at the finished picture's size.
             poses = [one for one in params.get("_references") or [] if one["kind"] == "pose"]
