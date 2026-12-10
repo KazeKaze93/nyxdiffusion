@@ -106,6 +106,12 @@ class Host(object):
         add-ons' sampling options are ComfyUI's)."""
         return None
 
+    def faces(self):
+        # type: () -> bool
+        """Whether a face can be put on from another picture in a repaint: how["looks"] =
+        [{"image", "weight"}], the face followed inside the spot as a character reference is."""
+        return False
+
     def transparent(self):
         # type: () -> bool
         """Whether a sheet can be made with a transparent background (LayerDiffuse on SDXL, its

@@ -2388,10 +2388,10 @@ class ComfyPartsTest(Temp):
                 return work()
 
             def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                        levels=None, guide=None, checkpoint=None, turbo=None):
+                        levels=None, guide=None, checkpoint=None, turbo=None, looks=None):
                 calls.append(dict(prompt=prompt, negative=negative, strength=strength, seed=seed, settings=settings,
                                   resolution=resolution, padding=padding, blur=blur, levels=levels, guide=guide,
-                                  checkpoint=checkpoint, pixels=int(area.sum())))
+                                  checkpoint=checkpoint, looks=looks, pixels=int(area.sum())))
                 out = image.copy()
                 out[area] = 255
                 return out
@@ -2414,6 +2414,7 @@ class ComfyPartsTest(Temp):
         # A sampler of the A1111 family gives way to this host's own; a schedule it has is kept.
         self.assertEqual(call["settings"], {"steps": 20, "cfg": 6.0, "sampler": "euler_ancestral", "scheduler": "karras"})
         self.assertEqual((call["resolution"], call["padding"], call["blur"], call["checkpoint"]), (1024, 64, 8.0, "a.safetensors"))
+        self.assertIsNone(call["looks"])
         with self.assertRaises(RuntimeError):
             host.repaint(picture, Image.new("L", (64, 48), 0), {}, {"prompt": "x", "strength": 0.5, "seed": 1})
 
