@@ -14,6 +14,7 @@ import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
+import { isSentences } from '@/lib/words'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
 
@@ -917,7 +918,8 @@ export function ComposeStation() {
     for (const card of list) inParts.set(keyOf(card), (inParts.get(keyOf(card)) ?? '') + String(index + 1))
   })
   const partNames = request.regions ? namesOf(request.regions) : []
-  const heldTags = composed?.negative ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
+  // Counted as tags only when the negative is written as tags.
+  const heldTags = composed?.negative && !isSentences(composed.negative) ? composed.negative.split(',').filter((tag) => tag.trim()).length : 0
   const settings = settingsSentence(request, loaded, regionCount)
   const samplingLabels = onLabels(useStore.getState().options, request)
   const limits = useStore.getState().options?.limits.count
@@ -1365,7 +1367,7 @@ export function ComposeStation() {
                 className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
-                Held back · {heldTags} {heldTags === 1 ? 'tag' : 'tags'}
+                Held back{heldTags > 0 && ` · ${heldTags} ${heldTags === 1 ? 'tag' : 'tags'}`}
               </button>
               {held && (
                 <>

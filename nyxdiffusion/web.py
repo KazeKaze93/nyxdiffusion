@@ -18,7 +18,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .card_pictures import CardPictures, StyleGrid
@@ -494,6 +495,46 @@ class Works(object):
         if kept is None or kept.folder != folder:
             kept = self._tagger_kept = tagger.Tagger(folder)
         return kept
+
+    def _captioners(self):
+        """The captioners on disk (nyxdiffusion.captioner), Florence-2 first; each kept once
+        found, its model loaded at its first picture."""
+        try:
+            folders = captioner.find(captioner.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            folders = []
+        kept = getattr(self, "_captioners_kept", {})
+        self._captioners_kept = dict((folder, kept.get(folder) or captioner.Captioner(folder, self.host.make_room, self.queue.busy))
+                                     for folder in folders)
+        return list(self._captioners_kept.values())
+
+    def answer_describe(self, data, query):
+        """A picture described in sentences: the picture in the body (one dropped on the page),
+        or query["id"], a picture of the library. query["captioner"]: which, by name; the first
+        found when it is not given or not found."""
+        query = query or {}
+        found = self._captioners()
+        if not found:
+            return 404, {"error": "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its "
+                                  ".safetensors) into a Captioners folder beside the models."}
+        chosen = next((one for one in found if one.name == query.get("captioner")), found[0])
+        image = None
+        if data:
+            if len(data) > MAX_IMPORT:
+                return 400, {"error": "That file is too large."}
+            try:
+                image = Image.open(io.BytesIO(data))
+                image.load()
+            except Exception:
+                return 400, {"error": "That file is not a picture."}
+        elif query.get("id"):
+            image = self.library.open(str(query["id"]))
+        if image is None:
+            return 400, {"error": "Give a picture to describe."}
+        try:
+            return 200, chosen.describe(image)
+        except Exception as error:
+            return 500, {"error": "%s could not describe the picture: %s" % (chosen.name, str(error) or type(error).__name__)}
 
     def region_check(self, image, params):
         """Whether each region's character is where its region is (nyxdiffusion.region_check),
@@ -1090,6 +1131,9 @@ class Works(object):
                      "checkpointLines": self.checkpoint_lines(),
                      # The tagger that reads booru tags off a picture (/tags), "" where none is on disk.
                      "tagger": getattr(self._tagger(), "name", ""),
+                     # The captioners that describe a picture in sentences (/describe), the first
+                     # the one used unless another is asked for; [] where none is on disk.
+                     "captioners": [one.name for one in self._captioners()],
                      # What each setting and each value of these lists means, in plain words.
                      "descriptions": describe.catalog(samplers, schedulers, upscalers,
                                                       [os.path.basename(step["model"]) for step in plan]),
@@ -1509,8 +1553,7 @@ class Works(object):
             loose.append(card.get("title") or card["name"])
             for field in ("prompt", "negative"):
                 piece, current = str(card.get(field) or ""), (prompt if field == "prompt" else negative)
-                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else \
-                    ", ".join(part for part in (current.strip().strip(",").strip(), piece.strip()) if part)
+                merged = piece.replace(PLACEHOLDER, current) if PLACEHOLDER in piece else join_words([current, piece])
                 if field == "prompt":
                     prompt = merged
                 else:
@@ -3080,6 +3123,7 @@ def routes(works, tools):
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
+        ("POST", "/describe", "bytes", works.answer_describe),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
