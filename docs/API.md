@@ -194,4 +194,5 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /recipes/delete` | `id` | |
 | `GET /recipes/{id}/file` | | The recipe as a `.nyxd.json` download |
 | `POST /recipes/import` | a recipe file | Take a recipe file in |
+| `POST /library/search` | `words`, `card` `{source, name}`, `model`, `lora`, `since`, `until` (seconds since 1970), `mark` (`picked`, `rejected`, `unmarked`), `offset`, `limit` (60 by default, 200 at most) | The pictures of the sheets still kept that match, the newest first (`nyxdiffusion/library_search.py`): `pictures` (each its record, with `final` the newest version of a picked one), `total`, `gone` (how many matched but were thrown away with their old sheets) and `choices` (the checkpoints, LoRAs and cards of the pictures kept, with counts, and the first and last date). Words are all found in the words or the negative, case aside; a checkpoint by its file |
 | `GET /stats` | | How often each card and each value of a setting was used, picked and rejected |

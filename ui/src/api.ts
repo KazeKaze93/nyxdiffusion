@@ -38,6 +38,8 @@ import type {
   Sheet,
   SheetRequest,
   Stats,
+  LibraryFound,
+  LibraryQuery,
   Stroke,
   Version,
 } from './types'
@@ -322,6 +324,7 @@ export const api = {
     fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
   recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
   stats: () => get<Stats>('/stats'),
+  searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** Add-ons: the folders of data here, which are on, and what is in each. */
