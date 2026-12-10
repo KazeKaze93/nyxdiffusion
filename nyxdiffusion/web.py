@@ -16,9 +16,9 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PIL import Image
+from PIL import Image, ImageChops
 
-from . import adjust, axes, canvas, captioner, edits, fill, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, edits, fill, segment, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -667,6 +667,64 @@ class Works(object):
 
         return 200, found.tags(image, threshold("general", tagger.GENERAL), threshold("character", tagger.CHARACTER))
 
+    def _segmenter(self):
+        """The SAM model on disk (nyxdiffusion.segment), SAM 2 first, or None; kept once found."""
+        try:
+            found = segment.find(segment.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            found = []
+        kept = getattr(self, "_segmenter_kept", None)
+        if not found:
+            self._segmenter_kept = None
+        elif kept is None or kept.folder != found[0]:
+            self._segmenter_kept = segment.Segmenter(found[0], self.host.make_room)
+        return self._segmenter_kept
+
+    def _finds(self):
+        """What the host's detectors can find a mask of ("face", "hand", "body")."""
+        try:
+            return segment.finds(self.host.detectors()) if detail.available() else []
+        except Exception:
+            return []
+
+    def answer_mask(self, body):
+        """A mask of a thing on the newest version of a picked picture: body["id"], and either
+        body["points"] [{x, y, on}] clicked on it (SAM, when on disk) or body["find"] "face",
+        "hand" or "body" (the host's detectors). Answers {"mask": a PNG data URL, white on the
+        thing, "score" (SAM's) or "found" (how many the detectors found), "model"}."""
+        body = body or {}
+        source = self.library.latest(str(body.get("id") or ""))
+        record = self.library.get(source) if source else None
+        image = self.library.open(source) if record is not None else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        what = body.get("find")
+        if what is not None:
+            if what not in self._finds():
+                return 400, {"error": "The host has no detector for that."}
+            paths = segment.detectors_for(self.host.detectors(), str(what))
+            mask, count = segment.found_mask(image, paths, detail.find)
+            if not count:
+                return 200, {"mask": "", "found": 0, "model": ""}
+            return 200, {"mask": segment.to_data_url(mask), "found": count, "model": os.path.basename(paths[0])}
+        points = []
+        for point in body.get("points") if isinstance(body.get("points"), list) else []:
+            if not isinstance(point, dict):
+                continue
+            x, y = point.get("x"), point.get("y")
+            if isinstance(x, bool) or isinstance(y, bool) or not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+                continue
+            if 0 <= x <= record["width"] and 0 <= y <= record["height"]:
+                points.append((float(x), float(y), point.get("on") is not False))
+        if not points or not any(on for _, _, on in points):
+            return 400, {"error": "Click on the thing first."}
+        found = self._segmenter()
+        if found is None:
+            return 404, {"error": "No SAM model is on disk: put a SAM or SAM 2 folder in transformers' layout "
+                                  "(such as facebook/sam2.1-hiera-small) into a sams folder beside the models."}
+        mask, score = found.mask(image, source, points[:32])
+        return 200, {"mask": segment.to_data_url(mask), "score": score, "model": found.name}
+
     def _inpaint_model(self):
         # type: () -> str
         """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
@@ -1226,6 +1284,7 @@ class Works(object):
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model(),
+                                     mask={"sam": segment.as_dict(self._segmenter())["name"], "finds": self._finds()},
                                      take=dict(TAKE, limits=dict((key, list(value)) for key, value in TAKE_LIMITS.items()),
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
@@ -2546,7 +2605,9 @@ class Works(object):
             return 400, {"error": "Write what should be there."}
         strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
         colours = [] if take else canvas.clean_colours(body.get("colours"), record["width"], record["height"])
-        if not strokes and not colours:
+        # A mask made by a click or by the detectors (POST /fix/mask), sent back as it was given.
+        drawn = segment.from_data_url(body.get("mask"), (record["width"], record["height"]))
+        if not strokes and not colours and drawn is None:
             return 400, {"error": "Paint over the thing to take away first." if take else "Paint over the spot first."}
 
         def number(key, default, low, high, whole=False):
@@ -2577,6 +2638,8 @@ class Works(object):
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
+        if drawn is not None:
+            request["mask"] = body["mask"]
         if take:
             request["take"] = True
             if not request["strength"]:
@@ -2594,6 +2657,9 @@ class Works(object):
             raise RuntimeError("The picture is gone from the library.")
         colours = request.get("colours") or []
         mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
+        drawn = segment.from_data_url(request.get("mask"), image.size)
+        if drawn is not None:
+            mask = ImageChops.lighter(mask, drawn)
         if colours:
             image = canvas.paint_colours(image, colours)
         took = ""
@@ -3337,7 +3403,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),

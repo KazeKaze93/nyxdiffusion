@@ -443,6 +443,8 @@ export interface Options {
     count: number
     limits: { strength: [number, number]; count: [number, number] }
     inpaintModel?: string
+    /** Masks without a brush: the SAM model a click uses ('' when none is on disk), and what the host's detectors find. */
+    mask?: { sam: string; finds: ('face' | 'hand' | 'body')[] }
     /** Taking a thing away: its own strength (0 is the fill alone) and LaMa's file, '' when OpenCV fills. */
     take?: { strength: number; limits: { strength: [number, number] }; lama: string }
   }

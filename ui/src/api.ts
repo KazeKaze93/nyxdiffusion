@@ -177,7 +177,12 @@ export const api = {
     inpaint?: boolean
     turbo?: boolean
     take?: boolean
+    /** A mask from /fix/mask, as it came. */
+    mask?: string
   }) => post<{ job: Job }>('/fix/repaint', body),
+  /** A mask of a thing on a picked picture: by clicks on it (SAM) or by what the host's detectors find. */
+  mask: (body: { id: string; points?: { x: number; y: number; on: boolean }[]; find?: 'face' | 'hand' | 'body' }) =>
+    post<{ mask: string; score?: number; found?: number; model: string }>('/fix/mask', body),
   /** Variants of a picked picture on a larger canvas, the new margins drawn by the model. */
   extend: (body: {
     id: string
