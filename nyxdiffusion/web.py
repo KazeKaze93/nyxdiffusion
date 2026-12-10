@@ -3335,6 +3335,31 @@ class Works(object):
     def answer_luts(self, _query=None):
         return 200, {"luts": self.luts.list()}
 
+    def answer_colours(self, body):
+        """The colours of a picture in the library (body["id"], its newest version) as Adjust's
+        colour_match step takes them: {"name", "mean", "spread"}."""
+        picture_id = str((body or {}).get("id") or "")
+        source = self.library.latest(picture_id)
+        record = self.library.get(source) if source else None
+        image = self.library.open(source) if record is not None else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        name = "seed %s" % record["params"].get("seed", "") if "seed" in record["params"] else "a picture"
+        return 200, dict(adjust.colour_stats(image), name=name)
+
+    def answer_colours_file(self, data, name=""):
+        """The colours of a picture file, as answer_colours gives them; nothing is kept."""
+        if not data:
+            return 400, {"error": "no image"}
+        if len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        return 200, dict(adjust.colour_stats(image), name=str(name or "a picture")[:adjust.MAX_NAME * 2])
+
     def answer_lut_add(self, data, name=""):
         """Take a .cube file in: its bytes; name is the file's name."""
         try:
@@ -3547,6 +3572,7 @@ def routes(works, tools):
         ("GET", "/adjust/looks", "json", works.answer_looks),
         ("GET", "/adjust/luts", "json", works.answer_luts),
         ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
+        ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
         ("GET", "/addons", "json", works.answer_addons),
@@ -3582,7 +3608,7 @@ def routes(works, tools):
                            ("/adjust/looks/rename", works.answer_look_rename), ("/adjust/looks/delete", works.answer_look_delete),
                            ("/adjust/looks/restore", works.answer_look_restore), ("/adjust/every", works.answer_adjust_every),
                            ("/adjust/take-back", works.answer_adjust_take_back),
-                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore),
+                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore), ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),

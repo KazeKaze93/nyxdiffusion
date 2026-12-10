@@ -33,6 +33,8 @@ The canonical order (slot, step, the iteration that builds it):
     41  saturation     saturation and vibrance                 18
     42  split_toning                                           18
     43  lut            a LUT taken in (.cube), by id: luts.py  22
+    44  colour_match   colours like another picture: its mean
+                       and spread in Lab, carried over          wave 3
     50  clarity                                                18
     51  sharpen                                                18
     60  the parts, in their order                              18
@@ -677,6 +679,69 @@ def _apply_split(image, settings, ctx):
 
 register("split_toning", 42, "Split toning", ("shadows", "highlights", "balance"), _clean_split, _apply_split,
          lambda s: s["shadows"]["amount"] == 0 and s["highlights"]["amount"] == 0)
+
+
+# ------------------------------------------------------------ colour_match (44)
+
+# Colours like another picture: the mean and the spread of each channel of the picture in Lab
+# moved to those of the other one (Reinhard, Adhikhmin, Gooch and Shirley, "Color Transfer
+# between Images", 2001). The other picture's numbers are kept in the step, so a look made with
+# it goes on any picture without the other one at hand.
+MATCH_RANGES = ((0.0, 100.0), (-128.0, 128.0), (-128.0, 128.0))
+MATCH_SPREAD = (0.5, 100.0)
+
+
+def colour_stats(image):
+    # type: (Any) -> Dict[str, List[float]]
+    """{"mean", "spread"} of a picture (a PIL image or float RGB 0..1) in Lab, L 0..100."""
+    if not isinstance(image, np.ndarray):
+        image = image.convert("RGB")
+        image.thumbnail((512, 512))
+        image = np.asarray(image, np.float32) / 255.0
+    lab = cv2.cvtColor(np.clip(image, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab).reshape(-1, 3)
+    return {"mean": [round(float(value), 3) for value in lab.mean(axis=0)],
+            "spread": [round(max(MATCH_SPREAD[0], float(value)), 3) for value in lab.std(axis=0)]}
+
+
+def _clean_match(given):
+    _only(given, ("name", "mean", "spread", "amount", "tone"), "Colours like a picture")
+    name = given.get("name", "")
+    if not isinstance(name, str) or len(name) > MAX_NAME * 2:
+        raise Refused("The name of the picture whose colours are taken is too long.")
+    found = {"name": name}
+    for key, ranges in (("mean", MATCH_RANGES), ("spread", (MATCH_SPREAD,) * 3)):
+        values = given.get(key)
+        if values is None:
+            values = [50.0, 0.0, 0.0] if key == "mean" else [20.0, 10.0, 10.0]
+        if not isinstance(values, list) or len(values) != 3:
+            raise Refused("The colours of the other picture could not be read.")
+        found[key] = []
+        for value, (low, high) in zip(values, ranges):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not low <= value <= high:
+                raise Refused("The colours of the other picture could not be read.")
+            found[key].append(float(value))
+    found["amount"] = _number(given, "amount", "How much of its colour", 0, 100, 100, whole=True)
+    found["tone"] = _number(given, "tone", "How much of its light", 0, 100, 0, whole=True)
+    return found
+
+
+def _apply_match(image, settings, ctx):
+    lab = cv2.cvtColor(np.clip(image, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab)
+    flat = lab.reshape(-1, 3)
+    mean, spread = flat.mean(axis=0), np.maximum(flat.std(axis=0), MATCH_SPREAD[0])
+    moved = lab.copy()
+    for channel, share in ((0, settings["tone"] / 100.0), (1, settings["amount"] / 100.0), (2, settings["amount"] / 100.0)):
+        if share:
+            target = (lab[..., channel] - mean[channel]) * (settings["spread"][channel] / spread[channel]) + settings["mean"][channel]
+            moved[..., channel] = lab[..., channel] + (target - lab[..., channel]) * share
+    moved[..., 0] = np.clip(moved[..., 0], 0, 100)
+    out = cv2.cvtColor(moved, cv2.COLOR_Lab2RGB)
+    # Only what the step changed, so values outside 0..1 that came in go on as they were.
+    return image + (out - np.clip(image, 0, 1))
+
+
+register("colour_match", 44, "Colours like a picture", ("name", "mean", "spread", "amount", "tone"), _clean_match, _apply_match,
+         lambda s: s["amount"] == 0 and s["tone"] == 0)
 
 
 # ------------------------------------------------------------ lut (43)
@@ -1359,6 +1424,7 @@ SLIDERS = {
     "saturation": ("saturation", "vibrance"),
     "split_toning": ("shadows_hue", "shadows_amount", "highlights_hue", "highlights_amount", "balance"),
     "lut": ("strength", "pick"),
+    "colour_match": ("amount", "tone", "pick"),
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
     "fine_detail": ("amount",),

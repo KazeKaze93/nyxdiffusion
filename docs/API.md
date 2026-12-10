@@ -164,6 +164,8 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /adjust/luts/add?name=` | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |
 | `POST /adjust/luts/delete` | `id` | Answers `deleted` |
 | `POST /adjust/luts/restore` | `id` | Put a deleted LUT back |
+| `POST /adjust/colours` | `id` | The colours of the newest version of a picture as the `colour_match` step takes them: `{name, mean, spread}`, mean and spread of L, a, b |
+| `POST /adjust/colours/file?name=` | a picture file | The same of a file; nothing is kept |
 
 ## Recipes and statistics
 

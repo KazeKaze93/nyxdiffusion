@@ -391,7 +391,7 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 | 分组 | 内容 |
 |---|---|
 | **Tone** | 所有通道或红、绿、蓝单独的色阶，带 `Auto`；每个通道一条曲线（点击添加点，拖动移动，双击删除）；`Haze`，低于 0 去雾，高于 0 加雾 |
-| **Colour** | 白平衡（`Temperature`、`Tint`，以及根据图片设定它们的 `Pick something grey`）、`Saturation`、`Vibrance`；八种颜色各自的色相、饱和度和明度，以及 `Pick a colour in the picture`；阴影和高光的分离色调；以 `.cube` 文件导入的 LUT 及其强度 |
+| **Colour** | 白平衡（`Temperature`、`Tint`，以及根据图片设定它们的 `Pick something grey`）、`Saturation`、`Vibrance`；八种颜色各自的色相、饱和度和明度，以及 `Pick a colour in the picture`；阴影和高光的分离色调；以 `.cube` 文件导入的 LUT 及其强度；`Colours like a picture`，把另一张在制作中的图片或文件的颜色（Lab 中的均值和分布）搬过来，带 `Its colour` 和 `Its light`；数值保存在步骤里，所以用它做的 look 可以用在任何图片上 |
 | **Detail** | 锐化（`Edges only` 防止皮肤和天空变得粗糙）、清晰度、降噪、JPEG 去噪 |
 | **Light** | 暗角、泛光，以及从图上拖动的某一点发出的光晕 |
 | **Texture** | 跟随图片自身种子的颗粒，以及色差 |

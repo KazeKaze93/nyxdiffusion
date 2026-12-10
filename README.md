@@ -389,7 +389,7 @@ Adjust grades a picture with no model: the preview is worked out on a smaller co
 | Section | What is in it |
 |---|---|
 | **Tone** | Levels for all channels or for red, green and blue, with `Auto`; a curve per channel (click to add a point, drag it, double-click to remove); `Haze`, below 0 taking mist away and above 0 adding it |
-| **Colour** | White balance (`Temperature`, `Tint`, and `Pick something grey` to set them from the picture), `Saturation`, `Vibrance`; colour ranges with hue, saturation and lightness for each of eight colours, and `Pick a colour in the picture`; split toning of shadows and highlights; a LUT, taken in as a `.cube` file, with its strength |
+| **Colour** | White balance (`Temperature`, `Tint`, and `Pick something grey` to set them from the picture), `Saturation`, `Vibrance`; colour ranges with hue, saturation and lightness for each of eight colours, and `Pick a colour in the picture`; split toning of shadows and highlights; a LUT, taken in as a `.cube` file, with its strength; `Colours like a picture`, the colours of another picture in work or a file carried over (their mean and spread in Lab), with `Its colour` and `Its light`; the numbers are kept in the step, so a look made with it goes on any picture |
 | **Detail** | Sharpening (`Edges only` keeps skin and sky from getting grainy), clarity, noise reduction, JPEG clean-up |
 | **Light** | Vignette, bloom, and a glow from a point dragged on the picture |
 | **Texture** | Grain, which follows the picture's own seed, and chromatic aberration |
