@@ -1,4 +1,5 @@
 import type {
+  Addon,
   TurboState,
   AxisForm,
   CivitaiDownload,
@@ -244,6 +245,19 @@ export const api = {
   stats: () => get<Stats>('/stats'),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
+  /** Add-ons: the folders of data here, which are on, and what is in each. */
+  addons: () => get<{ addons: Addon[] }>('/addons'),
+  /** A .zip of an add-on, unpacked and checked; nothing is in until confirmAddon(token). */
+  stageAddon: (file: Blob) =>
+    fetch(`${BASE}/addons/stage`, { method: 'POST', body: file }).then((response) =>
+      unwrap<{ token: string; addon: Addon; replaces: string | null }>(response),
+    ),
+  confirmAddon: (token: string) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token }),
+  cancelAddon: (token: string) => post<{ addons: Addon[] }>('/addons/cancel', { token }),
+  switchAddon: (id: string, on: boolean) => post<{ addons: Addon[] }>('/addons/switch', { id, on }),
+  removeAddon: (id: string) => post<{ gone: boolean; addons: Addon[] }>('/addons/remove', { id }),
+  openAddonsFolder: () => post<Record<string, never>>('/addons/folder', {}),
+  addonCoverUrl: (id: string, version: string) => `${BASE}/addons/${encodeURIComponent(id)}/cover?v=${encodeURIComponent(version)}`,
   /** The packs of cards with their categories. */
   cards: () => get<{ packs: Pack[]; total: number }>('/cards'),
   findCards: (source: string, category: string, query: string, offset: number, favourites = false) =>

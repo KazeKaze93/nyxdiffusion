@@ -178,9 +178,13 @@ function LutGroup() {
       {chosenId && <StepSlider op="lut" field="strength" label="Strength" min={0} max={100} />}
       {chosen && (
         <Muted>
-          <button type="button" className={LINK} onClick={() => void remove(chosen)}>
-            Delete this LUT
-          </button>
+          {chosen.addon ? (
+            `From the add-on “${chosen.addon}”`
+          ) : (
+            <button type="button" className={LINK} onClick={() => void remove(chosen)}>
+              Delete this LUT
+            </button>
+          )}
         </Muted>
       )}
       {gone && <Muted>It is not here: take its .cube file in again.</Muted>}

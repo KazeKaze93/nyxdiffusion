@@ -88,7 +88,9 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
             if (event.key === 'Enter') event.currentTarget.blur()
           }}
         />
-        <span className="shrink-0 text-xs text-muted-foreground">{new Date(recipe.created * 1000).toLocaleDateString()}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {recipe.addon ? `From the add-on “${recipe.addon}”` : new Date(recipe.created * 1000).toLocaleDateString()}
+        </span>
       </div>
       {recipe.note && <p className="text-xs text-muted-foreground">{recipe.note}</p>}
       <dl className="grid grid-cols-[64px_1fr] gap-x-3 gap-y-1 text-xs">
@@ -128,7 +130,7 @@ ${card.name}`}>
           Download
         </a>
         <span className="flex-1" />
-        {sure ? (
+        {recipe.addon ? null : sure ? (
           <>
             <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
               Keep
