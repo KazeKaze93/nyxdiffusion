@@ -106,6 +106,12 @@ class Host(object):
         add-ons' sampling options are ComfyUI's)."""
         return None
 
+    def transparent(self):
+        # type: () -> bool
+        """Whether a sheet can be made with a transparent background (LayerDiffuse on SDXL, its
+        two files on disk: nyxdiffusion.layers). Such pictures come with an alpha channel."""
+        return False
+
     def background_models(self):
         # type: () -> List[str]
         """The background removal models this host can run (BiRefNet in ComfyUI's core, its
