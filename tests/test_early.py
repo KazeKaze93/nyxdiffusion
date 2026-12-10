@@ -199,9 +199,13 @@ class StepTest(unittest.TestCase):
     def test_a_sheet_stops_at_about_half_of_its_steps(self):
         self.assertEqual([early_step(steps) for steps in (25, 20, 10, 3, 2, 1)], [13, 10, 5, 2, 1, 1])
 
-    def test_only_samplers_with_nothing_carried_between_steps(self):
-        self.assertIn("euler_ancestral", EARLY_SAMPLERS)
-        for name in ("dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "uni_pc", "lcm"):
+    def test_samplers_with_nothing_carried_between_steps_and_dpm_plus_plus(self):
+        for name in ("euler_ancestral", "heun", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_2m_sde_gpu", "dpmpp_3m_sde", "dpmpp_sde",
+                     "dpmpp_2s_ancestral"):
+            self.assertIn(name, EARLY_SAMPLERS)
+        # The CFG++ ones of DPM++ keep a guess the model's answer does not give back; the others
+        # call the model where the schedule has no step.
+        for name in ("dpmpp_2m_cfg_pp", "dpmpp_2s_ancestral_cfg_pp", "uni_pc", "lcm", "dpm_adaptive"):
             self.assertNotIn(name, EARLY_SAMPLERS)
 
 
