@@ -271,7 +271,9 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 底部的托盘存放在制的图，按它们在流程中走到哪一步分组：`draft`、`finished`、`fixed`。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
 
 - 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
-- 托盘旁边：`Make a comic page…`、`Post a draft to Civitai…`、说明图片如何精修的那一行，以及 `Finish N`。
+- 托盘旁边：`Make a comic page…`、`Make a collage…`、`Post a draft to Civitai…`、说明图片如何精修的那一行，以及 `Finish N`。
+
+  `Make a collage…` 把在制作中的图片摆到画布上：点一张图放上去，拖动、缩放、镜像、前移或后移；背景是一种颜色或其中一张图片。有背景移除模型（BiRefNet）时，每张图片都会抠好再放上去。`Make it and redraw` 把画布变成一张在制作中的图片，文字取各图片的文字再加背景的文字（去掉它们的 `white background` 和背景的 `no humans`），并在 Redraw 中打开：强度 0.4 到 0.5 让各块处在同一光线里。
 
 按 `V`、双击或在托盘里点击，可以以大图打开。滚轮缩放，拖动平移，`0` 恢复显示整张图，`1 : 1` 按像素一比一显示。旁边是它的制作方式（你的词、按顺序排列的卡片、设置、所属草稿页），以及可以对它做的操作：
 

@@ -269,7 +269,9 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 The tray at the bottom holds the pictures in work, in groups by how far along the path they have come: `draft`, `finished`, `fixed`. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
 - Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Take out of work`, and `Open the page` for a comic page kept from Letter.
-- Beside the tray: `Make a comic page…`, `Post a draft to Civitai…`, the line saying how pictures are finished, and `Finish N`.
+- Beside the tray: `Make a comic page…`, `Make a collage…`, `Post a draft to Civitai…`, the line saying how pictures are finished, and `Finish N`.
+
+  `Make a collage…` lays pictures in work on a canvas: press one to lay it on, drag it, size it, mirror it, move it forward or back; the background is a colour or one of the pictures. With a background removal model (BiRefNet) each picture goes on cut out. `Make it and redraw` makes the canvas a picture in work, its words those of the pictures and then of the background (without their `white background` and the background's `no humans`), and opens it in Redraw: a strength of 0.4 to 0.5 puts the pieces in one light.
 
 A picture opens large with `V`, a double click, or a click in the tray. The wheel zooms, a drag moves, `0` brings back the whole picture, `1 : 1` shows it pixel for pixel. Beside it is how it was made (your words, the cards in their order, the settings, the sheet), and what can be done with it:
 
