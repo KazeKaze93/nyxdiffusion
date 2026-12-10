@@ -114,6 +114,8 @@ SAMPLING = {
     "tcfg": ("Aligns the negative with the positive: cleaner results from the negative words.", "Mild. Any model."),
     "perpneg": ("Takes out the part of the negative that runs along the prompt: the negative words hold back what they name, not what the prompt asks for.",
                 "When a negative word also removes something wanted. Slower: an extra pass. Not with regions."),
+    "nag": ("Normalized attention guidance: the negative words work inside the attention, also at CFG 1.",
+            "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
             "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image and FLUX.2 Klein on ComfyUI only."),
     "deepcache": ("Between two whole passes of the model only its outer blocks are worked out; the deeper part is taken from the last whole pass. "

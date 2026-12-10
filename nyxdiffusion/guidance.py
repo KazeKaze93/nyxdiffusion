@@ -5,20 +5,28 @@ Projected Guidance, Tangential Damping CFG, FreSca and ModelMergeSimple are not 
 
 Each class is taken from ComfyUI 0.47's comfy_extras (nodes_pag.py, nodes_apg.py,
 nodes_tcfg.py, nodes_fresca.py, nodes_model_merging.py; GPL-3.0, see SOURCES.md) with its
-sampling code unchanged, written as an old-style node: FUNCTION names the method, which
-takes the model and the node's settings and gives (model,). They patch a ModelPatcher the
+sampling code unchanged, but APG's norms (over every dimension but the batch: see project),
+written as an old-style node: FUNCTION names the method, which takes the model and the
+node's settings and gives (model,). They patch a ModelPatcher the
 way the nodes do (sampler pre-/post-CFG functions, an attn1 replacement), so they need a
 host whose sampling calls those functions: ComfyUI's comfy.samplers, as reForge has it.
 Plain Python until a model is patched; torch and comfy are imported then."""
 
 
 def project(v0, v1):
+    """v0 split into its part along v1 and the rest, each picture of the batch over all its
+    other dimensions: channels, height and width, and frames for a latent of five (Anima,
+    video), whose last three alone would leave the channels out. In float32 when given less."""
     import torch
 
-    v1 = torch.nn.functional.normalize(v1, dim=[-1, -2, -3])
-    v0_parallel = (v0 * v1).sum(dim=[-1, -2, -3], keepdim=True) * v1
+    dims = list(range(1, v1.dim()))
+    kind = v0.dtype
+    if kind != torch.float32:
+        v0, v1 = v0.float(), v1.float()
+    v1 = torch.nn.functional.normalize(v1, dim=dims)
+    v0_parallel = (v0 * v1).sum(dim=dims, keepdim=True) * v1
     v0_orthogonal = v0 - v0_parallel
-    return v0_parallel, v0_orthogonal
+    return v0_parallel.to(kind), v0_orthogonal.to(kind)
 
 
 def score_tangential_damping(cond_score, uncond_score):
@@ -120,7 +128,7 @@ class APG(object):
                     state["running_avg"] = momentum * state["running_avg"] + guidance
                 guidance = state["running_avg"]
             if norm_threshold > 0:
-                guidance_norm = guidance.norm(p=2, dim=[-1, -2, -3], keepdim=True)
+                guidance_norm = guidance.norm(p=2, dim=list(range(1, guidance.dim())), keepdim=True)
                 scale = torch.minimum(torch.ones_like(guidance_norm), norm_threshold / guidance_norm)
                 guidance = guidance * scale
             guidance_parallel, guidance_orthogonal = project(guidance, cond)

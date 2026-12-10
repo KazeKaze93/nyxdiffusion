@@ -64,6 +64,8 @@ export interface SamplingOption {
   settings: SamplingSetting[]
   /** The name of the add-on it comes from. */
   addon?: string
+  /** The model families it works on alone (FAMILIES' keys); absent: as `models` says. */
+  families?: string[]
 }
 
 /** What a setting or a value means (nyxdiffusion/describe.py). */
