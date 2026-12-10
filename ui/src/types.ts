@@ -578,7 +578,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
@@ -779,4 +779,15 @@ export interface FileRead {
   comfy: { samplers: number; read_from: string | null; why: string | null } | null
   /** The file's values in this host's terms, only those that can be taken. */
   take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions'>>
+}
+
+/** Turbo (TensorRT) as the engine has it; `for`: what it does for a sheet of the request asked about. */
+export interface TurboState {
+  can: boolean
+  why?: string
+  installed?: boolean
+  download?: string
+  disk?: string
+  engines?: { checkpoint: string; loras: [string, number][]; width: number; height: number; bytes: number }[]
+  for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off'; why: string }
 }

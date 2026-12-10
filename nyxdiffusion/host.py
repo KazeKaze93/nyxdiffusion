@@ -186,6 +186,30 @@ class Host(object):
         """Whether prepare_finish() works out anything ahead."""
         return False
 
+    def can_turbo(self):
+        # type: () -> bool
+        """Whether this host has turbo (nyxdiffusion.turbo): NyxDiffusion's own engine only."""
+        return False
+
+    def turbo_state(self):
+        # type: () -> Dict[str, Any]
+        """Turbo as the page shows it: {"can", "installed", "download", "disk", "engines"}."""
+        return {"can": False}
+
+    def turbo_for(self, request):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """What turbo does for a sheet of this request: {"state": "ready" | "build" | "building"
+        | "failed" | "off", "why": text}."""
+        return {"state": "off", "why": "Turbo is in NyxDiffusion's own engine only."}
+
+    def install_turbo(self, say, stopped):
+        # type: (Callable[[str], None], Callable[[], bool]) -> None
+        raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+
+    def build_turbo(self, request, stopped):
+        # type: (Dict[str, Any], Callable[[], bool]) -> None
+        raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
+
     def prepare_finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> bool
         """Work out ahead, while nothing else runs, the part of finish(image, params, how) that
