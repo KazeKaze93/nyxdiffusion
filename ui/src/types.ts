@@ -569,6 +569,37 @@ export interface Tally {
   rejected: number
 }
 
+/** A search over the library (POST /library/search): what is asked. */
+export interface LibraryQuery {
+  words?: string
+  card?: { source: string; name: string } | null
+  model?: string
+  lora?: string
+  /** Seconds since 1970: made at or after `since`, before `until`. */
+  since?: number | null
+  until?: number | null
+  mark?: '' | 'picked' | 'rejected' | 'unmarked'
+  offset?: number
+  limit?: number
+}
+
+/** What a search over the library found: a page of pictures, the newest first. */
+export interface LibraryFound {
+  /** Each the picture of its sheet; `final` the newest version made of a picked one, or ''. */
+  pictures: (Picture & { final: string })[]
+  total: number
+  /** How many matched but were thrown away with their old sheets. */
+  gone: number
+  offset: number
+  choices: {
+    models: { name: string; count: number }[]
+    loras: { name: string; count: number }[]
+    cards: { source: string; name: string; title: string; category: string; count: number }[]
+    first: number | null
+    last: number | null
+  }
+}
+
 export interface Stats {
   pictures: number
   picked: number

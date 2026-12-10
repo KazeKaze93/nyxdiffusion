@@ -16,6 +16,7 @@ import { AddonsView } from './stations/addons/AddonsView'
 import { MergeView } from './stations/merge/MergeView'
 import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
+import { LibraryView } from './stations/recipes/LibraryView'
 import { ExtendStation } from './stations/extend/ExtendStation'
 import { RedrawStation } from './stations/redraw/RedrawStation'
 import { AdjustStation } from './stations/adjust/AdjustStation'
@@ -85,6 +86,8 @@ export default function App() {
             <ComposeStation />
           ) : station === 'compare' ? (
             <CompareStation />
+          ) : station === 'library' ? (
+            <LibraryView />
           ) : station === 'recipes' ? (
             <RecipesView />
           ) : station === 'stats' ? (
