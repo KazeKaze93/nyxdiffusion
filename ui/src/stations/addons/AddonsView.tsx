@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { api } from '@/api'
+import { Answered, api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { useStore } from '@/store'
 import type { Addon } from '@/types'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const asksTrust = (error: unknown) => error instanceof Answered && error.body.trust === true
+const CODE_WORDS =
+  'It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.'
+/** Options came or went with an add-on: the sampling panel reads them anew. */
+const reread = () => void useStore.getState().reloadOptions()
 
 /** What an add-on holds, in a few words: "3 packs (412 cards) · 2 fonts". */
 function holds(contents: Addon['contents']) {
@@ -17,6 +22,7 @@ function holds(contents: Addon['contents']) {
     count(contents.fonts, 'font', 'fonts'),
     count(contents.looks, 'look', 'looks'),
     count(contents.recipes, 'recipe', 'recipes'),
+    count(contents.sampling, 'sampling option', 'sampling options'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -25,13 +31,18 @@ function holds(contents: Addon['contents']) {
 function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[]) => void }) {
   const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Switching on an add-on with code not trusted as it is now: asked here first.
+  const [asking, setAsking] = useState(false)
   const act = async (work: () => Promise<Addon[]>) => {
     setBusy(true)
     try {
       onChange(await work())
       useStore.setState({ error: '' })
+      setAsking(false)
+      reread()
     } catch (error) {
-      useStore.setState({ error: said(error) })
+      if (asksTrust(error)) setAsking(true)
+      else useStore.setState({ error: said(error) })
     } finally {
       setBusy(false)
     }
@@ -65,6 +76,21 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
         ) : (
           inside && <p className="text-xs text-muted-foreground">{inside}</p>
         )}
+        {addon.code && <p className="text-xs font-medium">Runs its own code in the engine</p>}
+        {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
+        {asking && (
+          <div className="flex flex-col gap-2 rounded-[6px] border bg-background p-2.5 text-xs leading-snug">
+            <p>{CODE_WORDS}</p>
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
+                Trust and switch on
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="mt-auto flex items-center gap-2 pt-1">
           {addon.url && /^https?:\/\//.test(addon.url) && (
             <a href={addon.url} target="_blank" rel="noreferrer" className="text-xs underline-offset-2 hover:underline">
@@ -84,6 +110,7 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
                 onClick={() =>
                   void act(async () => {
                     const answer = await api.removeAddon(addon.id)
+                    reread()
                     useStore.setState({
                       notice: answer.gone
                         ? `Deleted the add-on “${addon.name}”.`
@@ -142,8 +169,9 @@ export function AddonsView() {
     if (!waiting) return
     setBusy(true)
     try {
-      const answer = await api.confirmAddon(waiting.token)
+      const answer = await api.confirmAddon(waiting.token, waiting.addon.code)
       setAddons(answer.addons)
+      reread()
       useStore.setState({ error: '', notice: `Added “${answer.addon.name}”: it is on.` })
       setWaiting(null)
     } catch (error) {
@@ -185,9 +213,10 @@ export function AddonsView() {
                 It takes the place of the one here now ({waiting.replaces} → {waiting.addon.version}).
               </p>
             )}
+            {waiting.addon.code && <p className="font-medium leading-snug">{CODE_WORDS}</p>}
             <div className="flex gap-2 pt-1">
               <Button className="h-8" disabled={busy} onClick={() => void confirm()}>
-                {waiting.replaces !== null ? 'Update' : 'Add'}
+                {waiting.addon.code ? 'Trust and add' : waiting.replaces !== null ? 'Update' : 'Add'}
               </Button>
               <Button variant="ghost" className="h-8" onClick={cancel}>
                 Cancel
@@ -200,8 +229,9 @@ export function AddonsView() {
           </Button>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
-          An add-on holds data only: packs of cards, LUTs, fonts, looks and recipes. One with anything else in it, a program or a script, is
-          not taken. It is checked before it is added, and you see what is in it first.
+          An add-on holds packs of cards, LUTs, fonts, looks, recipes and sampling options. Anything else in it, a program or a script, is not
+          taken; code for its sampling options only when it says so, and only once you trust it. It is checked before it is added, and you
+          see what is in it first.
         </p>
         <hr />
         <Button

@@ -75,7 +75,9 @@ def why_not(request):
         return "Not when going on with a second checkpoint."
     other = [name for name in (request.get("sampling") or {}) if name not in WITH_TURBO]
     if other:
-        return "Not with the sampling option %s: it changes the model's inside." % other[0]
+        from . import sampling
+
+        return "Not with the sampling option %s: it changes the model's inside." % sampling._label(other[0])
     return None
 
 

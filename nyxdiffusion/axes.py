@@ -22,7 +22,7 @@ OFF, ON = "off", "on"         # values of a sampling option's axis that turn it 
 def _number_settings(option):
     # type: (str) -> List[str]
     """The settings of a sampling option that are numbers, in the order the option has them."""
-    return [key for key, limits in sampling.OPTIONS[option][2].items()
+    return [key for key, limits in sampling.settings_of(option).items()
             if isinstance(limits[0], (int, float)) and not isinstance(limits[0], bool)]
 
 
@@ -30,8 +30,8 @@ def _option_named(raw):
     # type: (Any) -> Optional[str]
     """The sampling option a value names, by its key or its label in any case."""
     text = str(raw).strip().lower() if isinstance(raw, str) else ""
-    for name in sampling.ORDER:
-        if text in (name, sampling.LABELS.get(name, name).lower()):
+    for name in sampling.order():
+        if text in (name, sampling._label(name).lower()):
             return name
     return None
 
@@ -56,13 +56,13 @@ def _sampling_axis(given):
             else:
                 name = _option_named(raw)
                 if name is not None:
-                    add(name, sampling.LABELS.get(name, name), {"option": name, "on": True})
+                    add(name, sampling._label(name), {"option": name, "on": True})
         return {"kind": "sampling", "name": "Sampling option", "values": values} if values else None
-    if option not in sampling.OPTIONS:
+    if not isinstance(option, str) or not sampling.known(option):
         return None
     numbers = _number_settings(option)
     setting = given.get("setting") if given.get("setting") in numbers else (numbers[0] if numbers else None)
-    label = sampling.LABELS.get(option, option)
+    label = sampling._label(option)
     for raw in _values(given.get("values")):
         word = raw.strip().lower() if isinstance(raw, str) else None
         if word in (OFF, NOTHING):
@@ -73,7 +73,7 @@ def _sampling_axis(given):
             number = _number(raw)
             if number is None:
                 continue
-            default, low, high = sampling.OPTIONS[option][2][setting]
+            default, low, high = sampling.settings_of(option)[setting]
             number = sampling._setting(number, default, low, high)
             add(number, "%g" % number, {"option": option, "on": True, "settings": {setting: number}})
     if not values:
