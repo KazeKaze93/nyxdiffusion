@@ -152,6 +152,10 @@ SAMPLING = {
 AXES = {
     "text": ("The same picture with different words.", ""),
     "cards": ("Each card of a category in turn.", ""),
+    "without": ("The request whole, then each of its cards left out in turn, on the same seed.",
+                "What each card brings, and which one does nothing or works against the others."),
+    "emotions": ("One character with several emotions on the same seed: a sheet for a visual novel or stickers.",
+                 "Each emotion is put into the words with what draws it; a line that is no emotion it knows goes in as written."),
     "cfg": ("How closely to follow the words, side by side.", ""),
     "steps": ("Where more steps stop helping.", ""),
     "sampler": ("Samplers side by side on the same seed.", ""),
