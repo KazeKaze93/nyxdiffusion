@@ -76,7 +76,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 | | |
 |---|---|
-| Host | The desktop app on Windows 10 or 11 with an NVIDIA graphics card; or ComfyUI; or AUTOMATIC1111, Forge or reForge |
+| Host | The desktop app on Windows 10 or 11 with an NVIDIA graphics card (not yet on Linux or macOS); or ComfyUI; or AUTOMATIC1111, Forge or reForge |
 | Models | SD 1.5 and SDXL checkpoints everywhere. On the app's engine and in ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, see [ComfyUI](#comfyui) |
 | Python packages | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 or newer. Both hosts already ship them |
 | Node.js | Not needed. The page is shipped built |
@@ -528,6 +528,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The app is tried on Windows with an NVIDIA card only.
+- There is no desktop app for Linux or macOS yet ([ROADMAP](docs/ROADMAP.md), wave 6). There NyxDiffusion runs as the page inside ComfyUI, as the A1111 extension or with `./nyxdiffusion.sh`; none of them was tried on those systems.
 
 ## Troubleshooting
 

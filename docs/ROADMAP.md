@@ -293,6 +293,7 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | FABRIC: the picks and rejects of Pick as examples the next sheet leans towards and away from | later | core |
 | DAAM: where on the picture a word looks, for finding leaks between regions | later | core, page |
 | **Wave 6, wider.** Themes of the page, and translations of the interface as locale files a user can add and change on their own machine | planned | page |
+| The desktop app on Linux and macOS: Tauri's AppImage and .deb, and a .dmg, beside the NSIS installer; the Windows-only parts of the shell (`engine.rs`, `job.rs`, `python.rs`) checked; a Python lock per system (`app/python/python.lock` is Windows with CUDA): Linux with CUDA, macOS with torch on Metal (MPS), where Turbo (TensorRT) and the step caches are measured anew or left out; tried live on real machines, Linux at least in WSL first. Until then the ComfyUI page, the A1111 extension and `nyxdiffusion.sh` run there, untried | planned | app, core |
 | Video as a station without a graph (Wan, LTX, AnimateDiff, LivePortrait by family); 3D and audio after it, each with a plan of its own | planned | core, page, app |
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
