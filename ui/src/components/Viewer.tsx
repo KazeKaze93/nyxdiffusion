@@ -1,3 +1,4 @@
+import { EditElsewhere } from '@/components/EditElsewhere'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -102,7 +103,7 @@ function Pane({
 const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-[11px]'
 
 /** The tools of Fix by the names its bar gives them. */
-const TOOLS: Record<string, string> = { anatomy: 'Anatomy', text: 'Text', repaint: 'Repaint', extend: 'Extend', redraw: 'Redraw' }
+const TOOLS: Record<string, string> = { anatomy: 'Anatomy', text: 'Text', repaint: 'Repaint', extend: 'Extend', redraw: 'Redraw', edit: 'Another program' }
 const toolName = (tool: string) => TOOLS[tool] ?? (tool ? tool[0].toUpperCase() + tool.slice(1) : '')
 
 /** Each version's name, as the menu and the tags give it; a name met again gets `· 2`, `· 3`. */
@@ -676,10 +677,27 @@ export function Viewer() {
   const words = room >= (paired ? 700 : 1180)
   const madeInBar = !paired && box.width >= 980
 
+  // A picked picture and its versions can be edited in another program, and a file edited
+  // elsewhere dropped on it comes back as its newest version.
+  const editable = !!current?.picked || !!shownVersion
   const stage = (
     <div
       className="relative flex min-h-0 flex-1 gap-px bg-border"
       style={{ cursor: lens.zoom > 1 ? 'grab' : 'default', touchAction: 'none' }}
+      onDragOver={(event) => {
+        if (!editable || !event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onDrop={(event) => {
+        const file = event.dataTransfer.files[0]
+        if (!editable || !file) return
+        // The page's own drop (reading a file) does not take it.
+        event.preventDefault()
+        event.stopPropagation()
+        useStore.setState({ dragging: false })
+        void useStore.getState().takeEdit(id, file)
+      }}
       onWheel={onWheel}
       onPointerDown={onDown}
       onPointerMove={onMove}
@@ -797,6 +815,7 @@ export function Viewer() {
                 )}
               </>
             )}
+            {editable && <EditElsewhere id={id} row={ROW} />}
             <hr className="my-2 border-border" />
             {viewing.ids.length > 1 && (
               <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
@@ -942,6 +961,7 @@ export function Viewer() {
                   )}
                 </>
               )}
+              {editable && <EditElsewhere id={id} row={ROW} onDone={() => setMenu(false)} />}
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
                   <RegionsSection picture={draft} onPoint={setPointing} />
