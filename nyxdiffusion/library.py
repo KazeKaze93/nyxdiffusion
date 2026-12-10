@@ -156,7 +156,10 @@ class Library(object):
 
     def _write(self, picture_id, image, params, infotext=""):
         # type: (str, Image.Image, Dict[str, Any], str) -> Image.Image
-        """The PNG of a picture and its small JPEG, written; the picture in RGB."""
+        """The PNG of a picture and its small JPEG, written; the picture in RGB. A picture with
+        an alpha channel (a transparent background) keeps it in its PNG; the JPEG shows it on
+        white, and open() gives the colours alone, as every tool works on them."""
+        alpha = image.getchannel("A") if image.mode in ("RGBA", "LA") else None
         image = image.convert("RGB")
         # A picture that says nothing of how it was made (taken in from outside, with no prompt)
         # is kept that way: made-up parameters would be read back as its prompt.
@@ -173,8 +176,15 @@ class Library(object):
         if mine:
             extra = extra or PngImagePlugin.PngInfo()
             extra.add_text(CHUNK, mine)
-        image.save(self._file(picture_id, False), "PNG", pnginfo=extra)
-        thumb = image.copy()
+        if alpha is not None:
+            kept = image.copy()
+            kept.putalpha(alpha)
+            kept.save(self._file(picture_id, False), "PNG", pnginfo=extra)
+            thumb = Image.new("RGB", image.size, (255, 255, 255))
+            thumb.paste(image, (0, 0), alpha)
+        else:
+            image.save(self._file(picture_id, False), "PNG", pnginfo=extra)
+            thumb = image.copy()
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
         thumb.save(self._file(picture_id, True), "JPEG", quality=88)
         return image
@@ -511,6 +521,15 @@ class Library(object):
                     os.remove(path)
                 except OSError:
                     pass
+
+    def alpha(self, picture_id):
+        # type: (str) -> Optional[Image.Image]
+        """The alpha channel of a picture made with a transparent background, or None."""
+        path = self.path(picture_id)
+        if path is None or not os.path.isfile(path):
+            return None
+        with Image.open(path) as image:
+            return image.getchannel("A").copy() if image.mode in ("RGBA", "LA") else None
 
     def open(self, picture_id):
         # type: (str) -> Optional[Image.Image]

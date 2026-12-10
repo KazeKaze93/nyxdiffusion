@@ -15,6 +15,8 @@ export interface SheetRequest {
   clipSkip?: number
   /** The VAE file used in place of the checkpoint's own; '' or absent: its own. */
   vae?: string
+  /** The pictures with a transparent background (LayerDiffuse, SDXL): only where options.transparent. */
+  transparent?: boolean
   /** '': the checkpoint the host has loaded. */
   model: string
   /** The cards the request is put together from, beside the text; in their order. */
@@ -419,6 +421,8 @@ export interface Options {
   upscalers: string[]
   /** The VAE files a request can use in place of the checkpoint's own. */
   vaes?: string[]
+  /** Whether a sheet can be made with a transparent background: LayerDiffuse's files are on disk. */
+  transparent?: boolean
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
