@@ -426,6 +426,8 @@ export interface Options {
   tagger?: string
   /** The captioners that describe a picture in sentences, the first used; [] where none is on disk. */
   captioners?: string[]
+  /** The TIPO models that write short words out, the first used; [] where none is on disk. */
+  tipo?: string[]
   finish: FinishHow
   /** How pictures are finished with nothing set by hand: the host's own settings, else NyxDiffusion's own. */
   finishBase?: FinishHow

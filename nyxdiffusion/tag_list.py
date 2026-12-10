@@ -83,6 +83,7 @@ class TagList(object):
         self._lock = threading.Lock()
         self._stamp = None  # type: Any
         self._tags = []  # type: List[List[Any]]
+        self._categories = None  # type: Optional[Dict[str, int]]
 
     def get(self, tagger_list, folder):
         # type: (Optional[str], str) -> Dict[str, Any]
@@ -102,5 +103,15 @@ class TagList(object):
                     except (IOError, OSError, ValueError, csv.Error):
                         continue
                 self._tags = merged(lists)
+                self._categories = None
                 self._stamp = stamp
             return {"tags": self._tags, "sources": [os.path.basename(path) for path in paths]}
+
+    def categories(self, tagger_list, folder):
+        # type: (Optional[str], str) -> Dict[str, int]
+        """Each tag's category, by the tag as compared (no case, underscores as spaces)."""
+        tags = self.get(tagger_list, folder)["tags"]
+        with self._lock:
+            if self._categories is None:
+                self._categories = dict((" ".join(name.replace("_", " ").split()).lower(), category) for name, category, _, _ in tags)
+            return self._categories
