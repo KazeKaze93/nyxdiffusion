@@ -8,6 +8,7 @@ prompt for someone who does not have the packs.
 
 A recipe is a description, never something to run: opening one only fills the forms.
 """
+import hashlib
 import io
 import json
 import os
@@ -15,7 +16,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import detail
 from .cards import named as cards_named
@@ -124,11 +125,17 @@ def clean(given):
 
 
 class Recipes(object):
-    """The recipes kept in a folder, one file each."""
+    """The recipes kept in a folder, one file each.
 
-    def __init__(self, folder):
-        # type: (str) -> None
+    extra() gives the recipe files of the add-ons that are on, as (path, add-on id, add-on
+    name): they are listed and used as well, with "addon", under an id made of the add-on and
+    the file's name. Saving one (renaming it) keeps a copy here under that id, which is then
+    the one shown; it is never deleted here."""
+
+    def __init__(self, folder, extra=None):
+        # type: (str, Optional[Callable[[], List[Tuple[str, str, str]]]]) -> None
         self.folder = folder
+        self._extra = extra or (lambda: [])
         self._lock = threading.Lock()
 
     def _path(self, recipe_id):
@@ -148,9 +155,20 @@ class Recipes(object):
         except (IOError, OSError, ValueError):
             return None
 
+    def _added(self):
+        # type: () -> List[Dict[str, Any]]
+        """The recipes of the add-ons that are on, each with its id and "addon"."""
+        found = []
+        for path, addon_id, label in self._extra():
+            recipe = self._read(path)
+            if recipe is not None:
+                recipe_id = hashlib.md5(("addon\n%s\n%s" % (addon_id, os.path.basename(path))).encode("utf-8")).hexdigest()
+                found.append(dict(recipe, id=recipe_id, addon=label))
+        return found
+
     def list(self):
         # type: () -> List[Dict[str, Any]]
-        """Every recipe, newest first, each with its id."""
+        """Every recipe, newest first, each with its id; those of add-ons after."""
         found = []
         if os.path.isdir(self.folder):
             for name in os.listdir(self.folder):
@@ -158,13 +176,17 @@ class Recipes(object):
                 recipe = self._read(path) if path else None
                 if recipe is not None:
                     found.append(dict(recipe, id=name[:-5]))
-        return sorted(found, key=lambda recipe: -recipe["created"])
+        mine = sorted(found, key=lambda recipe: -recipe["created"])
+        ids = set(recipe["id"] for recipe in mine)
+        return mine + [recipe for recipe in self._added() if recipe["id"] not in ids]
 
     def get(self, recipe_id):
         # type: (str) -> Optional[Dict[str, Any]]
         path = self._path(recipe_id)
         recipe = self._read(path) if path and os.path.isfile(path) else None
-        return dict(recipe, id=recipe_id) if recipe is not None else None
+        if recipe is not None:
+            return dict(recipe, id=recipe_id)
+        return next((recipe for recipe in self._added() if path and recipe["id"] == recipe_id), None)
 
     def save(self, recipe, recipe_id=None):
         # type: (Dict[str, Any], Optional[str]) -> Optional[Dict[str, Any]]

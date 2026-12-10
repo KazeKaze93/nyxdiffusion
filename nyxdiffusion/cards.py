@@ -30,10 +30,11 @@ def csv_files(folder):
     return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.lower().endswith(".csv")]
 
 
-def read_pack(path):
-    # type: (str) -> List[Dict[str, str]]
-    """The cards of one CSV, in its order. A file that cannot be read gives none."""
-    source = os.path.basename(path)
+def read_pack(path, source=None):
+    # type: (str, Optional[str]) -> List[Dict[str, str]]
+    """The cards of one CSV, in its order. A file that cannot be read gives none. source is the
+    pack's name: the file's name unless given (an add-on's pack is <add-on>/<file name>)."""
+    source = source or os.path.basename(path)
     cards = []
     try:
         with io.open(path, "r", encoding="utf-8-sig", newline="") as handle:
@@ -83,8 +84,8 @@ def _join(parts):
 
 
 class Cards(object):
-    """The cards of every pack found. `files` gives the paths of the CSVs each time it is asked;
-    they are read again only when one of them has changed."""
+    """The cards of every pack found. `files` gives the paths of the CSVs each time it is asked,
+    each a path or (path, source); they are read again only when one of them has changed."""
 
     def __init__(self, files):
         # type: (Callable[[], List[str]]) -> None
@@ -98,24 +99,24 @@ class Cards(object):
     def _load(self):
         paths = []
         seen = set()
-        for path in self._files():
+        for given in self._files():
+            path, source = given if isinstance(given, tuple) else (given, os.path.basename(given))
             key = os.path.normcase(os.path.abspath(path))
             if key not in seen and os.path.isfile(path):
                 seen.add(key)
-                paths.append(path)
-        stamp = tuple((path, os.path.getmtime(path), os.path.getsize(path)) for path in paths)
+                paths.append((path, source))
+        stamp = tuple((path, source, os.path.getmtime(path), os.path.getsize(path)) for path, source in paths)
         with self._lock:
             if stamp == self._stamp:
                 return
             packs = OrderedDict()  # type: OrderedDict
             index = {}  # type: Dict[Tuple[str, str], Dict[str, str]]
             where = {}  # type: Dict[str, str]
-            for path in paths:
-                source = os.path.basename(path)
+            for path, source in paths:
                 if source in packs:
                     continue  # two files of one name: the first found is the pack of that name
                 cards = []
-                for card in read_pack(path):
+                for card in read_pack(path, source):
                     key = (source, card["name"])
                     if key not in index:  # a name twice in one pack: the first row is the card
                         index[key] = card

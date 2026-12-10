@@ -1384,11 +1384,16 @@ def _same_name(a, b):
 
 class Looks(object):
     """Looks kept by name in one JSON file: a stack without brush parts (their masks are of one
-    picture), with the time it was made."""
+    picture), with the time it was made.
 
-    def __init__(self, path):
-        # type: (str) -> None
+    extra() gives the looks of the add-ons that are on, as (look as given, add-on name): they
+    are listed and found as well, with "addon", and are not renamed or deleted here. A look
+    kept here under the same name is the one shown."""
+
+    def __init__(self, path, extra=None):
+        # type: (str, Optional[Callable[[], List[Tuple[Any, str]]]]) -> None
         self.path = path
+        self._extra = extra or (lambda: [])
         self._lock = threading.Lock()
 
     def _read(self):
@@ -1431,11 +1436,33 @@ class Looks(object):
         return {"name": self.name(look.get("name")), "stack": without_brushes(clean_stack(look.get("stack"))),
                 "created": float(created) if usable else time.time()}
 
+    def _added(self):
+        # type: () -> List[Dict[str, Any]]
+        found = []
+        for given, label in self._extra():
+            try:
+                look = self._clean(given)
+            except Refused:
+                continue
+            look["created"] = 0.0
+            look["addon"] = label
+            found.append(look)
+        return found
+
     def list(self):
         # type: () -> List[Dict[str, Any]]
         with self._lock:
             looks = self._read()
+        for look in self._added():
+            if not any(_same_name(other["name"], look["name"]) for other in looks):
+                looks.append(look)
         return sorted(looks, key=lambda look: look["name"].casefold())
+
+    def _refuse_added(self, name):
+        # type: (Any) -> None
+        look = next((other for other in self._added() if isinstance(name, str) and _same_name(other["name"], name)), None)
+        if look is not None:
+            raise Refused("This look comes with the add-on “%s”: save it under a name of your own to change it." % look["addon"])
 
     def find(self, name):
         # type: (str) -> Optional[Dict[str, Any]]
@@ -1460,6 +1487,7 @@ class Looks(object):
             looks = self._read()
             look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
             if look is None:
+                self._refuse_added(name)
                 raise Refused("There is no such look.")
             if any(other is not look and _same_name(other["name"], to) for other in looks):
                 raise Refused("There is a look called “%s” already." % to)
@@ -1473,6 +1501,7 @@ class Looks(object):
             looks = self._read()
             look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
             if look is None:
+                self._refuse_added(name)
                 raise Refused("There is no such look.")
             self._write([other for other in looks if other is not look])
         return look

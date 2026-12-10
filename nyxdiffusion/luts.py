@@ -24,7 +24,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -235,11 +235,17 @@ def apply_lut(image, prepared, strength):
 class Luts(object):
     """The LUTs taken in, in one folder: index.json ({"version": 1, "luts": [entry without its
     table]}) and <id>.npy, the table as read. Entries: {"id", "name", "kind", "size", "domain",
-    "created"}."""
+    "created"}.
 
-    def __init__(self, folder):
-        # type: (str) -> None
+    extra() gives the .cube files of the add-ons that are on, as (path, add-on id, add-on name):
+    their LUTs are listed and used as well, with "addon" (the add-on's name), and cannot be
+    deleted here. A LUT that is here and in an add-on is the one here."""
+
+    def __init__(self, folder, extra=None):
+        # type: (str, Optional[Callable[[], List[Tuple[str, str, str]]]]) -> None
         self.folder = folder
+        self._extra = extra or (lambda: [])
+        self._cubes = {}  # type: Dict[str, Tuple[Any, Dict[str, Any]]]
         self._lock = threading.Lock()
         self._prepared = OrderedDict()  # type: OrderedDict
         self._deleted = {}  # type: Dict[str, Dict[str, Any]]
@@ -281,20 +287,62 @@ class Luts(object):
     @staticmethod
     def _shown(entry):
         # type: (Dict[str, Any]) -> Dict[str, Any]
-        return dict((key, entry[key]) for key in ("id", "name", "kind", "size", "created"))
+        shown = dict((key, entry[key]) for key in ("id", "name", "kind", "size", "created"))
+        if entry.get("addon"):
+            shown["addon"] = entry["addon"]
+        return shown
+
+    def _added(self):
+        # type: () -> List[Dict[str, Any]]
+        """The LUTs of the add-ons that are on, each read once while its file stays the same:
+        entries with their table, and "addon". A file that cannot be read is left out."""
+        found = []
+        for path, _addon_id, label in self._extra():
+            try:
+                stamp = (os.path.getmtime(path), os.path.getsize(path))
+            except OSError:
+                continue
+            cached = self._cubes.get(path)
+            if cached is None or cached[0] != stamp:
+                try:
+                    with open(path, "rb") as handle:
+                        read = read_cube(handle.read(), os.path.basename(path))
+                except (Refused, IOError, OSError):
+                    continue
+                cached = (stamp, dict(read, id=content_id(read), created=0.0))
+                self._cubes[path] = cached
+            found.append(dict(cached[1], addon=label))
+        return found
+
+    def _all(self):
+        # type: () -> List[Dict[str, Any]]
+        """The entries here, then those of the add-ons that are not here already."""
+        entries = self._read()
+        ids = set(entry["id"] for entry in entries)
+        for entry in self._added():
+            if entry["id"] not in ids:
+                ids.add(entry["id"])
+                entries.append(entry)
+        return entries
 
     def list(self):
         # type: () -> List[Dict[str, Any]]
         with self._lock:
-            entries = self._read()
+            entries = self._all()
         return [self._shown(entry) for entry in sorted(entries, key=lambda entry: entry["name"].casefold())]
+
+    def forget(self):
+        # type: () -> None
+        """Drop the LUTs prepared so far: an add-on was switched on or off."""
+        with self._lock:
+            self._prepared.clear()
 
     def find(self, lut_id):
         # type: (str) -> Optional[Dict[str, Any]]
         if not is_id(lut_id):
             return None
         with self._lock:
-            entry = next((entry for entry in self._read() if entry["id"] == lut_id), None)
+            entry = next((entry for entry in self._all() if entry["id"] == lut_id), None)
         return self._shown(entry) if entry else None
 
     def add(self, data, file_name=""):
@@ -330,14 +378,17 @@ class Luts(object):
             if lut_id in self._prepared:
                 self._prepared.move_to_end(lut_id)
                 return self._prepared[lut_id]
-            entry = next((entry for entry in self._read() if entry["id"] == lut_id), None)
+            entry = next((entry for entry in self._all() if entry["id"] == lut_id), None)
             if entry is None:
                 return None
-            try:
-                table = np.load(self._path(lut_id), allow_pickle=False)
-            except (IOError, OSError, ValueError):
-                return None
-            prepared = prepare(dict(entry, table=table))
+            if "table" in entry:  # an add-on's, read from its .cube
+                prepared = prepare(entry)
+            else:
+                try:
+                    table = np.load(self._path(lut_id), allow_pickle=False)
+                except (IOError, OSError, ValueError):
+                    return None
+                prepared = prepare(dict(entry, table=table))
             self._prepared[lut_id] = prepared
             while len(self._prepared) > PREPARED:
                 self._prepared.popitem(last=False)
@@ -350,6 +401,9 @@ class Luts(object):
             entries = self._read()
             entry = next((entry for entry in entries if is_id(lut_id) and entry["id"] == lut_id), None)
             if entry is None:
+                added = next((other for other in self._added() if other["id"] == lut_id), None)
+                if added is not None:
+                    raise Refused("This LUT comes with the add-on “%s”: switch the add-on off to take it away." % added["addon"])
                 raise Refused("There is no such LUT.")
             os.replace(self._path(lut_id), self._path(lut_id, DELETED))
             self._write([other for other in entries if other is not entry])

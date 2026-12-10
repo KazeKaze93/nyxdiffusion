@@ -11,6 +11,7 @@ import { CompareStation } from './stations/compare/CompareStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
+import { AddonsView } from './stations/addons/AddonsView'
 import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
 import { ExtendStation } from './stations/extend/ExtendStation'
@@ -88,6 +89,8 @@ export default function App() {
             <StatsView />
           ) : station === 'civitai' ? (
             <CivitaiStation />
+          ) : station === 'addons' ? (
+            <AddonsView />
           ) : (
             <main className="flex min-w-0 flex-1 flex-col">
               <RequestStrip />
