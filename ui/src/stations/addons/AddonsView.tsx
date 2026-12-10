@@ -24,6 +24,7 @@ function holds(contents: Addon['contents']) {
     count(contents.recipes, 'recipe', 'recipes'),
     count(contents.sampling, 'sampling option', 'sampling options'),
     count(contents.mockups, 'mock-up template', 'mock-up templates'),
+    count(contents.themes, 'theme', 'themes'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -230,7 +231,7 @@ export function AddonsView() {
           </Button>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
-          An add-on holds packs of cards, LUTs, fonts, looks, recipes and sampling options. Anything else in it, a program or a script, is not
+          An add-on holds packs of cards, LUTs, fonts, looks, recipes, sampling options and themes. Anything else in it, a program or a script, is not
           taken; code for its sampling options only when it says so, and only once you trust it. It is checked before it is added, and you
           see what is in it first.
         </p>

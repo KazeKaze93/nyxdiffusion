@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { api as works } from '@/api'
 import { TooltipProvider } from '@/components/ui/controls'
+import { currentBase } from '@/lib/theme'
 import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useStore as useWorks } from '@/store'
@@ -86,7 +87,7 @@ export function FixStation() {
     if (!fixing || !shown) return
     void hostOpened({
       type: 'AF_INIT',
-      theme: 'dark',
+      theme: currentBase(),
       tab: 'txt2img',
       image: { url: works.imageUrl(shown, 'full'), name: `seed ${String(picture?.params.seed ?? '')}` },
     })

@@ -1,0 +1,44 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { open } from './helpers'
+
+const dark = (page: Page) => page.evaluate(`document.documentElement.classList.contains('dark')`) as Promise<boolean>
+const variable = (page: Page, name: string) =>
+  page.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('${name}').trim()`) as Promise<string>
+
+test('the theme: dark at first, light, one of your own, and the system’s, kept after a reload', async ({ page }) => {
+  await open(page)
+  expect(await dark(page)).toBe(true)
+  const menu = page.getByRole('menu', { name: 'Theme' })
+  const choose = async (name: string) => {
+    await page.getByRole('button', { name: 'Theme', exact: true }).click()
+    await menu.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+  }
+
+  await choose('Light')
+  expect(await dark(page)).toBe(false)
+  await page.reload()
+  expect(await dark(page)).toBe(false)
+
+  // A theme of one's own sets its colours over its base, and says where such a file goes.
+  await page.getByRole('button', { name: 'Theme', exact: true }).click()
+  await expect(menu).toContainText(/A theme of your own is a \.json file of colours in .*themes/)
+  await expect(menu.getByRole('menuitemradio', { name: /^Light/ })).toHaveAttribute('aria-checked', 'true')
+  await menu.getByRole('menuitemradio', { name: /^Sea/ }).click()
+  expect(await variable(page, '--primary')).toBe('199 89% 48%')
+  expect(await dark(page)).toBe(false)
+  await page.reload()
+  expect(await variable(page, '--primary')).toBe('199 89% 48%')
+
+  // Back to a built-in one: its colours are its own again.
+  await choose('Dark')
+  expect(await dark(page)).toBe(true)
+  expect(await variable(page, '--primary')).toBe('24 95% 53%')
+
+  // The system's, followed while it changes.
+  await page.emulateMedia({ colorScheme: 'light' })
+  await choose('Like the system')
+  expect(await dark(page)).toBe(false)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => dark(page)).toBe(true)
+})
