@@ -444,7 +444,8 @@ export interface Options {
     limits: { strength: [number, number]; count: [number, number] }
     inpaintModel?: string
     /** Masks without a brush: the SAM model a click uses ('' when none is on disk), and what the host's detectors find. */
-    mask?: { sam: string; finds: ('face' | 'hand' | 'body')[] }
+    /** cutout: the background removal model ('' when none), for figure and background masks and cut-outs. */
+    mask?: { sam: string; finds: Finds[]; cutout?: string }
     /** Taking a thing away: its own strength (0 is the fill alone) and LaMa's file, '' when OpenCV fills. */
     take?: { strength: number; limits: { strength: [number, number] }; lama: string }
   }
@@ -847,3 +848,6 @@ export interface Addon {
   on: boolean
   cover: boolean
 }
+
+/** What a mask can be found of: by the host's detectors, or by its background removal model. */
+export type Finds = 'face' | 'hand' | 'body' | 'figure' | 'background'

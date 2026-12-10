@@ -106,6 +106,18 @@ class Host(object):
         add-ons' sampling options are ComfyUI's)."""
         return None
 
+    def background_models(self):
+        # type: () -> List[str]
+        """The background removal models this host can run (BiRefNet in ComfyUI's core, its
+        background_removal folder), by file name. None: no figure masks, no cut-outs."""
+        return []
+
+    def figure_mask(self, image, model):
+        # type: (Image.Image, str) -> Optional[Image.Image]
+        """The figure of a picture as a grey mask (white on the figure, soft at its edge), by one
+        of background_models(); None where the host has no such model."""
+        return None
+
     def detectors(self):
         # type: () -> List[str]
         """The files of the detectors this host has, for detailing a finished picture (see

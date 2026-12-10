@@ -3,7 +3,7 @@ a model is on disk, and masks of the faces, hands and bodies the host's detector
 
 A SAM model is a folder in transformers' layout (config.json, model.safetensors and the
 processor's .json files, as facebook/sam2.1-hiera-small or facebook/sam-vit-base are published)
-in a "sams", "sam2" or "SAM" folder beside the models, or in "sams" of the data folder. Nothing
+in a "sams", "Sams", "sam2" or "SAM" folder beside the models, or in "sams" of the data folder. Nothing
 is ever downloaded. Each picture's image embedding is kept for a few pictures, so the second
 click on a picture costs only the small mask decoder."""
 import base64
@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageChops, ImageFilter
 
-FOLDERS = ("sams", "sam2", "SAM")
+FOLDERS = ("sams", "Sams", "sam2", "SAM")
 KINDS = {"sam": "sam", "sam_hq": "sam", "sam2": "sam2", "sam2_video": "sam2"}
 # Masks of the things the host's detectors find: which detector files are for each.
 FINDS = (("face", ("face",)), ("hand", ("hand",)), ("body", ("person", "body")))
@@ -27,14 +27,14 @@ MOST_MASK = 8 * 1024 * 1024
 
 def folders_of(model_folders, data_dir):
     # type: (Any, str) -> List[str]
-    """Where SAM models may be: "sams", "sam2" or "SAM" beside each of the host's model folders,
+    """Where SAM models may be: "sams", "Sams", "sam2" or "SAM" beside each of the host's model folders,
     by their real path, and "sams" in the data folder."""
     found = []  # type: List[str]
     for paths in (model_folders or {}).values():
         for path in paths or []:
             for name in FOLDERS:
                 beside = os.path.join(os.path.dirname(os.path.realpath(path)), name)
-                if beside not in found:
+                if beside not in found and not any(os.path.normcase(beside) == os.path.normcase(one) for one in found):
                     found.append(beside)
     found.append(os.path.join(data_dir, "sams"))
     return found
