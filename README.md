@@ -79,7 +79,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | | |
 |---|---|
 | Host | The desktop app on Windows 10 or 11 with an NVIDIA graphics card (not yet on Linux or macOS); or ComfyUI; or AUTOMATIC1111, Forge or reForge |
-| Models | SD 1.5 and SDXL checkpoints everywhere. On the app's engine and in ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, see [ComfyUI](#comfyui) |
+| Models | SD 1.5 and SDXL checkpoints everywhere. On the app's engine and in ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [ComfyUI](#comfyui) |
 | Python packages | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 or newer. Both hosts already ship them |
 | Node.js | Not needed. The page is shipped built |
 | Optional | `ultralytics` and detector models, for going over details after finishing: it comes with ADetailer on the A1111 family and with the Impact Pack in ComfyUI. `onnxruntime` for the text tool's detector, which works without it by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |

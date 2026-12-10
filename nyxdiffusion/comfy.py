@@ -627,6 +627,7 @@ class ComfyHost(Host):
         # but not its server or queue: a pass runs at once, one at a time (_here).
         self._direct = bool(direct)
         self._turbo = None
+        self._gguf = None           # type: Any  # nyxdiffusion.gguf_models.Gguf (gguf())
         self._turbo_wanted = False  # the switch as the last request sent it (want_turbo)  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
         self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
@@ -671,6 +672,20 @@ class ComfyHost(Host):
             if name in whole:
                 continue
             family = family_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            if family:
+                found[name] = family
+        if self.gguf().installed():
+            found.update(self._gguf_families())
+        return found
+
+    def _gguf_families(self):
+        # type: () -> Dict[str, str]
+        """The .gguf diffusion models of a known family, as {name: family}."""
+        from . import gguf_models
+
+        found = {}
+        for name in gguf_models.files():
+            family = family_of(gguf_models.path_of(name) or "")
             if family:
                 found[name] = family
         return found
@@ -1144,7 +1159,7 @@ class ComfyHost(Host):
             self._loaded = None  # let go of the other one before this one is loaded
             family = self.family(name)
             if family:
-                model, clip, vae = self._assembled(name, FAMILIES[family])
+                model, clip, vae = self._assembled(name, FAMILIES[family], self.gguf())
             else:
                 model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             loaded = (name, model, clip, vae)
@@ -1425,10 +1440,11 @@ class ComfyHost(Host):
         return clip
 
     @staticmethod
-    def _assembled(name, parts):
+    def _assembled(name, parts, gguf=None):
         """(model, text encoder, vae) of a model loaded in parts: what ComfyUI's own three
-        loader nodes give. The encoder and the VAE are the first files whose names have the
-        family's words; without one of them the model cannot be used, and that is said."""
+        loader nodes give (a .gguf model: ComfyUI-GGUF's, `gguf`). The encoder and the VAE are
+        the first files whose names have the family's words; without one of them the model
+        cannot be used, and that is said."""
         import nodes
 
         def beside(kind, words, what):
@@ -1439,7 +1455,10 @@ class ComfyHost(Host):
 
         encoder = beside("text_encoders", parts["encoder"], "a text encoder")
         vae = beside("vae", parts["vae"], "a VAE")
-        model = nodes.UNETLoader().load_unet(name, "default")[0]
+        if name.lower().endswith(".gguf") and gguf is not None:
+            model = gguf.load(name)
+        else:
+            model = nodes.UNETLoader().load_unet(name, "default")[0]
         clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
         return model, clip, nodes.VAELoader().load_vae(vae)[0]
 
@@ -2639,6 +2658,38 @@ class ComfyHost(Host):
     def can_prepare(self):
         # In NyxDiffusion's own engine only: in ComfyUI it would take turns in ComfyUI's own queue.
         return self._direct
+
+    # ------------------------------------------------------------ GGUF (nyxdiffusion.gguf_models)
+
+    def gguf(self):
+        """The GGUF loader: ComfyUI's ComfyUI-GGUF, or the engine's own (use_gguf)."""
+        if self._gguf is None:
+            from . import gguf_models
+
+            self._gguf = gguf_models.Gguf()
+        return self._gguf
+
+    def use_gguf(self, folder, uv=""):
+        """The GGUF loader installed into `folder` when asked for (the engine sets it; the ComfyUI
+        extension never does)."""
+        from . import gguf_models
+
+        self._gguf = gguf_models.Gguf(folder, uv)
+
+    def gguf_state(self):
+        """GGUF models for the page: whether they can be loaded, whether the loader can be
+        installed here, and the .gguf models found that wait for it."""
+        from . import gguf_models
+
+        loader = self.gguf()
+        installed = loader.installed()
+        state = {"can": installed or loader.can_install(), "installed": installed, "download": gguf_models.DOWNLOAD}
+        if not installed:
+            state["waiting"] = sorted(self._gguf_families(), key=str.lower)
+        return state
+
+    def install_gguf(self, say, stopped):
+        self.gguf().install(say, stopped)
 
     # ------------------------------------------------------------ turbo (nyxdiffusion.turbo)
 

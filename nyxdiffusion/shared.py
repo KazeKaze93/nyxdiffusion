@@ -88,9 +88,9 @@ _headers = {}  # type: Dict[Any, Dict[str, Any]]  # the header of a file, by (pa
 
 def tensors_of(path):
     # type: (str) -> Dict[str, Any]
-    """What a .safetensors file says it holds, {tensor name: {"shape": [...], ...}}, read from
-    its header alone: a few hundred kilobytes at the start of a file of gigabytes. Empty for
-    a file of another kind, a broken one, or one that is not there."""
+    """What a .safetensors or .gguf file says it holds, {tensor name: {"shape": [...], ...}},
+    read from its header alone: a few hundred kilobytes at the start of a file of gigabytes.
+    Empty for a file of another kind, a broken one, or one that is not there."""
     try:
         stat = os.stat(path)
     except OSError:
@@ -106,6 +106,10 @@ def tensors_of(path):
                 found = read if isinstance(read, dict) else {}
             except (OSError, ValueError, UnicodeDecodeError):
                 found = {}
+        elif path.lower().endswith(".gguf"):
+            from . import gguf_models
+
+            found = gguf_models.header(path)
         _headers[known] = found
     return _headers[known]
 

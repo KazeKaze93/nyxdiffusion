@@ -19,7 +19,7 @@ import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
-import type { Job, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
+import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -122,7 +122,7 @@ function TurboField() {
     api
       .turboInstall()
       .then((answer) => {
-        if (answer.job) useStore.setState((current) => ({ jobs: [...current.jobs, answer.job as Job] }))
+        if (answer.job) useStore.getState().track(answer.job)
       })
       .catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
   }
@@ -159,6 +159,42 @@ function TurboField() {
         )
       }
     </Labeled>
+  )
+}
+
+/** GGUF models found that wait for their loader: said under the model, with the loader installed
+ * when asked for (NyxDiffusion's own engine; in ComfyUI it is ComfyUI-GGUF). */
+function GgufNote() {
+  const gguf = useStore((state) => state.options?.gguf)
+  const installing = useStore((state) => state.jobs.some((job) => job.kind === 'gguf_install' && /^(waiting|running|paused)$/.test(job.state)))
+  const [error, setError] = useState('')
+  const waiting = gguf?.waiting ?? []
+  if (!gguf || gguf.installed || !waiting.length) return null
+  const install = () => {
+    setError('')
+    api
+      .ggufInstall()
+      .then((answer) => {
+        if (answer.job) useStore.getState().track(answer.job)
+        else if (answer.installed) void useStore.getState().reloadOptions()
+      })
+      .catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
+  }
+  const named = waiting.length === 1 ? waiting[0] : `${waiting.length} GGUF models`
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px] leading-snug text-muted-foreground">
+      <span className="min-w-0 flex-1" title={waiting.join(', ')}>
+        {gguf.can
+          ? `${named} can be used once the GGUF loader is installed.`
+          : `${named} can be used once ComfyUI-GGUF is installed in ComfyUI.`}
+      </span>
+      {gguf.can && (
+        <Button variant="outline" size="sm" onClick={install} disabled={installing}>
+          {installing ? 'Installing…' : `Install it (${gguf.download})`}
+        </Button>
+      )}
+      {error && <span className="w-full text-destructive">{error}</span>}
+    </div>
   )
 }
 
@@ -433,6 +469,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         )}
       </Labeled>
       <ModelPart />
+      <GgufNote />
       <VaeField />
       <div className="grid grid-cols-2 gap-2">
         <NumberField name="width" label="Width" step={8} field="size" />
