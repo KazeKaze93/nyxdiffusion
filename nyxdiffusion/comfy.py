@@ -533,7 +533,9 @@ class ComfyHost(Host):
         self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
-        self._clip_skip = 0         # the Clip skip of the pass going on (_skipping), 0: the model's own
+        self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
+        self._vae_choice = ""       # the VAE file of the pass going on (_for_pass), "": the model's own
+        self._vae_loaded = None     # type: Any  # (file, vae) of the VAE chosen last
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._patch = None          # type: Any  # (name, control patch) of the one used last
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
@@ -933,12 +935,40 @@ class ComfyHost(Host):
             loaded = (name, model, clip, vae)
             with self._lock:
                 self._loaded, self._checkpoint = loaded, name
-        return loaded[1], self._skipped(loaded[2]), loaded[3]
+        return loaded[1], self._skipped(loaded[2]), self._chosen_vae(name, loaded[1], loaded[3])
 
-    def _skipping(self, params):
-        """The Clip skip of the pass about to run, from the request or the picture's settings."""
-        value = params.get("clipSkip") if isinstance(params, dict) else 0
+    def _for_pass(self, params):
+        """The Clip skip and the VAE of the pass about to run, from the request or the picture's
+        settings; {} for the model's own (the tools of Fix)."""
+        params = params if isinstance(params, dict) else {}
+        value = params.get("clipSkip")
         self._clip_skip = int(value) if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 12 else 0
+        vae = params.get("vae")
+        self._vae_choice = vae if isinstance(vae, str) else ""
+
+    def vaes(self):
+        # ComfyUI's vae folder holds the VAEs of audio and video models too: those are left out.
+        return [name for name in sorted(_files("vae"), key=str.lower) if not re.search(r"audio|video", name, re.I)]
+
+    def _chosen_vae(self, checkpoint, model, own):
+        """The VAE the pass asked for in place of the checkpoint's own, loaded once and kept;
+        one whose latent is not the model's is said, not used."""
+        name = self._vae_choice
+        if not name:
+            return own
+        import nodes
+
+        if self._vae_loaded is None or self._vae_loaded[0] != name:
+            if name not in _files("vae"):
+                raise RuntimeError("The VAE %s is not in ComfyUI's vae folder." % name)
+            self._vae_loaded = (name, nodes.VAELoader().load_vae(name)[0])
+        vae = self._vae_loaded[1]
+        wants = getattr(getattr(getattr(model, "model", None), "latent_format", None), "latent_channels", None)
+        has = getattr(vae, "latent_channels", None)
+        if wants is not None and has is not None and wants != has:
+            raise RuntimeError("The VAE %s does not fit the model %s (its latent has %d channels, the model's %d): "
+                               "choose another VAE, or the model's own." % (name, checkpoint, has, wants))
+        return vae
 
     def _skipped(self, clip):
         """The text encoder reading its words from the layer the Clip skip says (ComfyUI's
@@ -1981,7 +2011,7 @@ class ComfyHost(Host):
         """One picture of generate(): (picture, checkpoint, state to go on from or None)."""
         import torch
 
-        self._skipping(request)
+        self._for_pass(request)
         variation = request.get("variation")
         model, vae, positive, negative = self._conditioning(request.get("model"), request["prompt"], request["negative"],
                                                             request.get("steps") or 25)
@@ -2124,7 +2154,7 @@ class ComfyHost(Host):
             return
 
         def work():
-            self._skipping(request)
+            self._for_pass(request)
             model = self._conditioning(request.get("model"), request["prompt"], request["negative"], request.get("steps") or 25)[0]
             name = self._checkpoint_for(request.get("model"))
             from . import lora_steps
@@ -2167,10 +2197,15 @@ class ComfyHost(Host):
             return False
         width, height = finish_size(image.width, image.height, float(how["scale"]))
         name = self._checkpoint_for(params.get("model"))
-        key = prepared_key(image, width, height, how.get("upscaler") or "", name)
+        key = prepared_key(image, width, height, how.get("upscaler") or "", name + "\n" + str(params.get("vae") or ""))
         if key in _PREPARED:
             return True
-        self._run(lambda: self._start_of_finish(key, image, width, height, how.get("upscaler") or "", self._models(name)[2]))
+
+        def start():
+            self._for_pass(params)
+            return self._start_of_finish(key, image, width, height, how.get("upscaler") or "", self._models(name)[2])
+
+        self._run(start)
         return True
 
     def _start_of_finish(self, key, image, width, height, upscaler, vae):
@@ -2194,8 +2229,9 @@ class ComfyHost(Host):
         """Enlarge the picture with the chosen upscaler, then go over the whole of it with the
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]))
-        key = prepared_key(image, width, height, how.get("upscaler") or "", self._checkpoint_for(params.get("model")))
-        self._skipping(params)
+        key = prepared_key(image, width, height, how.get("upscaler") or "",
+                           self._checkpoint_for(params.get("model")) + "\n" + str(params.get("vae") or ""))
+        self._for_pass(params)
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         self._check_sampling(params)
@@ -2255,7 +2291,7 @@ class ComfyHost(Host):
         import numpy as np
         from PIL import Image
 
-        self._skipping(params)
+        self._for_pass(params)
         settings = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         rgb = np.asarray(image.convert("RGB"))
         area = np.asarray(mask.convert("L").resize(image.size)) > 127
@@ -2307,7 +2343,7 @@ class ComfyHost(Host):
                 return sorted(_files("controlnet"), key=str.lower)
 
             def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
-                host._skipping({})  # the tool's own words, read as the model reads them
+                host._for_pass({})  # the tool's own words, read as the model reads them
                 settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
                 follow = None
                 if guide is not None:
@@ -2364,7 +2400,7 @@ class ComfyHost(Host):
                 import numpy as np
                 from PIL import Image
 
-                host._skipping({})
+                host._for_pass({})
                 rgb = np.asarray(image.convert("RGB"))
                 area = np.asarray(blend_mask(rgb.shape[:2], selection)).astype(bool)
                 if not area.any():
