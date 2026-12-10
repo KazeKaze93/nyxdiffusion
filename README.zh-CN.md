@@ -41,6 +41,7 @@
 - [统计](#统计)
 - [Civitai](#civitai)
 - [Merge](#merge)
+- [主题](#主题)
 - [附加组件](#附加组件)
 - [ComfyUI](#comfyui)
 - [两个宿主共用一个图库](#两个宿主共用一个图库)
@@ -500,6 +501,12 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 - **Take a LoRA out**：训练后的 checkpoint 与其原始 checkpoint 的差，存为你选择的秩（4–256）的 LoRA，写到旁边 LoRA 文件夹的 `NyxDiffusion` 子文件夹。键名是 A1111 一族的，所以在那里和 ComfyUI 中都能用。
 
 两种不同类型的 checkpoint（SD 1.5 与 SDXL）不会合并：加载前就会说明。分部件加载的模型（Anima、FLUX.2 Klein、Z-Image）暂不支持合并。
+
+## 主题
+
+顶栏右端的调色板按钮用来选择页面主题：`Like the system`（跟随 Windows、macOS 或浏览器的深色/浅色，并随之变化）、`Dark`（默认）或 `Light`，以及其他人制作的主题。选择保存在浏览器中，各个站点（包括 Letter 和 Fix）都会跟随。
+
+自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（菜单会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29` 等。文件中的其他内容都会被忽略：主题只设置颜色。磁盘上修改过的文件会在下次打开菜单时重新读取。
 
 ## 附加组件
 

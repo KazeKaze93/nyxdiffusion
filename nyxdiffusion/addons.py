@@ -10,6 +10,7 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     wildcards/ .txt, wildcard lists for __name__ in the words (nyxdiffusion.wildcards), one entry
               a line
     mockups/  templates for mock-ups (nyxdiffusion.mockups): <name>.json beside its picture
+    themes/   .json, themes of the page (nyxdiffusion.themes): colours only
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
 
@@ -50,6 +51,7 @@ KINDS = {
     "sampling": (".json", ".py"),
     "wildcards": (".txt",),
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
+    "themes": (".json",),
 }
 CODE = ".py"
 MAX_SETTINGS = 16
@@ -341,7 +343,7 @@ def check(folder):
     the first thing wrong."""
     from PIL import ImageFont
 
-    from . import adjust, luts, mockups
+    from . import adjust, luts, mockups, themes
     from .cards import read_pack
 
     manifest = read_manifest(folder)
@@ -394,7 +396,10 @@ def check(folder):
             except mockups.Refused as error:
                 raise Refused("mockups/%s" % error)
             templates += 1
-    return dict(manifest, contents={"packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
+    for path in found["themes"]:
+        if themes._read(path) is None:
+            raise Refused("themes/%s is not a theme: it sets no colour the page has." % os.path.basename(path))
+    return dict(manifest, contents={"themes": len(found["themes"]), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
                                     "sampling": len(options), "mockups": templates})
 

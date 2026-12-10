@@ -931,7 +931,7 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number; themes?: number }
   /** It runs code of its own in the engine (its sampling options). */
   code: boolean
   /** Its code, as it is now, was trusted. */
