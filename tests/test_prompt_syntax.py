@@ -158,5 +158,70 @@ class NegPipTest(unittest.TestCase):
         self.assertEqual([one[1][ps.STEPS_KEY] for one in made], [(0.0, 0.55), (0.55, 1.0)])
 
 
+class _Words(object):
+    """A tokenizer of whole words and commas, ids from a fixed list, for Cutoff's tests."""
+    start_token, end_token, pad_token, max_length, pad_with_end, tokens_start = 1, 2, 2, 77, True, 1
+
+    def __init__(self):
+        self.vocabulary = {",": 3, "_": 4}
+        self.tokenizer = self
+
+    def __call__(self, text):
+        ids = []
+        for word in text.replace(",", " , ").split():
+            ids.append(self.vocabulary.setdefault(word, len(self.vocabulary) + 10))
+        return {"input_ids": [1] + ids + [2]}
+
+
+class CutoffTest(unittest.TestCase):
+    def test_colours_found_once_as_written(self):
+        self.assertEqual(ps.cutoff_targets("Blue hair, red shoes, blue eyes, reddish, goldfish"), ["Blue", "red", "blue"])
+        self.assertEqual(ps.cutoff_targets("a cat"), [])
+
+    def test_parts_as_sd_webui_cutoff_cuts_them(self):
+        base, cut = ps._cutoff_parts("a girl, blue hair, red shoes", ["blue", "red"], lambda one: 1)
+        self.assertEqual(base, ["a girl", " blue hair", " red shoes"])
+        self.assertEqual(cut, ["a girl", "  _  hair", "  _  shoes"])
+
+    def test_each_token_knows_its_part(self):
+        parts = [("l", _Words(), None)]
+        found = ps._token_parts(parts, "a girl, blue hair, red shoes")
+        self.assertEqual(len(found), 77)
+        self.assertEqual(found[:10], [-1, 0, 0, -1, 1, 1, -1, 2, 2, -1])
+
+    def test_rows_moved_towards_the_text_without_the_others_colours(self):
+        import torch
+
+        tokenizer = _Words()
+        parts = [("l", tokenizer, None)]
+        text = "a girl, blue hair, red shoes"
+        seen = []
+
+        def fake(clip, parts, words, means=None, record=None):
+            seen.append(words)
+            value = 0.0 if words == text else float(len(seen))
+            return [[torch.full((1, 77, 2), value), {}]]
+
+        saved = ps._encode_a1111
+        ps._encode_a1111 = fake
+        try:
+            made = ps._with_cutoff(None, parts, text, [[torch.zeros(1, 77, 2), {"pooled_output": "kept"}]], {"weight": 0.5, "strong": False})
+        finally:
+            ps._encode_a1111 = saved
+        self.assertEqual(sorted(seen), sorted(["a girl, blue hair,  _  shoes", "a girl,  _  hair, red shoes"]))
+        out = made[0][0][0, :, 0]
+        self.assertEqual(made[0][1], {"pooled_output": "kept"})
+        # "a girl" and the edges stay; "blue hair" halfway to the text without red, "red shoes"
+        # halfway to the one without blue.
+        hair = 0.5 * (seen.index("a girl, blue hair,  _  shoes") + 1)
+        shoes = 0.5 * (seen.index("a girl,  _  hair, red shoes") + 1)
+        self.assertEqual(out[:10].tolist(), [0, 0, 0, 0, hair, hair, 0, shoes, shoes, 0])
+
+    def test_one_colour_changes_nothing(self):
+        parts = [("l", _Words(), None)]
+        given = [["tensor", {}]]
+        self.assertIs(ps._with_cutoff(None, parts, "a girl, blue hair", given, {"weight": 0.5}), given)
+
+
 if __name__ == "__main__":
     unittest.main()
