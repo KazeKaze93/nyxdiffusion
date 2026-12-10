@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, captioner, edits, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, edits, fill, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -211,6 +211,10 @@ REPAINT = {"strength": 0.75, "count": 4}
 # in pixels; without soft edges it is the host's usual 8.
 SOFT_EDGE = 24
 REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
+# Taking a thing away: the spot filled from around it, then a light pass over it (0: the fill
+# alone, one picture, no model).
+TAKE = {"strength": 0.3}
+TAKE_LIMITS = {"strength": (0.0, 0.8)}
 # Redrawing a whole picture with new words (image to image): how much may change, how many tries.
 REDRAW = {"strength": 0.5, "count": 4}
 REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
@@ -507,6 +511,19 @@ class Works(object):
         if not hasattr(self, "_tag_list"):
             self._tag_list = tag_list.TagList()
         return self._tag_list, listed, os.path.join(self.folder, "tags")
+
+    def _lama(self):
+        """LaMa when its file is on disk (nyxdiffusion.fill), else None; kept once found."""
+        try:
+            path = fill.find_lama(fill.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            path = ""
+        kept = getattr(self, "_lama_kept", None)
+        if not path:
+            self._lama_kept = None
+        elif kept is None or kept.path != path:
+            self._lama_kept = fill.Lama(path, self.host.make_room)
+        return self._lama_kept
 
     def _tipo(self):
         """The TIPO models on disk (nyxdiffusion.tipo), the smallest first; each kept once found."""
@@ -1208,7 +1225,9 @@ class Works(object):
                      "controls": {"types": self._control_types(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
-                                     inpaintModel=self._inpaint_model()),
+                                     inpaintModel=self._inpaint_model(),
+                                     take=dict(TAKE, limits=dict((key, list(value)) for key, value in TAKE_LIMITS.items()),
+                                               lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
@@ -2510,20 +2529,25 @@ class Works(object):
         stands in the tray until one is chosen (answer_promote).
 
         body["colours"]: colour hints, strokes with a "colour" "#rrggbb", painted on the picture
-        before the pass and repainted with the spot; the strength says how much of them stays."""
+        before the pass and repainted with the spot; the strength says how much of them stays.
+
+        body["take"]: the thing in the spot is taken away: the spot filled from around it (LaMa
+        when on disk, else OpenCV), then gone over lightly with body["prompt"] (what is behind it,
+        may be empty) at a strength of 0 to 0.8; at 0 the fill alone, one picture. No colours."""
         body = body or {}
         picture_id = str(body.get("id") or "")
         source = self.library.latest(picture_id)
         record = self.library.get(source) if source else None
         if record is None:
             return 404, {"error": "That picture is not in the library."}
+        take = body.get("take") is True
         prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        if not prompt.strip():
+        if not prompt.strip() and not take:
             return 400, {"error": "Write what should be there."}
         strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
-        colours = canvas.clean_colours(body.get("colours"), record["width"], record["height"])
+        colours = [] if take else canvas.clean_colours(body.get("colours"), record["width"], record["height"])
         if not strokes and not colours:
-            return 400, {"error": "Paint over the spot first."}
+            return 400, {"error": "Paint over the thing to take away first." if take else "Paint over the spot first."}
 
         def number(key, default, low, high, whole=False):
             value = body.get(key)
@@ -2534,7 +2558,8 @@ class Works(object):
 
         seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
         request = {"picture": picture_id, "source": source, "strokes": strokes, "colours": colours, "prompt": prompt[:MAX_TEXT],
-                   "strength": number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"]),
+                   "strength": (number("strength", TAKE["strength"], *TAKE_LIMITS["strength"]) if take
+                                else number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"])),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    # Soft edges: the repaint fades into the picture over a wide edge (the host's
                    # soft inpainting, ComfyUI's Differential Diffusion). Off unless asked for.
@@ -2552,6 +2577,10 @@ class Works(object):
         # The variants of an earlier try that were not chosen make way for the new ones.
         self.library.drop_variants(picture_id)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
+        if take:
+            request["take"] = True
+            if not request["strength"]:
+                count = 1  # the fill alone is the same each time
         return 200, {"job": self.queue.submit("repaint", request, count)}
 
     def _run_repaint(self, job):
@@ -2567,9 +2596,22 @@ class Works(object):
         mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
         if colours:
             image = canvas.paint_colours(image, colours)
+        took = ""
+        if request.get("take"):
+            image, took = fill.fill(image, mask, self._lama())
+            if not request["strength"]:
+                if job.stop:
+                    return
+                done = {"take": took, "strength": 0}
+                variant = self.library.add(image, dict(carried(record["params"]), repaint=done), record["sheet"], "",
+                                           parent=request["picture"], kind="variant", made_from=request["source"])
+                job.pictures.append(variant["id"])
+                job.done += 1
+                return
         # A spot inside a region of a picture made with regions starts from that region's words
-        # and its negative, as detailing does: what is drawn there is that character's.
-        given = record["params"].get("regions")
+        # and its negative, as detailing does: what is drawn there is that character's. A thing
+        # taken away is not that character's: the spot is gone over with the words given alone.
+        given = None if took else record["params"].get("regions")
         region = regions.owner_of(mask, given) if given else -1
         prompt, negative = request["prompt"], str(record["params"].get("negative") or "")
         if region >= 0:
@@ -2582,6 +2624,8 @@ class Works(object):
                 how["region"] = region
             if request.get("soft"):
                 how.update(soft=True, blur=SOFT_EDGE)
+            if took:
+                how["padding"] = fill.context_padding(mask)
             if request.get("inpaint"):
                 how["inpaint"] = self._inpaint_model()
                 if not how["inpaint"]:
@@ -2590,7 +2634,7 @@ class Works(object):
             out, infotext = self.host.repaint(image, mask, sheet, how)
             if job.stop:
                 return  # given up half-way: not kept
-            done = dict(how, colours=len(colours)) if colours else how
+            done = dict(how, colours=len(colours)) if colours else dict(how, take=took) if took else how
             variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])

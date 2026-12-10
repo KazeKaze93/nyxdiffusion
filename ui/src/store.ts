@@ -149,7 +149,7 @@ interface State {
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; inpaint?: boolean; take?: boolean }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
@@ -713,6 +713,7 @@ ${one.name}`, one])) } }))
           ...(colours.length ? { colours } : {}),
           ...(extra?.soft ? { soft: true } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
+          ...(extra?.take ? { take: true } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
