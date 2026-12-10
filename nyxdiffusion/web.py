@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, edits, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -284,6 +284,10 @@ class Works(object):
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
         # Wildcard lists for __name__ in the words: the user's folder first, then the add-ons'.
         self.wildcard_folder = os.path.join(self.folder, "wildcards")
+        # Pictures edited in another program: a folder watched for their saves (edits.py).
+        self.edits = edits.Edits(os.path.join(self.folder, "edits"), self._bring_edit)
+        if self.edits.watched():
+            self.edits.start()
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"), lambda: self.addons.files("recipes"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
@@ -1802,6 +1806,87 @@ class Works(object):
         `client`: only from that machine itself, and only where the host shows folders at all."""
         return is_loopback(client) and bool(self.host.can_open_folder())
 
+    # ------------------------------------------------------------ Edit in another program
+
+    def _bring_edit(self, draft_id, from_id, image):
+        # type: (str, str, Any) -> Optional[str]
+        """A picture edited elsewhere, taken in as the newest version of its picture: its id, or
+        None when that picture is no longer in the library."""
+        record = self.library.get(draft_id)
+        if record is None or record.get("kind", "draft") != "draft":
+            return None
+        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], "",
+                                 parent=draft_id, kind="final", made_from=from_id)
+        return final["id"]
+
+    def _version(self, version_id):
+        # type: (str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]
+        """(the version, its picture's draft) for a version's id, or (None, None)."""
+        record = self.library.get(version_id)
+        if record is None or record.get("kind", "draft") not in ("draft", "final"):
+            return None, None
+        draft = record if record.get("kind", "draft") == "draft" else self.library.get(str(record.get("parent") or ""))
+        return (record, draft) if draft is not None else (None, None)
+
+    def answer_editors(self, body):
+        """The editors installed, when the page is on this machine: {"local", "editors", "chosen",
+        "folder"}. From another machine there are none: a file is taken back by a drop."""
+        local = self.may_open(str((body or {}).get(CLIENT) or ""))
+        found = edits.editors() if local else []
+        chosen = self.edits.editor if any(one["id"] == self.edits.editor for one in found) else (found[0]["id"] if found else "")
+        return 200, {"local": local, "editors": [{"id": one["id"], "name": one["name"]} for one in found], "chosen": chosen,
+                     "folder": os.path.realpath(self.edits.folder) if local else ""}
+
+    def answer_edit_open(self, body):
+        """Open a version in another program: body {"id": the version, "editor": its id}. The
+        version is saved into the folder of edits, the editor remembered and started; what is
+        saved there comes back as a new version. Only from the machine the host runs on."""
+        body = body or {}
+        if not self.may_open(str(body.get(CLIENT) or "")):
+            return 403, {"error": "Another program can be opened only on the machine the host runs on. Download the picture "
+                                  "and drop the edited file on it."}
+        record, draft = self._version(str(body.get("id") or ""))
+        if record is None or draft is None:
+            return 404, {"error": "That picture is not in the library."}
+        found = edits.editors()
+        editor = next((one for one in found if one["id"] == str(body.get("editor") or "")), None) or             next((one for one in found if one["id"] == self.edits.editor), found[0])
+        image = self.library.open(record["id"])
+        if image is None:
+            return 404, {"error": "That picture's file is gone."}
+        params = draft.get("params") or {}
+        title = str(params.get("imported") or "seed-%s" % params.get("seed", ""))
+        path = self.edits.save(image, draft["id"], record["id"], title)
+        self.edits.choose(editor["id"])
+        try:
+            edits.launch(editor, path)
+        except Exception as error:
+            return 500, {"error": "%s could not be started: %s" % (editor["name"], str(error) or type(error).__name__)}
+        return 200, {"file": os.path.basename(path), "editor": editor["name"], "draft": draft["id"]}
+
+    def answer_edits_state(self, query):
+        """How many edits came back so far, and the newest of a picture: query["id"] its draft.
+        The page asks while a picture is out in another program."""
+        draft = str((query or {}).get("id") or "")
+        return 200, {"changes": self.edits.changes, "newest": self.edits.last.get(draft, "")}
+
+    def answer_edit_take(self, data, query):
+        """A file edited elsewhere, dropped on a picture: taken in as its newest version.
+        query["id"]: the version it was made from (the one shown)."""
+        record, draft = self._version(str((query or {}).get("id") or ""))
+        if record is None or draft is None:
+            return 404, {"error": "That picture is not in the library."}
+        if not data or len(data) > MAX_IMPORT:
+            return 400, {"error": "That file is empty or too large."}
+        try:
+            image = Image.open(io.BytesIO(data))
+            image.load()
+        except Exception:
+            return 400, {"error": "That file is not a picture."}
+        new_id = self._bring_edit(draft["id"], record["id"], image)
+        if new_id is None:
+            return 404, {"error": "That picture is not in the library."}
+        return 200, {"picture": self.library.get(new_id), "tray": self.library.tray()}
+
     def answer_open_folder(self, body):
         """Open the data folder, and only it, on the host's machine. Nothing in the request names
         a path; the rules of may_open() are checked here again."""
@@ -3181,6 +3266,10 @@ def routes(works, tools):
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
+        ("POST", "/edits/editors", "json", wants_client(works.answer_editors)),
+        ("POST", "/edits/open", "json", wants_client(works.answer_edit_open)),
+        ("GET", "/edits/state", "json", works.answer_edits_state),
+        ("POST", "/edits/take", "bytes", works.answer_edit_take),
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),

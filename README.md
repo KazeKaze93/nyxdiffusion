@@ -263,6 +263,8 @@ A picture opens large with `V`, a double click, or a click in the tray. The whee
 
 For a picture of a sheet there are also `Save as a recipe`, `Use as a reference` and, with a tagger on disk, `Take its tags`. With a captioner on disk there is `Take its description`: the picture described in sentences, for models that read sentences. A captioner is a Florence-2, Qwen2.5-VL or Qwen3-VL model folder in the transformers format (`config.json` and its `.safetensors`), put into a `Captioners` folder beside the model folders; nothing is downloaded. It runs on the graphics card while nothing is being made, after asking the host to make room, and goes back to the computer's memory after each picture. When the words are sentences, `Take its tags` leaves out the tags they already say.
 
+A picked picture can be edited in another program: `Edit in Photoshop` (the editor chosen last; `Another program…` lists the others found: Photoshop, Krita, GIMP, Paint.NET, Clip Studio Paint, also bought on Steam, and the program PNG files open with). The version on show is saved into the data folder's `edits` folder and opened there; each time it is saved, it comes back as the picture's newest version, the one before it kept. A picture file dropped on the large picture does the same, which is the way from another machine: `Download it to edit`, then drop the saved file back.
+
 ![Two drafts side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
 ### Before and after

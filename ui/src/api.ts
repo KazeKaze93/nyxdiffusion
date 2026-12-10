@@ -118,6 +118,17 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
+  /** The editors on this machine, when the page is on it; from another machine none. */
+  editors: () => post<{ local: boolean; editors: { id: string; name: string }[]; chosen: string; folder: string }>('/edits/editors', {}),
+  /** A version opened in another program; what is saved there comes back as a new version. */
+  editOpen: (id: string, editor: string) => post<{ file: string; editor: string; draft: string }>('/edits/open', { id, editor }),
+  /** How many edits came back, and the newest version of a picture made elsewhere. */
+  editsState: (draft: string) => get<{ changes: number; newest: string }>(`/edits/state?id=${encodeURIComponent(draft)}`),
+  /** A file edited elsewhere, dropped on a version: kept as the picture's newest version. */
+  editTake: (id: string, file: Blob) =>
+    fetch(`${BASE}/edits/take?id=${encodeURIComponent(id)}`, { method: 'POST', body: file }).then((response) =>
+      unwrap<{ picture: Picture; tray: Picture[] }>(response),
+    ),
   /** Short words written out by TIPO: more tags after tags, sentences carried on. */
   writeOut: (body: { words: string; width: number; height: number; seed: number; model?: string }) =>
     post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
