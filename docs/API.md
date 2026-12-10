@@ -129,6 +129,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /references/delete` | `id` | |
 | `GET /reference/{id}/{size}` | | A reference picture; `thumb` or `full` |
 | `POST /regions/from-pose` | `ref`, `width`, `height` | Regions from the figures of a Pose reference card, read by the host's pose estimator with the card fitted to the frame: `map`, `figures`, `skeleton` and maybe `note` (`nyxdiffusion/pose_regions.py`) |
+| `POST /pose/read` | `ref`, `width`, `height` | The figures of a Pose reference card in a frame of that size, to set its pose by hand: `{figures, width, height}`, each figure `{body: 18 points, left, right: 21 each or none, face}`, a point `[x, y]` in shares of the frame or `null`. A card that is a pose set by hand gives its own figures fitted to the frame; a picture is read by the host's pose estimator, and `note` says when it can read none |
+| `POST /pose/save` | `figures`, `width`, `height`, `name` | Keep a pose set by hand as a reference card of its own, its picture the skeleton as an OpenPose preprocessor draws it; four figures at most. `{card, cards}`; the card has `pose` |
 
 ## Fix
 

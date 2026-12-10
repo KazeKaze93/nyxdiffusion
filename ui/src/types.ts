@@ -302,6 +302,20 @@ export interface ReferenceCard {
   width: number
   height: number
   created: number
+  /** A pose set by hand, whose skeleton the card's picture is. */
+  pose?: { figures: PoseFigure[]; width: number; height: number }
+}
+
+/** A point of a pose in shares of the frame, or a hidden one. */
+export type PosePoint = [number, number] | null
+
+/** A figure of a pose (nyxdiffusion/pose_edit.py): OpenPose's 18 points of the body, its hands'
+ * 21 points each (or none), the points of its face. */
+export interface PoseFigure {
+  body: PosePoint[]
+  left: PosePoint[]
+  right: PosePoint[]
+  face: [number, number][]
 }
 
 /** A way this host can follow a reference, and what does it there. */

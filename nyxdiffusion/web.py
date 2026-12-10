@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -1335,8 +1335,17 @@ class Works(object):
         opened = []
         for pick in request.get("refs") or []:
             image = self.references.open(pick["id"])
-            if image is not None:
-                opened.append({"kind": pick["kind"], "weight": pick["weight"], "image": image})
+            if image is None:
+                continue
+            one = {"kind": pick["kind"], "weight": pick["weight"], "image": image}
+            # A pose set by hand: its figures fitted to the frame, and its skeleton drawn at the
+            # frame's size, which the hosts follow as it is, with no pose read from it.
+            pose = self.references.pose_of(pick["id"]) if pick["kind"] == "pose" else None
+            if pose is not None:
+                size = (int(request.get("width") or pose["width"]), int(request.get("height") or pose["height"]))
+                one["pose"] = pose_edit.fit(pose["figures"], (pose["width"], pose["height"]), size)
+                one["image"] = pose_edit.draw(one["pose"], size[0], size[1])
+            opened.append(one)
         # The ControlNet units' cards too, in "_controls": a unit whose card is gone is not followed.
         units = []
         for unit in request.get("controls") or []:
@@ -1359,22 +1368,79 @@ class Works(object):
             found = {}
         return dict((kind, found[kind]) for kind in controls.TYPES if kind in found)
 
-    def answer_regions_from_pose(self, body):
-        """Regions made from the figures of a Pose reference: body["ref"], the reference card,
-        and the frame's "width" and "height". The card is fitted to the frame as a Pose
-        reference is, and read by the host's pose estimator; answers {map, figures, skeleton}
-        and maybe "note" (pose_regions.build), or 400 with the sentence for the page."""
-        body = body or {}
-        image = self.references.open(str(body.get("ref") or ""))
-        if image is None:
-            return 404, {"error": "That reference card is not here any more."}
+    @staticmethod
+    def _frame_of(body):
+        # type: (Dict[str, Any]) -> Tuple[int, int]
+        """The frame's "width" and "height" of a body, within LIMITS, in steps of 8."""
         size = []
         for key in ("width", "height"):
             value = body.get(key)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
                 value = LIMITS[key][0]
             size.append(max(LIMITS[key][0], int(round(max(LIMITS[key][0], min(LIMITS[key][1], value)) / 8.0)) * 8))
-        width, height = size
+        return size[0], size[1]
+
+    def answer_pose_read(self, body):
+        """The figures of a Pose reference, to set its pose by hand: body["ref"], the card,
+        and the frame's "width" and "height". A card that is a pose set by hand gives its own
+        figures fitted to the frame; a picture is fitted to the frame and read by the host's
+        pose estimator. Answers {figures, width, height} (nyxdiffusion.pose_edit), with "note"
+        when the host can read no pose: the figures can still be set from nothing."""
+        body = body or {}
+        card_id = str(body.get("ref") or "")
+        image = self.references.open(card_id)
+        if image is None:
+            return 404, {"error": "That reference card is not here any more."}
+        width, height = self._frame_of(body)
+        pose = self.references.pose_of(card_id)
+        if pose is not None:
+            return 200, {"figures": pose_edit.fit(pose["figures"], (pose["width"], pose["height"]), (width, height)),
+                         "width": width, "height": height}
+        from PIL import ImageOps
+
+        fitted = ImageOps.fit(image.convert("RGB"), (width, height), Image.LANCZOS)
+        resolution = pose_regions.resolution_of(width, height)
+        try:
+            frames = self.host.pose_points(fitted, resolution)
+        except RuntimeError as error:
+            return 200, {"figures": [], "width": width, "height": height, "note": str(error)}
+        made = {"figures": pose_edit.read(frames, width, height, resolution), "width": width, "height": height}
+        if not made["figures"]:
+            made["note"] = ("No figure was found in the part of the picture this frame keeps: add one and set its pose, "
+                            "or make the frame the picture's shape.")
+        return 200, made
+
+    def answer_pose_save(self, body):
+        """Keep a pose set by hand as a reference card of its own: body["figures"] in shares
+        of a frame of "width" × "height", and the card's "name". Its picture is the skeleton."""
+        body = body or {}
+        try:
+            figures = pose_edit.clean(body.get("figures"))
+        except ValueError as error:
+            return 400, {"error": str(error)}
+        width, height = self._frame_of(body)
+        card = self.references.add(pose_edit.draw(figures, width, height), str(body.get("name") or "Pose set by hand"),
+                                   pose={"figures": figures, "width": width, "height": height})
+        return 200, {"card": card, "cards": self.references.list()}
+
+    def answer_regions_from_pose(self, body):
+        """Regions made from the figures of a Pose reference: body["ref"], the reference card,
+        and the frame's "width" and "height". The card is fitted to the frame as a Pose
+        reference is, and read by the host's pose estimator (a pose set by hand is not read:
+        its own figures are fitted); answers {map, figures, skeleton} and maybe "note"
+        (pose_regions.build), or 400 with the sentence for the page."""
+        body = body or {}
+        card_id = str(body.get("ref") or "")
+        image = self.references.open(card_id)
+        if image is None:
+            return 404, {"error": "That reference card is not here any more."}
+        width, height = self._frame_of(body)
+        pose = self.references.pose_of(card_id)
+        if pose is not None:
+            try:
+                return 200, pose_edit.regions(pose["figures"], (pose["width"], pose["height"]), width, height)
+            except ValueError as error:
+                return 400, {"error": str(error)}
         from PIL import ImageOps
 
         fitted = ImageOps.fit(image.convert("RGB"), (width, height), Image.LANCZOS)
@@ -3763,6 +3829,8 @@ def routes(works, tools):
                            ("/adjust/take-back", works.answer_adjust_take_back),
                            ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore), ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
+                           ("/pose/read", works.answer_pose_read),
+                           ("/pose/save", works.answer_pose_save),
                            ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),
                            ("/civitai/download", works.answer_civitai_download),
