@@ -450,6 +450,9 @@ export interface Options {
   axes: { values: number; cells: number }
   /** The sampling options, in the order they go on the model. */
   sampling?: SamplingOption[]
+  /** The wildcard lists for __name__ in the words: their number of entries by name, and the
+   * folder the user's own .txt lists go in. */
+  wildcards?: { folder: string; lists: Record<string, number> }
   /** What every setting and every value of the lists means. */
   descriptions?: Descriptions
 }
