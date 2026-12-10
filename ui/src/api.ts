@@ -1,4 +1,5 @@
 import type {
+  Finds,
   Addon,
   TurboState,
   AxisForm,
@@ -181,8 +182,14 @@ export const api = {
     mask?: string
   }) => post<{ job: Job }>('/fix/repaint', body),
   /** A mask of a thing on a picked picture: by clicks on it (SAM) or by what the host's detectors find. */
-  mask: (body: { id: string; points?: { x: number; y: number; on: boolean }[]; find?: 'face' | 'hand' | 'body' }) =>
+  mask: (body: { id: string; points?: { x: number; y: number; on: boolean }[]; find?: Finds }) =>
     post<{ mask: string; score?: number; found?: number; model: string }>('/fix/mask', body),
+  /** A picked picture with its background taken away, as a PNG with alpha. */
+  cutout: async (id: string): Promise<Blob> => {
+    const response = await fetch(BASE + '/fix/cutout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
   /** Variants of a picked picture on a larger canvas, the new margins drawn by the model. */
   extend: (body: {
     id: string

@@ -622,6 +622,37 @@ class ComfyHost(Host):
         have = {"sampler": self.samplers(), "scheduler": self.schedulers()}
         return dict((key, value) for key, value in wanted.items() if value in have[key])
 
+    def background_models(self):
+        try:
+            import comfy.bg_removal_model  # noqa: F401  ComfyUI's core has it since 0.4x
+        except Exception:
+            return []
+        return sorted(_files("background_removal"), key=str.lower)
+
+    def figure_mask(self, image, model):
+        if model not in self.background_models():
+            return None
+        import folder_paths
+        import numpy as np
+        import torch
+        import comfy.bg_removal_model
+        from PIL import Image
+
+        path = folder_paths.get_full_path("background_removal", model)
+        kept = getattr(self, "_background", None)
+        if kept is None or kept[0] != path:
+            loaded = comfy.bg_removal_model.load(path)
+            if loaded is None:
+                raise RuntimeError("%s is not a background removal model ComfyUI can read." % model)
+            self._background = kept = (path, loaded)
+        pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
+        # The models are trained at 1024 square, the HR ones at 2048; their names say which.
+        side = 2048 if "_hr" in model.lower() else 1024
+        with torch.no_grad():
+            mask = kept[1].encode_image(pixels, image_size=side)[0]
+        plane = (mask.clamp(0, 1).float().cpu().numpy() * 255.0).round().astype(np.uint8)
+        return Image.fromarray(plane, "L")
+
     def upscalers(self):
         return PIXEL_UPSCALERS + sorted(_files("upscale_models"), key=str.lower)
 
@@ -1543,15 +1574,15 @@ class ComfyHost(Host):
 
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25)
         piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur))
-        x0, y0, size = box
-        side = int(resolution)
+        x0, y0, width, height = box
+        fit = (piece.shape[1], piece.shape[0])  # the piece's own size: a square, or a rectangle for a long area
         spot = mask > 127  # the spot itself, before a strength map takes the mask's place
         if levels is not None:
             wrapped = _differential(model)
             if wrapped is not None:
                 model = wrapped
-                given = P.soft_mask(area, levels, strength, float(blur))[y0:y0 + size, x0:x0 + size]
-                mask = (np.clip(cv2.resize(given, (side, side), interpolation=cv2.INTER_LINEAR), 0, 1) * 255).astype(np.uint8)
+                given = P.soft_mask(area, levels, strength, float(blur))[y0:y0 + height, x0:x0 + width]
+                mask = (np.clip(cv2.resize(given, fit, interpolation=cv2.INTER_LINEAR), 0, 1) * 255).astype(np.uint8)
         if turbo is not None and guide is None:
             model = self._turbo_on(model, turbo, int(turbo.get("width") or 0), int(turbo.get("height") or 0), keep=True)
         pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
@@ -1570,7 +1601,7 @@ class ComfyHost(Host):
                     edges = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_RGB2GRAY), 100, 200)
                     hint = np.stack([edges] * 3, axis=-1)
                 else:
-                    hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + size, x0:x0 + size], (side, side),
+                    hint = cv2.resize(np.ascontiguousarray(guide["image"])[y0:y0 + height, x0:x0 + width], fit,
                                       interpolation=cv2.INTER_LINEAR)
                 hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
             positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(

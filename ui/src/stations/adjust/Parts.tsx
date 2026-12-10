@@ -1,11 +1,12 @@
 import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, SunMedium, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
+import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
 import { LINK, Muted, useBound, useWords } from './controls'
-import { BrushMap, mapSize, meanOf, plane, lumaOf } from './masks'
+import { BrushMap, mapFrom, mapSize, meanOf, plane, lumaOf } from './masks'
 import { GREY_RAMP, Slider } from './Slider'
 import { MAX_PARTS, PART_SLIDERS, partId, type LuminanceMask, type Mask, type MaskKind, type Part, type PartSlider, type Stack } from './stack'
 import { useAdjust } from './store'
@@ -359,6 +360,31 @@ export function Parts({ size }: { size: { width: number; height: number } | null
     state.apply({ ...state.stack, parts: [...state.stack.parts, made] })
     state.choose(made.id)
   }
+  // A part on the figure or on the background, its brush map made by the host's background removal model.
+  const cutout = useStore((state) => state.options?.repaint?.mask?.cutout ?? '')
+  const [finding, setFinding] = useState(false)
+  const addFound = async (what: 'figure' | 'background') => {
+    const source = useAdjust.getState().source
+    if (!size || !source || full) return
+    setFinding(true)
+    try {
+      const found = await api.mask({ id: source, find: what })
+      if (!found.mask) {
+        useStore.setState({ notice: 'No figure found on the picture.', noticeUndo: null })
+        return
+      }
+      const map = await mapFrom(found.mask, size.width, size.height)
+      const state = useAdjust.getState()
+      if (state.stack.parts.length >= MAX_PARTS) return
+      const made: Part = { ...newPart('brush', state.stack.parts), name: what === 'figure' ? 'Figure' : 'Background', mask: { kind: 'brush', invert: false, map } }
+      state.apply({ ...state.stack, parts: [...state.stack.parts, made] })
+      state.choose(made.id)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setFinding(false)
+    }
+  }
   const allOff = parts.length > 0 && parts.every((entry) => !entry.on)
   const Chevron = open ? ChevronDown : ChevronRight
 
@@ -430,6 +456,20 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                 </button>
               )
             })}
+            {cutout &&
+              (['figure', 'background'] as const).map((what) => (
+                <button
+                  key={what}
+                  type="button"
+                  disabled={full || finding || !size}
+                  title={full ? 'Up to 8 parts' : `A part on the ${what}, found by ${cutout}; paint on it to change it like a brush part`}
+                  onClick={() => void addFound(what)}
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Brush className="size-3.5" aria-hidden />
+                  {what === 'figure' ? 'Figure' : 'Background'}
+                </button>
+              ))}
           </div>
           {part && <PartCard key={part.id} part={part} size={size} />}
         </>
