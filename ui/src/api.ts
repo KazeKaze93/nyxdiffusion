@@ -193,6 +193,13 @@ export const api = {
     if (!response.ok) await unwrap(response)
     return response.blob()
   },
+  /** Pictures laid on a canvas made into a picture of its own, picked; the tray as it is then. */
+  collage: (body: {
+    width: number
+    height: number
+    background: { colour: string } | { id: string }
+    pieces: { id: string; x: number; y: number; width: number; cut: boolean; flip: boolean }[]
+  }) => post<{ picture: Picture; tray: Picture[]; cut: boolean }>('/collage', body),
   /** The templates of mock-ups, the app's own and those of the add-ons that are on. */
   mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
   mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
