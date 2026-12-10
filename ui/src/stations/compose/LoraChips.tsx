@@ -136,6 +136,7 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
           onChange={(weight) => change({ weight: Math.round(weight * 100) / 100 })}
         />
       )}
+      <BlocksField chip={chip} index={index} />
       {words.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">Trigger words that go with it</span>
@@ -157,6 +158,37 @@ function ChipPopover({ chip, index }: { chip: LoraChip; index: number }) {
   )
 }
 
+/** Which blocks of the model the LoRA works on: all of it, a preset, or a list kept as written. */
+function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
+  const blocks = useStore((state) => state.options?.loraBlocks)
+  if (!blocks?.can) return null
+  const value = chip.blocks?.toUpperCase() ?? 'ALL'
+  const known = blocks.presets.some((preset) => preset.value === value)
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs text-muted-foreground" htmlFor={`chip-blocks-${index}`}>
+        Where it works
+      </label>
+      <select
+        id={`chip-blocks-${index}`}
+        className={FIELD}
+        value={known ? value : chip.blocks}
+        onChange={(event) => useStore.getState().setChip(index, { blocks: event.target.value === 'ALL' ? undefined : event.target.value })}
+      >
+        {blocks.presets.map((preset) => (
+          <option key={preset.value} value={preset.value}>
+            {preset.label}
+          </option>
+        ))}
+        {!known && <option value={chip.blocks}>As written: {chip.blocks}</option>}
+      </select>
+      <p className="text-xs leading-snug text-muted-foreground">
+        Without its style keeps what it draws (a character, a thing) and not how it draws it; its style only, the other way round.
+      </p>
+    </div>
+  )
+}
+
 /** A LoRA of the request: its name and weight; a click opens what can be changed of it. */
 function Chip({ chip, index }: { chip: LoraChip; index: number }) {
   const entry = useEntry(chip.name)
@@ -164,7 +196,9 @@ function Chip({ chip, index }: { chip: LoraChip; index: number }) {
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
-  const shown = overSteps(chip) ? 'over the steps' : weightText(firstWeight(chip) ?? 1)
+  const presets = useStore((state) => state.options?.loraBlocks?.presets)
+  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? 'some blocks'}` : ''
+  const shown = (overSteps(chip) ? 'over the steps' : weightText(firstWeight(chip) ?? 1)) + part
   const bad = !!problem || !!scheduleProblem(chip)
   return (
     <div ref={inside} className="relative max-w-full">

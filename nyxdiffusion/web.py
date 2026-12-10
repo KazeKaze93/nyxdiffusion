@@ -29,7 +29,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import detail, file_read, merging
+from . import detail, file_read, lora_blocks, merging
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1490,6 +1490,8 @@ class Works(object):
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(), "transparent": host.transparent(),
+                     # A LoRA on some blocks only: whether this host can, and the presets, in the page's words.
+                     "loraBlocks": {"can": host.lora_blocks(), "presets": [{"value": value, "label": lora_blocks.label(value)} for value in lora_blocks.all_presets()]},
                      # The Merge station: whether this host merges, and the ranks of a LoRA taken out.
                      "merge": {"can": host.merges(), "ranks": list(merging.RANKS), "rank": merging.RANK, "loraWeights": list(merging.LORA_WEIGHT),
                                "mostLoras": merging.MOST_LORAS, "folder": merging.SUBFOLDER},
@@ -1580,7 +1582,7 @@ class Works(object):
             self._composed_regions(request)
             if request["seed"] < 0:
                 request["seed"] = random.randrange(0, 2 ** 31)
-        why = lora_steps_problem(request) or switch_conflict(request)
+        why = lora_steps_problem(request) or self.blocks_problem(request.get("prompt", "")) or switch_conflict(request)
         if why:
             return 400, {"error": why}
         count = request.pop("count")
@@ -1597,6 +1599,13 @@ class Works(object):
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
 
+    def blocks_problem(self, prompt):
+        # type: (str) -> str
+        """Why a LoRA's block weights in the words cannot be used; "" when they can. Only on a host
+        that puts them on itself: on the A1111 family the sd-webui-lora-block-weight extension
+        reads its own tags (its own presets too), or nothing does."""
+        return lora_blocks.problem(prompt) if self.host.lora_blocks() else ""
+
     def answer_matrix(self, body):
         """Ask for a sheet varied along axes: body["request"] as for a plain sheet, body["x"]
         and body["y"] the axes (see axes.clean_axis); "y" may be left out. Every picture has
@@ -1611,8 +1620,10 @@ class Works(object):
         def card_of(pick):
             return self.cards.get(pick["source"], pick["name"])
 
-        x = axes.clean_axis(body.get("x"), request, card_of, limits, samplers, self.host.loras())
-        y = axes.clean_axis(body.get("y"), request, card_of, limits, samplers, self.host.loras())
+        # A LoRA's blocks are an axis only where this host puts a LoRA on some blocks itself.
+        x, y = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras())
+                if self.host.lora_blocks() or not isinstance(given, dict) or given.get("kind") != "lora_blocks" else None
+                for given in (body.get("x"), body.get("y"))]
         if x is None and y is not None:
             x, y = y, None
         if x is None:
@@ -1634,7 +1645,7 @@ class Works(object):
         # The same checks as a plain sheet's, for every picture: an axis changes the words or the
         # steps a LoRA over the steps is read against, or turn on a sampling option.
         for cell in cells:
-            why = lora_steps_problem(cell) or switch_conflict(cell) or sampling.conflict(cell)
+            why = lora_steps_problem(cell) or self.blocks_problem(cell.get("prompt", "")) or switch_conflict(cell) or sampling.conflict(cell)
             if why:
                 return 400, {"error": why}
         return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
