@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, themes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -1741,6 +1741,12 @@ class Works(object):
                      "sheet": request["sheet"]}
 
     # ------------------------------------------------------------ reference cards
+
+    def answer_themes(self, query=None):
+        """The themes made by others (nyxdiffusion.themes): those of <data>/themes, and of the
+        add-ons that are on; and that folder, for the page to say where a theme goes."""
+        folder = os.path.join(self.folder, "themes")
+        return 200, {"themes": themes.found(folder, self.addons.files("themes")), "folder": folder}
 
     def answer_references(self, query=None):
         """The reference cards, and the ways this host can follow one with the model
@@ -3760,6 +3766,7 @@ def routes(works, tools):
         ("GET", "/cards/made-with", "json", works.answer_card_made_with),
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
+        ("GET", "/themes", "json", works.answer_themes),
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/mockups", "json", works.answer_mockups),

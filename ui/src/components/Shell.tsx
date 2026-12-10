@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
+import { ThemeMenu } from '@/components/ThemeMenu'
 import { useClosing } from '@/lib/closing'
 import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { hideLayer, inLayer } from '@/lib/layer'
@@ -255,7 +256,7 @@ export function TopBar() {
     ['stats', 'Statistics', 'Which cards and settings get picked, and which never do'],
     ['civitai', 'Civitai', 'Find models on Civitai, download them, post drafts'],
     ...(canMerge ? [['merge', 'Merge', 'Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints'] as ['merge', string, string]] : []),
-    ['addons', 'Add-ons', 'Packs of cards, LUTs, fonts, looks, recipes and sampling options made by others'],
+    ['addons', 'Add-ons', 'Packs of cards, LUTs, fonts, looks, recipes, sampling options and themes made by others'],
   ]
   const tools: { id: FixTool; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
@@ -372,6 +373,7 @@ export function TopBar() {
               {options.model || 'no model loaded'}
             </span>
           )}
+          <ThemeMenu />
         </span>
       )}
     </header>

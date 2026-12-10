@@ -39,6 +39,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Statistics](#statistics)
 - [Civitai](#civitai)
 - [Merge](#merge)
+- [Themes](#themes)
 - [Add-ons](#add-ons)
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
@@ -499,9 +500,15 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before anything is loaded. Models loaded in parts (Anima, FLUX.2 Klein, Z-Image) are not merged yet.
 
+## Themes
+
+The palette button at the right end of the top bar chooses the theme of the page: `Like the system` (dark or light as Windows, macOS or the browser says, followed while it changes), `Dark` (the one it opens with) or `Light`, and any theme made by others. The choice is kept in the browser, and the stations, Letter and Fix too, follow it.
+
+A theme of your own is a `.json` file in `themes/` of the data folder (the menu says where it is), or in the `themes/` folder of an add-on that is on: `{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`. `base` is the built-in theme it starts from; `tokens` change some of the page's colours, each as a hex colour or as the page writes it (`142 69% 58%`, hue, saturation and lightness). The names are those of `ui/src/index.css` without their `--`: `background`, `foreground`, `card`, `popover`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, `warning`, `chosen`, `found`, `mask`, `region-1` to `region-4`, `cat-0` to `cat-29` and the rest. Anything else in the file is left out: a theme only sets colours. A file changed on disk is taken as it is the next time the menu opens.
+
 ## Add-ons
 
-`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options and mock-up templates. `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
+`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates and themes ([Themes](#themes)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
 
 ## ComfyUI
 
