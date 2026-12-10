@@ -116,5 +116,47 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(made["negative"], [{"cross_attn": "n"}])
 
 
+class NegPipTest(unittest.TestCase):
+    def test_targets_are_sd_webui_negpips(self):
+        self.assertEqual(ps.negative_targets("1girl, (red hair:-1), (hat: -0.5 ), (x:1.2), (a:-.5)"),
+                         [("red hair", -1.0), ("hat", -0.5)])
+        self.assertEqual(ps.NEGATIVE_WEIGHT.sub("", "1girl, (red hair:-1), smile"), "1girl, , smile")
+        self.assertTrue(ps.has_negative_weights("(x:-2)"))
+        self.assertFalse(ps.has_negative_weights("(x:2), [y]"))
+
+    def test_keys_as_they_are_values_turned_over(self):
+        import torch
+
+        context = torch.arange(6, dtype=torch.float32).reshape(1, 2, 3)
+        rows = torch.ones(1, 1, 3)
+        made = ps._side_by_side({"cross_attn": context, ps.NEGPIP_KEY: rows})
+        self.assertEqual(tuple(made["cross_attn"].shape), (1, 6, 3))
+        self.assertTrue(torch.equal(made["cross_attn_controlnet"], context))
+        _, keys, values = ps.negpip_attn2(None, made["cross_attn"], made["cross_attn"], {})
+        self.assertTrue(torch.equal(keys, torch.cat([context, rows], 1)))
+        self.assertTrue(torch.equal(values, torch.cat([context, -rows], 1)))
+        # A conditioning without tags reads back as it was, and a joined batch stays paired.
+        plain = ps._side_by_side({"cross_attn": context})["cross_attn"]
+        _, keys, values = ps.negpip_attn2(None, plain.repeat(1, 2, 1), plain.repeat(1, 2, 1), {})
+        self.assertTrue(torch.equal(keys, context.repeat(1, 2, 1)) and torch.equal(values, context.repeat(1, 2, 1)))
+
+    def test_a_tag_over_some_steps_keeps_every_span(self):
+        # Once the tag is taken out both texts are the same: each span still gets its own
+        # conditioning, the tag's rows only on the first.
+        calls = []
+        saved = (ps._clip_parts, ps._encode_a1111, ps._negpip_rows)
+        ps._clip_parts = lambda clip: [("l", None, None)]
+        ps._encode_a1111 = lambda clip, parts, text, means=None, record=None: calls.append(text) or [["tensor", {}]]
+        ps._negpip_rows = lambda clip, parts, tags: "rows of %s" % tags[0][0]
+        try:
+            made = ps.encode(None, "a girl, [(hat:-1)::0.5]", 20)
+        finally:
+            ps._clip_parts, ps._encode_a1111, ps._negpip_rows = saved
+        self.assertEqual(len(made), 2)
+        self.assertEqual(made[0][1][ps.NEGPIP_KEY], "rows of hat")
+        self.assertNotIn(ps.NEGPIP_KEY, made[1][1])
+        self.assertEqual([one[1][ps.STEPS_KEY] for one in made], [(0.0, 0.55), (0.55, 1.0)])
+
+
 if __name__ == "__main__":
     unittest.main()
