@@ -263,6 +263,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 - **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.
 - **The prompt**: the A1111 family's syntax works on the app's engine and in ComfyUI too: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5 and SDXL also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
 - **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. On the app's engine `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
+- **Pictures at once**, in the sheet's form on the app's engine and in ComfyUI: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo, a sheet shown half-way (on by default: turn it off for pictures at once) and transparent pictures go one picture at a time, and the form says why. A pass the card has no memory for is made again with half as many.
 
 ## The tray and the large view
 
@@ -551,7 +552,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - Compose has no editing of packs.
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxDiffusion leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- The A1111 family gets fixes only: Turbo, the finish made ready, the step caches, half-way sheets and the A1111 syntax on other models than its own are not there.
+- The A1111 family gets fixes only: Turbo, the finish made ready, the step caches, half-way sheets, pictures at once and the A1111 syntax on other models than its own are not there.
 - Not put together on the app's engine or in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.

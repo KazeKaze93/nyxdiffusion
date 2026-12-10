@@ -11,6 +11,8 @@ export interface SheetRequest {
   /** -1: a new one each time. */
   seed: number
   count: number
+  /** Pictures made together in one pass, where `options.batch.can`; absent: one at a time. */
+  batch?: number
   /** The text encoder's layer, counted from the last (A1111's Clip skip); 0: the model's own. */
   clipSkip?: number
   /** The VAE file used in place of the checkpoint's own; '' or absent: its own. */
@@ -456,6 +458,8 @@ export interface Options {
   vaes?: string[]
   /** Whether a sheet can be made with a transparent background: LayerDiffuse's files are on disk. */
   transparent?: boolean
+  /** Several pictures in one pass: whether this host can, how many at most, the samplers that may. */
+  batch?: { can: boolean; most: number; samplers: string[] }
   /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
   loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
