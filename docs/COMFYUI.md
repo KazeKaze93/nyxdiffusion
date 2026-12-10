@@ -27,12 +27,17 @@ The checkpoint "loaded now" is the one NyxDiffusion used last.
 - When such a model is picked, the form takes these values; when a checkpoint is picked after it, the usual ones come back.
 - Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
 
+**GGUF models.** A model of these families may also be a `.gguf` file in the `diffusion_models` folders (quantized: Q8_0, Q4_K and the like). Its family is told by the header of the file in the same way, and its text encoder and VAE are the same files. It is loaded by city96's ComfyUI-GGUF:
+- in ComfyUI, the copy installed there; without one the form says the GGUF models found can be used once ComfyUI-GGUF is installed;
+- on the app's engine, ComfyUI's copy when the ComfyUI it was given has one; else the form offers to install the loader (about 1 MB: the `gguf` package and ComfyUI-GGUF at a fixed commit, into the engine folder's `gguf`), and the GGUF models join the list once it is there.
+
 ## What was tried
 
 - With each family: a sheet, the same seed giving the same picture, finishing to 1536 by 1536, the details of a face and hands, repainting a spot.
 - A sheet picture took about 3 seconds with FLUX.2 klein 4B, 6 with Z-Image Turbo and 12 to 17 with Anima.
 - A LoRA of the Anima family by a `<lora:...>` tag worked. LoRAs made for SDXL do nothing with the other families.
 - The base (not distilled) Z-Image and FLUX.2 klein models were not tried: only Z-Image Turbo and the distilled klein 4B.
+- FLUX.2 klein 4B as GGUF Q8_0 (4.3 GB) against the same model in bf16 (7.8 GB), the same seeds at 1024 by 1024: a mean difference of 1.1 to 1.3 of 255, the same pictures. A sheet of two took 7.6 seconds against 5.1: a GGUF model is smaller on disk and in memory, not faster.
 - With any of the three families the Guide of the anatomy tool has no ControlNet to follow.
 - In a ComfyUI with fifteen node packs installed, the Impact Pack, rgthree, KJNodes and the ComfyUI builds of Style Grid, sd-anatomy-fix, sd-text-fix and sd-comic-lettering among them: all of them loaded, and NyxDiffusion and its copies of those tools worked beside the originals.
 
