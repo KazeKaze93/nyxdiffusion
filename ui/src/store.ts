@@ -221,6 +221,10 @@ name`. */
   /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
    * picture of the library opens Compose too. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
+  /** A version opened in another program; the page then asks every few seconds whether it came back. */
+  editElsewhere: (id: string, editor: string) => Promise<void>
+  /** A file edited elsewhere, dropped on the version `id`: its picture's newest version. */
+  takeEdit: (id: string, file: Blob) => Promise<void>
   /** Compose's own words written out by TIPO, with Undo. */
   writeOut: () => Promise<void>
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
@@ -455,6 +459,60 @@ export const useStore = create<State>((set, get) => {
   const loadLibrary = async () => {
     const { sheets, tray, keep } = await api.library()
     set(keep ? { sheets, tray, keep } : { sheets, tray })
+  }
+
+  /** The large view moved to a new version of the picture it shows (an edit that came back). */
+  const showNewest = (newest: string) => {
+    const viewing = get().viewing
+    if (!viewing) return
+    const shown = viewing.ids[viewing.index]
+    const list = get().versions[shown]
+    // Only when the picture on show is one of that picture's versions, or its draft.
+    if (list && !list.some((version) => version.id === shown)) return
+    const ids = [...viewing.ids]
+    ids[viewing.index] = newest
+    set({ viewing: { ...viewing, ids, before: null }, versions: {} })
+    void get().loadVersions(newest)
+  }
+
+  /** While pictures are out in another program: every few seconds, whether one came back. */
+  const editing = new Set<string>()
+  let editTimer: ReturnType<typeof setTimeout> | null = null
+  let editsSeen = -1
+  const watchEdits = (draft: string) => {
+    editing.add(draft)
+    if (editTimer !== null) return
+    const started = Date.now()
+    const tick = async () => {
+      editTimer = null
+      try {
+        for (const id of editing) {
+          const { changes, newest } = await api.editsState(id)
+          if (editsSeen < 0) editsSeen = changes
+          if (changes !== editsSeen) {
+            editsSeen = changes
+            await loadLibrary()
+            set({ versions: {}, notice: 'An edit came back as a new version.', noticeUndo: null })
+            if (newest) showNewest(newest)
+          }
+          break
+        }
+      } catch {
+        // The next look tries again.
+      }
+      // Looked for as long as the page is open, up to a working day.
+      if (Date.now() - started < 8 * 3600 * 1000) editTimer = setTimeout(tick, 3000)
+    }
+    // The count before this edit, so that only what comes back from now on is news.
+    void api
+      .editsState(draft)
+      .then((state) => {
+        editsSeen = state.changes
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        editTimer = setTimeout(tick, 3000)
+      })
   }
 
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
@@ -1218,6 +1276,27 @@ ${one.name}`, one])) } }))
           notice,
           noticeUndo: added ? { notice, run } : null,
         })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    editElsewhere: async (id, editor) => {
+      try {
+        const made = await api.editOpen(id, editor)
+        set({ error: '', notice: `Opened in ${made.editor}. Save it there: it comes back here as a new version.`, noticeUndo: null })
+        watchEdits(made.draft)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    takeEdit: async (id, file) => {
+      try {
+        const { picture, tray } = await api.editTake(id, file)
+        set({ tray, versions: {}, error: '', notice: 'The edited file is the newest version now.', noticeUndo: null })
+        await loadLibrary()
+        showNewest(picture.id)
       } catch (error) {
         fail(error)
       }
