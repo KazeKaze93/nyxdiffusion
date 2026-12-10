@@ -2346,9 +2346,13 @@ class ComfyHost(Host):
                               "end": 1.0, "image": None}
 
                 def work():
+                    # Turbo, as for the anatomy tool: a built engine that takes the pass when it fits
+                    # (never with the outline guide).
+                    sheet = host._turbo_sheet_for(model.get("prompt") or "", int(model["resolution"]), settings.get("steps"))
                     return host._masked(rgb, area, model.get("prompt") or "", model.get("negative") or "",
                                         float(model["strength"]), seed, settings, int(model["resolution"]),
-                                        int(model["padding"]), float(max(2, round(0.3 * selection.height()))), guide=follow)
+                                        int(model["padding"]), float(max(2, round(0.3 * selection.height()))), guide=follow,
+                                        turbo=sheet)
 
                 return Image.fromarray(host._run(work))
 
