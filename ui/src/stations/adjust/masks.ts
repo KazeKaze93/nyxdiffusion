@@ -18,6 +18,22 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t)
 }
 
+/** A mask the core found (a grey PNG data URL, white on the thing) as a brush map of a picture of
+ *  this size: base64 of a grey PNG at mapSize, as BrushMap.export gives it. */
+export async function mapFrom(found: string, width: number, height: number): Promise<string> {
+  const size = mapSize(width, height)
+  const image = new Image()
+  image.src = found
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  const context = canvas.getContext('2d')!
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(image, 0, 0, size.width, size.height)
+  return canvas.toDataURL('image/png').split(',', 2)[1]
+}
+
 /** The brush map of one part: coverage as the alpha of a canvas a quarter of the picture's size. */
 export class BrushMap {
   canvas: HTMLCanvasElement

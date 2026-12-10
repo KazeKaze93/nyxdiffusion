@@ -16,7 +16,7 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 
 from . import adjust, axes, canvas, captioner, edits, fill, segment, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
@@ -681,11 +681,45 @@ class Works(object):
         return self._segmenter_kept
 
     def _finds(self):
-        """What the host's detectors can find a mask of ("face", "hand", "body")."""
+        """What a mask can be found of: "face", "hand", "body" by the host's detectors, and
+        "figure" and "background" by its background removal model."""
         try:
-            return segment.finds(self.host.detectors()) if detail.available() else []
+            found = segment.finds(self.host.detectors()) if detail.available() else []
         except Exception:
-            return []
+            found = []
+        return found + (["figure", "background"] if self._background_model() else [])
+
+    def _background_model(self):
+        """The background removal model to use: the first by name, the lite ones last."""
+        try:
+            models = list(self.host.background_models())
+        except Exception:
+            models = []
+        models.sort(key=lambda name: ("lite" in name.lower(), name.lower()))
+        return models[0] if models else ""
+
+    def _figure(self, image):
+        """The figure of a picture as a grey mask, or None when the host has no model for it."""
+        model = self._background_model()
+        return (self.host.figure_mask(image, model), model) if model else (None, "")
+
+    def answer_cutout(self, body):
+        """The newest version of a picture with its background taken away: a PNG with alpha,
+        by the host's background removal model (body["id"])."""
+        body = body or {}
+        source = self.library.latest(str(body.get("id") or ""))
+        image = self.library.open(source) if source else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        mask, model = self._figure(image)
+        if mask is None:
+            return 404, {"error": "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors "
+                                  "from Comfy-Org/BiRefNet) into the background_removal folder of the models."}
+        made = image.convert("RGB")
+        made.putalpha(mask.resize(made.size))
+        buffer = io.BytesIO()
+        made.save(buffer, "PNG")
+        return 200, buffer.getvalue(), "image/png"
 
     def answer_mask(self, body):
         """A mask of a thing on the newest version of a picked picture: body["id"], and either
@@ -702,6 +736,12 @@ class Works(object):
         if what is not None:
             if what not in self._finds():
                 return 400, {"error": "The host has no detector for that."}
+            if what in ("figure", "background"):
+                mask, model = self._figure(image)
+                if what == "background":
+                    mask = ImageOps.invert(mask)
+                found = 1 if mask.point(lambda value: 255 if value > 127 else 0).getbbox() else 0
+                return 200, {"mask": segment.to_data_url(mask) if found else "", "found": found, "model": model}
             paths = segment.detectors_for(self.host.detectors(), str(what))
             mask, count = segment.found_mask(image, paths, detail.find)
             if not count:
@@ -1284,7 +1324,8 @@ class Works(object):
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model(),
-                                     mask={"sam": segment.as_dict(self._segmenter())["name"], "finds": self._finds()},
+                                     mask={"sam": segment.as_dict(self._segmenter())["name"], "finds": self._finds(),
+                                           "cutout": self._background_model()},
                                      take=dict(TAKE, limits=dict((key, list(value)) for key, value in TAKE_LIMITS.items()),
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
@@ -3403,7 +3444,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
