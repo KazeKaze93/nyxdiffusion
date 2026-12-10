@@ -26,6 +26,7 @@ export function listedOptions(options: Options | null, family: string): Sampling
   const dit = options?.host === 'comfyui' && DIT.has(family)
   return all.filter((option) => {
     if (option.hosts === 'comfy' && options?.host !== 'comfyui') return false
+    if (option.families) return options?.host === 'comfyui' && option.families.includes(family)
     if (option.models === 'unet') return !dit
     if (option.models === 'dit') return dit
     return true
