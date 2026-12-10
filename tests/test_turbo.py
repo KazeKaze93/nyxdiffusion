@@ -137,12 +137,13 @@ class WrapperTest(unittest.TestCase):
         self.call(Shape(2, 4, 144, 112), context=231)
         self.call(Shape(1, 4, 216, 168))  # its finish at 1.5 times
         self.call(Shape(1, 4, 288, 224))  # and at twice
-        self.assertEqual(len(self.engine_calls), 5)
-        self.assertEqual(self.run.used, 5)
+        self.call(Shape(2, 4, 128, 128))  # a spot repainted in its 1024 square
+        self.assertEqual(len(self.engine_calls), 6)
+        self.assertEqual(self.run.used, 6)
         self.assertEqual(self.model_calls, [])
 
     def test_anything_else_runs_the_model(self):
-        self.call(Shape(2, 4, 128, 112))  # smaller than its sheet
+        self.call(Shape(2, 4, 124, 112))  # smaller than its sheet and the repaint square
         self.call(Shape(1, 4, 296, 224))  # more than twice its sheet
         self.call(Shape(1, 4, 218, 168))  # not in steps of 4
         self.call(Shape(3, 4, 144, 112))  # a bigger batch
@@ -213,6 +214,31 @@ class SheetTest(unittest.TestCase):
         works.answer_finish({"ids": ids[1:], "how": {"scale": 1.5, "detail": False}})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual(finished, [True, None])
+        self.assertEqual(len(host.built), 1)
+
+    def test_a_repaint_with_turbo_uses_the_sheets_engine_and_has_it_built_after(self):
+        host = Fast()
+        asked = []
+        repaint = host.repaint
+
+        def remembered(image, mask, params, how):
+            asked.append((params.get("turbo"), params.get("width")))
+            return repaint(image, mask, params, how)
+
+        host.repaint = remembered
+        works = Works(host, self.folder)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        picture = works.answer_library()[1]["sheets"][0]["pictures"][0]["id"]
+        stroke = [{"points": [[40, 40], [120, 40]], "width": 30}]
+        status, _ = works.answer_repaint({"id": picture, "strokes": stroke, "prompt": "a red ball", "count": 1, "seed": 2, "turbo": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(asked, [(True, SHEET["width"])])
+        self.assertEqual([(one["width"], one["height"], one["prompt"]) for one in host.built], [(SHEET["width"], SHEET["height"], "a cat")])
+        works.answer_repaint({"id": picture, "strokes": stroke, "prompt": "a red ball", "count": 1, "seed": 3})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(asked[-1], (None, SHEET["width"]))
         self.assertEqual(len(host.built), 1)
 
     def test_the_page_is_told_what_turbo_does_for_a_request(self):

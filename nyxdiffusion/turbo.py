@@ -44,6 +44,7 @@ PACKAGES = {
 KEEP = 2  # built engines kept on disk, the newest
 TOKENS = (77, 308)  # the prompt lengths one engine takes
 REACH = 2.0  # one engine takes its sheet's size and up to this many times it: the finishes too
+SQUARE = 128  # a latent side every engine takes too: the 1024 square a spot is repainted at
 STEP = 32  # sizes an engine takes, in pixels: a latent in steps of 4, which the UNet halves twice
 # Sampling options that work on what the model gives (the guidance), not inside the UNet: turbo
 # goes on with them. Every other option changes the UNet's inside.
@@ -260,6 +261,7 @@ class Turbo(object):
             unet = baked_unet(patcher, dtype, device)
             rows, columns = int(height) // 8, int(width) // 8
             far = reach((rows, columns))
+            near = low((rows, columns))
             channels = int(getattr(unet, "in_channels", 4))
             context = int(getattr(unet, "context_dim", 2048) or 2048)
 
@@ -277,15 +279,15 @@ class Turbo(object):
 
             batch = torch.export.Dim("batch", min=1, max=2)
             tokens = torch.export.Dim("tokens", min=TOKENS[0], max=TOKENS[1])
-            high = 4 * torch.export.Dim("rows", min=rows // 4, max=far[0] // 4)
-            wide = 4 * torch.export.Dim("columns", min=columns // 4, max=far[1] // 4)
+            high = 4 * torch.export.Dim("rows", min=near[0] // 4, max=far[0] // 4)
+            wide = 4 * torch.export.Dim("columns", min=near[1] // 4, max=far[1] // 4)
             doubled(unet)
             with torch.no_grad():
                 program = torch.export.export(Core(unet).eval(), example(2, TOKENS[0]),
                                               dynamic_shapes=({0: batch, 2: high, 3: wide}, {0: batch}, {0: batch, 1: tokens}, {0: batch}),
                                               strict=False)
                 # Tuned for the sheet's size, where most steps are made.
-                shapes = [((1, channels, rows, columns), (2, channels, rows, columns), (2, channels) + far, dtype),
+                shapes = [((1, channels) + near, (2, channels, rows, columns), (2, channels) + far, dtype),
                           ((1,), (2,), (2,), torch.float32),
                           ((1, TOKENS[0], context), (2, TOKENS[0], context), (2, TOKENS[1], context), dtype),
                           ((1, extra), (2, extra), (2, extra), dtype)]
@@ -391,6 +393,13 @@ def doubled(unet):
         layer.forward = forward
 
 
+def low(latent):
+    # type: (Any) -> Tuple[int, int]
+    """The smallest latent an engine built for this sheet's latent takes: down to the square a
+    spot is repainted at."""
+    return min(int(latent[-2]), SQUARE), min(int(latent[-1]), SQUARE)
+
+
 def reach(latent):
     # type: (Any) -> Tuple[int, int]
     """The largest latent an engine built for this sheet's latent takes."""
@@ -400,9 +409,9 @@ def reach(latent):
 def wrapper(module, dtype, latent):
     # type: (Any, Any, Any) -> Callable[..., Any]
     """A ComfyUI DIFFUSION_MODEL wrapper that runs the engine where it fits (from the sheet's
-    latent size to REACH times it, a batch of one or two, 77 to 308 tokens, nothing patched
+    latent size, or the repaint square when smaller, to REACH times it, a batch of one or two, 77 to 308 tokens, nothing patched
     inside the UNet) and the model itself everywhere else. .used counts the passes the engine made."""
-    rows, columns = int(latent[-2]), int(latent[-1])
+    rows, columns = low(latent)
     far = reach(latent)
 
     def run(executor, x, timesteps, context, y=None, control=None, transformer_options=None, **kwargs):

@@ -2388,7 +2388,7 @@ class ComfyPartsTest(Temp):
                 return work()
 
             def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                        levels=None, guide=None, checkpoint=None):
+                        levels=None, guide=None, checkpoint=None, turbo=None):
                 calls.append(dict(prompt=prompt, negative=negative, strength=strength, seed=seed, settings=settings,
                                   resolution=resolution, padding=padding, blur=blur, levels=levels, guide=guide,
                                   checkpoint=checkpoint, pixels=int(area.sum())))

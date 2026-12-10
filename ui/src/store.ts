@@ -647,6 +647,7 @@ ${one.name}`, one])) } }))
           ...(colours.length ? { colours } : {}),
           ...(extra?.soft ? { soft: true } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
+          ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
         return job.id
