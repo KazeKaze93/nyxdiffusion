@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { flushSync } from 'react-dom'
 import { useStore } from '../store'
 import { Icon } from './controls'
+import { t } from '@/lib/i18n'
 
 /** A mark as the renderer draws it, in the color of the text around; the plain character when
  * the server sent no shape for it. */
@@ -131,8 +132,8 @@ export function MarksBar({
     <button
       key={symbol}
       type="button"
-      title={`Insert ${nameOf(symbol)}`}
-      aria-label={`Insert ${nameOf(symbol)}`}
+      title={t('Insert {0}', nameOf(symbol))}
+      aria-label={t('Insert {0}', nameOf(symbol))}
       onMouseDown={keepFocus}
       onClick={() => {
         setOpen(false)
@@ -152,14 +153,14 @@ export function MarksBar({
       if (last && last[0] === mark.group) last[1].push(mark.symbol)
       else groups.push([mark.group, [mark.symbol]])
     }
-  } else if (symbols?.length) groups.push(['Marks', symbols])
+  } else if (symbols?.length) groups.push([t('Marks'), symbols])
 
   let picker: ReactNode = null
   if (open) {
     picker = (
       <div
         role="dialog"
-        aria-label="All marks"
+        aria-label={t('All marks')}
         className="absolute left-0 top-full z-20 mt-1 flex w-[264px] max-w-[calc(100vw-16px)] flex-col gap-2 rounded border border-cl-border bg-cl-surface p-2 shadow-lg"
       >
         {groups.map(([group, list]) => (
@@ -176,13 +177,13 @@ export function MarksBar({
     <div
       ref={root}
       role="toolbar"
-      aria-label={`${label}: marks and emphasis`}
+      aria-label={t('{0}: marks and emphasis', label)}
       className="relative flex h-7 items-center gap-0.5 rounded-t border border-b-0 border-cl-border bg-cl-surface px-1"
     >
       <button
         type="button"
-        title="Make the word bigger (*word*)"
-        aria-label="Make the word bigger (*word*)"
+        title={t('Make the word bigger (*word*)')}
+        aria-label={t('Make the word bigger (*word*)')}
         onMouseDown={keepFocus}
         onClick={emphasise}
         className={`${TOOL} ${WORD} h-6 px-1.5 text-xs font-bold`}
@@ -193,23 +194,21 @@ export function MarksBar({
       <span className="flex items-center gap-0.5 text-[14px] text-cl-text">{recent.map((symbol) => markButton(symbol, 'h-6 w-6'))}</span>
       <button
         type="button"
-        title="All marks"
+        title={t('All marks')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onMouseDown={keepFocus}
         onClick={() => setOpen(!open)}
         className={`${TOOL} ${WORD} h-6 gap-0.5 px-1.5 text-xs`}
       >
-        More
-        <Icon size={10}>
+        {t('More')}<Icon size={10}>
           <path d="M3.5 6l4.500 4.500L12.500 6" />
         </Icon>
       </button>
       <span className="flex-1" />
       {onClear && (
         <button type="button" onMouseDown={keepFocus} onClick={onClear} className={`${TOOL} ${WORD} h-6 px-1.5 text-xs`}>
-          Clear
-        </button>
+          {t('Clear')}</button>
       )}
       {picker}
     </div>

@@ -10,21 +10,22 @@ import { LINK, Muted, Segmented, StepSlider, Sub, useBound, useWords } from '../
 import { RANGE_DOTS, Slider, hueColour } from '../Slider'
 import { hslOf, RANGES, stepOf, toneOf, withoutSteps, withStep, type HslField, type HslRange, type Stack } from '../stack'
 import { useAdjust } from '../store'
+import { t } from '@/lib/i18n'
 
 const FIELDS: [HslField, string][] = [
-  ['hue', 'Hue'],
-  ['saturation', 'Saturation'],
-  ['lightness', 'Lightness'],
+  ['hue', t('Hue')],
+  ['saturation', t('Saturation')],
+  ['lightness', t('Lightness')],
 ]
 const RANGE_NAMES: Record<HslRange, string> = {
-  red: 'Red',
-  orange: 'Orange',
-  yellow: 'Yellow',
-  green: 'Green',
-  aqua: 'Aqua',
-  blue: 'Blue',
-  purple: 'Purple',
-  magenta: 'Magenta',
+  red: t('Red'),
+  orange: t('Orange'),
+  yellow: t('Yellow'),
+  green: t('Green'),
+  aqua: t('Aqua'),
+  blue: t('Blue'),
+  purple: t('Purple'),
+  magenta: t('Magenta'),
 }
 
 function withHsl(stack: Stack, range: HslRange, field: HslField, value: number): Stack {
@@ -44,12 +45,12 @@ function PickLink({ what, label, words }: { what: 'grey' | 'colour'; label: stri
     <button
       type="button"
       aria-pressed={on}
-      title={on ? 'Click the picture; Esc to stop' : words}
+      title={on ? t('Click the picture; Esc to stop') : words}
       onClick={() => useAdjust.getState().setPicking(on ? null : what)}
       className={cn(LINK, on && 'text-foreground no-underline')}
     >
       <Pipette className="size-3" aria-hidden />
-      {on ? 'Click the picture…' : label}
+      {on ? t('Click the picture…') : label}
     </button>
   )
 }
@@ -72,8 +73,8 @@ function ToneSliders({ which, title }: { which: 'shadows' | 'highlights'; title:
   return (
     <>
       <p className="text-[11px] text-muted-foreground">{title}</p>
-      <Slider label="Hue" dot={hueColour(tone.hue)} value={tone.hue} min={0} max={359} neutral={start} track="hue" format={(value) => `${value}°`} entry={hueWords} {...hue} />
-      <Slider label="Amount" value={tone.amount} min={0} max={100} neutral={0} entry={amountWords} {...amount} />
+      <Slider label={t('Hue')} dot={hueColour(tone.hue)} value={tone.hue} min={0} max={359} neutral={start} track="hue" format={(value) => `${value}°`} entry={hueWords} {...hue} />
+      <Slider label={t('Amount')} value={tone.amount} min={0} max={100} neutral={0} entry={amountWords} {...amount} />
     </>
   )
 }
@@ -117,7 +118,7 @@ function LutGroup() {
       const { lut, already, luts: all } = await api.lutAdd(picked, picked.name)
       useAdjust.getState().setLuts(all)
       chooseLut(lut)
-      useStore.setState({ error: '', notice: already ? `That LUT is here already, as ${lut.name}.` : `${lut.name} is taken in.`, noticeUndo: null })
+      useStore.setState({ error: '', notice: already ? t('That LUT is here already, as {0}.', lut.name) : t('{0} is taken in.', lut.name), noticeUndo: null })
     } catch (error) {
       useStore.setState({ error: said(error) })
     } finally {
@@ -132,7 +133,7 @@ function LutGroup() {
       const state = useAdjust.getState()
       state.setLuts(left)
       if (stepOf(state.stack, 'lut')?.lut === lut.id) state.apply(withoutSteps(state.stack, ['lut']))
-      const notice = `${lut.name} is deleted.`
+      const notice = t('{0} is deleted.', lut.name)
       const run = async () => {
         try {
           const { luts: back } = await api.lutRestore(lut.id)
@@ -153,12 +154,11 @@ function LutGroup() {
       <Sub
         aside={
           <button type="button" className={LINK} disabled={busy} title={pick?.summary} onClick={() => file.current?.click()}>
-            {busy ? 'Taking in…' : 'Take in a .cube…'}
+            {busy ? t('Taking in…') : t('Take in a .cube…')}
           </button>
         }
       >
-        LUT
-      </Sub>
+        {t('LUT')}</Sub>
       <input ref={file} type="file" accept=".cube" className="hidden" onChange={(event) => void takeIn(event.target.files?.[0])} />
       <select
         aria-label="LUT"
@@ -167,27 +167,26 @@ function LutGroup() {
         value={chosenId}
         onChange={(event) => chooseLut(luts.find((lut) => lut.id === event.target.value) ?? null)}
       >
-        <option value="">None</option>
+        <option value="">{t('None')}</option>
         {luts.map((lut) => (
           <option key={lut.id} value={lut.id}>
             {lut.name} · {sizeOf(lut)}
           </option>
         ))}
-        {gone && <option value={chosenId}>{chosenName || 'A LUT'} (not here)</option>}
+        {gone && <option value={chosenId}>{chosenName || t('A LUT')} {' '}{t('(not here)')}</option>}
       </select>
-      {chosenId && <StepSlider op="lut" field="strength" label="Strength" min={0} max={100} />}
+      {chosenId && <StepSlider op="lut" field="strength" label={t('Strength')} min={0} max={100} />}
       {chosen && (
         <Muted>
           {chosen.addon ? (
-            `From the add-on “${chosen.addon}”`
+            t('From the add-on “{0}”', chosen.addon)
           ) : (
             <button type="button" className={LINK} onClick={() => void remove(chosen)}>
-              Delete this LUT
-            </button>
+              {t('Delete this LUT')}</button>
           )}
         </Muted>
       )}
-      {gone && <Muted>It is not here: take its .cube file in again.</Muted>}
+      {gone && <Muted>{t('It is not here: take its .cube file in again.')}</Muted>}
     </>
   )
 }
@@ -222,12 +221,11 @@ function MatchGroup() {
       <Sub
         aside={
           <button type="button" className={LINK} disabled={busy} title={pick?.summary} onClick={() => file.current?.click()}>
-            {busy ? 'Reading…' : 'From a file…'}
+            {busy ? t('Reading…') : t('From a file…')}
           </button>
         }
       >
-        Colours like a picture
-      </Sub>
+        {t('Colours like a picture')}</Sub>
       <input
         ref={file}
         type="file"
@@ -240,28 +238,27 @@ function MatchGroup() {
         }}
       />
       <select
-        aria-label="Colours like a picture"
+        aria-label={t('Colours like a picture')}
         title={pick ? [pick.summary, pick.use].filter(Boolean).join(' ') : undefined}
         className={FIELD}
         disabled={busy}
         value=""
         onChange={(event) => event.target.value && void take(api.colours(event.target.value))}
       >
-        <option value="">{step ? `Like ${String(step.name || 'a picture')}` : 'A picture in work…'}</option>
+        <option value="">{step ? t('Like {0}', String(step.name || 'a picture')) : t('A picture in work…')}</option>
         {others.map((picture) => (
           <option key={picture.id} value={picture.id}>
-            Seed {String(picture.params.seed ?? '')}
+            {t('Seed')}{' '}{String(picture.params.seed ?? '')}
           </option>
         ))}
       </select>
       {step && (
         <>
-          <StepSlider op="colour_match" field="amount" label="Its colour" min={0} max={100} />
-          <StepSlider op="colour_match" field="tone" label="Its light" min={0} max={100} />
+          <StepSlider op="colour_match" field="amount" label={t('Its colour')} min={0} max={100} />
+          <StepSlider op="colour_match" field="tone" label={t('Its light')} min={0} max={100} />
           <Muted>
             <button type="button" className={LINK} onClick={() => useAdjust.getState().apply(withoutSteps(useAdjust.getState().stack, ['colour_match']))}>
-              Take these colours off
-            </button>
+              {t('Take these colours off')}</button>
           </Muted>
         </>
       )}
@@ -289,13 +286,13 @@ export function Colour() {
 
   return (
     <>
-      <Sub aside={<PickLink what="grey" label="Pick something grey" words={pickGrey?.summary} />}>White balance</Sub>
-      <StepSlider op="white_balance" field="temperature" label="Temperature" min={-100} max={100} track="temperature" />
-      <StepSlider op="white_balance" field="tint" label="Tint" min={-100} max={100} track="tint" />
-      <StepSlider op="saturation" field="saturation" label="Saturation" min={-100} max={100} />
-      <StepSlider op="saturation" field="vibrance" label="Vibrance" min={-100} max={100} />
-      <Sub aside={<PickLink what="colour" label="Pick a colour in the picture" words={pickColour?.summary} />}>Colour ranges</Sub>
-      <Segmented label="What the colour ranges change" value={field} options={FIELDS} onChange={(value) => useAdjust.getState().setHslField(value)} />
+      <Sub aside={<PickLink what="grey" label={t('Pick something grey')} words={pickGrey?.summary} />}>{t('White balance')}</Sub>
+      <StepSlider op="white_balance" field="temperature" label={t('Temperature')} min={-100} max={100} track="temperature" />
+      <StepSlider op="white_balance" field="tint" label={t('Tint')} min={-100} max={100} track="tint" />
+      <StepSlider op="saturation" field="saturation" label={t('Saturation')} min={-100} max={100} />
+      <StepSlider op="saturation" field="vibrance" label={t('Vibrance')} min={-100} max={100} />
+      <Sub aside={<PickLink what="colour" label={t('Pick a colour in the picture')} words={pickColour?.summary} />}>{t('Colour ranges')}</Sub>
+      <Segmented label={t('What the colour ranges change')} value={field} options={FIELDS} onChange={(value) => useAdjust.getState().setHslField(value)} />
       {RANGES.map((range) => (
         <RangeSlider
           key={range}
@@ -308,10 +305,10 @@ export function Colour() {
           }}
         />
       ))}
-      <Sub>Split toning</Sub>
-      <ToneSliders which="shadows" title="Shadows" />
-      <ToneSliders which="highlights" title="Highlights" />
-      <StepSlider op="split_toning" field="balance" label="Balance" min={-100} max={100} />
+      <Sub>{t('Split toning')}</Sub>
+      <ToneSliders which="shadows" title={t('Shadows')} />
+      <ToneSliders which="highlights" title={t('Highlights')} />
+      <StepSlider op="split_toning" field="balance" label={t('Balance')} min={-100} max={100} />
       <LutGroup />
       <MatchGroup />
     </>

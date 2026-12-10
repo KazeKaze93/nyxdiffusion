@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import type { LayoutNode, PageDoc, PageImage, SpecEntry } from '../types'
 import { Button, Icon, Label, Section, Select, Slider, Toggle } from './controls'
 import { OUTPUT_DRAG, TRAY_DRAG } from './PagePanels'
+import { t } from '@/lib/i18n'
 
 const THUMB = 'relative aspect-square overflow-hidden rounded border bg-cl-raised'
 
@@ -40,25 +41,23 @@ function OpenPages() {
             if (shown !== 'saved') void api.savedPages().then((listed) => setSaved(listed.pages)).catch(() => setSaved([]))
             setShown(shown === 'saved' ? null : 'saved')
           }}
-          title="Pages saved with Keep: open one to change it"
+          title={t('Pages saved with Keep: open one to change it')}
         >
-          Saved pages
-        </Button>
-        <Button active={shown === 'spec'} onClick={() => setShown(shown === 'spec' ? null : 'spec')} title="Open a page of a spec file (.txt): its texts are placed automatically">
-          Import spec
-        </Button>
+          {t('Saved pages')}</Button>
+        <Button active={shown === 'spec'} onClick={() => setShown(shown === 'spec' ? null : 'spec')} title={t('Open a page of a spec file (.txt): its texts are placed automatically')}>
+          {t('Import spec')}</Button>
       </div>
       {shown === 'saved' && (
         <div className="flex max-h-56 flex-col overflow-y-auto rounded border border-cl-border">
           {saved === null ? (
-            <p className="p-2 text-[11px] text-cl-muted">Looking…</p>
+            <p className="p-2 text-[11px] text-cl-muted">{t('Looking…')}</p>
           ) : saved.length === 0 ? (
-            <p className="p-2 text-[11px] text-cl-muted">No saved pages yet: Keep saves each page so it can be opened again.</p>
+            <p className="p-2 text-[11px] text-cl-muted">{t('No saved pages yet: Keep saves each page so it can be opened again.')}</p>
           ) : (
             saved.map((entry) => (
               <button key={`${entry.project}/${entry.number}`} type="button" className={row} onClick={() => void store.openSaved(entry.project, entry.number)}>
                 <span className="truncate">
-                  {entry.project} · page {entry.number}
+                  {entry.project} {' '}{t('· page')}{' '}{entry.number}
                 </span>
                 <span className="shrink-0 text-[11px] text-cl-muted">{new Date(entry.mtime * 1000).toLocaleString()}</span>
               </button>
@@ -70,7 +69,7 @@ function OpenPages() {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-end gap-1.5">
             <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <Label>Folder with spec files</Label>
+              <Label>{t('Folder with spec files')}</Label>
               <input
                 type="text"
                 value={folder}
@@ -83,12 +82,12 @@ function OpenPages() {
                 className={FIELD}
               />
             </label>
-            <Button onClick={() => void listSpecs()}>List</Button>
+            <Button onClick={() => void listSpecs()}>{t('List')}</Button>
           </div>
           {problem && <p className="text-[11px] text-cl-danger">{problem}</p>}
           {specs && (
             <div className="flex max-h-64 flex-col overflow-y-auto rounded border border-cl-border">
-              {specs.length === 0 && <p className="p-2 text-[11px] text-cl-muted">No .txt files in this folder.</p>}
+              {specs.length === 0 && <p className="p-2 text-[11px] text-cl-muted">{t('No .txt files in this folder.')}</p>}
               {specs.map((entry) =>
                 entry.error ? (
                   <p key={entry.path} className="px-2 py-1 text-[11px] text-cl-danger" title={entry.error}>
@@ -97,7 +96,7 @@ function OpenPages() {
                 ) : (
                   <button key={`${entry.path}#${entry.page}`} type="button" className={row} onClick={() => void store.openSpec(entry.path, entry.page)}>
                     <span className="truncate">{entry.file}</span>
-                    <span className="shrink-0 text-[11px] text-cl-muted">PAGE {entry.page}</span>
+                    <span className="shrink-0 text-[11px] text-cl-muted">{t('PAGE')}{' '}{entry.page}</span>
                   </button>
                 ),
               )}
@@ -139,15 +138,13 @@ function Images() {
   }, [])
   return (
     <>
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">Images</div>
+      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Images')}</div>
       <div className="flex flex-wrap gap-1.5">
-        <Button onClick={() => files.current?.click()} title="Add image files; the first goes into the picked panel, the next ones into the empty panels">
-          Add files…
-        </Button>
+        <Button onClick={() => files.current?.click()} title={t('Add image files; the first goes into the picked panel, the next ones into the empty panels')}>
+          {t('Add files…')}</Button>
         {embedded && (
-          <Button disabled={!hasGallery} onClick={() => void store.addGallery()} title="Every image of the last generation in txt2img or img2img">
-            From the gallery
-          </Button>
+          <Button disabled={!hasGallery} onClick={() => void store.addGallery()} title={t('Every image of the last generation in txt2img or img2img')}>
+            {t('From the gallery')}</Button>
         )}
         <Button
           active={showRecent}
@@ -155,10 +152,9 @@ function Images() {
             if (!showRecent) void store.loadRecent()
             setShowRecent(!showRecent)
           }}
-          title="The pictures in work"
+          title={t('The pictures in work')}
         >
-          In work
-        </Button>
+          {t('In work')}</Button>
         <input
           ref={files}
           type="file"
@@ -179,7 +175,7 @@ function Images() {
               <button
                 type="button"
                 draggable
-                title={`${image.name}, ${image.width} × ${image.height}. Click: into the picked panel. Drag: onto a panel.`}
+                title={t('{0}, {1} × {2}. Click: into the picked panel. Drag: onto a panel.', image.name, image.width, image.height)}
                 onDragStart={(event) => {
                   event.dataTransfer.setData(TRAY_DRAG, JSON.stringify(image))
                   event.dataTransfer.effectAllowed = 'copy'
@@ -191,8 +187,8 @@ function Images() {
               </button>
               <button
                 type="button"
-                aria-label={`Remove ${image.name} from Images`}
-                title="Remove from Images (panels keep it)"
+                aria-label={t('Remove {0} from Images', image.name)}
+                title={t('Remove from Images (panels keep it)')}
                 onClick={() => store.removeFromTray(image.session)}
                 className="absolute right-0.5 top-0.5 hidden h-4 w-4 items-center justify-center rounded-full bg-cl-bg/80 text-[11px] leading-none text-cl-text group-hover:flex"
               >
@@ -203,21 +199,19 @@ function Images() {
         </div>
       ) : (
         <p className="text-[11px] leading-snug text-cl-muted">
-          Images you add stay here for this page. Put one into a panel with a click, or drag it onto a panel.
-        </p>
+          {t('Images you add stay here for this page. Put one into a panel with a click, or drag it onto a panel.')}</p>
       )}
       {showRecent && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <Label>In work: click to use, or drag onto a panel</Label>
-            <Button variant="quiet" onClick={() => void store.loadRecent()} title="Look for new images">
-              Refresh
-            </Button>
+            <Label>{t('In work: click to use, or drag onto a panel')}</Label>
+            <Button variant="quiet" onClick={() => void store.loadRecent()} title={t('Look for new images')}>
+              {t('Refresh')}</Button>
           </div>
           {recent === null ? (
-            <p className="text-[11px] text-cl-muted">Looking…</p>
+            <p className="text-[11px] text-cl-muted">{t('Looking…')}</p>
           ) : recent.length === 0 ? (
-            <p className="text-[11px] text-cl-muted">Nothing in work: pick pictures on a sheet first.</p>
+            <p className="text-[11px] text-cl-muted">{t('Nothing in work: pick pictures on a sheet first.')}</p>
           ) : (
             <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto pr-1">
               {recent.map((entry) => {
@@ -237,7 +231,7 @@ function Images() {
                   >
                     <img src={api.outputThumbUrl(entry.path)} alt={entry.name} loading="lazy" draggable={false} className="h-full w-full object-cover" />
                     {number !== undefined && (
-                      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-cl-bg/80 px-1 text-[11px] leading-4 text-cl-text" aria-label={`In panel ${number}`}>
+                      <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-cl-bg/80 px-1 text-[11px] leading-4 text-cl-text" aria-label={t('In panel {0}', number)}>
                         {number}
                       </span>
                     )}
@@ -346,15 +340,15 @@ export function PageSection() {
   return (
     <Section
       id="cl-page"
-      title="Page"
-      summary={`${ids.length} ${ids.length === 1 ? 'panel' : 'panels'} · ${page.size[0]} × ${page.size[1]}`}
+      title={t('Page')}
+      summary={t('{0} {0|panel|panels} · {1} × {2}', ids.length, page.size[0], page.size[1])}
       open={open}
       onToggle={(value) => store.setOpen('page', value)}
     >
       <OpenPages />
       <div className="grid grid-cols-2 gap-2">
         <Select
-          label="Size"
+          label={t('Size')}
           value={preset?.label ?? `${page.size[0]} × ${page.size[1]}`}
           options={PAGE_PRESETS.map((entry) => entry.label)}
           onChange={(label) => {
@@ -363,12 +357,12 @@ export function PageSection() {
           }}
         />
         <label className="flex min-w-0 flex-col gap-0.5">
-          <Label>Background</Label>
+          <Label>{t('Background')}</Label>
           <span className="flex h-7 items-center gap-2">
             <input
               type="color"
               value={page.background}
-              aria-label="Page background colour"
+              aria-label={t('Page background colour')}
               // The picker reports every move; the page is built once it is closed.
               onChange={(event) => setDraft({ ...draft, background: event.target.value })}
               onBlur={() => {
@@ -383,25 +377,24 @@ export function PageSection() {
       </div>
       {page.font && (
         <div className="flex items-center justify-between gap-2 text-[11px] text-cl-muted">
-          <span className="truncate" title="This page's bubbles use the font its spec names; the editor's own font is not changed">
-            Bubble font on this page: <span className="text-cl-text">{page.font}</span>
+          <span className="truncate" title={t('This page\'s bubbles use the font its spec names; the editor\'s own font is not changed')}>
+            {t('Bubble font on this page:')}{' '}<span className="text-cl-text">{page.font}</span>
           </span>
-          <Button variant="quiet" onClick={() => store.changePage({ font: undefined })} title="Use the font set in Bubbles on this page too">
-            Use the editor's
-          </Button>
+          <Button variant="quiet" onClick={() => store.changePage({ font: undefined })} title={t('Use the font set in Bubbles on this page too')}>
+            {t('Use the editor\'s')}</Button>
         </div>
       )}
-      {paper('margin', 'Margin', 200)}
-      {paper('gutter', 'Gutter', 120)}
-      {paper('border', 'Panel border', 20)}
+      {paper('margin', t('Margin'), 200)}
+      {paper('gutter', t('Gutter'), 120)}
+      {paper('border', t('Panel border'), 20)}
 
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">Layout</div>
+      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Layout')}</div>
       <div className="grid grid-cols-6 gap-1">
         {TEMPLATES.map((template) => (
           <button
             key={template.id}
             type="button"
-            title={`${template.name}: the images stay, in reading order`}
+            title={t('{0}: the images stay, in reading order', template.name)}
             aria-label={template.name}
             onClick={() => store.useTemplate(template.layout)}
             className="flex h-11 items-center justify-center rounded border border-cl-border bg-cl-raised text-cl-muted hover:border-cl-muted hover:text-cl-text"
@@ -415,74 +408,63 @@ export function PageSection() {
       <Images />
 
       <div className="flex items-center justify-between">
-        <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{picked ? `Panel ${number}` : 'Panel'}</div>
+        <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{picked ? t('Panel {0}', number) : t('Panel')}</div>
         <Button
           variant="quiet"
           onClick={() => void store.autoPlace()}
-          title="Place every bubble, voice box and card marked auto on the whole page. What you moved by hand stays."
+          title={t('Place every bubble, voice box and card marked auto on the whole page. What you moved by hand stays.')}
         >
-          Auto-place page
-        </Button>
+          {t('Auto-place page')}</Button>
       </div>
-      {!picked && <p className="text-[11px] leading-snug text-cl-muted">Click a panel on the page to pick it. Drag its image to move it, use the wheel to zoom, drag a gutter to resize.</p>}
+      {!picked && <p className="text-[11px] leading-snug text-cl-muted">{t('Click a panel on the page to pick it. Drag its image to move it, use the wheel to zoom, drag a gutter to resize.')}</p>}
       {picked && (
         <>
           <div className="grid grid-cols-2 gap-1.5">
-            <Button onClick={() => store.splitPanel(picked, 'cols')} title="Cut this panel in two, side by side">
+            <Button onClick={() => store.splitPanel(picked, 'cols')} title={t('Cut this panel in two, side by side')}>
               <Icon>
                 <rect x="2" y="3" width="12" height="10" />
                 <path d="M8 3v10" />
               </Icon>
-              Split side by side
-            </Button>
-            <Button onClick={() => store.splitPanel(picked, 'rows')} title="Cut this panel in two, one above the other">
+              {t('Split side by side')}</Button>
+            <Button onClick={() => store.splitPanel(picked, 'rows')} title={t('Cut this panel in two, one above the other')}>
               <Icon>
                 <rect x="2" y="3" width="12" height="10" />
                 <path d="M2 8h12" />
               </Icon>
-              Split top and bottom
-            </Button>
-            <Button onClick={() => store.mergePanel(picked)} title="Join this panel with the one next to it">
+              {t('Split top and bottom')}</Button>
+            <Button onClick={() => store.mergePanel(picked)} title={t('Join this panel with the one next to it')}>
               <Icon>
                 <rect x="2" y="3" width="12" height="10" />
                 <path d="M6 8h4M8.5 6.5L10 8l-1.5 1.5" />
               </Icon>
-              Join with next
-            </Button>
-            <Button disabled={!fill} onClick={() => store.clearPanel(picked)} title="Take the image out of this panel">
-              Remove image
-            </Button>
+              {t('Join with next')}</Button>
+            <Button disabled={!fill} onClick={() => store.clearPanel(picked)} title={t('Take the image out of this panel')}>
+              {t('Remove image')}</Button>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
-            <Button onClick={() => store.addAuto('bubble', picked)} title="A speech bubble in this panel; type its text, and it is placed automatically">
-              + Bubble
-            </Button>
-            <Button onClick={() => store.addAuto('voice', picked)} title="A box for a speaker outside the panel, placed automatically">
-              + Voice
-            </Button>
-            <Button onClick={() => store.addAuto('card', picked)} title="A form: a header, then LABEL: value lines; placed automatically">
-              + Card
-            </Button>
+            <Button onClick={() => store.addAuto('bubble', picked)} title={t('A speech bubble in this panel; type its text, and it is placed automatically')}>
+              {t('+ Bubble')}</Button>
+            <Button onClick={() => store.addAuto('voice', picked)} title={t('A box for a speaker outside the panel, placed automatically')}>
+              {t('+ Voice')}</Button>
+            <Button onClick={() => store.addAuto('card', picked)} title={t('A form: a header, then LABEL: value lines; placed automatically')}>
+              {t('+ Card')}</Button>
           </div>
           <Button
             onClick={() => void store.autoPlace([picked])}
-            title="Place this panel's bubbles, voice boxes and cards marked auto again. What you moved by hand stays, and the rest keeps off it."
+            title={t('Place this panel\'s bubbles, voice boxes and cards marked auto again. What you moved by hand stays, and the rest keeps off it.')}
           >
-            Auto-place this panel
-          </Button>
+            {t('Auto-place this panel')}</Button>
           <div className="grid grid-cols-2 gap-1.5">
             {embedded && (
               <Button
                 disabled={!hasGeneration}
                 onClick={() => store.fillPanelGeneration(picked)}
-                title={hasGeneration ? 'Put the image the editor was opened with (txt2img or img2img) into this panel' : 'Open the editor from a generated image first'}
+                title={hasGeneration ? t('Put the image the editor was opened with (txt2img or img2img) into this panel') : t('Open the editor from a generated image first')}
               >
-                Generated image
-              </Button>
+                {t('Generated image')}</Button>
             )}
-            <Button onClick={() => file.current?.click()} title="Put an image file into this panel; you can also drop one on the panel">
-              Upload…
-            </Button>
+            <Button onClick={() => file.current?.click()} title={t('Put an image file into this panel; you can also drop one on the panel')}>
+              {t('Upload…')}</Button>
             <input
               ref={file}
               type="file"
@@ -498,8 +480,8 @@ export function PageSection() {
           {fill && (
             <>
               <Slider
-                label="Zoom"
-                hint="1 shows as much of the image as the panel's shape allows; the wheel on the panel zooms too"
+                label={t('Zoom')}
+                hint={t('1 shows as much of the image as the panel\'s shape allows; the wheel on the panel zooms too')}
                 value={Math.round((zoom ?? fill.zoom ?? 1) * 100) / 100}
                 min={1}
                 max={MAX_ZOOM}
@@ -511,18 +493,18 @@ export function PageSection() {
                 }}
               />
               <p className={`text-[11px] leading-snug ${upscale !== null && upscale > UPSCALE_WARN ? 'text-cl-warning' : 'text-cl-muted'}`}>
-                {fill.name}, {fill.width} × {fill.height}. Upscale ×{upscale?.toFixed(2)}
-                {upscale !== null && upscale > UPSCALE_WARN ? ': above 1.5x the panel looks soft. Zoom out or use a larger image.' : '.'}
+                {fill.name}, {fill.width} × {fill.height}{t('. Upscale ×')}{upscale?.toFixed(2)}
+                {upscale !== null && upscale > UPSCALE_WARN ? t(': above 1.5x the panel looks soft. Zoom out or use a larger image.') : '.'}
               </p>
             </>
           )}
         </>
       )}
 
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">Save</div>
+      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Save')}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_72px] gap-2">
         <label className="flex min-w-0 flex-col gap-0.5">
-          <Label>Project</Label>
+          <Label>{t('Project')}</Label>
           <input
             type="text"
             value={project ?? page.project}
@@ -535,16 +517,15 @@ export function PageSection() {
             className={FIELD}
           />
         </label>
-        <NumberField label="Page" value={page.number} min={1} max={999} onCommit={(value) => useStore.setState({ page: { ...useStore.getState().page, number: value } })} />
+        <NumberField label={t('Page')} value={page.number} min={1} max={999} onCommit={(value) => useStore.setState({ page: { ...useStore.getState().page, number: value } })} />
       </div>
       <Toggle
         checked={page.debug}
         onChange={(value) => useStore.setState({ page: { ...useStore.getState().page, debug: value } })}
-        label="Debug files (grid, crops, report.json) in _debug"
+        label={t('Debug files (grid, crops, report.json) in _debug')}
       />
       <p className="text-[11px] leading-snug text-cl-muted">
-        Keep writes letter/comic-pages/{(project ?? page.project).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'comic'}/page_{String(page.number).padStart(2, '0')}.png in the data folder, replacing a page of that number.
-      </p>
+        {t('Keep writes letter/comic-pages/')}{(project ?? page.project).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'comic'}/page_{String(page.number).padStart(2, '0')}{t('.png in the data folder, replacing a page of that number.')}</p>
     </Section>
   )
 }

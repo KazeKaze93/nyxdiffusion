@@ -6,6 +6,7 @@ import { LEAST, matching, pieceAt, putIn, spliced, takeOut, type ListedTag, type
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
 import { useStore } from '@/store'
+import { t } from '@/lib/i18n'
 
 /** The tag list, asked for once per page, the first time a words field is typed in. */
 let listed: Promise<ListedTag[]> | null = null
@@ -79,7 +80,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
           .slice(0, CARDS)
           .map((card) => ({
             text: card.title || card.name, // The same name can be in several packs: the pack tells them apart.
-            note: `card · ${card.category} · ${card.source.replace(/^styles_/i, '').replace(/\.csv$/i, '')}`,
+            note: t('card · {0} · {1}', card.category, card.source.replace(/^styles_/i, '').replace(/\.csv$/i, '')),
             kind: 'card',
             card: { source: card.source, name: card.name },
           }))
@@ -164,7 +165,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
       {shown.length > 0 && (
         <ul
           role="listbox"
-          aria-label="Tags to put in"
+          aria-label={t('Tags to put in')}
           className="absolute inset-x-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover py-1 text-xs text-popover-foreground shadow-lg"
         >
           {shown.map((suggestion, index) => (
@@ -182,7 +183,7 @@ export function WordsField({ value, onChange, cards = false, areaRef, className,
             >
               <span className="truncate">{suggestion.text}</span>
               <span className="shrink-0 text-[11px] text-muted-foreground">
-                {suggestion.kind === 'trigger' ? `trigger · ${suggestion.note}` : suggestion.note}
+                {suggestion.kind === 'trigger' ? t('trigger · {0}', suggestion.note) : suggestion.note}
               </span>
             </li>
           ))}

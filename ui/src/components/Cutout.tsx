@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { api } from '@/api'
 import { useStore } from '@/store'
+import { t } from '@/lib/i18n'
 
 /** Save the picture with its background taken away, as a PNG with alpha: by the host's
  *  background removal model (options.repaint.mask.cutout), only where there is one. */
@@ -26,8 +27,8 @@ export function Cutout({ id, row, onDone }: { id: string; row: string; onDone?: 
     }
   }
   return (
-    <button type="button" disabled={busy} onClick={() => void save()} title={`A PNG with the background transparent, by ${model}`} className={row}>
-      {busy ? 'Taking the background away…' : 'Save without background'}
+    <button type="button" disabled={busy} onClick={() => void save()} title={t('A PNG with the background transparent, by {0}', model)} className={row}>
+      {busy ? t('Taking the background away…') : t('Save without background')}
     </button>
   )
 }

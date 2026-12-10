@@ -9,6 +9,7 @@ import { useStore } from '@/store'
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, ModelEntry, ModelKind } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
+import { t } from '@/lib/i18n'
 
 /* The right column of the Civitai station (handoff 15d §3.3, §3.4): a model's page, its
  * versions, examples with how they were made, trigger words and files to download. */
@@ -40,8 +41,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
         <h2 className="text-base font-bold">{name}</h2>
         <p className="text-xs text-destructive">{problem}</p>
         <button type="button" className={QUIET_LINK} onClick={() => setAgain((count) => count + 1)}>
-          Try again
-        </button>
+          {t('Try again')}</button>
       </div>
     )
   }
@@ -49,7 +49,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
     return (
       <>
         <h2 className="text-base font-bold">{name}</h2>
-        <p className="text-xs text-muted-foreground">Reading the model from Civitai… a model with many versions takes a few seconds.</p>
+        <p className="text-xs text-muted-foreground">{t('Reading the model from Civitai… a model with many versions takes a few seconds.')}</p>
       </>
     )
   }
@@ -62,7 +62,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
     model.type,
     model.creator && `by ${model.creator}`,
     model.stats.downloadCount !== undefined && `↓ ${shortCount(model.stats.downloadCount)}`,
-    model.stats.thumbsUpCount !== undefined && `liked ${shortCount(model.stats.thumbsUpCount)}`,
+    model.stats.thumbsUpCount !== undefined && t('liked {0}', shortCount(model.stats.thumbsUpCount)),
   ].filter(Boolean)
   const files = [...(current?.files ?? [])].sort((a, b) => Number(b.primary) - Number(a.primary))
   const description = current?.description || model.description
@@ -77,8 +77,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
           rel="noreferrer"
           className={cn(QUIET_LINK, 'flex shrink-0 items-center gap-1 pt-1')}
         >
-          On Civitai
-          <ExternalLink className="size-3" aria-hidden />
+          {t('On Civitai')}<ExternalLink className="size-3" aria-hidden />
         </a>
       </div>
       <p className="text-xs text-muted-foreground">{stats.join(' · ')}</p>
@@ -93,9 +92,9 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
       )}
       {model.versions.length > 0 && current && (
         <label className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Version</span>
+          <span className="text-xs text-muted-foreground">{t('Version')}</span>
           <Select
-            label="Version"
+            label={t('Version')}
             className="h-[30px] text-xs"
             value={String(current.id)}
             onValueChange={(value) => {
@@ -115,19 +114,19 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
 
       {pictures.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Examples</span>
+          <span className="text-xs text-muted-foreground">{t('Examples')}</span>
           <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
             {pictures.map((picture, at) => (
               <button
                 key={`${picture.url}-${at}`}
                 type="button"
-                aria-label={`Example ${at + 1}`}
+                aria-label={t('Example {0}', at + 1)}
                 aria-pressed={at === example}
                 onClick={() => setExample(at)}
                 className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 {isVideo(picture.url) ? (
-                  <span className="flex h-full w-full items-center justify-center text-[11px] text-muted-foreground">a video</span>
+                  <span className="flex h-full w-full items-center justify-center text-[11px] text-muted-foreground">{t('a video')}</span>
                 ) : (
                   <img src={picture.url} alt="" loading="lazy" className="h-full w-full object-cover" />
                 )}
@@ -148,7 +147,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 ))}
               </dl>
             ) : (
-              <p className="text-xs text-muted-foreground">This example says nothing of how it was made.</p>
+              <p className="text-xs text-muted-foreground">{t('This example says nothing of how it was made.')}</p>
             )}
             <div className="mt-2 flex items-center gap-2">
               <button
@@ -157,9 +156,8 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
                 onClick={() => shown && useStore.getState().useExample(shown.settings)}
                 className={cn(BORDERED, 'w-auto')}
               >
-                Use these settings
-              </button>
-              <span className="text-[11px] text-muted-foreground">opens Compose with the request filled</span>
+                {t('Use these settings')}</button>
+              <span className="text-[11px] text-muted-foreground">{t('opens Compose with the request filled')}</span>
             </div>
           </div>
         </div>
@@ -167,16 +165,16 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
 
       {current && current.triggers.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Trigger words</span>
+          <span className="text-xs text-muted-foreground">{t('Trigger words')}</span>
           <div className="flex flex-wrap gap-1">
             {current.triggers.map((word) => (
               <button
                 key={word}
                 type="button"
-                title="Copy"
+                title={t('Copy')}
                 onClick={() => {
                   void navigator.clipboard?.writeText(word).catch(() => undefined)
-                  useStore.setState({ error: '', notice: 'Copied.', noticeUndo: null })
+                  useStore.setState({ error: '', notice: t('Copied.'), noticeUndo: null })
                 }}
                 className="flex h-6 max-w-full items-center truncate rounded-md border border-input px-2 text-[11px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               >
@@ -193,7 +191,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
         <div className="flex flex-col items-start gap-1">
           <p className={cn('whitespace-pre-line text-xs text-muted-foreground', !long && 'line-clamp-6')}>{description}</p>
           <button type="button" className={QUIET_LINK} onClick={() => setLong(!long)}>
-            {long ? 'Less' : 'More'}
+            {long ? t('Less') : t('More')}
           </button>
         </div>
       )}
@@ -207,21 +205,21 @@ function Files({ version, files, index }: { version: CivitaiVersion; files: Civi
   if (!files.length) {
     return (
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Files</span>
-        <div className="rounded-lg border px-2.5 py-2 text-xs text-muted-foreground">This version has no file to download.</div>
+        <span className="text-xs text-muted-foreground">{t('Files')}</span>
+        <div className="rounded-lg border px-2.5 py-2 text-xs text-muted-foreground">{t('This version has no file to download.')}</div>
       </div>
     )
   }
   const [first, ...rest] = files
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">Files</span>
+      <span className="text-xs text-muted-foreground">{t('Files')}</span>
       <FileCard version={version} file={first} index={index} />
       {rest.length > 0 && (
         <>
           <button type="button" aria-expanded={others} onClick={() => setOthers(!others)} className={cn(QUIET_LINK, 'flex items-center gap-1 self-start')}>
             <ChevronRight className={cn('size-3 transition-transform', others && 'rotate-90')} aria-hidden />
-            Other files {rest.length}
+            {t('Other files')}{' '}{rest.length}
           </button>
           {others && rest.map((file) => <FileCard key={file.id} version={version} file={file} index={index} />)}
         </>
@@ -268,7 +266,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       setProblem((error as Error).message)
     }
   }
-  const scan = file.safe ? 'scan passed' : ''
+  const scan = file.safe ? t('scan passed') : ''
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
       <div className="flex items-baseline gap-2">
@@ -278,41 +276,38 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
       </div>
       {!version.kind ? (
-        <span className="text-[11px] text-muted-foreground">NyxDiffusion downloads checkpoints, LoRAs and embeddings only.</span>
+        <span className="text-[11px] text-muted-foreground">{t('NyxDiffusion downloads checkpoints, LoRAs and embeddings only.')}</span>
       ) : there ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-            already in {KIND_OF[there.kind]}/{there.folder ? `${there.folder}/` : ''}
+            {t('already in')}{' '}{KIND_OF[there.kind]}/{there.folder ? `${there.folder}/` : ''}
           </span>
           <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
-            In your folders
-          </button>
+            {t('In your folders')}</button>
         </div>
       ) : !file.safe ? (
         <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[11px] text-destructive">Civitai’s scan did not pass</span>
+          <span className="min-w-0 flex-1 text-[11px] text-destructive">{t('Civitai’s scan did not pass')}</span>
           <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
-            Not offered
-          </button>
+            {t('Not offered')}</button>
         </div>
       ) : (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
           <input
-            aria-label="Subfolder"
-            placeholder="Subfolder"
+            aria-label={t('Subfolder')}
+            placeholder={t('Subfolder')}
             value={folder}
             onChange={(event) => setFolder(event.target.value)}
             className="h-[26px] w-24 rounded-md border border-input bg-transparent px-1.5 text-[11px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           />
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (
-              'In the downloads'
+              t('In the downloads')
             ) : (
               <>
                 <Download className="size-3" aria-hidden />
-                Download
-              </>
+                {t('Download')}</>
             )}
           </button>
         </div>

@@ -7,6 +7,7 @@ import { entryOfCheckpoint, finishingSentence, LINES, ownSettingsLine, shortName
 import { cn } from '@/lib/utils'
 import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
 import type { CheckpointDefaults, SheetRequest } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The model part of the form panel (handoff 15b §5, variant F1): `Model` with the checkpoint's
  * own settings under it, keeping the form's settings as its own, and a second model. */
@@ -20,15 +21,14 @@ function ModelSelect() {
   const options = useStore((state) => state.options)
   const model = useStore((state) => state.request?.model ?? '')
   const strip = useInHintScope()
-  const target = useHintTarget({ name: 'Model', value: shortName(model || options?.model || ''), entry: options?.descriptions?.fields.model })
+  const target = useHintTarget({ name: t('Model'), value: shortName(model || options?.model || ''), entry: options?.descriptions?.fields.model })
   if (!options || !options.models.length) return null
   return (
     <label className="flex min-w-0 flex-col gap-1" {...target}>
-      <span className="text-xs text-muted-foreground" title={strip ? undefined : 'The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.'}>
-        Model
-      </span>
+      <span className="text-xs text-muted-foreground" title={strip ? undefined : t('The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.')}>
+        {t('Model')}</span>
       <select className={FIELD} value={model} onChange={(event) => useStore.getState().pickModel(event.target.value)}>
-        <option value="">Loaded now: {options.model || 'none'}</option>
+        <option value="">{t('Loaded now:')}{' '}{options.model || t('none')}</option>
         {options.models.map((name) => (
           <option key={name} value={name}>
             {name}
@@ -45,25 +45,25 @@ type Box = { key: string; label: string; problem: string; values: CheckpointDefa
 function boxesOf(request: SheetRequest, finish: { scale: number; denoise: number; upscaler: string } | null): Box[] {
   const within = (value: number, low: number, high: number) => value >= low && value <= high
   const boxes: Box[] = [
-    { key: 'steps', label: `Steps ${request.steps}`, problem: within(request.steps, 1, 150) ? '' : 'Steps go from 1 to 150.', values: { steps: request.steps } },
-    { key: 'cfg', label: `CFG ${request.cfg}`, problem: within(request.cfg, 1, 30) ? '' : 'CFG goes from 1 to 30.', values: { cfg: request.cfg } },
-    { key: 'sampler', label: `Sampler ${request.sampler}`, problem: '', values: { sampler: request.sampler } },
-    { key: 'scheduler', label: `Schedule ${request.scheduler}`, problem: '', values: { scheduler: request.scheduler } },
+    { key: 'steps', label: t('Steps {0}', request.steps), problem: within(request.steps, 1, 150) ? '' : t('Steps go from 1 to 150.'), values: { steps: request.steps } },
+    { key: 'cfg', label: `CFG ${request.cfg}`, problem: within(request.cfg, 1, 30) ? '' : t('CFG goes from 1 to 30.'), values: { cfg: request.cfg } },
+    { key: 'sampler', label: t('Sampler {0}', request.sampler), problem: '', values: { sampler: request.sampler } },
+    { key: 'scheduler', label: t('Schedule {0}', request.scheduler), problem: '', values: { scheduler: request.scheduler } },
     {
       key: 'size',
-      label: `Size ${request.width} × ${request.height}`,
+      label: t('Size {0} × {1}', request.width, request.height),
       problem:
         within(request.width, 256, 2048) && within(request.height, 256, 2048) && request.width % 8 === 0 && request.height % 8 === 0
           ? ''
-          : 'A side goes from 256 to 2048, in steps of 8.',
+          : t('A side goes from 256 to 2048, in steps of 8.'),
       values: { width: request.width, height: request.height },
     },
   ]
   if (finish) {
     boxes.push({
       key: 'finish',
-      label: `Finishing ${finishingSentence({ upscaler: finish.upscaler, scale: finish.scale, denoise: finish.denoise })}`,
-      problem: within(finish.scale, 1, 4) && within(finish.denoise, 0.05, 1) ? '' : 'Enlarging goes from 1 to 4, strength from 0.05 to 1.',
+      label: t('Finishing {0}', finishingSentence({ upscaler: finish.upscaler, scale: finish.scale, denoise: finish.denoise })),
+      problem: within(finish.scale, 1, 4) && within(finish.denoise, 0.05, 1) ? '' : t('Enlarging goes from 1 to 4, strength from 0.05 to 1.'),
       values: { scale: finish.scale, denoise: finish.denoise, ...(finish.upscaler ? { upscaler: finish.upscaler } : {}) },
     })
   }
@@ -81,7 +81,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
   useClosing(open, () => setOpen(false), inside)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [line, setLine] = useState('')
-  const lineTarget = useHintTarget({ name: 'Line', value: line || fileLine || 'not set', entry: lineEntry })
+  const lineTarget = useHintTarget({ name: t('Line'), value: line || fileLine || 'not set', entry: lineEntry })
   if (!request) return null
   const name = shortName(model)
   const boxes = boxesOf(request, finish)
@@ -103,12 +103,11 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
         }}
         className="text-left text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
       >
-        Keep the form’s settings as {name}’s own…
-      </button>
+        {t('Keep the form’s settings as')}{' '}{name}{t('’s own…')}</button>
       {open && (
         <div
           role="dialog"
-          aria-label={`Keep the form’s settings as ${name}’s own`}
+          aria-label={t('Keep the form’s settings as {0}’s own', name)}
           className="absolute left-0 top-full z-40 mt-1 flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-lg border bg-card p-3 shadow-lg"
         >
           {boxes.map((box) => (
@@ -134,14 +133,14 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
             </label>
           ))}
           <label className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
-            <span className="shrink-0">Line</span>
+            <span className="shrink-0">{t('Line')}</span>
             <select
-              aria-label={`The line ${name} belongs to`}
+              aria-label={t('The line {0} belongs to', name)}
               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               value={line}
               onChange={(event) => setLine(event.target.value)}
             >
-              <option value="">{fileLine ? `From its files: ${fileLine}` : 'Not set'}</option>
+              <option value="">{fileLine ? t('From its files: {0}', fileLine) : t('Not set')}</option>
               {LINES.map((entry) => (
                 <option key={entry} value={entry}>
                   {entry}
@@ -155,29 +154,26 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               className="h-8 rounded-md border border-input px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               onClick={() => {
                 const defaults: CheckpointDefaults = Object.assign({}, ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
-                void keep(model, Object.keys(defaults).length ? defaults : null, `Kept as ${name}’s own.`).then((done) => {
+                void keep(model, Object.keys(defaults).length ? defaults : null, t('Kept as {0}’s own.', name)).then((done) => {
                   if (done) setOpen(false)
                 })
               }}
             >
-              Keep
-            </button>
+              {t('Keep')}</button>
             <button type="button" className="h-8 rounded-md px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
+              {t('Cancel')}</button>
             {own && (
               <button
                 type="button"
                 className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline"
                 // Its line is not a setting of the form: it stays.
                 onClick={() =>
-                  void keep(model, own.line ? { line: own.line } : null, `${name} has no settings of its own now.`).then((done) => {
+                  void keep(model, own.line ? { line: own.line } : null, t('{0} has no settings of its own now.', name)).then((done) => {
                     if (done) setOpen(false)
                   })
                 }
               >
-                Forget its own settings
-              </button>
+                {t('Forget its own settings')}</button>
             )}
           </div>
         </div>
@@ -196,7 +192,7 @@ function SecondModel() {
   const setRequest = useStore((state) => state.setRequest)
   const fields = options?.descriptions?.fields
   const target = useHintTarget({
-    name: 'A second model',
+    name: t('A second model'),
     value: request?.switch ? `Go on with ${shortName(request.switch.model)}` : request?.mix ? `Mix in ${shortName(request.mix.model)}` : 'None',
     entry: request?.mix ? fields?.second_mix : fields?.second_switch,
   })
@@ -206,7 +202,7 @@ function SecondModel() {
   const mode = request.switch ? 'switch' : request.mix ? 'mix' : 'none'
   const second = request.switch?.model ?? request.mix?.model ?? ''
   // With no other checkpoint of the same kind there is nothing to choose.
-  const none = choices.length ? '' : 'The host has no other checkpoint of this kind to use as the second.'
+  const none = choices.length ? '' : t('The host has no other checkpoint of this kind to use as the second.')
   const goOnWhy = none || goOn
   const mixWhy = none || mixNo
   const why = mode !== 'switch' && goOnWhy ? goOnWhy : mode !== 'mix' && mixWhy ? mixWhy : ''
@@ -234,17 +230,17 @@ function SecondModel() {
   )
   return (
     <div className="mt-[10px] flex flex-col gap-1.5" {...target}>
-      <span className="text-xs text-muted-foreground">A second model</span>
-      <div role="group" aria-label="A second model" className="flex rounded-md border border-input p-0.5">
-        {segment('none', 'None', '')}
-        {segment('switch', 'Go on with', goOnWhy)}
-        {segment('mix', 'Mix in', mixWhy)}
+      <span className="text-xs text-muted-foreground">{t('A second model')}</span>
+      <div role="group" aria-label={t('A second model')} className="flex rounded-md border border-input p-0.5">
+        {segment('none', t('None'), '')}
+        {segment('switch', t('Go on with'), goOnWhy)}
+        {segment('mix', t('Mix in'), mixWhy)}
       </div>
       {why && <p className="text-xs leading-snug text-muted-foreground">{why}</p>}
       {mode !== 'none' && (
         <>
           <select
-            aria-label="The second model"
+            aria-label={t('The second model')}
             className={FIELD}
             value={second}
             onChange={(event) =>
@@ -255,7 +251,7 @@ function SecondModel() {
               )
             }
           >
-            {!choices.includes(second) && <option value={second}>{second || 'none'}</option>}
+            {!choices.includes(second) && <option value={second}>{second || t('none')}</option>}
             {choices.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -265,7 +261,7 @@ function SecondModel() {
           {mode === 'switch' && request.switch ? (
             <>
               <SliderField
-                label="From this share of the steps"
+                label={t('From this share of the steps')}
                 value={Math.round(request.switch.at * 100)}
                 min={10}
                 max={90}
@@ -279,7 +275,7 @@ function SecondModel() {
             request.mix && (
               <>
                 <SliderField
-                  label="Its share"
+                  label={t('Its share')}
                   value={Math.round(request.mix.ratio * 100)}
                   min={5}
                   max={95}
@@ -309,7 +305,7 @@ export function ModelPart() {
   return (
     <div className="flex flex-col gap-1">
       <ModelSelect />
-      {said?.line && <p className="text-xs leading-snug text-muted-foreground">Its own settings: {said.line}.</p>}
+      {said?.line && <p className="text-xs leading-snug text-muted-foreground">{t('Its own settings:')}{' '}{said.line}.</p>}
       {said?.missing.map((line) => (
         <p key={line} className="text-xs leading-snug text-muted-foreground">
           {line}

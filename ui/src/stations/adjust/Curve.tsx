@@ -3,6 +3,7 @@ import { useRef, type MouseEvent, type PointerEvent } from 'react'
 import { CHANNEL_STROKES as STROKES } from './Slider'
 import { curveOf, withStep, type Channel, type Point, type Stack } from './stack'
 import { useAdjust } from './store'
+import { t } from '@/lib/i18n'
 
 /* The tone curve of one channel (handoff 18 §4.4): a click adds a point (16 at most), a drag
  * moves it, a double-click removes it (never the two ends). Drawn as the core works it out: a
@@ -150,7 +151,7 @@ export function Curve() {
         onPointerUp={up}
         onPointerCancel={up}
         onDoubleClick={doubled}
-        aria-label="Tone curve"
+        aria-label={t('Tone curve')}
       >
         <g stroke="hsl(var(--border))" strokeWidth="1">
           {[1, 2, 3].map((quarter) => (
@@ -163,7 +164,7 @@ export function Curve() {
           <circle key={index} cx={(x / 255) * WIDTH} cy={HEIGHT - (y / 255) * HEIGHT} r="4" fill="hsl(var(--card))" stroke={STROKES[channel]} strokeWidth="1.5" />
         ))}
       </svg>
-      <p className="text-[11px] text-muted-foreground">Click to add a point, drag it, double-click to remove</p>
+      <p className="text-[11px] text-muted-foreground">{t('Click to add a point, drag it, double-click to remove')}</p>
     </div>
   )
 }

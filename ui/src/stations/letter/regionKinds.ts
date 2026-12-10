@@ -1,46 +1,47 @@
 import type { RegionKind, RegionLook } from './types'
+import { t } from '@/lib/i18n'
 
 /** What an area drawn by hand can be for. */
 export const KINDS: { value: RegionKind; label: string }[] = [
-  { value: 'text', label: 'Text' },
-  { value: 'sfx', label: 'Effect' },
-  { value: 'mark', label: 'Mark' },
-  { value: 'censor', label: 'Censor' },
-  { value: 'tone', label: 'Tone' },
-  { value: 'lines', label: 'Lines' },
-  { value: 'frame', label: 'Window' },
-  { value: 'keepout', label: 'Keep out' },
-  { value: 'voice', label: 'Voice box' },
-  { value: 'card', label: 'Card (form)' },
-  { value: 'narration', label: 'Narration box' },
+  { value: 'text', label: t('Text') },
+  { value: 'sfx', label: t('Effect') },
+  { value: 'mark', label: t('Mark') },
+  { value: 'censor', label: t('Censor') },
+  { value: 'tone', label: t('Tone') },
+  { value: 'lines', label: t('Lines') },
+  { value: 'frame', label: t('Window') },
+  { value: 'keepout', label: t('Keep out') },
+  { value: 'voice', label: t('Voice box') },
+  { value: 'card', label: t('Card (form)') },
+  { value: 'narration', label: t('Narration box') },
 ]
 
 /** The looks of the kinds that have any, the first being the default (the server's order). */
 export const LOOKS: Partial<Record<RegionKind, { value: RegionLook; label: string }[]>> = {
   censor: [
-    { value: 'bar', label: 'Black' },
-    { value: 'white', label: 'White' },
-    { value: 'mosaic', label: 'Mosaic' },
-    { value: 'blur', label: 'Blur' },
-    { value: 'ghost', label: 'Ghost' },
+    { value: 'bar', label: t('Black') },
+    { value: 'white', label: t('White') },
+    { value: 'mosaic', label: t('Mosaic') },
+    { value: 'blur', label: t('Blur') },
+    { value: 'ghost', label: t('Ghost') },
   ],
   tone: [
-    { value: 'dots', label: 'Dots' },
-    { value: 'hatch', label: 'Lines' },
-    { value: 'cross', label: 'Cross' },
-    { value: 'fade', label: 'Fade' },
+    { value: 'dots', label: t('Dots') },
+    { value: 'hatch', label: t('Lines') },
+    { value: 'cross', label: t('Cross') },
+    { value: 'fade', label: t('Fade') },
   ],
   lines: [
-    { value: 'focus', label: 'Focus' },
-    { value: 'speed', label: 'Speed' },
-    { value: 'tremor', label: 'Tremor' },
-    { value: 'halo', label: 'Halo' },
-    { value: 'dashes', label: 'Dashes' },
+    { value: 'focus', label: t('Focus') },
+    { value: 'speed', label: t('Speed') },
+    { value: 'tremor', label: t('Tremor') },
+    { value: 'halo', label: t('Halo') },
+    { value: 'dashes', label: t('Dashes') },
   ],
   frame: [
-    { value: 'border', label: 'Border' },
-    { value: 'double', label: 'Double' },
-    { value: 'dark', label: 'Dark' },
+    { value: 'border', label: t('Border') },
+    { value: 'double', label: t('Double') },
+    { value: 'dark', label: t('Dark') },
     { value: 'xray', label: 'X-ray' },
   ],
 }
@@ -56,8 +57,8 @@ export const inked = (kind: RegionKind) => kind === 'mark' || kind === 'tone' ||
 
 /** What the "Size, %" slider of an area is called, and what it does, by kind. */
 export const STRENGTH: Partial<Record<RegionKind, { label: string; hint: string }>> = {
-  censor: { label: 'Strength, %', hint: 'How coarse the mosaic is, how far the blur reaches, or how far each ghost copy is shifted' },
-  tone: { label: 'Dot size, %', hint: 'How coarse the tone is' },
-  lines: { label: 'Density, %', hint: 'How many lines there are; for a tremor, how many run beside the stroke; for a halo, how long the spikes are' },
-  frame: { label: 'Border width, %', hint: 'How thick the border is' },
+  censor: { label: t('Strength, %'), hint: t('How coarse the mosaic is, how far the blur reaches, or how far each ghost copy is shifted') },
+  tone: { label: t('Dot size, %'), hint: t('How coarse the tone is') },
+  lines: { label: t('Density, %'), hint: t('How many lines there are; for a tremor, how many run beside the stroke; for a halo, how long the spikes are') },
+  frame: { label: t('Border width, %'), hint: t('How thick the border is') },
 }

@@ -8,6 +8,7 @@ import { Field, Input, SliderField, Switch, ToggleGroup } from '@/components/ui/
 import { shortName } from '@/lib/loras'
 import { useStore } from '@/store'
 import type { MergeRecipe } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The Merge station (nyxdiffusion/merging.py): checkpoints mixed into one by a share for the whole
  * model or for each block, LoRAs baked in, tried on a sheet before it is saved; and a LoRA taken
@@ -19,10 +20,10 @@ const said = (error: unknown) => (error instanceof Error ? error.message : Strin
 const percent = (value: number) => `${value}%`
 
 const GROUPS: [string, string, (block: string) => boolean][] = [
-  ['Base', 'The time and class embeddings and the last layers', (block) => block === 'BASE'],
-  ['In', 'The blocks that read the picture: its layout and composition', (block) => block.startsWith('IN')],
-  ['Middle', 'The middle block: the whole picture at its smallest', (block) => block === 'M00'],
-  ['Out', 'The blocks that draw it again: its look, lines, colour and detail', (block) => block.startsWith('OUT')],
+  [t('Base'), t('The time and class embeddings and the last layers'), (block) => block === 'BASE'],
+  [t('In'), t('The blocks that read the picture: its layout and composition'), (block) => block.startsWith('IN')],
+  [t('Middle'), t('The middle block: the whole picture at its smallest'), (block) => block === 'M00'],
+  [t('Out'), t('The blocks that draw it again: its look, lines, colour and detail'), (block) => block.startsWith('OUT')],
 ]
 
 interface MergeState {
@@ -68,8 +69,8 @@ function ModelChoice({ label, value, choices, onChange, hint }: { label: string;
   return (
     <Field label={label} hint={hint}>
       <select aria-label={label} className={FIELD} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Choose…</option>
-        {!!value && !choices.includes(value) && <option value={value}>{value} (not here)</option>}
+        <option value="">{t('Choose…')}</option>
+        {!!value && !choices.includes(value) && <option value={value}>{value} {' '}{t('(not here)')}</option>}
         {choices.map((name) => (
           <option key={name} value={name}>
             {name}
@@ -113,7 +114,7 @@ function MixCard({ choices }: { choices: string[] }) {
   const save = async (called: string) => {
     try {
       const answer = await api.mergeSave(recipe, called)
-      useStore.setState({ error: '', notice: `Saving ${answer.file}: it takes a minute or two.`, noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
+      useStore.setState({ error: '', notice: t('Saving {0}: it takes a minute or two.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
       void useStore.getState().reloadOptions()
     } catch (error) {
       useStore.setState({ error: said(error), notice: '' })
@@ -121,32 +122,31 @@ function MixCard({ choices }: { choices: string[] }) {
   }
 
   return (
-    <section aria-label="Mix checkpoints" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <section aria-label={t('Mix checkpoints')} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div>
-        <h2 className="text-sm font-bold">Mix checkpoints</h2>
+        <h2 className="text-sm font-bold">{t('Mix checkpoints')}</h2>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-          Two or three checkpoints of one kind made into one. Try it on a sheet first: nothing is written until you save it.
-        </p>
+          {t('Two or three checkpoints of one kind made into one. Try it on a sheet first: nothing is written until you save it.')}</p>
       </div>
       <ToggleGroup
         value={recipe.method}
         onValueChange={(method) => change({ method })}
         items={[
-          { value: 'sum', label: 'Weighted sum', hint: 'Some of the first and some of the second' },
-          { value: 'difference', label: 'Add difference', hint: 'What the second learned beyond the third, added to the first' },
+          { value: 'sum', label: t('Weighted sum'), hint: t('Some of the first and some of the second') },
+          { value: 'difference', label: t('Add difference'), hint: t('What the second learned beyond the third, added to the first') },
         ]}
       />
-      <ModelChoice label="First checkpoint, the base" value={recipe.a} choices={choices.filter((one) => one !== recipe.b && one !== recipe.c)} onChange={(a) => change({ a, blocks: {} })} />
+      <ModelChoice label={t('First checkpoint, the base')} value={recipe.a} choices={choices.filter((one) => one !== recipe.b && one !== recipe.c)} onChange={(a) => change({ a, blocks: {} })} />
       <ModelChoice
-        label={difference ? 'Second: the one whose training is taken' : 'Second checkpoint (none: only LoRAs baked in)'}
+        label={difference ? t('Second: the one whose training is taken') : t('Second checkpoint (none: only LoRAs baked in)')}
         value={recipe.b}
         choices={choices.filter((one) => one !== recipe.a && one !== recipe.c)}
         onChange={(b) => change({ b })}
       />
       {difference && (
         <ModelChoice
-          label="Third: what the second was trained from"
-          hint="Its weights are taken away from the second's, so only what the second learned is added"
+          label={t('Third: what the second was trained from')}
+          hint={t('Its weights are taken away from the second\'s, so only what the second learned is added')}
           value={recipe.c}
           choices={choices.filter((one) => one !== recipe.a && one !== recipe.b)}
           onChange={(c) => change({ c })}
@@ -154,7 +154,7 @@ function MixCard({ choices }: { choices: string[] }) {
       )}
       {!byBlocks && (
         <SliderField
-          label={difference ? 'How much of the difference' : 'Share of the second'}
+          label={difference ? t('How much of the difference') : t('Share of the second')}
           value={shareOf(recipe.ratio)}
           min={0}
           max={100}
@@ -166,9 +166,9 @@ function MixCard({ choices }: { choices: string[] }) {
       {blocks.length > 0 ? (
         <div className="flex flex-col gap-2.5 rounded-md border bg-background p-3">
           <label className="flex items-center justify-between gap-2 text-xs">
-            <span title="A share of its own for each part of the model">By blocks</span>
+            <span title={t('A share of its own for each part of the model')}>{t('By blocks')}</span>
             <Switch
-              aria-label="By blocks"
+              aria-label={t('By blocks')}
               checked={byBlocks}
               onCheckedChange={(on) => change({ blocks: on ? preset(blocks, recipe.ratio, 'even') : {} })}
             />
@@ -178,9 +178,9 @@ function MixCard({ choices }: { choices: string[] }) {
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    ['look', "The second's look, the first's composition"],
-                    ['layout', "The first's look, the second's composition"],
-                    ['even', 'Every block the same'],
+                    ['look', t('The second\'s look, the first\'s composition')],
+                    ['layout', t('The first\'s look, the second\'s composition')],
+                    ['even', t('Every block the same')],
                   ] as const
                 ).map(([kind, label]) => (
                   <Button key={kind} variant="outline" className="h-7 px-2 text-xs" onClick={() => change({ blocks: preset(blocks, recipe.ratio, kind) })}>
@@ -204,7 +204,7 @@ function MixCard({ choices }: { choices: string[] }) {
                 ) : null,
               )}
               <button type="button" className="self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setEach(!each)}>
-                {each ? 'Hide each block' : 'Each block…'}
+                {each ? t('Hide each block') : t('Each block…')}
               </button>
               {each && (
                 <div className="grid gap-x-4 gap-y-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
@@ -226,11 +226,11 @@ function MixCard({ choices }: { choices: string[] }) {
           )}
         </div>
       ) : (
-        recipe.a && <p className="text-xs text-muted-foreground">This checkpoint is mixed as a whole: its blocks cannot be told apart.</p>
+        recipe.a && <p className="text-xs text-muted-foreground">{t('This checkpoint is mixed as a whole: its blocks cannot be told apart.')}</p>
       )}
       <SliderField
-        label={difference ? "The text encoder's difference" : "Share of the second's text encoder"}
-        hint="How the words are read. 0 keeps the first checkpoint's text encoder as it is"
+        label={difference ? t('The text encoder\'s difference') : t('Share of the second\'s text encoder')}
+        hint={t('How the words are read. 0 keeps the first checkpoint\'s text encoder as it is')}
         value={shareOf(recipe.clip)}
         min={0}
         max={100}
@@ -238,7 +238,7 @@ function MixCard({ choices }: { choices: string[] }) {
         format={percent}
         onChange={(value) => change({ clip: value / 100 })}
       />
-      <Field label="LoRAs baked in" hint="Put into the merged checkpoint for good, at these weights">
+      <Field label={t('LoRAs baked in')} hint={t('Put into the merged checkpoint for good, at these weights')}>
         <div className="flex flex-col gap-2">
           {recipe.loras.map((one, index) => (
             <div key={one.name} className="flex items-center gap-2">
@@ -255,7 +255,7 @@ function MixCard({ choices }: { choices: string[] }) {
               </div>
               <button
                 type="button"
-                aria-label={`Take ${one.name} out`}
+                aria-label={t('Take {0} out', one.name)}
                 className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
                 onClick={() => change({ loras: recipe.loras.filter((_, at) => at !== index) })}
               >
@@ -265,12 +265,12 @@ function MixCard({ choices }: { choices: string[] }) {
           ))}
           {recipe.loras.length < most && (
             <select
-              aria-label="Bake in a LoRA"
+              aria-label={t('Bake in a LoRA')}
               className={FIELD}
               value=""
               onChange={(event) => event.target.value && change({ loras: [...recipe.loras, { name: event.target.value, weight: 1 }] })}
             >
-              <option value="">Add a LoRA…</option>
+              <option value="">{t('Add a LoRA…')}</option>
               {loras
                 .filter((lora) => !recipe.loras.some((one) => one.name === lora))
                 .map((lora) => (
@@ -284,16 +284,14 @@ function MixCard({ choices }: { choices: string[] }) {
       </Field>
       <div className="flex flex-col gap-2 border-t pt-3">
         <Button className="h-9" variant="outline" disabled={!ready} onClick={() => void useStore.getState().trySheet(recipe)}>
-          Try on a sheet
-        </Button>
+          {t('Try on a sheet')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          A sheet of the request on Compose, made on this merge. Its pictures remember the merge, so finishing them uses it too.
-        </p>
-        <Field label="Save as a checkpoint">
+          {t('A sheet of the request on Compose, made on this merge. Its pictures remember the merge, so finishing them uses it too.')}</p>
+        <Field label={t('Save as a checkpoint')}>
           <div className="flex gap-2">
             <Input
-              aria-label="The new checkpoint's name"
-              placeholder={recipe.a ? [recipe.a, recipe.b].filter(Boolean).map(shortName).join('-') : 'Its name'}
+              aria-label={t('The new checkpoint\'s name')}
+              placeholder={recipe.a ? [recipe.a, recipe.b].filter(Boolean).map(shortName).join('-') : t('Its name')}
               value={name}
               onChange={(event) => set({ name: event.target.value })}
               className="h-9"
@@ -307,13 +305,12 @@ function MixCard({ choices }: { choices: string[] }) {
                 void save(called)
               }}
             >
-              {busy ? 'Saving…' : 'Save'}
+              {busy ? t('Saving…') : t('Save')}
             </Button>
           </div>
         </Field>
         <p className="text-xs leading-snug text-muted-foreground">
-          Written to the {options?.merge?.folder ?? 'NyxDiffusion'} folder among the checkpoints, with a note beside it of how it was made.
-        </p>
+          {t('Written to the')}{' '}{options?.merge?.folder ?? t('NyxDiffusion')} {' '}{t('folder among the checkpoints, with a note beside it of how it was made.')}</p>
       </div>
     </section>
   )
@@ -331,7 +328,7 @@ function ExtractCard({ choices }: { choices: string[] }) {
   const take = async () => {
     try {
       const answer = await api.mergeExtract(tuned, base, chosenRank, loraName.trim() || fallback)
-      useStore.setState({ error: '', notice: `Taking out ${answer.file}: it takes a few minutes.`, noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
+      useStore.setState({ error: '', notice: t('Taking out {0}: it takes a few minutes.', answer.file), noticeUndo: null, jobs: [...useStore.getState().jobs, answer.job] })
       void useStore.getState().reloadOptions()
     } catch (error) {
       useStore.setState({ error: said(error), notice: '' })
@@ -339,29 +336,27 @@ function ExtractCard({ choices }: { choices: string[] }) {
   }
 
   return (
-    <section aria-label="Take a LoRA out" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <section aria-label={t('Take a LoRA out')} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div>
-        <h2 className="text-sm font-bold">Take a LoRA out</h2>
+        <h2 className="text-sm font-bold">{t('Take a LoRA out')}</h2>
         <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-          What a checkpoint learned beyond the one it was trained from, as a LoRA you can put on other checkpoints of that kind.
-        </p>
+          {t('What a checkpoint learned beyond the one it was trained from, as a LoRA you can put on other checkpoints of that kind.')}</p>
       </div>
-      <ModelChoice label="The checkpoint that was trained" value={tuned} choices={choices.filter((one) => one !== base)} onChange={(value) => set({ tuned: value })} />
-      <ModelChoice label="The checkpoint it was trained from" value={base} choices={choices.filter((one) => one !== tuned)} onChange={(value) => set({ base: value })} />
-      <Field label="Rank" hint="How much of the difference the LoRA can hold: higher is closer and larger">
+      <ModelChoice label={t('The checkpoint that was trained')} value={tuned} choices={choices.filter((one) => one !== base)} onChange={(value) => set({ tuned: value })} />
+      <ModelChoice label={t('The checkpoint it was trained from')} value={base} choices={choices.filter((one) => one !== tuned)} onChange={(value) => set({ base: value })} />
+      <Field label={t('Rank')} hint={t('How much of the difference the LoRA can hold: higher is closer and larger')}>
         <ToggleGroup value={String(chosenRank)} onValueChange={(value) => set({ rank: Number(value) })} items={ranks.map((value) => ({ value: String(value), label: String(value) }))} />
       </Field>
-      <Field label="Its name">
+      <Field label={t('Its name')}>
         <div className="flex gap-2">
-          <Input aria-label="The LoRA's name" placeholder={fallback || 'Its name'} value={loraName} onChange={(event) => set({ loraName: event.target.value })} className="h-9" />
+          <Input aria-label={t('The LoRA\'s name')} placeholder={fallback || t('Its name')} value={loraName} onChange={(event) => set({ loraName: event.target.value })} className="h-9" />
           <Button className="h-9 shrink-0" disabled={!tuned || !base || busy} onClick={() => void take()}>
-            {busy ? 'Taking out…' : 'Take out'}
+            {busy ? t('Taking out…') : t('Take out')}
           </Button>
         </div>
       </Field>
       <p className="text-xs leading-snug text-muted-foreground">
-        Written to the {options?.merge?.folder ?? 'NyxDiffusion'} folder among the LoRAs. It works in the A1111 family and ComfyUI.
-      </p>
+        {t('Written to the')}{' '}{options?.merge?.folder ?? t('NyxDiffusion')} {' '}{t('folder among the LoRAs. It works in the A1111 family and ComfyUI.')}</p>
     </section>
   )
 }
@@ -371,7 +366,7 @@ export function MergeView() {
   // Checkpoints of the A1111 family's kind: the families loaded in parts are not merged.
   const choices = (options?.models ?? []).filter((name) => !options?.modelDefaults?.[name]?.family)
   if (!options?.merge?.can) {
-    return <p className="m-auto max-w-md text-center text-sm text-muted-foreground">Checkpoints are merged in ComfyUI and in the app.</p>
+    return <p className="m-auto max-w-md text-center text-sm text-muted-foreground">{t('Checkpoints are merged in ComfyUI and in the app.')}</p>
   }
   return (
     <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-4">

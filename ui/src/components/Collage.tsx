@@ -9,6 +9,7 @@ import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* Make a collage: pictures in work laid on a canvas, cut out (when the host has a background
  * removal model) or whole; the canvas becomes a picture of its own, picked, and opens in Redraw,
@@ -149,21 +150,21 @@ export function Collage() {
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[960px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">Make a collage</Dialog.Title>
-            <Dialog.Close aria-label="Close" className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+            <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Make a collage')}</Dialog.Title>
+            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
           <div className="flex min-h-0 gap-4">
             <div className="flex w-[200px] shrink-0 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">Pictures in work: press one to lay it on</span>
-              <div role="group" aria-label="Pictures in work" className="scroll-thin grid max-h-[46vh] grid-cols-2 gap-2 overflow-y-auto p-1">
+              <span className="text-xs text-muted-foreground">{t('Pictures in work: press one to lay it on')}</span>
+              <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[46vh] grid-cols-2 gap-2 overflow-y-auto p-1">
                 {tray.map((picture) => (
                   <button
                     key={picture.id}
                     type="button"
                     disabled={pieces.length >= MOST}
-                    aria-label={`Lay seed ${String(picture.params.seed ?? '')} on the canvas`}
+                    aria-label={t('Lay seed {0} on the canvas', String(picture.params.seed ?? ''))}
                     onClick={() => add(picture)}
                     className={cn('overflow-hidden rounded-[5px] outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60', DISABLED)}
                   >
@@ -172,16 +173,15 @@ export function Collage() {
                 ))}
               </div>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Background
-                <select
+                {t('Background')}<select
                   value={background.startsWith('#') ? 'colour' : background}
                   onChange={(event) => setBackground(event.target.value === 'colour' ? '#ffffff' : event.target.value)}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
-                  <option value="colour">A colour</option>
+                  <option value="colour">{t('A colour')}</option>
                   {tray.map((picture) => (
                     <option key={picture.id} value={picture.id}>
-                      Seed {String(picture.params.seed ?? '')}
+                      {t('Seed')}{' '}{String(picture.params.seed ?? '')}
                     </option>
                   ))}
                 </select>
@@ -189,7 +189,7 @@ export function Collage() {
               {background.startsWith('#') && (
                 <input
                   type="color"
-                  aria-label="The colour of the background"
+                  aria-label={t('The colour of the background')}
                   value={background}
                   onChange={(event) => setBackground(event.target.value)}
                   className="h-8 w-full cursor-pointer rounded-md border border-input bg-background"
@@ -198,7 +198,7 @@ export function Collage() {
               <div className="flex gap-2">
                 {(['width', 'height'] as const).map((side) => (
                   <label key={side} className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
-                    {side === 'width' ? 'Width' : 'Height'}
+                    {side === 'width' ? t('Width') : t('Height')}
                     <input
                       type="number"
                       min={256}
@@ -249,20 +249,18 @@ export function Collage() {
                 })}
                 {!pieces.length && (
                   <span className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-muted-foreground">
-                    Press a picture on the left to lay it here; drag it to move it.
-                  </span>
+                    {t('Press a picture on the left to lay it here; drag it to move it.')}</span>
                 )}
               </div>
               <span className="text-[11px] text-muted-foreground">
-                {size.width} × {size.height} · {pieces.length} of {MOST} pictures
-              </span>
+                {size.width} × {size.height} · {pieces.length} {' '}{t('of')}{' '}{MOST} {' '}{t('pictures')}</span>
             </div>
             <div className="flex w-[200px] shrink-0 flex-col gap-3">
               {piece ? (
                 <>
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     <span className="flex justify-between">
-                      Size <span className="tabular-nums text-foreground">{Math.round(piece.width)} px wide</span>
+                      {t('Size')}{' '}<span className="tabular-nums text-foreground">{Math.round(piece.width)} {' '}{t('px wide')}</span>
                     </span>
                     <input
                       type="range"
@@ -276,27 +274,23 @@ export function Collage() {
                   </label>
                   {cutModel && (
                     <label className="flex items-center justify-between gap-2 text-xs">
-                      Background taken away
-                      <Switch
+                      {t('Background taken away')}<Switch
                         checked={piece.cut}
                         onCheckedChange={(on) => {
                           change(piece.key, { cut: on })
                           if (on) void wantCutout(piece.id)
                         }}
-                        aria-label="Background taken away"
+                        aria-label={t('Background taken away')}
                       />
                     </label>
                   )}
                   <div className="flex flex-wrap gap-x-3 gap-y-1.5">
                     <button type="button" className={QUIET} onClick={() => change(piece.key, { flip: !piece.flip })}>
-                      Mirror
-                    </button>
+                      {t('Mirror')}</button>
                     <button type="button" className={QUIET} onClick={() => restack(piece.key, 1)}>
-                      Forward
-                    </button>
+                      {t('Forward')}</button>
                     <button type="button" className={QUIET} onClick={() => restack(piece.key, -1)}>
-                      Back
-                    </button>
+                      {t('Back')}</button>
                     <button
                       type="button"
                       className={QUIET}
@@ -305,21 +299,19 @@ export function Collage() {
                         setChosen(null)
                       }}
                     >
-                      Take off
-                    </button>
+                      {t('Take off')}</button>
                   </div>
                 </>
               ) : (
-                <p className="text-xs leading-snug text-muted-foreground">Press a picture on the canvas to size it, mirror it or move it forward.</p>
+                <p className="text-xs leading-snug text-muted-foreground">{t('Press a picture on the canvas to size it, mirror it or move it forward.')}</p>
               )}
               <p className="mt-auto text-xs leading-snug text-muted-foreground">
                 {cutModel
-                  ? `Backgrounds are taken away by ${cutModel}. `
-                  : 'Pictures go on whole: a background removal model (BiRefNet) takes their backgrounds away. '}
-                The collage becomes a picture in work and opens in Redraw: a strength of 0.3 to 0.5 makes the pieces one picture.
-              </p>
+                  ? t('Backgrounds are taken away by {0}. ', cutModel)
+                  : t('Pictures go on whole: a background removal model (BiRefNet) takes their backgrounds away. ')}
+                {t('The collage becomes a picture in work and opens in Redraw: a strength of 0.3 to 0.5 makes the pieces one picture.')}</p>
               <Button className={cn('h-9', DISABLED)} disabled={!pieces.length || busy} onClick={() => void make()}>
-                {busy ? 'Making it…' : 'Make it and redraw'}
+                {busy ? t('Making it…') : t('Make it and redraw')}
               </Button>
             </div>
           </div>

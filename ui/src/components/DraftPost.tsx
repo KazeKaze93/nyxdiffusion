@@ -10,6 +10,7 @@ import { shortSize } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { DraftPreview } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* A draft post on Civitai (handoff 15d §6): choose pictures in work and write, see exactly what
  * will be sent, then make the draft. Nothing is ever published from here. */
@@ -118,27 +119,25 @@ export function DraftPost() {
         >
           <div className="flex items-baseline gap-2">
             <Dialog.Title className="flex-1 text-[15px] font-bold">
-              {step === 'write' ? 'A draft post on Civitai' : step === 'sent' ? 'The draft is made' : 'What will be sent'}
+              {step === 'write' ? t('A draft post on Civitai') : step === 'sent' ? t('The draft is made') : t('What will be sent')}
             </Dialog.Title>
-            {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? '1 · choose and write' : '2 · look, then make it'}</span>}
+            {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? t('1 · choose and write') : t('2 · look, then make it')}</span>}
           </div>
-          <p className="text-xs text-muted-foreground">Nothing is published from here: the draft waits on Civitai until you publish it there.</p>
+          <p className="text-xs text-muted-foreground">{t('Nothing is published from here: the draft waits on Civitai until you publish it there.')}</p>
 
           {step === 'write' && (
             <div className="flex min-h-0 gap-4">
               <div className="flex w-[344px] shrink-0 flex-col gap-2">
                 <div className="flex items-center gap-3 text-xs">
                   <span className="flex-1 text-muted-foreground">
-                    {ids.length >= MOST ? `${MOST} of ${MOST} chosen: the most a post takes` : `Pictures in work · ${ids.length} of ${MOST} chosen`}
+                    {ids.length >= MOST ? t('{0} of {1} chosen: the most a post takes', MOST, MOST) : t('Pictures in work · {0} of {1} chosen', ids.length, MOST)}
                   </span>
                   <button type="button" className={QUIET} onClick={() => setIds(tray.slice(0, MOST).map((picture) => picture.id))}>
-                    All
-                  </button>
+                    {t('All')}</button>
                   <button type="button" className={QUIET} onClick={() => setIds([])}>
-                    None
-                  </button>
+                    {t('None')}</button>
                 </div>
-                <div role="group" aria-label="Pictures in work" className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
+                <div role="group" aria-label={t('Pictures in work')} className="scroll-thin grid max-h-[52vh] grid-cols-3 gap-2 overflow-y-auto p-1">
                   {tray.map((picture) => {
                     const ticked = ids.includes(picture.id)
                     const full = !ticked && ids.length >= MOST
@@ -148,7 +147,7 @@ export function DraftPost() {
                         type="button"
                         role="checkbox"
                         aria-checked={ticked}
-                        aria-label={`Seed ${String(picture.params.seed ?? '')}`}
+                        aria-label={t('Seed {0}', String(picture.params.seed ?? ''))}
                         disabled={full}
                         onClick={() => setIds(ticked ? ids.filter((one) => one !== picture.id) : [...ids, picture.id])}
                         className={cn(
@@ -169,7 +168,7 @@ export function DraftPost() {
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-muted-foreground">Title</span>
+                  <span className="text-muted-foreground">{t('Title')}</span>
                   <input
                     value={title}
                     maxLength={200}
@@ -178,7 +177,7 @@ export function DraftPost() {
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-muted-foreground">Text</span>
+                  <span className="text-muted-foreground">{t('Text')}</span>
                   <textarea
                     rows={5}
                     value={detail}
@@ -188,19 +187,19 @@ export function DraftPost() {
                   />
                 </label>
                 <div className="flex flex-col gap-1 text-xs">
-                  <span className="text-muted-foreground">Tags · {tags.length} of 10</span>
+                  <span className="text-muted-foreground">{t('Tags ·')}{' '}{tags.length} {' '}{t('of 10')}</span>
                   <div className="flex flex-wrap items-center gap-1 rounded-md border border-input p-1">
                     {tags.map((tag) => (
                       <span key={tag} className="flex h-6 items-center gap-1 rounded bg-secondary pl-2 pr-1">
                         {tag}
-                        <button type="button" aria-label={`Take ${tag} out`} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                        <button type="button" aria-label={t('Take {0} out', tag)} onClick={() => setTags(tags.filter((one) => one !== tag))} className="rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                           <X className="size-3" aria-hidden />
                         </button>
                       </span>
                     ))}
                     <input
-                      aria-label="Add a tag"
-                      placeholder={tags.length < 10 ? 'Add a tag' : ''}
+                      aria-label={t('Add a tag')}
+                      placeholder={tags.length < 10 ? t('Add a tag') : ''}
                       disabled={tags.length >= 10}
                       value={tagText}
                       onChange={(event) => (event.target.value.includes(',') ? addTags(event.target.value) : setTagText(event.target.value))}
@@ -216,10 +215,9 @@ export function DraftPost() {
                   </div>
                 </div>
                 <label className="flex items-center justify-between gap-3 text-xs">
-                  Send the words each picture was made with
-                  <Switch aria-label="Send the words each picture was made with" checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
+                  {t('Send the words each picture was made with')}<Switch aria-label={t('Send the words each picture was made with')} checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
                 </label>
-                <p className="-mt-2 text-[11px] text-muted-foreground">They go inside each PNG, where Civitai reads them. Off: the pictures alone.</p>
+                <p className="-mt-2 text-[11px] text-muted-foreground">{t('They go inside each PNG, where Civitai reads them. Off: the pictures alone.')}</p>
               </div>
             </div>
           )}
@@ -229,16 +227,16 @@ export function DraftPost() {
               {preview && (
                 <>
                   <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1 text-xs">
-                    <dt className="text-muted-foreground">To</dt>
-                    <dd>your Civitai account, as a draft</dd>
-                    <dt className="text-muted-foreground">Title</dt>
+                    <dt className="text-muted-foreground">{t('To')}</dt>
+                    <dd>{t('your Civitai account, as a draft')}</dd>
+                    <dt className="text-muted-foreground">{t('Title')}</dt>
                     <dd className="min-w-0 break-words">{preview.title || '—'}</dd>
-                    <dt className="text-muted-foreground">Tags</dt>
+                    <dt className="text-muted-foreground">{t('Tags')}</dt>
                     <dd>{preview.tags.join(', ') || '—'}</dd>
-                    <dt className="text-muted-foreground">Words</dt>
-                    <dd>{preview.words ? 'inside each picture' : 'none: the pictures alone'}</dd>
+                    <dt className="text-muted-foreground">{t('Words')}</dt>
+                    <dd>{preview.words ? t('inside each picture') : t('none: the pictures alone')}</dd>
                   </dl>
-                  <ul aria-label="The pictures that will be sent" className="flex flex-col gap-1.5">
+                  <ul aria-label={t('The pictures that will be sent')} className="flex flex-col gap-1.5">
                     {preview.pictures.map((picture) => (
                       <li key={picture.id} className="flex items-center gap-3">
                         <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="h-[58px] w-[46px] shrink-0 rounded object-cover" />
@@ -248,7 +246,7 @@ export function DraftPost() {
                           </span>
                           {preview.words && (
                             <span className="truncate text-[11px] text-muted-foreground" title={picture.words}>
-                              {picture.words || 'no words in this picture'}
+                              {picture.words || t('no words in this picture')}
                             </span>
                           )}
                         </div>
@@ -256,8 +254,7 @@ export function DraftPost() {
                     ))}
                   </ul>
                   <p className="text-[11px] text-muted-foreground">
-                    {preview.pictures.length} {preview.pictures.length === 1 ? 'picture' : 'pictures'} · {shortSize(total)} · sent one by one, this takes a while
-                  </p>
+                    {t('{0} {0|picture|pictures}', preview.pictures.length)} · {shortSize(total)} {' '}{t('· sent one by one, this takes a while')}</p>
                 </>
               )}
             </div>
@@ -265,7 +262,7 @@ export function DraftPost() {
 
           {step === 'sent' && made && (
             <div className="flex flex-col items-start gap-3">
-              <p className="text-sm">The draft is on Civitai. It is not published.</p>
+              <p className="text-sm">{t('The draft is on Civitai. It is not published.')}</p>
             </div>
           )}
 
@@ -274,7 +271,7 @@ export function DraftPost() {
               <div className="h-0.5 overflow-hidden rounded bg-secondary">
                 <div className="nx-moving h-full w-1/3 bg-foreground" />
               </div>
-              <span className="text-[11px] text-muted-foreground">Uploading the pictures one by one; nothing to stop midway.</span>
+              <span className="text-[11px] text-muted-foreground">{t('Uploading the pictures one by one; nothing to stop midway.')}</span>
             </div>
           )}
 
@@ -283,8 +280,7 @@ export function DraftPost() {
               {problem}{' '}
               {KEY_PROBLEM.test(problem) && !/not the one shown/.test(problem) && (
                 <button type="button" className={cn(QUIET, 'text-destructive')} onClick={() => useStore.getState().askKey()}>
-                  Set the key
-                </button>
+                  {t('Set the key')}</button>
               )}
             </p>
           )}
@@ -293,18 +289,16 @@ export function DraftPost() {
             {step === 'write' && (
               <>
                 <Button variant="ghost" onClick={close}>
-                  Cancel
-                </Button>
+                  {t('Cancel')}</Button>
                 <Button variant="outline" disabled={!ids.length || looking} onClick={() => void look()}>
-                  {looking ? 'Looking…' : 'See exactly what will be sent'}
+                  {looking ? t('Looking…') : t('See exactly what will be sent')}
                 </Button>
               </>
             )}
             {(step === 'look' || sending) && (
               <>
                 <Button variant="ghost" disabled={sending} onClick={close}>
-                  Cancel
-                </Button>
+                  {t('Cancel')}</Button>
                 <Button
                   variant="outline"
                   disabled={sending}
@@ -313,10 +307,9 @@ export function DraftPost() {
                     setStep('write')
                   }}
                 >
-                  Back
-                </Button>
+                  {t('Back')}</Button>
                 <Button className={DISABLED} disabled={!preview || sending || looking} onClick={() => void send()}>
-                  {sending ? 'Making the draft…' : 'Make the draft'}
+                  {sending ? t('Making the draft…') : t('Make the draft')}
                 </Button>
               </>
             )}
@@ -324,13 +317,11 @@ export function DraftPost() {
               <>
                 <Button variant="outline" asChild>
                   <a href={made.url} target="_blank" rel="noreferrer">
-                    Open the draft on Civitai
-                    <ExternalLink className="size-3.5" aria-hidden />
+                    {t('Open the draft on Civitai')}<ExternalLink className="size-3.5" aria-hidden />
                   </a>
                 </Button>
                 <Button variant="ghost" onClick={close}>
-                  Close
-                </Button>
+                  {t('Close')}</Button>
               </>
             )}
           </div>

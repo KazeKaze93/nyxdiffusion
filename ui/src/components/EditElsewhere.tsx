@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { t } from '@/lib/i18n'
 
 type Editors = Awaited<ReturnType<typeof api.editors>>
 
@@ -39,10 +40,9 @@ export function EditElsewhere({ id, row, onDone }: { id: string; row: string; on
   if (!found.local || !found.editors.length) {
     return (
       <>
-        <a href={api.imageUrl(id, 'full')} download onClick={onDone} className={row} title="Edit it in any program, then drop the saved file on the picture">
-          Download it to edit
-        </a>
-        <p className="px-2 pb-1 text-xs leading-snug text-muted-foreground">Drop the edited file on the picture: it comes back as a new version.</p>
+        <a href={api.imageUrl(id, 'full')} download onClick={onDone} className={row} title={t('Edit it in any program, then drop the saved file on the picture')}>
+          {t('Download it to edit')}</a>
+        <p className="px-2 pb-1 text-xs leading-snug text-muted-foreground">{t('Drop the edited file on the picture: it comes back as a new version.')}</p>
       </>
     )
   }
@@ -53,15 +53,14 @@ export function EditElsewhere({ id, row, onDone }: { id: string; row: string; on
       <button
         type="button"
         onClick={() => open(chosen.id)}
-        title="Save this version into the folder of edits and open it there; each save comes back as a new version. A file dropped on the picture does the same."
+        title={t('Save this version into the folder of edits and open it there; each save comes back as a new version. A file dropped on the picture does the same.')}
         className={row}
       >
-        {chosen.id === 'system' ? 'Edit in another program' : `Edit in ${chosen.name}`}
+        {chosen.id === 'system' ? t('Edit in another program') : t('Edit in {0}', chosen.name)}
       </button>
       {rest.length > 0 && (
         <button type="button" aria-expanded={others} onClick={() => setOthers(!others)} className={cn(row, 'h-7 text-xs text-muted-foreground')}>
-          Another program…
-        </button>
+          {t('Another program…')}</button>
       )}
       {others &&
         rest.map((editor) => (

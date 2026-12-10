@@ -5,6 +5,7 @@ import { api } from '@/api'
 import { CardName, useCardMarks } from '@/components/CardMark'
 import { useStore } from '@/store'
 import type { Disk, Stats, Tally } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** A size as people read it: whole megabytes, gigabytes with one decimal from 1,000 MB. */
 const size = (bytes: number) => {
@@ -28,28 +29,28 @@ function OnDisk({ disk }: { disk: Disk }) {
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
-    useStore.setState({ error: '', notice: 'Press Ctrl+C to copy.' })
+    useStore.setState({ error: '', notice: t('Press Ctrl+C to copy.') })
   }
   const open = () => {
-    api.openFolder().catch(() => useStore.setState({ notice: '', error: 'The folder could not be opened.' }))
+    api.openFolder().catch(() => useStore.setState({ notice: '', error: t('The folder could not be opened.') }))
   }
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-sm font-bold">On disk</h2>
+      <h2 className="text-sm font-bold">{t('On disk')}</h2>
       <dl className="grid grid-cols-[96px_1fr] items-start gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-[13px]">
-        <dt className="text-xs leading-5 text-muted-foreground">Pictures</dt>
+        <dt className="text-xs leading-5 text-muted-foreground">{t('Pictures')}</dt>
         <dd className="tabular-nums">
-          {disk.files} {disk.files === 1 ? 'file' : 'files'} · {size(disk.bytes)}
+          {t('{0} {0|file|files}', disk.files)} · {size(disk.bytes)}
         </dd>
-        <dt className="text-xs leading-5 text-muted-foreground">Folder</dt>
+        <dt className="text-xs leading-5 text-muted-foreground">{t('Folder')}</dt>
         <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span ref={path} className="min-w-0 break-all text-xs leading-5">
             {disk.folder}
           </span>
           <button
             type="button"
-            aria-label="Copy the folder path"
-            title="Copy the folder path"
+            aria-label={t('Copy the folder path')}
+            title={t('Copy the folder path')}
             onClick={copy}
             className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
@@ -61,34 +62,32 @@ function OnDisk({ disk }: { disk: Disk }) {
               onClick={open}
               className="h-7 shrink-0 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
             >
-              Open folder
-            </button>
+              {t('Open folder')}</button>
           )}
         </dd>
         {disk.gone > 0 && (
           <>
-            <dt className="text-xs leading-5 text-muted-foreground">Deleted so far</dt>
+            <dt className="text-xs leading-5 text-muted-foreground">{t('Deleted so far')}</dt>
             <dd className="tabular-nums">
-              {disk.gone} older {disk.gone === 1 ? 'draft' : 'drafts'}
+              {t('{0} older {0|draft|drafts}', disk.gone)}
             </dd>
           </>
         )}
       </dl>
       <p className="text-xs leading-snug text-muted-foreground">
-        Drafts of sheets older than the {disk.keep} newest are deleted on their own.
-        {disk.inside && ' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).'}
+        {t('Drafts of sheets older than the')}{' '}{disk.keep} {' '}{t('newest are deleted on their own.')}{disk.inside && t(' To keep the pictures when the extension is removed, keep the folder outside it (NYXDIFFUSION_DATA).')}
       </p>
     </section>
   )
 }
 
 const SETTINGS: [string, string][] = [
-  ['model', 'Checkpoint'],
-  ['size', 'Size'],
-  ['steps', 'Steps'],
+  ['model', t('Checkpoint')],
+  ['size', t('Size')],
+  ['steps', t('Steps')],
   ['cfg', 'CFG'],
-  ['sampler', 'Sampler'],
-  ['scheduler', 'Schedule'],
+  ['sampler', t('Sampler')],
+  ['scheduler', t('Schedule')],
 ]
 
 /** A value as the page writes it: a size the core keeps as `768x1024` reads `768 × 1024`. */
@@ -107,7 +106,7 @@ function Row({ label, hint, tally, name }: { label: string; hint?: string; tally
       <td className="text-right tabular-nums">{tally.picked}</td>
       <td className="text-right tabular-nums text-muted-foreground">{tally.rejected || ''}</td>
       <td className="pl-4">
-        <span role="img" aria-label={`${share}% picked`} className="block h-1.5 overflow-hidden rounded-[3px] bg-secondary">
+        <span role="img" aria-label={t('{0}% picked', share)} className="block h-1.5 overflow-hidden rounded-[3px] bg-secondary">
           <span className="block h-full bg-chosen" style={{ width: `${share}%` }} />
         </span>
       </td>
@@ -132,12 +131,11 @@ function Table({ title, first, children }: { title: string; first: string; child
         <thead>
           <tr className="h-7 border-b text-left text-xs text-muted-foreground">
             <th className="font-normal">{first}</th>
-            <th className="text-right font-normal">Made</th>
-            <th className="text-right font-normal">Picked</th>
-            <th className="text-right font-normal">Rejected</th>
+            <th className="text-right font-normal">{t('Made')}</th>
+            <th className="text-right font-normal">{t('Picked')}</th>
+            <th className="text-right font-normal">{t('Rejected')}</th>
             <th className="pl-4 font-normal" colSpan={2}>
-              Share picked
-            </th>
+              {t('Share picked')}</th>
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -162,13 +160,12 @@ export function StatsView() {
   const markOf = useCardMarks(stats?.cards ?? [])
 
   if (failed) return <p className="m-auto text-sm text-destructive">{failed}</p>
-  if (!stats) return <p className="m-auto text-sm text-muted-foreground">Counting…</p>
+  if (!stats) return <p className="m-auto text-sm text-muted-foreground">{t('Counting…')}</p>
   if (stats.pictures === 0) {
     return (
       <div className="m-auto flex max-w-md flex-col gap-6 p-8">
         <p className="text-center text-sm text-muted-foreground">
-          Nothing to count yet. Make sheets and pick from them: this page then says which cards and settings you take and which you never do.
-        </p>
+          {t('Nothing to count yet. Make sheets and pick from them: this page then says which cards and settings you take and which you never do.')}</p>
         {stats.disk && <OnDisk disk={stats.disk} />}
       </div>
     )
@@ -183,19 +180,17 @@ export function StatsView() {
       <div className="flex flex-col gap-4 px-6 pb-6 pt-4">
         <div>
           <p className="text-[15px]">
-            <b className="tabular-nums">{stats.pictures}</b> pictures on the sheets, <b className="tabular-nums">{stats.picked}</b> picked
-            {stats.rejected ? (
+            <b className="tabular-nums">{stats.pictures}</b> {' '}{t('pictures on the sheets,')}{' '}<b className="tabular-nums">{stats.picked}</b> {' '}{t('picked')}{stats.rejected ? (
               <>
-                , <b className="tabular-nums">{stats.rejected}</b> rejected
-              </>
+                , <b className="tabular-nums">{stats.rejected}</b> {' '}{t('rejected')}</>
             ) : null}
             .
           </p>
-          <p className="text-[13px] text-muted-foreground">Pictures taken in from outside are not counted.</p>
+          <p className="text-[13px] text-muted-foreground">{t('Pictures taken in from outside are not counted.')}</p>
         </div>
         {never.length > 0 && (
           <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs leading-relaxed">
-            Made four times or more and never picked:{' '}
+            {t('Made four times or more and never picked:')}{' '}
             {never.map((card, index) => (
               <span key={`${card.source}
 ${card.name}`}>
@@ -208,7 +203,7 @@ ${card.name}`}>
         {/* Two columns of equal width from a window of 1200 pixels on; one column under that. */}
         <div className="grid grid-cols-1 items-start gap-x-10 gap-y-6 min-[1200px]:grid-cols-2">
           {stats.cards.length > 0 ? (
-            <Table title="Cards" first="Card">
+            <Table title={t('Cards')} first={t('Card')}>
               {stats.cards.map((card) => (
                 <Row
                   key={`${card.source}\n${card.name}`}
@@ -221,14 +216,14 @@ ${card.name}`}>
             </Table>
           ) : (
             <section className="flex flex-col gap-1">
-              <h2 className="text-sm font-bold">Cards</h2>
-              <p className="text-xs text-muted-foreground">No picture on the sheets was made with cards.</p>
+              <h2 className="text-sm font-bold">{t('Cards')}</h2>
+              <p className="text-xs text-muted-foreground">{t('No picture on the sheets was made with cards.')}</p>
             </section>
           )}
           <div className="flex flex-col gap-6">
             {single.length > 0 && (
               <section className="flex flex-col gap-2">
-                <h2 className="text-sm font-bold">Settings</h2>
+                <h2 className="text-sm font-bold">{t('Settings')}</h2>
                 <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 rounded-[6px] bg-card px-3.5 py-3 text-[13px]">
                   {single.map(([key, title]) => (
                     <div key={key} className="contents">
@@ -238,19 +233,17 @@ ${card.name}`}>
                   ))}
                 </dl>
                 <p className="text-xs leading-snug text-muted-foreground">
-                  The same on all {stats.pictures} pictures, so there is nothing to compare yet. A setting gets a table of its own, like Cards,
-                  when the sheets have more than one value of it.
-                </p>
+                  {t('The same on all')}{' '}{stats.pictures} {' '}{t('pictures, so there is nothing to compare yet. A setting gets a table of its own, like Cards, when the sheets have more than one value of it.')}</p>
               </section>
             )}
             {several.map(([key, title]) => (
-              <Table key={key} title={title} first="Value">
+              <Table key={key} title={title} first={t('Value')}>
                 {stats.settings[key].map((row) => (
                   <Row key={String(row.value)} label={shown(key, row.value)} tally={row} />
                 ))}
               </Table>
             ))}
-            <p className="text-xs text-muted-foreground">Finishing or fixing a picture is not a second choice and is not counted.</p>
+            <p className="text-xs text-muted-foreground">{t('Finishing or fixing a picture is not a second choice and is not counted.')}</p>
             {stats.disk && <OnDisk disk={stats.disk} />}
           </div>
         </div>

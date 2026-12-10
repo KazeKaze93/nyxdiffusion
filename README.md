@@ -40,6 +40,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Civitai](#civitai)
 - [Merge](#merge)
 - [Themes](#themes)
+- [Languages](#languages)
 - [Add-ons](#add-ons)
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
@@ -506,9 +507,15 @@ The palette button at the right end of the top bar chooses the theme of the page
 
 A theme of your own is a `.json` file in `themes/` of the data folder (the menu says where it is), or in the `themes/` folder of an add-on that is on: `{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`. `base` is the built-in theme it starts from; `tokens` change some of the page's colours, each as a hex colour or as the page writes it (`142 69% 58%`, hue, saturation and lightness). The names are those of `ui/src/index.css` without their `--`: `background`, `foreground`, `card`, `popover`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `input`, `ring`, `destructive`, `warning`, `chosen`, `found`, `mask`, `region-1` to `region-4`, `cat-0` to `cat-29` and the rest. Anything else in the file is left out: a theme only sets colours. A file changed on disk is taken as it is the next time the menu opens.
 
+## Languages
+
+The button with the language sign, beside the palette, chooses the language of the page: English, Русский, and any translation made by others. The page is drawn anew in it, and the choice is kept in the browser. A text a translation does not have stays in English. Some sentences that come from the server (the notes a job or a tool writes) are still in English for now.
+
+A translation of your own is a `.json` file in `locales/` of the data folder (the menu says where it is), or in the `locales/` folder of an add-on that is on: `{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`. Each key is a text exactly as the page writes it in English, each value the same text in that language; `{0}`, `{1}` are values put in later and may be moved, and `{0|one form|other forms}` is a word that goes by the number `{0}`, with as many forms as the language has, in the order one, few, many (Russian `{0|картинка|картинки|картинок}`). A file with the code of a built-in language changes or adds to its texts, so a translation can be put right on your own machine. The template with every text of the page is `nyxdiffusion/locales/template.json`.
+
 ## Add-ons
 
-`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates and themes ([Themes](#themes)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
+`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
 
 ## ComfyUI
 

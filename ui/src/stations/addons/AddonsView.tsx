@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { useStore } from '@/store'
 import type { Addon } from '@/types'
+import { t } from '@/lib/i18n'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const asksTrust = (error: unknown) => error instanceof Answered && error.body.trust === true
 const CODE_WORDS =
-  'It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.'
+  t('It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.')
 /** Options came or went with an add-on: the sampling panel reads them anew. */
 const reread = () => void useStore.getState().reloadOptions()
 
@@ -22,9 +23,10 @@ function holds(contents: Addon['contents']) {
     count(contents.fonts, 'font', 'fonts'),
     count(contents.looks, 'look', 'looks'),
     count(contents.recipes, 'recipe', 'recipes'),
-    count(contents.sampling, 'sampling option', 'sampling options'),
-    count(contents.mockups, 'mock-up template', 'mock-up templates'),
+    count(contents.sampling, t('sampling option'), t('sampling options')),
+    count(contents.mockups, t('mock-up template'), t('mock-up templates')),
     count(contents.themes, 'theme', 'themes'),
+    count(contents.locales, 'translation', 'translations'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -63,7 +65,7 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
           {addon.version && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{addon.version}</span>}
           <span className="flex-1" />
           <Switch
-            aria-label={addon.on ? `Switch ${addon.name} off` : `Switch ${addon.name} on`}
+            aria-label={addon.on ? t('Switch {0} off', addon.name) : t('Switch {0} on', addon.name)}
             checked={addon.on}
             disabled={busy || (!addon.on && !!addon.problem)}
             onCheckedChange={(on) => void act(async () => (await api.switchAddon(addon.id, on)).addons)}
@@ -78,33 +80,29 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
         ) : (
           inside && <p className="text-xs text-muted-foreground">{inside}</p>
         )}
-        {addon.code && <p className="text-xs font-medium">Runs its own code in the engine</p>}
+        {addon.code && <p className="text-xs font-medium">{t('Runs its own code in the engine')}</p>}
         {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
         {asking && (
           <div className="flex flex-col gap-2 rounded-[6px] border bg-background p-2.5 text-xs leading-snug">
             <p>{CODE_WORDS}</p>
             <div className="flex gap-2">
               <Button size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
-                Trust and switch on
-              </Button>
+                {t('Trust and switch on')}</Button>
               <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>
-                Cancel
-              </Button>
+                {t('Cancel')}</Button>
             </div>
           </div>
         )}
         <div className="mt-auto flex items-center gap-2 pt-1">
           {addon.url && /^https?:\/\//.test(addon.url) && (
             <a href={addon.url} target="_blank" rel="noreferrer" className="text-xs underline-offset-2 hover:underline">
-              Its page
-            </a>
+              {t('Its page')}</a>
           )}
           <span className="flex-1" />
           {sure ? (
             <>
               <Button variant="ghost" size="sm" onClick={() => setSure(false)}>
-                Keep
-              </Button>
+                {t('Keep')}</Button>
               <Button
                 variant="destructive"
                 size="sm"
@@ -115,15 +113,14 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
                     reread()
                     useStore.setState({
                       notice: answer.gone
-                        ? `Deleted the add-on “${addon.name}”.`
-                        : `The add-on “${addon.name}” is off; a file of it is in use, so it is deleted when the app starts next.`,
+                        ? t('Deleted the add-on “{0}”.', addon.name)
+                        : t('The add-on “{0}” is off; a file of it is in use, so it is deleted when the app starts next.', addon.name),
                     })
                     return answer.addons
                   })
                 }
               >
-                Delete for good
-              </Button>
+                {t('Delete for good')}</Button>
             </>
           ) : (
             <button
@@ -131,8 +128,7 @@ function AddonCard({ addon, onChange }: { addon: Addon; onChange: (addons: Addon
               onClick={() => setSure(true)}
               className="h-[30px] rounded-md px-2 text-xs text-destructive outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
             >
-              Delete
-            </button>
+              {t('Delete')}</button>
           )}
         </div>
       </div>
@@ -174,7 +170,7 @@ export function AddonsView() {
       const answer = await api.confirmAddon(waiting.token, waiting.addon.code)
       setAddons(answer.addons)
       reread()
-      useStore.setState({ error: '', notice: `Added “${answer.addon.name}”: it is on.` })
+      useStore.setState({ error: '', notice: t('Added “{0}”: it is on.', answer.addon.name) })
       setWaiting(null)
     } catch (error) {
       useStore.setState({ error: said(error) })
@@ -191,7 +187,7 @@ export function AddonsView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3">
-        <h2 className="text-sm font-medium">Add an add-on</h2>
+        <h2 className="text-sm font-medium">{t('Add an add-on')}</h2>
         <input
           ref={file}
           type="file"
@@ -208,58 +204,49 @@ export function AddonsView() {
             <p className="text-sm font-bold">
               {waiting.addon.name} <span className="font-normal text-muted-foreground">{waiting.addon.version}</span>
             </p>
-            {waiting.addon.author && <p className="text-muted-foreground">by {waiting.addon.author}</p>}
-            <p>{holds(waiting.addon.contents) || 'Nothing in it yet.'}</p>
+            {waiting.addon.author && <p className="text-muted-foreground">{t('by')}{' '}{waiting.addon.author}</p>}
+            <p>{holds(waiting.addon.contents) || t('Nothing in it yet.')}</p>
             {waiting.replaces !== null && (
               <p>
-                It takes the place of the one here now ({waiting.replaces} → {waiting.addon.version}).
+                {t('It takes the place of the one here now (')}{waiting.replaces} → {waiting.addon.version}).
               </p>
             )}
             {waiting.addon.code && <p className="font-medium leading-snug">{CODE_WORDS}</p>}
             <div className="flex gap-2 pt-1">
               <Button className="h-8" disabled={busy} onClick={() => void confirm()}>
-                {waiting.addon.code ? 'Trust and add' : waiting.replaces !== null ? 'Update' : 'Add'}
+                {waiting.addon.code ? t('Trust and add') : waiting.replaces !== null ? t('Update') : t('Add')}
               </Button>
               <Button variant="ghost" className="h-8" onClick={cancel}>
-                Cancel
-              </Button>
+                {t('Cancel')}</Button>
             </div>
           </div>
         ) : (
           <Button variant="outline" className="h-9 shrink-0" disabled={busy} onClick={() => file.current?.click()}>
-            {busy ? 'Checking…' : 'Open an add-on .zip'}
+            {busy ? t('Checking…') : t('Open an add-on .zip')}
           </Button>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
-          An add-on holds packs of cards, LUTs, fonts, looks, recipes, sampling options and themes. Anything else in it, a program or a script, is not
-          taken; code for its sampling options only when it says so, and only once you trust it. It is checked before it is added, and you
-          see what is in it first.
-        </p>
+          {t('An add-on holds packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations. Anything else in it, a program or a script, is not taken; code for its sampling options only when it says so, and only once you trust it. It is checked before it is added, and you see what is in it first.')}</p>
         <hr />
         <Button
           variant="outline"
           className="h-9 shrink-0"
           onClick={() => void api.openAddonsFolder().catch((error) => useStore.setState({ error: said(error) }))}
         >
-          Open the add-ons folder
-        </Button>
+          {t('Open the add-ons folder')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          A folder put there by hand is listed here, off. It is checked when you switch it on.
-        </p>
+          {t('A folder put there by hand is listed here, off. It is checked when you switch it on.')}</p>
         <Button variant="ghost" className="h-8 shrink-0" onClick={() => void load()}>
-          Look again
-        </Button>
+          {t('Look again')}</Button>
       </aside>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {addons === null ? null : addons.length === 0 ? (
           <p className="mx-auto mt-16 max-w-md text-center text-sm text-muted-foreground">
-            No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.
-          </p>
+            {t('No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.')}</p>
         ) : (
           <>
             <p className="mb-2 text-xs tabular-nums text-muted-foreground">
-              {addons.length} {addons.length === 1 ? 'add-on' : 'add-ons'}, {addons.filter((addon) => addon.on).length} on
-            </p>
+              {addons.length} {addons.length === 1 ? 'add-on' : 'add-ons'}, {addons.filter((addon) => addon.on).length} {' '}{t('on')}</p>
             <div className="grid items-start gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))' }}>
               {addons.map((addon) => (
                 <AddonCard key={addon.id} addon={addon} onChange={setAddons} />
