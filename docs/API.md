@@ -119,7 +119,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `POST /fix/repaint` | `id`, `strokes`, `colours`, `prompt`, `count`, `strength`, `inpaint`, `soft` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet. `colours` are strokes painted solid before the pass |
+| `POST /fix/repaint` | `id`, `strokes`, `colours`, `prompt`, `count`, `strength`, `inpaint`, `soft` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet. `colours` are strokes painted solid before the pass. `take: true` takes the thing in the spot away instead: the spot filled from around it (LaMa when on disk, else OpenCV), then gone over at `strength` 0 to 0.8 (0.3 by default; 0 is the fill alone, one picture), `prompt` optional, no `colours`. `options.repaint.take` gives the strength, its limits and `lama`, LaMa's file or `""` |
 | `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
 | `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint` | Grow the canvas; the model draws the new margins. Variants larger than the picture |
 | `POST /fix/promote` | `id`, `variant` | A variant becomes the newest version of the picked picture |

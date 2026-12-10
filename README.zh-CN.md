@@ -351,6 +351,8 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 用 Repaint 时，描述这一处，而不是整张图：写 `red balloon`，而不是 `a girl in a park with a red balloon`。从点击 `Repaint` 起，变体条就显示在图片下方。选一个变体后点 `Keep`；`Ctrl+Z` 撤销一笔，`Ctrl+Enter` 运行。
 
+Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西和它的影子涂满，稍微超出边缘。这一处先用周围的内容填上：如果 `big-lama.pt` 放在模型旁边的 `inpaint` 文件夹里（comfyui-inpaint-nodes 也这样放），就用 LaMa，否则用 OpenCV；然后模型轻轻过一遍（强度 0.3）去掉接缝。文字可以不写：写它后面是什么，比如 `wooden floor`。强度为 0 时只保留填充，不用模型。在 SDXL 上试过：桌上的苹果和影子被去掉，木纹保留；在 v-pred 大模型上，强度高于 0.2 时，那一处又画出了一个圆的东西。
+
 - 第二支画笔 `Paint colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
 - `Fit what is around` 在宿主有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。
 

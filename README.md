@@ -349,6 +349,8 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 
 For Repaint, describe the spot, not the whole picture: `red balloon`, not `a girl in a park with a red balloon`. The strip of variants stands under the picture from the moment `Repaint` is pressed. Pick a variant and `Keep` it; `Ctrl+Z` takes back a stroke, `Ctrl+Enter` runs.
 
+`Take it away`, at the top of Repaint, removes what is painted over instead: paint over the thing and its shadow, a little beyond the edge. The spot is first filled from what is around it, with LaMa when `big-lama.pt` is in an `inpaint` folder beside the models (as comfyui-inpaint-nodes keeps it), else with OpenCV, and then the model goes over it lightly (strength 0.3) to take the seams away. Words are optional: what is behind the thing, such as `wooden floor`. At strength 0 the fill alone is kept, with no model. Tried on SDXL: an apple and its shadow taken off a table with the wood grain kept; on a v-pred checkpoint a strength over 0.2 drew a new round thing back into the spot.
+
 - `Paint colour`, the second brush, lays a colour on the picture before the pass: a red stroke with `a bush of red roses` turns into roses at a high strength and stays a flat blob at a low one. Six recent colours are kept, and an eyedropper takes one from the picture.
 - `Fit what is around` follows the host's inpainting ControlNet, where the host has one, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.
 
