@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 import type { Description } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The one slider of Adjust (handoff 18 §4.4): label 88 px, track, value 40 px. The colours of the
  * temperature, tint and hue tracks and of the colour-range dots are colours of what is shown:
@@ -147,7 +148,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
     <div className={cn('grid grid-cols-[88px_1fr_40px] items-center gap-2 rounded text-xs', flash && 'bg-secondary ring-2 ring-chosen', disabled && 'opacity-60')}>
       <span
         className="flex min-w-0 cursor-default select-none items-center gap-1.5 truncate"
-        title={title ? `${title} Double-click to reset.` : 'Double-click to reset.'}
+        title={title ? t('{0} Double-click to reset.', title) : t('Double-click to reset.')}
         onDoubleClick={() => !disabled && changed && onChange(neutral, false)}
       >
         {dot && <i className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: dot }} />}
@@ -199,7 +200,7 @@ export function Slider({ label, value, min, max, step = 1, neutral, track, dot, 
           type="button"
           disabled={disabled}
           onClick={() => setTyping(String(Number(value.toFixed(decimals))))}
-          title="Type a value"
+          title={t('Type a value')}
           className={cn('truncate text-right tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/60', changed ? 'font-semibold text-foreground' : 'text-muted-foreground')}
         >
           {shown}

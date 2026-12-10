@@ -5,6 +5,7 @@ import { Detail } from './sections/Detail'
 import { Light } from './sections/Light'
 import { Texture } from './sections/Texture'
 import { Tone } from './sections/Tone'
+import { t } from '@/lib/i18n'
 
 /* The sections of Adjust's panel for the whole picture, in the canonical order (handoff 18 §4.4).
  * A later iteration adds an entry here, or adds its op to one: that is the whole of its page
@@ -19,11 +20,11 @@ export interface Section {
 }
 
 export const SECTIONS: Section[] = [
-  { id: 'tone', title: 'Tone', ops: ['levels', 'haze', 'curve'], Body: Tone },
-  { id: 'colour', title: 'Colour', ops: ['white_balance', 'saturation', 'hsl', 'split_toning', 'lut', 'colour_match'], Body: Colour },
-  { id: 'detail', title: 'Detail', ops: ['denoise', 'jpeg', 'sharpen', 'clarity', 'fine_detail'], Body: Detail },
-  { id: 'light', title: 'Light', ops: ['vignette', 'bloom', 'glow'], Body: Light },
-  { id: 'texture', title: 'Texture', ops: ['aberration', 'grain'], Body: Texture },
+  { id: 'tone', title: t('Tone'), ops: ['levels', 'haze', 'curve'], Body: Tone },
+  { id: 'colour', title: t('Colour'), ops: ['white_balance', 'saturation', 'hsl', 'split_toning', 'lut', 'colour_match'], Body: Colour },
+  { id: 'detail', title: t('Detail'), ops: ['denoise', 'jpeg', 'sharpen', 'clarity', 'fine_detail'], Body: Detail },
+  { id: 'light', title: t('Light'), ops: ['vignette', 'bloom', 'glow'], Body: Light },
+  { id: 'texture', title: t('Texture'), ops: ['aberration', 'grain'], Body: Texture },
 ]
 
 /** Which section holds an op, for the large view's lines. */

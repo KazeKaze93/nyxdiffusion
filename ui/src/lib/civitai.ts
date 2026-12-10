@@ -1,10 +1,13 @@
 import type { CivitaiItem, CivitaiPicture, ModelEntry, ModelKind, Options, SheetRequest } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The Civitai station's own reckoning (handoff 15d): the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
 
 export type Kind = 'Checkpoints' | 'LoRAs' | 'Embeddings'
 export const KINDS: Kind[] = ['Checkpoints', 'LoRAs', 'Embeddings']
+/** The kinds as the page names them. */
+export const KIND_WORDS: Record<Kind, string> = { Checkpoints: t('Checkpoints'), LoRAs: t('LoRAs'), Embeddings: t('Embeddings') }
 /** Civitai's model types for each kind of the station (civitai.KINDS). */
 export const TYPES: Record<Kind, string[]> = {
   Checkpoints: ['Checkpoint'],
@@ -18,16 +21,16 @@ export const KIND_OF: Record<ModelKind, Kind> = { checkpoints: 'Checkpoints', lo
 /** The bases offered as chips, by Civitai's own spelling of them. */
 export const BASES = ['Illustrious', 'NoobAI', 'SDXL 1.0', 'Pony']
 export const SORTS = [
-  { value: 'Highest Rated', label: 'Highest rated' },
-  { value: 'Most Downloaded', label: 'Most downloaded' },
-  { value: 'Newest', label: 'Newest' },
+  { value: 'Highest Rated', label: t('Highest rated') },
+  { value: 'Most Downloaded', label: t('Most downloaded') },
+  { value: 'Newest', label: t('Newest') },
 ]
 export const PERIODS = [
-  { value: 'AllTime', label: 'All time' },
-  { value: 'Year', label: 'Year' },
-  { value: 'Month', label: 'Month' },
-  { value: 'Week', label: 'Week' },
-  { value: 'Day', label: 'Day' },
+  { value: 'AllTime', label: t('All time') },
+  { value: 'Year', label: t('Year') },
+  { value: 'Month', label: t('Month') },
+  { value: 'Week', label: t('Week') },
+  { value: 'Day', label: t('Day') },
 ]
 
 export interface Filters {
@@ -90,10 +93,10 @@ export function searchQuery(filters: Filters, words: string, cursor = ''): Recor
 
 /** The line over the results: `LoRAs · made for Illustrious, NoobAI · highest rated · 20 shown`. */
 export function resultsLine(filters: Filters, shown: number, all: boolean): string {
-  const kinds = filters.kinds.length ? filters.kinds.join(', ') : 'Every kind'
-  const bases = filters.bases.length ? ` · made for ${filters.bases.join(', ')}` : ''
+  const kinds = filters.kinds.length ? filters.kinds.join(', ') : t('Every kind')
+  const bases = filters.bases.length ? t(' · made for {0}', filters.bases.join(', ')) : ''
   const sort = SORTS.find((one) => one.value === filters.sort)?.label.toLowerCase() ?? ''
-  return `${kinds}${bases} · ${sort} · ${shown} shown${all ? ' · that is all' : ''}`
+  return t('{0}{1} · {2} · {3} shown{4}', kinds, bases, sort, shown, all ? ' · that is all' : '')
 }
 
 /** A count as a few characters: 41.2k, 1.3M. */
@@ -151,7 +154,7 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   }
   if (typeof settings.steps === 'number') {
     changes.steps = Math.round(settings.steps)
-    said.push(`${changes.steps} steps`)
+    said.push(t('{0} {0|step|steps}', changes.steps))
   }
   if (typeof settings.cfg === 'number') {
     changes.cfg = settings.cfg
@@ -159,7 +162,7 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   }
   if (typeof settings.clipSkip === 'number' && settings.clipSkip >= 1 && settings.clipSkip <= 12) {
     changes.clipSkip = Math.round(settings.clipSkip)
-    said.push(`clip skip ${changes.clipSkip}`)
+    said.push(t('clip skip {0}', changes.clipSkip))
   }
   let sampler = settings.sampler ?? ''
   let scheduler = settings.scheduler ?? ''
@@ -175,33 +178,33 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     if (name) {
       changes.sampler = name
       said.push(sampler)
-    } else left.push(`Its sampler “${sampler}” is not on this host.`)
+    } else left.push(t('Its sampler “{0}” is not on this host.', sampler))
   }
   if (scheduler) {
     const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
     if (name) {
       changes.scheduler = name
       said.push(scheduler)
-    } else left.push(`Its schedule “${scheduler}” is not on this host.`)
+    } else left.push(t('Its schedule “{0}” is not on this host.', scheduler))
   }
   if (typeof settings.seed === 'number') {
     changes.seed = settings.seed
-    said.push(`seed ${settings.seed}`)
+    said.push(t('seed {0}', settings.seed))
   }
-  const notice = [`Taken from the example: ${said.join(', ') || 'nothing'}. Cards and references taken out.`, ...left.map((line) => `· ${line}`)].join(' ')
+  const notice = [t('Taken from the example: {0}. Cards and references taken out.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
   return { changes, notice }
 }
 
 /** The rows of an example's settings box: only what it has. */
 export function settingsRows(settings: CivitaiPicture['settings']): { label: string; value: string; long?: boolean }[] {
   const rows: { label: string; value: string; long?: boolean }[] = []
-  if (settings.steps !== undefined) rows.push({ label: 'Steps', value: String(settings.steps) })
+  if (settings.steps !== undefined) rows.push({ label: t('Steps'), value: String(settings.steps) })
   if (settings.cfg !== undefined) rows.push({ label: 'CFG', value: String(settings.cfg) })
-  if (settings.sampler) rows.push({ label: 'Sampler', value: [settings.sampler, settings.scheduler].filter(Boolean).join(', ') })
-  if (settings.width && settings.height) rows.push({ label: 'Size', value: `${settings.width} × ${settings.height}` })
-  if (settings.seed !== undefined) rows.push({ label: 'Seed', value: String(settings.seed) })
-  if (settings.prompt) rows.push({ label: 'Words', value: settings.prompt, long: true })
-  if (settings.negative) rows.push({ label: 'Negative', value: settings.negative, long: true })
+  if (settings.sampler) rows.push({ label: t('Sampler'), value: [settings.sampler, settings.scheduler].filter(Boolean).join(', ') })
+  if (settings.width && settings.height) rows.push({ label: t('Size'), value: `${settings.width} × ${settings.height}` })
+  if (settings.seed !== undefined) rows.push({ label: t('Seed'), value: String(settings.seed) })
+  if (settings.prompt) rows.push({ label: t('Words'), value: settings.prompt, long: true })
+  if (settings.negative) rows.push({ label: t('Negative'), value: settings.negative, long: true })
   return rows
 }
 

@@ -20,6 +20,7 @@ import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
 import { batchBlock, clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
 import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
+import { t } from '@/lib/i18n'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -42,14 +43,13 @@ function EarlyField() {
   if (!samplers.length) return null
   const can = samplers.includes(sampler) && !deepCache
   return (
-    <Labeled label="Show the sheet half-way" describe={{ name: 'Show the sheet half-way', value: early ? 'on' : 'off', entry }}>
+    <Labeled label={t('Show the sheet half-way')} describe={{ name: t('Show the sheet half-way'), value: early ? 'on' : 'off', entry }}>
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
           <Switch id={id} checked={early} onCheckedChange={setEarly} />
           {early && !can && (
             <span className="text-[11px] leading-snug text-muted-foreground">
-              {deepCache ? 'Not with DeepCache' : 'Not with this sampler'}: its pictures are made whole at once.
-            </span>
+              {deepCache ? t('Not with DeepCache') : t('Not with this sampler')}{t(': its pictures are made whole at once.')}</span>
           )}
         </span>
       )}
@@ -61,7 +61,7 @@ function EarlyField() {
 function BatchField() {
   const can = useStore((state) => !!state.options?.batch?.can)
   if (!can) return null
-  return <NumberField name="batch" label="Pictures at once" field="batch" fallback={1} />
+  return <NumberField name="batch" label={t('Pictures at once')} field="batch" fallback={1} />
 }
 
 /** Why the sheet goes one picture at a time though more at once are asked for. */
@@ -79,8 +79,8 @@ function TransparentField() {
   if (!can) return null
   return (
     <Labeled
-      label="Transparent background"
-      hint="The pictures come with no background, as PNGs with alpha: LayerDiffuse, with SDXL checkpoints only. Not with Turbo."
+      label={t('Transparent background')}
+      hint={t('The pictures come with no background, as PNGs with alpha: LayerDiffuse, with SDXL checkpoints only. Not with Turbo.')}
     >
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
@@ -130,16 +130,16 @@ function TurboField() {
   const note = !said
     ? ''
     : said.state === 'ready'
-      ? 'Built for this checkpoint, LoRAs and size.'
+      ? t('Built for this checkpoint, LoRAs and size.')
       : said.state === 'build'
-        ? 'Built after the next sheet, once for this checkpoint, LoRAs and size: about two minutes.'
+        ? t('Built after the next sheet, once for this checkpoint, LoRAs and size: about two minutes.')
         : said.state === 'building'
-          ? 'Being built for this set.'
+          ? t('Being built for this set.')
           : said.state === 'failed'
-            ? `Could not be built: ${said.why}`
-            : `${said.why} Pictures are made without it.`
+            ? t('Could not be built: {0}', said.why)
+            : t('{0} Pictures are made without it.', said.why)
   return (
-    <Labeled label="Turbo (TensorRT)" hint="Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time. The same build takes the finish of these pictures, up to twice their size.">
+    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each set of checkpoint, LoRAs and size is built once and kept; a step then takes about 45% less time. The same build takes the finish of these pictures, up to twice their size.')}>
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
@@ -149,11 +149,10 @@ function TurboField() {
         ) : (
           <span className="flex min-h-[26px] flex-wrap items-center gap-2">
             <Button id={id} variant="outline" size="sm" onClick={install} disabled={installing}>
-              {installing ? 'Installing…' : 'Install turbo'}
+              {installing ? t('Installing…') : t('Install turbo')}
             </Button>
             <span className="text-[11px] leading-snug text-muted-foreground">
-              Downloads {state.download} once ({state.disk} on disk).
-            </span>
+              {t('Downloads')}{' '}{state.download} {' '}{t('once (')}{state.disk} {' '}{t('on disk).')}</span>
             {error && <span className="text-[11px] leading-snug text-destructive">{error}</span>}
           </span>
         )
@@ -180,17 +179,17 @@ function GgufNote() {
       })
       .catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
   }
-  const named = waiting.length === 1 ? waiting[0] : `${waiting.length} GGUF models`
+  const named = waiting.length === 1 ? waiting[0] : t('{0} GGUF models', waiting.length)
   return (
     <div className="flex flex-wrap items-center gap-2 text-[11px] leading-snug text-muted-foreground">
       <span className="min-w-0 flex-1" title={waiting.join(', ')}>
         {gguf.can
-          ? `${named} can be used once the GGUF loader is installed.`
-          : `${named} can be used once ComfyUI-GGUF is installed in ComfyUI.`}
+          ? t('{0} can be used once the GGUF loader is installed.', named)
+          : t('{0} can be used once ComfyUI-GGUF is installed in ComfyUI.', named)}
       </span>
       {gguf.can && (
         <Button variant="outline" size="sm" onClick={install} disabled={installing}>
-          {installing ? 'Installing…' : `Install it (${gguf.download})`}
+          {installing ? t('Installing…') : t('Install it ({0})', gguf.download)}
         </Button>
       )}
       {error && <span className="w-full text-destructive">{error}</span>}
@@ -240,14 +239,13 @@ export function ClearButton() {
   return (
     <button
       type="button"
-      aria-label="Clear the request"
+      aria-label={t('Clear the request')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
       className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
     >
       <Eraser className="size-3.5" aria-hidden />
-      Clear
-    </button>
+      {t('Clear')}</button>
   )
 }
 
@@ -318,7 +316,7 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
-const OWN_VAE = 'The model’s own'
+const OWN_VAE = t('The model’s own')
 
 /** The VAE the pictures are made with: the checkpoint's own, or a file of the host's. */
 function VaeField() {
@@ -355,7 +353,7 @@ function LoraField() {
     setName('')
   }
   return (
-    <Labeled label={`LoRA (${loras.length})`} describe={{ name: 'LoRA', entry: useStore.getState().options?.descriptions?.fields.lora }}>
+    <Labeled label={t('LoRA ({0})', loras.length)} describe={{ name: 'LoRA', entry: useStore.getState().options?.descriptions?.fields.lora }}>
       {(id) => (
         <div className="flex gap-2">
           <input
@@ -363,7 +361,7 @@ function LoraField() {
             className={FIELD}
             list={listId}
             value={name}
-            placeholder="Type to find one"
+            placeholder={t('Type to find one')}
             spellCheck={false}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
@@ -376,8 +374,7 @@ function LoraField() {
             ))}
           </datalist>
           <Button variant="outline" onClick={add} disabled={!known}>
-            Add
-          </Button>
+            {t('Add')}</Button>
         </div>
       )}
     </Labeled>
@@ -385,12 +382,12 @@ function LoraField() {
 }
 
 const KEYS: [string, string][] = [
-  ['Click or Space', 'picks a picture, or puts it back'],
-  ['X', 'rejects it, or takes the rejection back'],
-  ['V or a double click', 'opens it large'],
-  ['M', 'makes more like it'],
-  ['Left and right arrows', 'go from picture to picture'],
-  ['Ctrl+Enter in the words', 'makes a sheet'],
+  [t('Click or Space'), t('picks a picture, or puts it back')],
+  ['X', t('rejects it, or takes the rejection back')],
+  [t('V or a double click'), t('opens it large')],
+  ['M', t('makes more like it')],
+  [t('Left and right arrows'), t('go from picture to picture')],
+  [t('Ctrl+Enter in the words'), 'makes a sheet'],
 ]
 
 const TILE_WIDTH: Record<TileSize, number> = { S: 150, M: 180, L: 240 }
@@ -412,14 +409,14 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     <HintScope>
     <div
       role="dialog"
-      aria-label="The request"
+      aria-label={t('The request')}
       className={cn(
         'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
         place,
       )}
     >
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <Labeled label="Words" aside={<ClearButton />}>
+      <Labeled label={t('Words')} aside={<ClearButton />}>
         {(id) => (
           <TagDrop>
             <textarea
@@ -429,7 +426,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
               className={AREA}
               value={request.prompt}
               spellCheck={false}
-              placeholder="What the pictures should show"
+              placeholder={t('What the pictures should show')}
               onChange={(event) => setRequest({ prompt: event.target.value })}
               // A LoRA tag typed or pasted here becomes a chip when the field is left.
               onBlur={() => useStore.getState().takeTags()}
@@ -440,22 +437,20 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       </Labeled>
       {request.cards.length + request.refs.length > 0 && (
         <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
-          <span className="min-w-0 flex-1">Plus {fromCompose(request)} from Compose</span>
+          <span className="min-w-0 flex-1">{t('Plus')}{' '}{fromCompose(request)} {' '}{t('from Compose')}</span>
           <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
-            Show
-          </button>
+            {t('Show')}</button>
           <button
             type="button"
             className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
             onClick={() => setRequest({ cards: [], refs: [] })}
           >
-            Take out
-          </button>
+            {t('Take out')}</button>
         </p>
       )}
       <LoraField />
       <ChipList />
-      <Labeled label="Negative">
+      <Labeled label={t('Negative')}>
         {(id) => (
           <textarea
             id={id}
@@ -472,15 +467,15 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       <GgufNote />
       <VaeField />
       <div className="grid grid-cols-2 gap-2">
-        <NumberField name="width" label="Width" step={8} field="size" />
-        <NumberField name="height" label="Height" step={8} field="size" />
-        <NumberField name="steps" label="Steps" field="steps" />
+        <NumberField name="width" label={t('Width')} step={8} field="size" />
+        <NumberField name="height" label={t('Height')} step={8} field="size" />
+        <NumberField name="steps" label={t('Steps')} field="steps" />
         <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />
-        <ListField name="sampler" label="Sampler" choices={options.samplers} />
-        <ListField name="scheduler" label="Schedule" choices={options.schedulers} />
-        <NumberField name="seed" label="Seed (-1: new)" field="seed" />
-        <NumberField name="clipSkip" label="Clip skip (0: the model’s)" field="clipSkip" />
-        <NumberField name="count" label="Pictures" field="count" />
+        <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />
+        <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />
+        <NumberField name="seed" label={t('Seed (-1: new)')} field="seed" />
+        <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />
+        <NumberField name="count" label={t('Pictures')} field="count" />
         <BatchField />
       </div>
       <BatchNote />
@@ -488,8 +483,8 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       <TurboField />
       <TransparentField />
       <Labeled
-        label="More like this: how different"
-        describe={{ name: 'More like this', value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
+        label={t('More like this: how different')}
+        describe={{ name: t('More like this'), value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
       >
         {(id) => (
           <div className="flex items-center gap-2">
@@ -508,7 +503,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
         )}
       </Labeled>
       <SamplingOptions />
-      <p className="text-xs leading-snug text-muted-foreground">Drop a PNG on the page to take it in: its settings fill this form.</p>
+      <p className="text-xs leading-snug text-muted-foreground">{t('Drop a PNG on the page to take it in: its settings fill this form.')}</p>
       </div>
       <HintStrip className="mx-3 mb-2" />
     </div>
@@ -520,8 +515,8 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
 function fromCompose(request: SheetRequest) {
   const loras = request.loras?.length ?? 0
   return [
-    request.cards.length ? `${request.cards.length} ${request.cards.length === 1 ? 'card' : 'cards'}` : '',
-    request.refs.length ? `${request.refs.length} reference ${request.refs.length === 1 ? 'picture' : 'pictures'}` : '',
+    request.cards.length ? t('{0} {0|card|cards}', request.cards.length) : '',
+    request.refs.length ? t('{0} reference {0|picture|pictures}', request.refs.length) : '',
     loras ? `${loras} ${loras === 1 ? 'LoRA' : 'LoRAs'}` : '',
   ]
     .filter(Boolean)
@@ -555,14 +550,14 @@ export function RequestStrip() {
   const settings = [
     model ? shortModel(model) : '',
     `${request.width} × ${request.height}`,
-    `${request.steps} steps`,
+    t('{0} {0|step|steps}', request.steps),
     `CFG ${request.cfg}`,
-    request.clipSkip ? `clip skip ${request.clipSkip}` : '',
+    request.clipSkip ? t('clip skip {0}', request.clipSkip) : '',
     request.vae ? `VAE ${shortModel(request.vae)}` : '',
     request.transparent && options.transparent ? 'transparent' : '',
     request.sampler,
     request.scheduler,
-    request.seed < 0 ? 'new seed' : `seed ${request.seed}`,
+    request.seed < 0 ? t('new seed') : t('seed {0}', request.seed),
     request.regions ? regionsWords(request.regions) : '',
     secondModelWords(request),
   ]
@@ -575,14 +570,14 @@ export function RequestStrip() {
         <button
           type="button"
           aria-expanded={form}
-          aria-label={`The request: ${request.prompt || 'no words yet'}. Press to change it.`}
-          title="The words and the settings of the next sheet"
+          aria-label={t('The request: {0}. Press to change it.', request.prompt || 'no words yet')}
+          title={t('The words and the settings of the next sheet')}
           onClick={() => setForm(!form)}
           className={cn(SMALL_BUTTON, 'min-w-[140px] max-w-[440px] shrink justify-start gap-1.5 px-2 text-[13px]', form && 'bg-accent')}
         >
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className={cn('min-w-0 truncate', !request.prompt.trim() && 'text-muted-foreground')}>
-            {request.prompt.trim() || 'Write what the pictures should show'}
+            {request.prompt.trim() || t('Write what the pictures should show')}
           </span>
         </button>
         {form && <RequestForm />}
@@ -590,7 +585,7 @@ export function RequestStrip() {
       {request.cards.length + request.refs.length + (request.loras?.length ?? 0) > 0 && (
         <button
           type="button"
-          title="Chosen on Compose. Press to see them."
+          title={t('Chosen on Compose. Press to see them.')}
           onClick={() => goTo('compose')}
           className="h-6 shrink-0 rounded-full border border-chosen/50 px-2 text-xs text-chosen outline-none hover:bg-chosen/10 focus-visible:ring-2 focus-visible:ring-ring/60"
         >
@@ -613,14 +608,14 @@ export function RequestStrip() {
           </button>
         )}
       </span>
-      <div role="group" aria-label="Size of the tiles" className="flex shrink-0 items-center gap-1">
-        <span className="mr-1 text-xs text-muted-foreground">Tiles</span>
+      <div role="group" aria-label={t('Size of the tiles')} className="flex shrink-0 items-center gap-1">
+        <span className="mr-1 text-xs text-muted-foreground">{t('Tiles')}</span>
         {(['S', 'M', 'L'] as TileSize[]).map((size) => (
           <button
             key={size}
             type="button"
             aria-pressed={tileSize === size}
-            title={`Tiles at least ${TILE_WIDTH[size]} pixels wide`}
+            title={t('Tiles at least {0} pixels wide', TILE_WIDTH[size])}
             onClick={() => setTileSize(size)}
             className={cn(
               'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -636,17 +631,15 @@ export function RequestStrip() {
         <>
           <span className="shrink-0 text-xs tabular-nums text-foreground">
             {jobLine(job, jobs)}
-            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} waiting</span>}
+            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} {' '}{t('waiting')}</span>}
           </span>
           <Button variant="outline" size="sm" onClick={() => void cancel(job.id)}>
-            Cancel
-          </Button>
+            {t('Cancel')}</Button>
         </>
       )}
       {/* A sheet can be asked for while a job runs: it waits its turn. */}
       <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-            Pictures
-            <input
+            {t('Pictures')}<input
               type="number"
               className="h-7 w-10 rounded-md border border-input bg-background text-center text-[13px] tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
               min={limits?.[0]}
@@ -663,16 +656,16 @@ export function RequestStrip() {
             className={DISABLED}
             onClick={() => void makeSheet()}
             disabled={(!request.prompt.trim() && !request.cards.length) || !!blocked}
-            title={blocked || 'Ctrl+Enter in the words'}
+            title={blocked || t('Ctrl+Enter in the words')}
           >
-            Make a sheet of {request.count}
+            {t('Make a sheet of')}{' '}{request.count}
           </Button>
       <div ref={keysInside} className="flex shrink-0">
-        <button type="button" aria-label="Keys" aria-expanded={keys} title="The keys of this page" onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
+        <button type="button" aria-label={t('Keys')} aria-expanded={keys} title={t('The keys of this page')} onClick={() => setKeys(!keys)} className={cn(SMALL_BUTTON, 'w-7 text-muted-foreground', keys && 'bg-accent')}>
           ?
         </button>
         {keys && (
-          <dl role="dialog" aria-label="Keys" className="absolute right-4 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
+          <dl role="dialog" aria-label={t('Keys')} className="absolute right-4 top-full z-30 mt-1 grid w-[340px] grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border bg-card p-3 text-xs shadow-lg">
             {KEYS.map(([key, does]) => [
               <dt key={key} className="text-foreground">
                 {key}
@@ -714,7 +707,7 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
   }
   const checked = checkTitle(picture)
   // The cards its {sg:...} tokens drew, on one line.
-  const drawn = picture.params.drawn?.length ? `Drawn: ${picture.params.drawn.map((card) => cardTitle(card.name)).join(', ')}` : ''
+  const drawn = picture.params.drawn?.length ? t('Drawn: {0}', picture.params.drawn.map((card) => cardTitle(card.name)).join(', ')) : ''
   return (
     <div className="tile-box group relative">
       <button
@@ -723,7 +716,7 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
         title={[checked, drawn].filter(Boolean).join('\n') || undefined}
         data-seed={seed}
         aria-pressed={picture.picked}
-        aria-label={`Seed ${seed}: ${picture.picked ? 'picked, press to put back' : picture.rejected ? 'rejected, press to pick' : 'press to pick'}`}
+        aria-label={t('Seed {0}: {1}', seed, picture.picked ? 'picked, press to put back' : picture.rejected ? 'rejected, press to pick' : 'press to pick')}
         onClick={() => void mark(picture.id, { picked: !picture.picked })}
         onDoubleClick={open}
         onKeyDown={onKey}
@@ -745,11 +738,10 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2" />
       {picture.early && (
         <span
-          title="Shown at half of its steps. It is being carried on to the end, and is whole before it is finished or fixed."
+          title={t('Shown at half of its steps. It is being carried on to the end, and is whole before it is finished or fixed.')}
           className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
         >
-          Half-way
-        </span>
+          {t('Half-way')}</span>
       )}
       {picture.picked && (
         <span className="pointer-events-none absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-background">
@@ -759,8 +751,8 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
       {picture.rejected ? (
         <button
           type="button"
-          aria-label="Take back the rejection"
-          title="Take back the rejection (X)"
+          aria-label={t('Take back the rejection')}
+          title={t('Take back the rejection (X)')}
           onClick={() => void mark(picture.id, { rejected: false })}
           className={cn(CORNER, 'absolute right-1.5 top-1.5')}
         >
@@ -768,13 +760,13 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
         </button>
       ) : (
         <div className="absolute right-1.5 top-1.5 hidden gap-1 group-focus-within:flex group-hover:flex">
-          <button type="button" aria-label={`Seed ${seed}: view large`} title="View large (V)" onClick={open} className={CORNER}>
+          <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={CORNER}>
             <Maximize2 className="size-3.5" aria-hidden />
           </button>
-          <button type="button" aria-label={`Seed ${seed}: more like this`} title="More like this (M)" onClick={() => void moreLike(picture.id)} className={CORNER}>
+          <button type="button" aria-label={t('Seed {0}: more like this', seed)} title={t('More like this (M)')} onClick={() => void moreLike(picture.id)} className={CORNER}>
             <CopyPlus className="size-3.5" aria-hidden />
           </button>
-          <button type="button" aria-label={`Seed ${seed}: reject`} title="Reject (X)" onClick={() => void mark(picture.id, { rejected: true })} className={CORNER}>
+          <button type="button" aria-label={t('Seed {0}: reject', seed)} title={t('Reject (X)')} onClick={() => void mark(picture.id, { rejected: true })} className={CORNER}>
             <X className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -787,12 +779,12 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
 function naming(sheet: SheetData): { what: string; more: string } {
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
-  if (matrix) return { what: `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`, more: `from Compare · seed ${String(first.params.seed ?? '')}` }
-  if (first?.parent) return { what: `Like seed ${String(first.params.seed ?? '')}`, more: '' }
-  if (first?.params.imported !== undefined) return { what: `Taken in: ${first.params.imported || 'a picture'}`, more: '' }
+  if (matrix) return { what: `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`, more: t('from Compare · seed {0}', String(first.params.seed ?? '')) }
+  if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
+  if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || 'a picture'), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
-  return own.trim() ? { what: own, more: '' } : { what: '', more: 'no words of your own' }
+  return own.trim() ? { what: own, more: '' } : { what: '', more: t('no words of your own') }
 }
 
 const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -815,11 +807,11 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
   const counts = job
     ? `${sheet.pictures.length} of ${job.total} arrived`
     : [
-        `${sheet.pictures.length} ${sheet.pictures.length === 1 ? 'picture' : 'pictures'}`,
-        picked ? `${picked} picked` : '',
-        rejected ? `${rejected} rejected` : '',
+        t('{0} {0|picture|pictures}', sheet.pictures.length),
+        picked ? t('{0} picked', picked) : '',
+        rejected ? t('{0} rejected', rejected) : '',
         // The oldest of the kept sheets: what the next sheet deletes of it, by the server's count.
-        oldest ? (sheet.deletable ? `the next sheet deletes ${sheet.deletable} ${sheet.deletable === 1 ? 'draft' : 'drafts'}` : 'nothing here will be deleted') : '',
+        oldest ? (sheet.deletable ? t('the next sheet deletes {0} {0|draft|drafts}', sheet.deletable) : t('nothing here will be deleted')) : '',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -840,11 +832,11 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
         </h2>
         {cards > 0 && (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {cards} {cards === 1 ? 'card' : 'cards'}
+            {t('{0} {0|card|cards}', cards)}
           </span>
         )}
         <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-          {cursor && `cursor on seed ${cursor} · `}
+          {cursor && t('cursor on seed {0} · ', cursor)}
           {counts}
         </span>
       </header>
@@ -861,7 +853,7 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
               style={{ aspectRatio: shape }}
             >
               {number}
-              {place === 0 && job?.state === 'running' ? ' · being made' : ''}
+              {place === 0 && job?.state === 'running' ? t(' · being made') : ''}
             </div>
           )
         })}
@@ -963,7 +955,7 @@ export function Sheets() {
     return (
       <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         <p>
-          No sheets yet. Write what the pictures should show and press <span className="text-foreground">Make a sheet of {count}</span>.
+          {t('No sheets yet. Write what the pictures should show and press')}{' '}<span className="text-foreground">{t('Make a sheet of')}{' '}{count}</span>.
         </p>
       </div>
     )
@@ -976,7 +968,7 @@ export function Sheets() {
           onClick={toNewest}
           className="absolute left-1/2 top-2 z-10 h-7 -translate-x-1/2 rounded-md border border-input bg-card px-3 text-xs text-foreground shadow-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          {above.length === 1 ? 'New sheet above ↑' : `${above.length} new sheets above ↑`}
+          {above.length === 1 ? t('New sheet above ↑') : t('{0} new {0|sheet|sheets} above ↑', above.length)}
         </button>
       )}
     <div
@@ -995,7 +987,7 @@ export function Sheets() {
         <SheetBlock
           key={job.sheet}
           sheet={{ id: job.sheet, created: 0, pictures: [] }}
-          waiting={{ what: job.kind === 'like' ? 'More like one of the pictures' : job.kind === 'matrix' ? 'A sheet from Compare' : words }}
+          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('A sheet from Compare') : words }}
         />
       ))}
       {sheets.map((sheet, place) => (
@@ -1003,9 +995,7 @@ export function Sheets() {
       ))}
       {sheets.length > 0 && keep > 0 && (
         <p className="text-xs text-muted-foreground">
-          Pick keeps the {keep} newest sheets. When a new sheet starts, the drafts of the oldest are deleted from disk; picked pictures and
-          everything made from them stay.
-        </p>
+          {t('Pick keeps the')}{' '}{keep} {' '}{t('newest sheets. When a new sheet starts, the drafts of the oldest are deleted from disk; picked pictures and everything made from them stay.')}</p>
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
     </div>

@@ -1,4 +1,5 @@
 import type { Picture, RegionCheck, Regions, SheetRequest } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* Regions: a frame split into parts, each with words of its own (handoff 15a §4), and the check
  * of the pictures made so (§5). What the server takes is in nyxdiffusion/regions.py `clean()`. */
@@ -11,7 +12,7 @@ export const FLOOR = 10
 
 /** The model families that are diffusion transformers: no keeping apart, no LoRA for one part. */
 export const DIT = new Set(['anima', 'zimage', 'flux2klein'])
-export const FAMILY_NAMES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2 Klein' }
+export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein') }
 export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
 /** Families whose pictures `How firmly each part holds` breaks: not used with them (comfy._joint_regional). */
 export const NO_STRENGTH = new Set(['anima'])
@@ -21,10 +22,10 @@ export const regionColor = (index: number, alpha = 1) => `hsl(var(--region-${(in
 
 /** The parts' names, by how the frame is split. */
 export function partNames(count: number, across: boolean): string[] {
-  const [first, last] = across ? ['Left', 'Right'] : ['Top', 'Bottom']
+  const [first, last] = across ? [t('Left'), t('Right')] : [t('Top'), t('Bottom')]
   if (count <= 2) return [first, last]
-  if (count === 3) return [first, 'Middle', last]
-  return [first, 'Second', 'Third', last]
+  if (count === 3) return [first, t('Middle'), last]
+  return [first, t('Second'), t('Third'), last]
 }
 
 /** Equal whole percents: the first parts get what is left over (34 : 33 : 33). */
@@ -58,14 +59,14 @@ export const isEqual = (ratios: number[]) => {
 export const layoutOf = (regions: Regions) => regions.layout ?? 'bands'
 
 /** A grid's parts, in the order the server takes them. */
-export const GRID_NAMES = ['Top left', 'Top right', 'Bottom left', 'Bottom right']
+export const GRID_NAMES = [t('Top left'), t('Top right'), t('Bottom left'), t('Bottom right')]
 
 /** The parts' names, whatever the kind. */
 export function namesOf(regions: Regions): string[] {
   const count = regions.prompts.length
   const layout = layoutOf(regions)
   if (layout === 'grid') return GRID_NAMES.slice(0, count)
-  if (layout === 'paint') return Array.from({ length: count }, (_, index) => `Part ${index + 1}`)
+  if (layout === 'paint') return Array.from({ length: count }, (_, index) => t('Part {0}', index + 1))
   return partNames(count, regions.across !== false)
 }
 
@@ -78,7 +79,7 @@ export function gridPercents(regions: Regions): [number, number] {
 /** A grid's shares as they are said: `50 : 50 across · 55 : 45 down` (joined by `joint`). */
 export function gridLine(regions: Regions, joint = ' · ') {
   const [left, top] = gridPercents(regions)
-  return `${left} : ${100 - left} across${joint}${top} : ${100 - top} down`
+  return t('{0} : {1} across{2}{3} : {4} down', left, 100 - left, joint, top, 100 - top)
 }
 
 /** Each part's share of the frame in whole percents, for bands and a grid (a painted part's comes from its map). */
@@ -96,18 +97,18 @@ export const newRegions = (): Regions => ({ across: true, ratios: [50, 50], prom
 /** The split as the panel's row says it: `Side by side · 50 : 50`, `Grid · 50 : 50 across, 55 : 45 down`, `Painted · 3 parts`. */
 export function splitLine(regions: Regions) {
   const layout = layoutOf(regions)
-  if (layout === 'grid') return `Grid · ${gridLine(regions, ', ')}`
-  if (layout === 'paint') return `Painted · ${regions.prompts.length} parts`
-  return `${regions.across ? 'Side by side' : 'One above the other'} · ${percents(regions.ratios).join(' : ')}`
+  if (layout === 'grid') return t('Grid · {0}', gridLine(regions, ', '))
+  if (layout === 'paint') return t('Painted · {0} parts', regions.prompts.length)
+  return `${regions.across ? t('Side by side') : t('One above the other')} · ${percents(regions.ratios).join(' : ')}`
 }
 
 /** The regions in the settings sentence: `regions 4, grid`, `regions 3, painted`; bands as `regions 2, side by side`. */
 export function regionsWords(regions: Regions, bandsWord = true) {
   const layout = layoutOf(regions)
   const count = regions.prompts.length
-  if (layout === 'grid') return `regions ${count}, grid`
-  if (layout === 'paint') return `regions ${count}, painted`
-  return bandsWord ? `regions ${count}, ${regions.across ? 'side by side' : 'one above the other'}` : `regions ${count}`
+  if (layout === 'grid') return t('regions {0}, grid', count)
+  if (layout === 'paint') return t('regions {0}, painted', count)
+  return bandsWord ? regions.across ? t('regions {0}, side by side', count) : t('regions {0}, one above the other', count) : t('regions {0}', count)
 }
 
 /** A part's cards, by position. */
@@ -121,9 +122,9 @@ const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
 export function partProblem(regions: Regions, index: number, family: string, sampling?: SheetRequest['sampling']): string {
   const words = regions.prompts[index] ?? ''
   const against = regions.negatives[index] ?? ''
-  if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return 'A LoRA’s weight over the steps works in the base words, not in a part’s.'
-  if (DIT.has(family) && LORA.test(words)) return `A LoRA for one region works on SDXL models for now, not on ${familyName(family)}.`
-  if (sampling?.hypertile && LORA.test(words)) return 'HyperTile can’t go with a LoRA in a part: turn it off under Sampling options.'
+  if (LORA_STEPS.test(words) || LORA_STEPS.test(against)) return t('A LoRA’s weight over the steps works in the base words, not in a part’s.')
+  if (DIT.has(family) && LORA.test(words)) return t('A LoRA for one region works on SDXL models for now, not on {0}.', familyName(family))
+  if (sampling?.hypertile && LORA.test(words)) return t('HyperTile can’t go with a LoRA in a part: turn it off under Sampling options.')
   return ''
 }
 
@@ -146,15 +147,15 @@ export function regionsBlock(request: SheetRequest | null, family: string): stri
   if (!regions) return ''
   // A part with cards and no words is fine.
   const empty = regions.prompts.findIndex((words, index) => !words.trim() && !partCards(regions, index).length)
-  if (empty >= 0) return `Part ${empty + 1} has no words.`
+  if (empty >= 0) return t('Part {0} has no words.', empty + 1)
   if (layoutOf(regions) === 'paint') {
-    if (!regions.map) return 'The parts are not painted yet.'
+    if (!regions.map) return t('The parts are not painted yet.')
     const thin = unpaintedPart(regions)
-    if (thin >= 0) return `Part ${thin + 1} has nothing painted.`
+    if (thin >= 0) return t('Part {0} has nothing painted.', thin + 1)
   }
   const wrong = regions.prompts.findIndex((_, index) => partProblem(regions, index, family, request.sampling))
-  if (wrong >= 0) return `Part ${wrong + 1} cannot be made: see under its words.`
-  if (request.refs.some((pick) => pick.kind !== 'pose')) return 'Regions go with a Pose reference only.'
+  if (wrong >= 0) return t('Part {0} cannot be made: see under its words.', wrong + 1)
+  if (request.refs.some((pick) => pick.kind !== 'pose')) return t('Regions go with a Pose reference only.')
   return ''
 }
 
@@ -187,29 +188,29 @@ export type CheckMark = {
 /** What the check of a picture says, for its chip; null for a picture with no check. */
 export function checkMark(check: RegionCheck | undefined): CheckMark | null {
   if (!check) return null
-  if (check.error) return { tone: 'quiet', icon: 'help', text: 'Not checked', short: 'Not checked', sentence: '' }
+  if (check.error) return { tone: 'quiet', icon: 'help', text: t('Not checked'), short: t('Not checked'), sentence: '' }
   const parts = check.regions ?? []
   const told = parts.map((part, index) => ({ part, index })).filter(({ part }) => part.share !== null)
-  if (!told.length) return { tone: 'quiet', icon: 'help', text: 'Cannot tell', short: 'Cannot tell', sentence: '' }
+  if (!told.length) return { tone: 'quiet', icon: 'help', text: t('Cannot tell'), short: t('Cannot tell'), sentence: '' }
   const failing = told.filter(({ part }) => !part.holds)
   if (!failing.length) {
     const text = `${told.length} of ${told.length}`
     return { tone: 'quiet', icon: 'check', text, short: `${told.length}/${told.length}`, sentence: '' }
   }
   if (failing.length > 1) {
-    const text = `${failing.length} parts do not hold`
-    return { tone: 'bad', icon: 'alert', text, short: `${failing.length} parts`, sentence: `${text}.` }
+    const text = t('{0} parts do not hold', failing.length)
+    return { tone: 'bad', icon: 'alert', text, short: t('{0} {0|part|parts}', failing.length), sentence: `${text}.` }
   }
   const { part, index } = failing[0]
   const number = index + 1
   const from = part.others.length ? fromPart(check, index, part.others[0]) : 0
   if (from) {
-    return { tone: 'bad', icon: 'alert', text: `Part ${number} took part ${from}’s look`, short: `Part ${number}`, sentence: `Part ${number} does not hold: it took part ${from}’s look.` }
+    return { tone: 'bad', icon: 'alert', text: t('Part {0} took part {1}’s look', number, from), short: t('Part {0}', number), sentence: t('Part {0} does not hold: it took part {1}’s look.', number, from) }
   }
   if (part.figures === 0) {
-    return { tone: 'bad', icon: 'alert', text: `No one in part ${number}`, short: `Part ${number}`, sentence: `Part ${number} does not hold: no one was found in it.` }
+    return { tone: 'bad', icon: 'alert', text: t('No one in part {0}', number), short: t('Part {0}', number), sentence: t('Part {0} does not hold: no one was found in it.', number) }
   }
-  return { tone: 'bad', icon: 'alert', text: `Part ${number} is not clear`, short: `Part ${number}`, sentence: `Part ${number} does not hold: its look is not clear.` }
+  return { tone: 'bad', icon: 'alert', text: t('Part {0} is not clear', number), short: t('Part {0}', number), sentence: t('Part {0} does not hold: its look is not clear.', number) }
 }
 
 /** Another part's words seen in part `index`, by the part they belong to. */

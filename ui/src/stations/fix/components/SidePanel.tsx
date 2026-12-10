@@ -9,6 +9,7 @@ import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import type { Preset } from '@/stations/fix/types'
+import { t } from '@/lib/i18n'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
@@ -17,36 +18,35 @@ function ToolSection() {
   const tools = useStore((s) => s.tools)
   if (tool === 'mask') {
     return (
-      <Section title="Mask">
-        <SliderField label="Brush" value={tools.brush} min={4} max={400} step={1} format={(v) => `${v} px`} onChange={(brush) => setTools({ brush })} />
-        <SwitchField label="Eraser (or hold Alt)" checked={tools.erase} onChange={(erase) => setTools({ erase })} />
-        <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>Large area: erase fully</Button>
-        <p className="text-xs text-muted-foreground">For an extra arm or leg: the painted place is repainted at full strength. Name what is behind it in Background below (a wall, the sky, a sleeve).</p>
+      <Section title={t('Mask')}>
+        <SliderField label={t('Brush')} value={tools.brush} min={4} max={400} step={1} format={(v) => `${v} px`} onChange={(brush) => setTools({ brush })} />
+        <SwitchField label={t('Eraser (or hold Alt)')} checked={tools.erase} onChange={(erase) => setTools({ erase })} />
+        <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>{t('Large area: erase fully')}</Button>
+        <p className="text-xs text-muted-foreground">{t('For an extra arm or leg: the painted place is repainted at full strength. Name what is behind it in Background below (a wall, the sky, a sleeve).')}</p>
         <p className="text-xs text-muted-foreground">
-          Paint over what is wrong. With bones placed, the painted area is painted over before the fingers are drawn; alone, it is just erased and repainted.
-        </p>
+          {t('Paint over what is wrong. With bones placed, the painted area is painted over before the fingers are drawn; alone, it is just erased and repainted.')}</p>
       </Section>
     )
   }
   if (tool === 'bones' || tool === 'split') {
     return (
-      <Section title={tool === 'bones' ? 'Bones' : 'Split'}>
+      <Section title={tool === 'bones' ? t('Bones') : t('Split')}>
         {tool === 'bones' && (
-          <Field label="Preset">
+          <Field label={t('Preset')}>
             <ToggleGroup<Preset>
               value={tools.preset}
               onValueChange={(preset) => setTools({ preset })}
               items={[
-                { value: 'finger', label: 'Finger' },
-                { value: 'toe', label: 'Toe' },
-                { value: 'limb', label: 'Limb', hint: 'An arm or a leg in two parts, with a joint' },
+                { value: 'finger', label: t('Finger') },
+                { value: 'toe', label: t('Toe') },
+                { value: 'limb', label: t('Limb'), hint: t('An arm or a leg in two parts, with a joint') },
               ]}
             />
           </Field>
         )}
         <SliderField
-          label={tools.preset === 'limb' && tool === 'bones' ? 'Limb width' : 'Finger width'}
-          hint="Thickness at the base, in image pixels. Match a good finger (or the other arm) nearby."
+          label={tools.preset === 'limb' && tool === 'bones' ? t('Limb width') : t('Finger width')}
+          hint={t('Thickness at the base, in image pixels. Match a good finger (or the other arm) nearby.')}
           value={tools.width}
           min={3}
           max={tools.preset === 'limb' ? 400 : 200}
@@ -59,29 +59,29 @@ function ToolSection() {
   }
   if (tool === 'fan') {
     return (
-      <Section title="Fan of five">
-        <Field label="Kind">
+      <Section title={t('Fan of five')}>
+        <Field label={t('Kind')}>
           <ToggleGroup
             value={tools.fanKind}
             onValueChange={(fanKind) => setTools({ fanKind })}
             items={[
-              { value: 'hand', label: 'Hand' },
-              { value: 'foot', label: 'Foot' },
+              { value: 'hand', label: t('Hand') },
+              { value: 'foot', label: t('Foot') },
             ]}
           />
         </Field>
-        <Field label="Thumb side" hint="Seen from the start of the line towards its end.">
+        <Field label={t('Thumb side')} hint={t('Seen from the start of the line towards its end.')}>
           <ToggleGroup
             value={tools.thumb}
             onValueChange={(thumb) => setTools({ thumb })}
             items={[
-              { value: 'left', label: 'Left' },
-              { value: 'right', label: 'Right' },
+              { value: 'left', label: t('Left') },
+              { value: 'right', label: t('Right') },
             ]}
           />
         </Field>
-        <SliderField label="Spread" value={tools.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setTools({ spread })} />
-        <p className="text-xs text-muted-foreground">Five bones are laid out; adjust each with the Move tool.</p>
+        <SliderField label={t('Spread')} value={tools.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setTools({ spread })} />
+        <p className="text-xs text-muted-foreground">{t('Five bones are laid out; adjust each with the Move tool.')}</p>
       </Section>
     )
   }
@@ -96,16 +96,16 @@ function ToolSection() {
   }
   if (tool === 'donor') {
     return (
-      <Section title="Donor">
-        <SwitchField label="Mirror" hint="Flip the copy across its own line: the other eye, the other earring." checked={tools.mirror} onChange={(mirror) => setTools({ mirror })} />
-        <p className="text-xs text-muted-foreground">Three drags: outline the good fragment, drag along it base to tip, then drag where the copy goes.</p>
+      <Section title={t('Donor')}>
+        <SwitchField label={t('Mirror')} hint={t('Flip the copy across its own line: the other eye, the other earring.')} checked={tools.mirror} onChange={(mirror) => setTools({ mirror })} />
+        <p className="text-xs text-muted-foreground">{t('Three drags: outline the good fragment, drag along it base to tip, then drag where the copy goes.')}</p>
         <DonorCopies />
       </Section>
     )
   }
   return (
-    <Section title="Move">
-      <p className="text-xs text-muted-foreground">Drag the round handles. Click a mark to select it; Delete removes it. Drag empty space to pan.</p>
+    <Section title={t('Move')}>
+      <p className="text-xs text-muted-foreground">{t('Drag the round handles. Click a mark to select it; Delete removes it. Drag empty space to pan.')}</p>
     </Section>
   )
 }
@@ -117,15 +117,15 @@ function DonorCopies() {
   if (!donor || !donor.from || !donor.to) return null
   return (
     <div className="space-y-1.5">
-      <Button size="sm" variant="secondary" onClick={() => copyAgain(donor.id)}>Copy again</Button>
-      <p className="text-xs text-muted-foreground">The same fragment to one more place: then drag where it goes. For a row of buttons, a pair of earrings or straps.</p>
+      <Button size="sm" variant="secondary" onClick={() => copyAgain(donor.id)}>{t('Copy again')}</Button>
+      <p className="text-xs text-muted-foreground">{t('The same fragment to one more place: then drag where it goes. For a row of buttons, a pair of earrings or straps.')}</p>
     </div>
   )
 }
 
 const CURL_LABELS: Record<'hand' | 'foot', string[]> = {
-  hand: ['Thumb', 'Index', 'Middle', 'Ring', 'Little'],
-  foot: ['Big toe', 'Second', 'Third', 'Fourth', 'Little'],
+  hand: [t('Thumb'), t('Index'), t('Middle'), t('Ring'), t('Little')],
+  foot: [t('Big toe'), t('Second'), t('Third'), t('Fourth'), t('Little')],
 }
 
 function ModelSection() {
@@ -134,28 +134,28 @@ function ModelSection() {
   const selected = useStore((s) => s.selected)
   const model = models.find((m) => m.id === selected) ?? models[models.length - 1]
   return (
-    <Section title="3D model">
-      <Field label="New model">
+    <Section title={t('3D model')}>
+      <Field label={t('New model')}>
         <ToggleGroup
           value={tools.fanKind}
           onValueChange={(fanKind) => setTools({ fanKind })}
           items={[
-            { value: 'hand', label: 'Hand' },
-            { value: 'foot', label: 'Foot' },
+            { value: 'hand', label: t('Hand') },
+            { value: 'foot', label: t('Foot') },
           ]}
         />
       </Field>
-      {!model && <p className="text-xs text-muted-foreground">Drag from the wrist to the tip of the middle finger (heel to the second toe). Paint the bad hand with Mask first: it is painted over under the model.</p>}
+      {!model && <p className="text-xs text-muted-foreground">{t('Drag from the wrist to the tip of the middle finger (heel to the second toe). Paint the bad hand with Mask first: it is painted over under the model.')}</p>}
       {model && (
         <>
           <PoseField model={model} />
-          <Field label="Thumb side" hint="Seen from the start of the line towards its end.">
+          <Field label={t('Thumb side')} hint={t('Seen from the start of the line towards its end.')}>
             <ToggleGroup
               value={model.thumb}
               onValueChange={(thumb) => setModelItem(model.id, { thumb })}
               items={[
-                { value: 'left', label: 'Left' },
-                { value: 'right', label: 'Right' },
+                { value: 'left', label: t('Left') },
+                { value: 'right', label: t('Right') },
               ]}
             />
           </Field>
@@ -171,12 +171,12 @@ function ModelSection() {
               onChange={(v) => setModelItem(model.id, { curl: model.curl.map((c, k) => (k === i ? v : c)) })}
             />
           ))}
-          <SliderField label="Spread" value={model.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setModelItem(model.id, { spread })} />
-          <SliderField label="Turn (yaw)" hint="Turns the model about the line: the hand seen from its side." value={model.yaw} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(yaw) => setModelItem(model.id, { yaw })} />
-          <SliderField label="Tilt (pitch)" hint="Tilts the model towards or away from the viewer." value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch })} />
+          <SliderField label={t('Spread')} value={model.spread} min={0} max={2.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(spread) => setModelItem(model.id, { spread })} />
+          <SliderField label={t('Turn (yaw)')} hint={t('Turns the model about the line: the hand seen from its side.')} value={model.yaw} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(yaw) => setModelItem(model.id, { yaw })} />
+          <SliderField label={t('Tilt (pitch)')} hint={t('Tilts the model towards or away from the viewer.')} value={model.pitch} min={-80} max={80} step={1} format={(v) => `${v}°`} onChange={(pitch) => setModelItem(model.id, { pitch })} />
         </>
       )}
-      <p className="text-xs text-muted-foreground">The model is drawn as the draft in the skin's colour. With a Guide (depth, skeleton, outline) it is followed by a ControlNet too.</p>
+      <p className="text-xs text-muted-foreground">{t('The model is drawn as the draft in the skin\'s colour. With a Guide (depth, skeleton, outline) it is followed by a ControlNet too.')}</p>
     </Section>
   )
 }
@@ -186,13 +186,13 @@ function TeethSection() {
   const selected = useStore((s) => s.selected)
   const mouth = mouths.find((m) => m.id === selected) ?? mouths[mouths.length - 1]
   return (
-    <Section title="Teeth">
-      {!mouth && <p className="text-xs text-muted-foreground">Drag from one corner of the open mouth to the other.</p>}
+    <Section title={t('Teeth')}>
+      {!mouth && <p className="text-xs text-muted-foreground">{t('Drag from one corner of the open mouth to the other.')}</p>}
       {mouth && (
         <>
-          <SliderField label="Upper teeth" hint="How much of the opening the upper row fills, from the upper lip down." value={mouth.top} min={0} max={1} step={0.05} format={pct} onChange={(top) => setMouth(mouth.id, { top })} />
-          <SliderField label="Lower teeth" hint="0 hides the lower row." value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom })} />
-          <SliderField label="Single teeth" hint="0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show." value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : 'band')} onChange={(gaps) => setMouth(mouth.id, { gaps })} />
+          <SliderField label={t('Upper teeth')} hint={t('How much of the opening the upper row fills, from the upper lip down.')} value={mouth.top} min={0} max={1} step={0.05} format={pct} onChange={(top) => setMouth(mouth.id, { top })} />
+          <SliderField label={t('Lower teeth')} hint="0 hides the lower row." value={mouth.bottom} min={0} max={1} step={0.05} format={pct} onChange={(bottom) => setMouth(mouth.id, { bottom })} />
+          <SliderField label={t('Single teeth')} hint={t('0 draws the row as one white band, as drawn pictures do; otherwise how many teeth show.')} value={mouth.gaps} min={0} max={16} step={1} format={(v) => (v ? String(v) : 'band')} onChange={(gaps) => setMouth(mouth.id, { gaps })} />
         </>
       )}
     </Section>
@@ -206,44 +206,43 @@ function EyeSection() {
   const eye = eyes.find((e) => e.id === selected)
   const redrawn = eyes.filter((e) => e.redraw).length
   return (
-    <Section title="Eye">
+    <Section title={t('Eye')}>
       {!eyes.length && (
         <p className="text-xs text-muted-foreground">
-          Drag from the inner corner of the bad eye (by the nose) to its outer corner, then do the same over the healthy eye: its colours are used, and the two are compared to rank the variants.
-        </p>
+          {t('Drag from the inner corner of the bad eye (by the nose) to its outer corner, then do the same over the healthy eye: its colours are used, and the two are compared to rank the variants.')}</p>
       )}
       {eyes.map((e, i) => (
         <div key={e.id} className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs ${e.id === selected ? 'bg-secondary' : ''}`}>
           <button type="button" className="text-left" onClick={() => useStore.setState({ selected: e.id })}>
-            Eye {i + 1}
+            {t('Eye')}{' '}{i + 1}
           </button>
           <ToggleGroup
             value={e.redraw ? 'redraw' : 'healthy'}
             onValueChange={(v) => setEye(e.id, { redraw: v === 'redraw' })}
             items={[
-              { value: 'redraw', label: 'Redraw', hint: 'Drawn anew from the Template' },
-              { value: 'healthy', label: 'Healthy', hint: 'Left as it is; its colours are used for the redrawn one' },
+              { value: 'redraw', label: t('Redraw'), hint: t('Drawn anew from the Template') },
+              { value: 'healthy', label: t('Healthy'), hint: t('Left as it is; its colours are used for the redrawn one') },
             ]}
           />
         </div>
       ))}
       {eye && (
         <>
-          <SliderField label="Iris size" value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v} px`} onChange={(radius) => setEye(eye.id, { radius })} />
-          <SliderField label="Upper lid over the iris" hint="How much of the iris the upper lid hides." value={eye.cover} min={0} max={0.9} step={0.05} format={pct} onChange={(cover) => setEye(eye.id, { cover })} />
-          <SliderField label="Lower lid over the iris" value={eye.lower} min={0} max={0.9} step={0.05} format={pct} onChange={(lower) => setEye(eye.id, { lower })} />
+          <SliderField label={t('Iris size')} value={eye.radius} min={1} max={150} step={0.5} format={(v) => `${v} px`} onChange={(radius) => setEye(eye.id, { radius })} />
+          <SliderField label={t('Upper lid over the iris')} hint={t('How much of the iris the upper lid hides.')} value={eye.cover} min={0} max={0.9} step={0.05} format={pct} onChange={(cover) => setEye(eye.id, { cover })} />
+          <SliderField label={t('Lower lid over the iris')} value={eye.lower} min={0} max={0.9} step={0.05} format={pct} onChange={(lower) => setEye(eye.id, { lower })} />
         </>
       )}
       {redrawn > 0 && (
         <>
-          <SliderField label="Gaze left / right" hint="Moves the iris of every redrawn eye together, in iris radii. Redraw both eyes to turn the gaze of a face." value={gaze[0]} min={-1.5} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(x) => setGaze([x, gaze[1]])} />
-          <SliderField label="Gaze up / down" value={gaze[1]} min={-1.5} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(y) => setGaze([gaze[0], y])} />
+          <SliderField label={t('Gaze left / right')} hint={t('Moves the iris of every redrawn eye together, in iris radii. Redraw both eyes to turn the gaze of a face.')} value={gaze[0]} min={-1.5} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(x) => setGaze([x, gaze[1]])} />
+          <SliderField label={t('Gaze up / down')} value={gaze[1]} min={-1.5} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(y) => setGaze([gaze[0], y])} />
           {(gaze[0] !== 0 || gaze[1] !== 0) && (
-            <Button size="sm" variant="ghost" onClick={() => setGaze([0, 0])}>Reset gaze</Button>
+            <Button size="sm" variant="ghost" onClick={() => setGaze([0, 0])}>{t('Reset gaze')}</Button>
           )}
         </>
       )}
-      <p className="text-xs text-muted-foreground">Mirror copies of a healthy eye: use Donor with Mirror on, lines from inner to outer corner. Works for faces seen from the front; in three-quarter view use the Template.</p>
+      <p className="text-xs text-muted-foreground">{t('Mirror copies of a healthy eye: use Donor with Mirror on, lines from inner to outer corner. Works for faces seen from the front; in three-quarter view use the Template.')}</p>
     </Section>
   )
 }
@@ -260,42 +259,41 @@ function RunSection() {
   if (node) {
     // ComfyUI: the prompts, the seed and the sampler are the node's own widgets.
     return (
-      <Section title="Pass of the model">
+      <Section title={t('Pass of the model')}>
         {draft && (
           <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
             {draft.plan.map((p, i) => (
               <div key={i}>
-                {i + 1}. {p.role === 'background' ? 'Background' : 'Fix'} at {pct(p.strength)}
+                {i + 1}. {p.role === 'background' ? t('Background') : t('Fix')} {' '}{t('at')}{' '}{pct(p.strength)}
               </div>
             ))}
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Anatomy Fix runs these passes with the workflow's model, its words, background and sampler settings; Anatomy Fix Draft gives the draft, the mask and the strength map to a pass of your own. Close the editor and queue the workflow: what you set here is kept in the node.
-        </p>
+          {t('Anatomy Fix runs these passes with the workflow\'s model, its words, background and sampler settings; Anatomy Fix Draft gives the draft, the mask and the strength map to a pass of your own. Close the editor and queue the workflow: what you set here is kept in the node.')}</p>
       </Section>
     )
   }
 
   return (
-    <Section title="Pass of the model">
-      <Field label="Words">
+    <Section title={t('Pass of the model')}>
+      <Field label={t('Words')}>
         <Textarea value={prompts.prompt} onChange={(e) => setPrompts({ prompt: e.target.value })} rows={3} />
       </Field>
-      <Field label="Background" hint="What lies behind the erased place, and nothing else: sky, a wall, a sleeve. Name it, above all for a large area. Empty: a plain background prompt; hands, people and bare skin are kept out either way.">
-        <Input value={prompts.background} placeholder={hasBackground ? 'e.g. sky, clouds' : 'used when something is erased'} onChange={(e) => setPrompts({ background: e.target.value })} />
+      <Field label={t('Background')} hint={t('What lies behind the erased place, and nothing else: sky, a wall, a sleeve. Name it, above all for a large area. Empty: a plain background prompt; hands, people and bare skin are kept out either way.')}>
+        <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
-      <Field label="Negative">
+      <Field label={t('Negative')}>
         <Textarea value={prompts.negative} onChange={(e) => setPrompts({ negative: e.target.value })} rows={2} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Variants">
+        <Field label={t('Variants')}>
           <Input type="number" value={model.count} min={limits.count?.[0] ?? 1} max={limits.count?.[1] ?? 12} onChange={(e) => setModel({ count: Number(e.target.value) || 1 })} />
         </Field>
-        <Field label="Seed" hint="-1: a random one; the variants take the seeds after it.">
+        <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>
           <Input type="number" value={model.seed} onChange={(e) => setModel({ seed: Number(e.target.value) })} />
         </Field>
-        <Field label="Steps">
+        <Field label={t('Steps')}>
           <Input type="number" value={model.steps} onChange={(e) => setModel({ steps: Number(e.target.value) || 1 })} />
         </Field>
         <Field label="CFG">
@@ -303,21 +301,21 @@ function RunSection() {
         </Field>
       </div>
       {options && options.samplers.length > 0 && <SamplerField value={model.sampler} samplers={options.samplers} onChange={(sampler) => setModel({ sampler })} />}
-      <SliderField label="Resolution" hint="The side of the square the model works on around the mask." value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v} px`} onChange={(resolution) => setModel({ resolution })} />
+      <SliderField label={t('Resolution')} hint={t('The side of the square the model works on around the mask.')} value={model.resolution} min={512} max={1536} step={64} format={(v) => `${v} px`} onChange={(resolution) => setModel({ resolution })} />
       {options?.canSoften && (
-        <SwitchField label="Soft edges" hint="Repaint each pixel as strongly as the Strength view shows, with the host's soft inpainting, so the drawn parts fade into the picture at their edges." checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
+        <SwitchField label={t('Soft edges')} hint={t('Repaint each pixel as strongly as the Strength view shows, with the host\'s soft inpainting, so the drawn parts fade into the picture at their edges.')} checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
       )}
 
       {draft && (
         <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
           {draft.plan.map((p, i) => (
             <div key={i}>
-              {i + 1}. {p.role === 'background' ? 'Background' : 'Fix'} at {pct(p.strength)}
+              {i + 1}. {p.role === 'background' ? t('Background') : t('Fix')} {' '}{t('at')}{' '}{pct(p.strength)}
             </div>
           ))}
-          {draft.expected !== null && <div>Variants are sorted by tip count; {draft.expected} expected.</div>}
-          {draft.judge === 'symmetry' && <div>Variants are sorted by how alike the two eyes are.</div>}
-          {draft.judge === 'likeness' && <div>Variants are sorted by how alike the copies stay to their fragment.</div>}
+          {draft.expected !== null && <div>{t('Variants are sorted by tip count;')}{' '}{draft.expected} {' '}{t('expected.')}</div>}
+          {draft.judge === 'symmetry' && <div>{t('Variants are sorted by how alike the two eyes are.')}</div>}
+          {draft.judge === 'likeness' && <div>{t('Variants are sorted by how alike the copies stay to their fragment.')}</div>}
         </div>
       )}
     </Section>
@@ -337,22 +335,22 @@ function RunButton() {
   const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
   const reason = !options?.canInpaint
     ? options?.host === 'comfyui'
-      ? "In ComfyUI the node runs the passes with the workflow's model: close the editor and queue the workflow. What you set here is kept in the node."
-      : 'The pass of the model is not available in this host.'
+      ? t('In ComfyUI the node runs the passes with the workflow\'s model: close the editor and queue the workflow. What you set here is kept in the node.')
+      : t('The pass of the model is not available in this host.')
     : isEmpty(marks)
-      ? 'Mark what to fix on the picture first.'
+      ? t('Mark what to fix on the picture first.')
       : busy
-        ? 'Waiting for the draft.'
+        ? t('Waiting for the draft.')
         : ''
   return (
     <div className="flex flex-col gap-1.5 border-t p-3">
       {running ? (
         <Button className="h-9 w-full" variant="secondary" onClick={() => void stopRun()}>
-          <Square /> Stop ({run?.made ?? 0}/{run?.count ?? 0})
+          <Square /> {' '}{t('Stop (')}{run?.made ?? 0}/{run?.count ?? 0})
         </Button>
       ) : (
         <Button className={cn('h-9 w-full', DISABLED)} disabled={!canRun} onClick={() => void runVariants()}>
-          Fix · {model.count} {model.count === 1 ? 'variant' : 'variants'}
+          {t('Fix · {0} {0|variant|variants}', model.count)}
         </Button>
       )}
       {reason && !running && <p className="text-[11px] leading-snug text-muted-foreground">{reason}</p>}
@@ -360,7 +358,7 @@ function RunButton() {
   )
 }
 
-const GUIDE_LABELS: Record<GuideKind, string> = { depth: 'Depth', skeleton: 'Skeleton', outline: 'Outline' }
+const GUIDE_LABELS: Record<GuideKind, string> = { depth: t('Depth'), skeleton: t('Skeleton'), outline: t('Outline') }
 
 function GuideSection() {
   const options = useStore((s) => s.options)
@@ -369,10 +367,9 @@ function GuideSection() {
   const models = options?.controlnets ?? []
   if (!models.length) {
     return (
-      <Section title="Guide" defaultOpen={false}>
+      <Section title={t('Guide')} defaultOpen={false}>
         <p className="text-xs text-muted-foreground">
-          Not available: this host has no ControlNet models. The Guide uses the ControlNet built into Forge and reForge, with an SDXL ControlNet model in models/ControlNet: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.
-        </p>
+          {t('Not available: this host has no ControlNet models. The Guide uses the ControlNet built into Forge and reForge, with an SDXL ControlNet model in models/ControlNet: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.')}</p>
       </Section>
     )
   }
@@ -381,34 +378,34 @@ function GuideSection() {
   const model = kind !== 'none' ? modelFor(kind, guide.model, models) : ''
   const guideWords = usePage.getState().options?.descriptions?.tools.anatomy?.guide
   return (
-    <Section title="Guide" defaultOpen={false}>
-      <p className="text-xs text-muted-foreground">Drawn from the same marks: no need to draw anything again.</p>
-      <Hinted hint={{ name: 'Guide', value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
+    <Section title={t('Guide')} defaultOpen={false}>
+      <p className="text-xs text-muted-foreground">{t('Drawn from the same marks: no need to draw anything again.')}</p>
+      <Hinted hint={{ name: t('Guide'), value: kind === 'none' ? 'Off' : GUIDE_LABELS[kind], entry: kind === 'none' ? null : guideWords?.[kind] }}>
       <ToggleGroup
         value={kind}
         onValueChange={(value) => setGuide({ kind: value as GuideKind | 'none' })}
         items={[
-          { value: 'none', label: 'Off' },
+          { value: 'none', label: t('Off') },
           ...(['depth', 'skeleton', 'outline'] as GuideKind[]).map((k) => ({
             value: k,
             label: GUIDE_LABELS[k],
-            hint: offered.includes(k) ? undefined : k === 'outline' ? 'Needs bones, eyes or a mouth' : 'Needs bones',
+            hint: offered.includes(k) ? undefined : k === 'outline' ? t('Needs bones, eyes or a mouth') : t('Needs bones'),
           })),
         ]}
       />
       </Hinted>
       {kind !== 'none' && !offered.includes(kind) && draft && (
-        <p className="text-xs text-warning">{kind === 'outline' ? 'Place bones, eyes or a mouth for an outline.' : 'Place bones for this guide.'}</p>
+        <p className="text-xs text-warning">{kind === 'outline' ? t('Place bones, eyes or a mouth for an outline.') : t('Place bones for this guide.')}</p>
       )}
-      {kind === 'skeleton' && <p className="text-xs text-muted-foreground">A skeleton is a hand: the first bone is taken for the thumb (the fan places them so).</p>}
+      {kind === 'skeleton' && <p className="text-xs text-muted-foreground">{t('A skeleton is a hand: the first bone is taken for the thumb (the fan places them so).')}</p>}
       {kind !== 'none' && (
         <>
-          <Field label="Model">
+          <Field label={t('Model')}>
             <Select value={model || models[0]} options={models} onValueChange={(value) => setGuide({ model: value })} />
           </Field>
-          {!model && <p className="text-xs text-warning">No model fits this guide by its name: pick one.</p>}
-          <SliderField label="Weight" value={guide.weight} min={0.1} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(weight) => setGuide({ weight })} />
-          <SliderField label="Until" hint="Followed for this share of the steps; the model finishes the details on its own." value={guide.end} min={0.1} max={1} step={0.05} format={pct} onChange={(end) => setGuide({ end })} />
+          {!model && <p className="text-xs text-warning">{t('No model fits this guide by its name: pick one.')}</p>}
+          <SliderField label={t('Weight')} value={guide.weight} min={0.1} max={1.5} step={0.05} format={(v) => v.toFixed(2)} onChange={(weight) => setGuide({ weight })} />
+          <SliderField label={t('Until')} hint={t('Followed for this share of the steps; the model finishes the details on its own.')} value={guide.end} min={0.1} max={1} step={0.05} format={pct} onChange={(end) => setGuide({ end })} />
         </>
       )}
     </Section>
@@ -420,8 +417,8 @@ function LookSection() {
   const levels = useStore((s) => s.levels)
   return (
     <>
-      <Section title="Draft" defaultOpen={false}>
-        <Field label="Colour" hint="The drawn fingers' or limb's colour. Sampled next to the bones, or picked: a sleeve and a bare arm are not one colour.">
+      <Section title={t('Draft')} defaultOpen={false}>
+        <Field label={t('Colour')} hint={t('The drawn fingers\' or limb\'s colour. Sampled next to the bones, or picked: a sleeve and a bare arm are not one colour.')}>
           <div className="flex items-center gap-2">
             <input
               type="color"
@@ -433,25 +430,25 @@ function LookSection() {
               }}
             />
             {look.color ? (
-              <Button size="sm" variant="ghost" onClick={() => setLook({ color: null })}>Sample instead</Button>
+              <Button size="sm" variant="ghost" onClick={() => setLook({ color: null })}>{t('Sample instead')}</Button>
             ) : (
-              <span className="text-xs text-muted-foreground">sampled</span>
+              <span className="text-xs text-muted-foreground">{t('sampled')}</span>
             )}
           </div>
         </Field>
-        <SliderField label="Outline" hint="A drawn line around the fingers, in pixels: for anime and other line art. 0 for none." value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : 'none')} onChange={(outline) => setLook({ outline })} />
-        <SliderField label="Roundness" value={look.shading} min={0} max={1} step={0.05} format={pct} onChange={(shading) => setLook({ shading })} />
-        <SliderField label="Surface light" hint="How much of the hand's own light and shadow shows on the drawn fingers." value={look.surface} min={0} max={1} step={0.05} format={pct} onChange={(surface) => setLook({ surface })} />
-        <SliderField label="Crease depth" hint="How dark the Split crease is." value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
-        <SliderField label="Lashes" hint="Width of the lash line of a drawn eye, in iris radii. 0 for none." value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : 'none')} onChange={(lash) => setLook({ lash })} />
+        <SliderField label={t('Outline')} hint={t('A drawn line around the fingers, in pixels: for anime and other line art. 0 for none.')} value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : 'none')} onChange={(outline) => setLook({ outline })} />
+        <SliderField label={t('Roundness')} value={look.shading} min={0} max={1} step={0.05} format={pct} onChange={(shading) => setLook({ shading })} />
+        <SliderField label={t('Surface light')} hint={t('How much of the hand\'s own light and shadow shows on the drawn fingers.')} value={look.surface} min={0} max={1} step={0.05} format={pct} onChange={(surface) => setLook({ surface })} />
+        <SliderField label={t('Crease depth')} hint={t('How dark the Split crease is.')} value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
+        <SliderField label={t('Lashes')} hint={t('Width of the lash line of a drawn eye, in iris radii. 0 for none.')} value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : 'none')} onChange={(lash) => setLook({ lash })} />
       </Section>
-      <Section title="Strength" defaultOpen={false}>
-        <SliderField label="Drawn fingers" hint="Low keeps the count and place you drew; high lets the model redraw more." value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
-        <SliderField label="Erased place" hint="High, so the shape of what was erased does not come back." value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
-        <SliderField label="Split" value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
-        <SliderField label="Copy" value={levels.copy} min={0.1} max={0.9} step={0.05} format={pct} onChange={(copy) => setLevels({ copy })} />
-        <SliderField label="Eyes" hint="Low keeps the drawn eye's shape and gaze." value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />
-        <SliderField label="Teeth" value={levels.teeth} min={0.1} max={0.9} step={0.05} format={pct} onChange={(teeth) => setLevels({ teeth })} />
+      <Section title={t('Strength')} defaultOpen={false}>
+        <SliderField label={t('Drawn fingers')} hint={t('Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
+        <SliderField label={t('Erased place')} hint={t('High, so the shape of what was erased does not come back.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
+        <SliderField label={t('Split')} value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
+        <SliderField label={t('Copy')} value={levels.copy} min={0.1} max={0.9} step={0.05} format={pct} onChange={(copy) => setLevels({ copy })} />
+        <SliderField label={t('Eyes')} hint={t('Low keeps the drawn eye\'s shape and gaze.')} value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />
+        <SliderField label={t('Teeth')} value={levels.teeth} min={0.1} max={0.9} step={0.05} format={pct} onChange={(teeth) => setLevels({ teeth })} />
       </Section>
     </>
   )
@@ -463,8 +460,8 @@ function PoseField({ model }: { model: { id: string; kind: 'hand' | 'foot'; pose
   const poses = Object.keys(POSES[model.kind])
   const value = model.pose in POSES[model.kind] ? model.pose : poses[0]
   return (
-    <Hinted hint={{ name: 'Pose', value, entry: words?.[value] }}>
-      <Field label="Pose">
+    <Hinted hint={{ name: t('Pose'), value, entry: words?.[value] }}>
+      <Field label={t('Pose')}>
         <Select value={value} options={poses} onValueChange={(pose) => setPose(model.id, pose)} detail={(pose) => <ListDetail entry={words?.[pose]} />} />
       </Field>
     </Hinted>
@@ -475,8 +472,8 @@ function PoseField({ model }: { model: { id: string; kind: 'hand' | 'foot'; pose
 export function SamplerField({ value, samplers, onChange }: { value: string; samplers: string[]; onChange: (sampler: string) => void }) {
   const words = usePage((state) => state.options?.descriptions?.samplers)
   return (
-    <Hinted hint={{ name: 'Sampler', value, entry: words?.[value] }}>
-      <Field label="Sampler">
+    <Hinted hint={{ name: t('Sampler'), value, entry: words?.[value] }}>
+      <Field label={t('Sampler')}>
         <Select value={value} options={samplers} onValueChange={onChange} detail={(name) => <ListDetail entry={words?.[name]} />} />
       </Field>
     </Hinted>

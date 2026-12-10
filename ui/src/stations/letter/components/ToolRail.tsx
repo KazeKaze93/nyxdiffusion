@@ -2,14 +2,15 @@ import type { ReactNode } from 'react'
 import { useStore } from '../store'
 import type { Tool } from '../types'
 import { Icon } from './controls'
+import { t } from '@/lib/i18n'
 
 /** The tools as a paint program shows them: an icon each, with the key that picks it. */
 const TOOLS: { value: Tool; name: string; key: string; does: string; icon: ReactNode; page?: boolean }[] = [
   {
     value: 'panels',
-    name: 'Panels',
+    name: t('Panels'),
     key: 'G',
-    does: 'pick a panel, drag its image, zoom with the wheel, drag the gutters',
+    does: t('pick a panel, drag its image, zoom with the wheel, drag the gutters'),
     page: true,
     icon: (
       <>
@@ -20,23 +21,23 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
   },
   {
     value: 'off',
-    name: 'Arrow',
+    name: t('Arrow'),
     key: 'V',
-    does: 'drag areas, captions and effects; click an area to edit its text',
+    does: t('drag areas, captions and effects; click an area to edit its text'),
     icon: <path d="M4 2l8 6-3.4.8L10.8 13l-1.7.8-2.3-4.2L4 12z" />,
   },
   {
     value: 'bubble',
-    name: 'Bubble',
+    name: t('Bubble'),
     key: 'B',
-    does: 'put a ready-made bubble on the image',
+    does: t('put a ready-made bubble on the image'),
     icon: <path d="M8 2.2c3.4 0 6 2.1 6 4.7s-2.6 4.700-6 4.700c-.6 0-1.200-.1-1.800-.2L3.300 13.800l.8-2.900C2.800 10 2 8.500 2 6.900c0-2.600 2.600-4.700 6-4.700z" />,
   },
   {
     value: 'voice',
-    name: 'Voice box',
+    name: t('Voice box'),
     key: 'O',
-    does: 'drag out a box for a speaker outside the panel',
+    does: t('drag out a box for a speaker outside the panel'),
     page: true,
     icon: (
       <>
@@ -47,9 +48,9 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
   },
   {
     value: 'card',
-    name: 'Card',
+    name: t('Card'),
     key: 'K',
-    does: 'drag out a form: a header, then LABEL: value lines',
+    does: t('drag out a form: a header, then LABEL: value lines'),
     page: true,
     icon: (
       <>
@@ -60,9 +61,9 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
   },
   {
     value: 'brush',
-    name: 'Brush',
+    name: t('Brush'),
     key: 'P',
-    does: 'paint an area',
+    does: t('paint an area'),
     icon: (
       <>
         <path d="M10.5 2.5l3 3-5.6 5.6-3-3z" />
@@ -72,9 +73,9 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
   },
   {
     value: 'eraser',
-    name: 'Eraser',
+    name: t('Eraser'),
     key: 'E',
-    does: 'rub out what was painted',
+    does: t('rub out what was painted'),
     icon: (
       <>
         <path d="M2.8 10.2l6.4-6.4 4 4-6.4 6.4H4.6z" />
@@ -95,7 +96,7 @@ export function ToolRail() {
   const onPage = useStore((state) => state.source === 'page')
   const { setTool, pickRegion } = useStore.getState()
   return (
-    <nav aria-label="Tools" className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-cl-border bg-cl-surface pt-2.5">
+    <nav aria-label={t('Tools')} className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r border-cl-border bg-cl-surface pt-2.5">
       {TOOLS.filter((entry) => !entry.page || onPage).map((entry) => {
         const label = `${entry.name} (${entry.key}): ${entry.does}`
         return (
@@ -116,8 +117,8 @@ export function ToolRail() {
       <span className="h-px w-6 bg-cl-border" aria-hidden="true" />
       <button
         type="button"
-        title="New area (N): the next thing you draw starts a new area, even on top of the picked one"
-        aria-label="New area (N): the next thing you draw starts a new area, even on top of the picked one"
+        title={t('New area (N): the next thing you draw starts a new area, even on top of the picked one')}
+        aria-label={t('New area (N): the next thing you draw starts a new area, even on top of the picked one')}
         disabled={!hasImage || !picked}
         onClick={() => pickRegion(null)}
         className={`${BUTTON} ${IDLE}`}

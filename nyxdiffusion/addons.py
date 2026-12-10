@@ -11,6 +11,7 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
               a line
     mockups/  templates for mock-ups (nyxdiffusion.mockups): <name>.json beside its picture
     themes/   .json, themes of the page (nyxdiffusion.themes): colours only
+    locales/  .json, translations of the page (nyxdiffusion.locales): texts only
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
 
@@ -52,6 +53,7 @@ KINDS = {
     "wildcards": (".txt",),
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
     "themes": (".json",),
+    "locales": (".json",),
 }
 CODE = ".py"
 MAX_SETTINGS = 16
@@ -343,7 +345,7 @@ def check(folder):
     the first thing wrong."""
     from PIL import ImageFont
 
-    from . import adjust, luts, mockups, themes
+    from . import adjust, locales, luts, mockups, themes
     from .cards import read_pack
 
     manifest = read_manifest(folder)
@@ -399,7 +401,10 @@ def check(folder):
     for path in found["themes"]:
         if themes._read(path) is None:
             raise Refused("themes/%s is not a theme: it sets no colour the page has." % os.path.basename(path))
-    return dict(manifest, contents={"themes": len(found["themes"]), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
+    for path in found["locales"]:
+        if locales._read(path) is None:
+            raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
+    return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(found["themes"]), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
                                     "sampling": len(options), "mockups": templates})
 

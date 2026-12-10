@@ -12,6 +12,7 @@ import type { Look } from '@/types'
 import { LINK } from './controls'
 import { changes, empty, fromWire, MAX_PARTS, same, wire, type Stack } from './stack'
 import { useAdjust } from './store'
+import { t } from '@/lib/i18n'
 
 /* Looks (handoff 18 §4.6): a grade saved under a name, put on another picture, on every
  * picture in work or on a folder (handoff 24). Brush parts are never in a look: their mask is of one picture. */
@@ -33,7 +34,7 @@ function choose(look: Look | null) {
   state.setLook(look ? { name: look.name, stack: next } : null)
 }
 
-const countOf = (count: number) => `${count} ${count === 1 ? 'picture' : 'pictures'}`
+const countOf = (count: number) => t('{0} {0|picture|pictures}', count)
 
 /** Watch a job of putting a look on many pictures; when it ends, say so (`done`, by how many
  * got it) with Undo, whose sentence ends with `after`. */
@@ -47,7 +48,7 @@ function watchEvery(jobId: string, done: (count: number) => string, after = '') 
     const run = async () => {
       try {
         const { taken, left, tray } = await api.adjustTakeBack(jobId)
-        const back = `Taken back from ${countOf(taken)}.${after}${left ? ` ${left} were changed since and are left.` : ''}`
+        const back = t('Taken back from {0}.{1}{2}', countOf(taken), after, left ? ` ${left} were changed since and are left.` : '')
         useStore.setState({ tray, error: '', notice: back, noticeUndo: null })
       } catch (error) {
         useStore.setState({ error: said(error) })
@@ -84,7 +85,7 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       const state = useAdjust.getState()
       state.setLooks(kept)
       state.setLook({ name: kept.find((entry) => entry.name.toLowerCase() === clean.toLowerCase())?.name ?? clean, stack: state.stack })
-      useStore.setState({ error: '', notice: `Saved the look “${clean}”.`, noticeUndo: null })
+      useStore.setState({ error: '', notice: t('Saved the look “{0}”.', clean), noticeUndo: null })
       onClose()
     } catch (error) {
       setRefused(said(error))
@@ -101,10 +102,9 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Save as a look</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Save as a look')}</Dialog.Title>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Name
-            <input
+            {t('Name')}<input
               autoFocus
               className={cn(FIELD, 'text-foreground')}
               maxLength={40}
@@ -118,17 +118,15 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           </label>
           {brushes.length > 0 && (
             <p className="text-[11px] leading-snug text-muted-foreground">
-              Left out: {brushes.map((part) => part.name).join(', ')}. A painted part belongs to this picture only.
-            </p>
+              {t('Left out:')}{' '}{brushes.map((part) => part.name).join(', ')}{t('. A painted part belongs to this picture only.')}</p>
           )}
-          {asking && taken && <p className="text-xs">Replace the look “{taken.name}”?</p>}
+          {asking && taken && <p className="text-xs">{t('Replace the look “')}{taken.name}”?</p>}
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!clean || busy} onClick={() => void save()}>
-              {asking ? 'Replace' : 'Save'}
+              {asking ? t('Replace') : t('Save')}
             </Button>
           </div>
         </Dialog.Content>
@@ -165,16 +163,14 @@ function RenameDialog({ name, onClose }: { name: string | null; onClose: () => v
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Rename the look “{name}”</Dialog.Title>
-          <input autoFocus aria-label="New name" className={FIELD} maxLength={40} value={to} onChange={(event) => setTo(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void rename()} />
+          <Dialog.Title className="text-[15px] font-bold">{t('Rename the look “')}{name}”</Dialog.Title>
+          <input autoFocus aria-label={t('New name')} className={FIELD} maxLength={40} value={to} onChange={(event) => setTo(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void rename()} />
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!to.trim()} onClick={() => void rename()}>
-              Rename
-            </Button>
+              {t('Rename')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -194,7 +190,7 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
     try {
       const { job } = await api.adjustEvery({ name: look.name, stack: look.stack })
       useStore.getState().track(job)
-      watchEvery(job.id, (count) => `The look ${look.name} is on ${countOf(count)}.`)
+      watchEvery(job.id, (count) => t('The look {0} is on {1}.', look.name, countOf(count)))
       onClose()
     } catch (error) {
       useStore.setState({ error: said(error) })
@@ -211,22 +207,20 @@ function EveryDialog({ look, onClose }: { look: Look | null; onClose: () => void
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Put “{look?.name}” on every picture in work</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on every picture in work')}</Dialog.Title>
           <div className="scroll-thin flex max-h-[40vh] flex-wrap gap-2 overflow-y-auto">
             {pictures.map((picture) => (
               <img key={picture.id} src={api.imageUrl(picture.clean || picture.id, 'thumb')} alt="" className="h-[72px] w-14 rounded object-cover" />
             ))}
           </div>
           <p className="text-xs leading-snug text-muted-foreground">
-            {count} {count === 1 ? 'picture gets' : 'pictures get'} a new version with this look. A picture adjusted before is adjusted again from what it was before, not on top.
-            {lettered > 0 && ` Lettered pictures are adjusted without their lettering (${lettered} of these).`}
+            {t('{0} {0|picture gets|pictures get} a new version with this look. A picture adjusted before is adjusted again from what it was before, not on top.', count)}{lettered > 0 && t(' Lettered pictures are adjusted without their lettering ({0} of these).', lettered)}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!count || busy} onClick={() => void go()}>
-              Put it on {count} {count === 1 ? 'picture' : 'pictures'}
+              {t('Put it on {0} {0|picture|pictures}', count)}
             </Button>
           </div>
         </Dialog.Content>
@@ -272,12 +266,12 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         .library()
         .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
         .catch((error) => useStore.setState({ error: said(error) }))
-      const left = skipped.length ? ` · ${skipped.length} skipped: ${namedFew(skipped)}.` : ''
-      useStore.setState({ error: '', notice: `${countOf(count)} went in as one sheet on Pick; the look goes on each.${left}`, noticeUndo: null })
+      const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
+      useStore.setState({ error: '', notice: t('{0} went in as one sheet on Pick; the look goes on each.{1}', countOf(count), left), noticeUndo: null })
       watchEvery(
         job.id,
-        (done) => `The look ${look.name} is on ${countOf(done)} of the folder: a new sheet on Pick. A picture picked from it comes into work with the look.${left}`,
-        ' The sheet stays on Pick.',
+        (done) => t('The look {0} is on {1} of the folder: a new sheet on Pick. A picture picked from it comes into work with the look.{2}', look.name, countOf(done), left),
+        t(' The sheet stays on Pick.'),
       )
       onClose()
     } catch (error) {
@@ -296,13 +290,11 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Put “{look?.name}” on a folder</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            Every picture of a folder on the host’s machine is taken in as one new sheet on Pick, and gets a new version with this look. The files in the folder are only read.
-          </p>
+            {t('Every picture of a folder on the host’s machine is taken in as one new sheet on Pick, and gets a new version with this look. The files in the folder are only read.')}</p>
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Folder on the host’s machine
-            <input
+            {t('Folder on the host’s machine')}<input
               autoFocus
               className={cn(FIELD, 'text-foreground')}
               placeholder="D:\SD\Output\2026-12-07"
@@ -310,17 +302,15 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
               onChange={(event) => setFolder(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && void go()}
             />
-            <span className="text-[11px]">Type or paste its path: a browser cannot hand it over.</span>
+            <span className="text-[11px]">{t('Type or paste its path: a browser cannot hand it over.')}</span>
           </label>
-          <p className="text-[11px] leading-snug text-muted-foreground">Up to 64 pictures, in name order.</p>
+          <p className="text-[11px] leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!folder.trim() || busy} onClick={() => void go()}>
-              Put it on the folder
-            </Button>
+              {t('Put it on the folder')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -348,7 +338,7 @@ export function LookRow() {
 
   const inUse = look ? looks.find((entry) => entry.name === look.name) : undefined
   const changed = !!look && !same(look.stack, stack)
-  const shown = look ? (changed ? `${look.name} · changed` : look.name) : 'None'
+  const shown = look ? (changed ? t('{0} · changed', look.name) : look.name) : t('None')
 
   const remove = async (name: string) => {
     try {
@@ -356,7 +346,7 @@ export function LookRow() {
       const state = useAdjust.getState()
       state.setLooks(left)
       if (state.look?.name === name) state.setLook(null)
-      const notice = `The look ${name} is deleted.`
+      const notice = t('The look {0} is deleted.', name)
       const run = async () => {
         try {
           const { looks: back } = await api.lookRestore(deleted)
@@ -380,7 +370,7 @@ export function LookRow() {
 
   return (
     <div className="flex items-center gap-2">
-      <span className="w-10 shrink-0 text-xs text-muted-foreground">Look</span>
+      <span className="w-10 shrink-0 text-xs text-muted-foreground">{t('Look')}</span>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
           <button
@@ -402,8 +392,7 @@ export function LookRow() {
           >
             <button type="button" className={MENU_ITEM} onClick={act(() => choose(null))}>
               <span className="w-3.5">{!look && <Check className="size-3.5" aria-hidden />}</span>
-              None
-            </button>
+              {t('None')}</button>
             {looks.map((entry) => (
               <button key={entry.name} type="button" className={MENU_ITEM} onClick={act(() => choose(entry))}>
                 <span className="w-3.5">{look?.name === entry.name && <Check className="size-3.5" aria-hidden />}</span>
@@ -415,22 +404,22 @@ export function LookRow() {
                 <div className="my-1 h-px bg-border" />
                 {inUse.addon ? (
                   // A look of an add-on is changed by saving it under a name of one's own.
-                  <p className="px-2 py-1 text-xs text-muted-foreground">From the add-on “{inUse.addon}”</p>
+                  <p className="px-2 py-1 text-xs text-muted-foreground">{t('From the add-on “')}{inUse.addon}”</p>
                 ) : (
                   <>
                     <button type="button" className={MENU_ITEM} onClick={act(() => setRenaming(inUse.name))}>
-                      <span className="truncate">Rename “{inUse.name}”…</span>
+                      <span className="truncate">{t('Rename “')}{inUse.name}”…</span>
                     </button>
                     <button type="button" className={MENU_ITEM} onClick={act(() => void remove(inUse.name))}>
-                      <span className="truncate">Delete “{inUse.name}”</span>
+                      <span className="truncate">{t('Delete “')}{inUse.name}”</span>
                     </button>
                   </>
                 )}
                 <button type="button" className={MENU_ITEM} onClick={act(() => setEvery(inUse))}>
-                  <span className="truncate">Put “{inUse.name}” on every picture in work…</span>
+                  <span className="truncate">{t('Put “')}{inUse.name}{t('” on every picture in work…')}</span>
                 </button>
                 <button type="button" className={MENU_ITEM} onClick={act(() => setFolderLook(inUse))}>
-                  <span className="truncate">Put “{inUse.name}” on a folder…</span>
+                  <span className="truncate">{t('Put “')}{inUse.name}{t('” on a folder…')}</span>
                 </button>
               </>
             )}
@@ -438,8 +427,7 @@ export function LookRow() {
         </Popover.Portal>
       </Popover.Root>
       <button type="button" className={cn(LINK, 'shrink-0')} disabled={!changes(stack)} onClick={() => setSaving(true)}>
-        Save as a look…
-      </button>
+        {t('Save as a look…')}</button>
       <SaveDialog open={saving} onClose={() => setSaving(false)} />
       <RenameDialog name={renaming} onClose={() => setRenaming(null)} />
       <EveryDialog look={every} onClose={() => setEvery(null)} />

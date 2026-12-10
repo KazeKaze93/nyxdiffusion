@@ -60,6 +60,7 @@ class AddonsTest(unittest.TestCase):
             "looks/calm.json": json.dumps({"looks": [{"name": "Calm", "stack": WARM}]}),
             "recipes/quiet.json": self.recipe,
             "themes/dusk.json": json.dumps({"name": "Dusk", "base": "dark", "tokens": {"primary": "#a855f7"}}),
+            "locales/eo.json": json.dumps({"code": "eo", "name": "Esperanto", "strings": {"Save": "Konservi"}}),
         }
 
     def tearDown(self):
@@ -81,7 +82,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "mockups": 0})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "mockups": 0})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
@@ -99,6 +100,10 @@ class AddonsTest(unittest.TestCase):
         self.assertEqual(self.works.addon_cover_picture("calm-things")[2], "image/png")
         themes = self.works.answer_themes()[1]["themes"]
         self.assertEqual([(theme["id"], theme["name"], theme["from"]) for theme in themes], [("calm-things/dusk", "Dusk", "Calm things")])
+        languages = self.works.answer_locales()[1]["languages"]
+        self.assertIn({"code": "eo", "name": "Esperanto", "from": "Calm things", "count": 1}, languages)
+        self.assertEqual(self.works.answer_locale({"code": "eo"})[1]["strings"], {"Save": "Konservi"})
+        self.assertIn("locales/empty.json", self.refused(dict(self.whole, **{"locales/empty.json": json.dumps({"code": "de", "strings": {}})})))
         # A file in themes/ that sets no colour is no theme: the add-on is refused.
         self.assertIn("themes/plain.json", self.refused(dict(self.whole, **{"themes/plain.json": json.dumps({"name": "Plain"})})))
 

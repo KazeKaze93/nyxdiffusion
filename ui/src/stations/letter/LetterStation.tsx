@@ -12,6 +12,7 @@ import { ToolRail } from './components/ToolRail'
 import { Button, Icon, IconButton } from './components/controls'
 import { useStore } from './store'
 import type { Region, Slot, Tool } from './types'
+import { t } from '@/lib/i18n'
 
 /** The keys that pick a tool, by their place on the keyboard: they work in any layout. */
 const TOOL_KEYS: Record<string, Tool> = { KeyV: 'off', KeyB: 'bubble', KeyP: 'brush', KeyE: 'eraser', KeyG: 'panels', KeyO: 'voice', KeyK: 'card' }
@@ -98,7 +99,7 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
     if (!(await letter.exportPage())) return
     const { page, slots } = useStore.getState()
     if (!slots.page) return
-    const name = `${page.project || 'comic'} page ${String(page.number).padStart(2, '0')}`
+    const name = t('{0} page {1}', page.project || 'comic', String(page.number).padStart(2, '0'))
     const kept = await useWorks.getState().keepPage(slots.page.session, name, { project: page.project, number: page.number })
     if (kept && note) useStore.setState({ status: note, warning: false })
   }
@@ -109,8 +110,8 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
     redo,
     canUndo,
     canRedo,
-    undoHint: 'Undo (Ctrl+Z)',
-    redoHint: 'Redo (Ctrl+Shift+Z)',
+    undoHint: t('Undo (Ctrl+Z)'),
+    redoHint: t('Redo (Ctrl+Shift+Z)'),
     keep: () => {
       if (!slot) return
       if (onPage) void keepPage()
@@ -119,28 +120,26 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
     canKeep: keepable && !busy,
     keepHint: onPage
       ? slot
-        ? 'Put the page into the tray as a new picture'
-        : 'Put pictures into the panels first: there is no page yet'
+        ? t('Put the page into the tray as a new picture')
+        : t('Put pictures into the panels first: there is no page yet')
       : lettered
-        ? 'Put the lettered picture into the tray in place of this one'
-        : 'Write something first: there is nothing to keep yet',
+        ? t('Put the lettered picture into the tray in place of this one')
+        : t('Write something first: there is nothing to keep yet'),
     close: () => tellHost({ type: 'SDCL_CLOSE' }),
   })
   return (
     <header className="flex h-10 shrink-0 items-center gap-2 border-b border-cl-border bg-cl-surface px-3">
-      <Button variant="quiet" active={!onPage} onClick={() => onPage && setSource('own')} title="Letter the picture from the tray">
-        Picture
-      </Button>
+      <Button variant="quiet" active={!onPage} onClick={() => onPage && setSource('own')} title={t('Letter the picture from the tray')}>
+        {t('Picture')}</Button>
       <Button
         variant="quiet"
         active={onPage}
         onClick={() => !onPage && setSource('page')}
-        title="Make a comic page of several pictures of the tray: panels, crops and text across the page"
+        title={t('Make a comic page of several pictures of the tray: panels, crops and text across the page')}
       >
-        Comic page
-      </Button>
+        {t('Comic page')}</Button>
       <span className="flex-1" />
-      <IconButton label="Frames and areas (F)" active={showFrames} onClick={() => setShowFrames(!showFrames)}>
+      <IconButton label={t('Frames and areas (F)')} active={showFrames} onClick={() => setShowFrames(!showFrames)}>
         <Icon>
           <path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" />
           <rect x="5" y="5" width="6" height="6" />
@@ -151,14 +150,13 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
         active={showOriginal}
         disabled={!slot}
         onHold={setShowOriginal}
-        title="Hold to see the picture (C): it shows without the lettering while it is held"
+        title={t('Hold to see the picture (C): it shows without the lettering while it is held')}
       >
         <Icon>
           <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
           <circle cx="8" cy="8" r="2" />
         </Icon>
-        Hold to see the picture
-      </Button>
+        {t('Hold to see the picture')}</Button>
     </header>
   )
 }
@@ -173,7 +171,7 @@ function StatusLine() {
     return slot ? Object.keys(slot.pins).length : 0
   })
   const tone = error ? 'bg-cl-danger' : warning ? 'bg-cl-warning' : 'bg-cl-accent'
-  const text = error ?? (busy ? 'Working…' : status)
+  const text = error ?? (busy ? t('Working…') : status)
   return (
     <footer className="flex h-8 shrink-0 items-center gap-2 border-t border-cl-border bg-cl-surface px-3 text-xs" aria-live="polite">
       {text && <span className={`h-2 w-2 shrink-0 rounded-full ${tone} ${busy && !error ? 'animate-pulse' : ''}`} />}
@@ -183,15 +181,14 @@ function StatusLine() {
       </span>
       {pinned > 0 && (
         <span className="ml-auto shrink-0 whitespace-nowrap text-cl-muted">
-          {pinned} placed by hand ·{' '}
+          {pinned} {' '}{t('placed by hand ·')}{' '}
           <button
             type="button"
-            title="Hand everything placed by hand back to the automatic placement"
+            title={t('Hand everything placed by hand back to the automatic placement')}
             onClick={() => useStore.getState().clearPins()}
             className="text-cl-accent-text hover:underline"
           >
-            Place all automatically
-          </button>
+            {t('Place all automatically')}</button>
         </span>
       )}
     </footer>
@@ -211,7 +208,7 @@ export function LetterStation() {
   const ready = useStore((state) => state.options !== null)
   // Something lettered and not kept yet: leaving the page asks first.
   const own = useStore((state) => state.slots[state.source])
-  useUnkept('Letter has text you have not kept', own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
+  useUnkept(t('Letter has text you have not kept'), own && !own.empty && own.version > 0 ? `${own.session}:${own.version}` : '')
 
   // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
@@ -245,12 +242,12 @@ export function LetterStation() {
     const mine = held
     void fetch(works.imageUrl(clean, 'full'))
       .then((response) => {
-        if (!response.ok) throw new Error('Could not read the picture from the library.')
+        if (!response.ok) throw new Error(t('Could not read the picture from the library.'))
         return response.blob()
       })
       .then((blob) => {
         // The tray may have sent another picture meanwhile.
-        if (held === mine) return useStore.getState().loadFile(blob, `seed ${String(picture?.params.seed ?? '')}`)
+        if (held === mine) return useStore.getState().loadFile(blob, t('seed {0}', String(picture?.params.seed ?? '')))
       })
       .then(async () => {
         if (held !== mine) return

@@ -5,6 +5,7 @@ import { boxOf, bubbleShapes, turned, type Box } from './geometry'
 import { applyTemplate, layoutRects, mergePanel, readingOrder, settledView, splitPanel, TEMPLATES } from './pageLayout'
 import { firstLook, LOOKS } from './regionKinds'
 import type { BubbleTemplate, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, RecentImage, Pin, Region, RegionKind, RegionLook, SectionId, Settings, Shape, Slot, Source, Tool } from './types'
+import { t } from '@/lib/i18n'
 
 const FONT_KEYS = ['font', 'caption_font', 'sfx_font']
 
@@ -168,7 +169,7 @@ function boxShape(box: Box): Shape {
 }
 
 /** Placeholder texts of new areas, so the engine has something to size until the real text is typed. */
-const CARD_EXAMPLE = 'APPLICATION FORM\nName: \nRace: '
+const CARD_EXAMPLE = t('APPLICATION FORM\nName: \nRace: ')
 
 /** A new page: the size of a printed comic page, two panels one above the other. */
 const NEW_PAGE: PageDoc = {
@@ -664,7 +665,7 @@ export const useStore = create<State>((set, get) => {
           void error
           // Not from the last generation (or the host was restarted): take what the gallery shows.
           const blob = await fetch(image.url).then((response) => {
-            if (!response.ok) throw new Error('Could not read the image from the gallery.')
+            if (!response.ok) throw new Error(t('Could not read the image from the gallery.'))
             return response.blob()
           })
           created = await api.upload(blob, 'generation')
@@ -1078,7 +1079,7 @@ export const useStore = create<State>((set, get) => {
     fillPanelGeneration: (id) => {
       const slot = get().slots.generation
       if (!slot) {
-        set({ error: 'There is no image from txt2img or img2img yet: open the editor from a generated image first.' })
+        set({ error: t('There is no image from txt2img or img2img yet: open the editor from a generated image first.') })
         return
       }
       get().putImage({ session: slot.session, width: slot.width, height: slot.height, name: 'generation', origin: slot.origin }, id)
@@ -1131,7 +1132,7 @@ export const useStore = create<State>((set, get) => {
     addGallery: async () => {
       const host = get().hostImage
       if (!host || !host.count) {
-        set({ error: 'There is no generation to take images from: open the editor from a generated image first.' })
+        set({ error: t('There is no generation to take images from: open the editor from a generated image first.') })
         return
       }
       set({ busy: true, error: null })
@@ -1140,7 +1141,7 @@ export const useStore = create<State>((set, get) => {
         try {
           const answer = await api.lastGeneration(host.tab, index, host.count, undefined, undefined, true)
           if ('same' in answer) continue
-          added.push({ session: answer.session, width: answer.width, height: answer.height, name: `generation ${index + 1}`, origin: answer.origin })
+          added.push({ session: answer.session, width: answer.width, height: answer.height, name: t('generation {0}', index + 1), origin: answer.origin })
         } catch {
           // the grid image of a batch, or an image the host no longer keeps
         }
@@ -1301,7 +1302,7 @@ export const useStore = create<State>((set, get) => {
         await get().render()
         const notes = result.warnings.length ? ` · ${result.warnings.join(' · ')}` : ''
         set({
-          status: moved ? `Placed ${moved} ${moved === 1 ? 'text' : 'texts'} automatically${notes}` : 'Nothing to place: add a bubble, voice box or card with text first, or one moved by hand stays where it is.',
+          status: moved ? t('Placed {0} {0|text|texts} automatically{1}', moved, notes) : t('Nothing to place: add a bubble, voice box or card with text first, or one moved by hand stays where it is.'),
           warning: result.warnings.length > 0,
         })
       } catch (error) {
@@ -1360,7 +1361,7 @@ export const useStore = create<State>((set, get) => {
       // The line is said once the page is built: building it sets the line of its own.
       while (composing) await new Promise((done) => setTimeout(done, 50))
       const count = pictures.length
-      const line = `A page of ${count} ${count === 1 ? 'picture' : 'pictures'}. Write on it, then Keep.`
+      const line = t('A page of {0} {0|picture|pictures}. Write on it, then Keep.', count)
       set((state) => ({ status: [line, ...problems, state.status].filter(Boolean).join(' · '), warning: state.warning || problems.length > 0 }))
     },
 
@@ -1377,7 +1378,7 @@ export const useStore = create<State>((set, get) => {
         if (used.has(number)) return ''
         // Not a step of the page: the next build is not asked for, the export uses the number as it is.
         set((state) => ({ page: { ...state.page, number } }))
-        return `Kept as ${page.project || 'comic'} page ${pad(number)}: page ${pad(page.number)} is another page.`
+        return t('Kept as {0} page {1}: page {2} is another page.', page.project || 'comic', pad(number), pad(page.number))
       } catch {
         return ''
       }
@@ -1402,7 +1403,7 @@ export const useStore = create<State>((set, get) => {
         const saved = await api.exportPage(slot.session, project, number, debug, get().page, { pins: slot.pins, regions: slot.regions })
         const extra = (saved.files.length > 1 ? `, debug files in _debug` : '') + (saved.edit ? ', and the page to open again' : '')
         const notes = saved.warnings.length ? ` · ${saved.warnings.join(' · ')}` : ''
-        set({ status: `${saved.replaced ? 'Replaced' : 'Saved'} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null, savedAs: { project, number } })
+        set({ status: `${saved.replaced ? t('Replaced') : t('Saved')} ${saved.path}${extra}${notes}`, warning: saved.warnings.length > 0, error: null, savedAs: { project, number } })
         return true
       } catch (error) {
         fail(error)

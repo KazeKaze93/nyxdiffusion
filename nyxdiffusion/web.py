@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, themes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, themes, locales, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -1747,6 +1747,20 @@ class Works(object):
         add-ons that are on; and that folder, for the page to say where a theme goes."""
         folder = os.path.join(self.folder, "themes")
         return 200, {"themes": themes.found(folder, self.addons.files("themes")), "folder": folder}
+
+    def answer_locales(self, query=None):
+        """The languages the page can be in besides English (nyxdiffusion.locales), and the
+        folder a translation of one's own goes into."""
+        folder = os.path.join(self.folder, "locales")
+        return 200, {"languages": locales.listed(folder, self.addons.files("locales")), "folder": folder}
+
+    def answer_locale(self, query=None):
+        """The texts of one language, query["code"]: {"code", "strings"}; 404 when there is none."""
+        code = str((query or {}).get("code") or "")
+        strings = locales.strings_of(code, os.path.join(self.folder, "locales"), self.addons.files("locales"))
+        if strings is None:
+            return 404, {"error": "There is no translation of that language."}
+        return 200, {"code": code, "strings": strings}
 
     def answer_references(self, query=None):
         """The reference cards, and the ways this host can follow one with the model
@@ -3767,6 +3781,8 @@ def routes(works, tools):
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/themes", "json", works.answer_themes),
+        ("GET", "/locales", "json", works.answer_locales),
+        ("GET", "/locale", "json", works.answer_locale),
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/mockups", "json", works.answer_mockups),

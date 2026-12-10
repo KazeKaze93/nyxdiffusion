@@ -17,6 +17,7 @@ import { BrushBar, forgetMaps, mapOf, mapPainted, Parts, withMask } from './Part
 import { SECTIONS, type Section } from './sections'
 import { changes, empty, fromWire, numberOf, RANGE_CENTRES, RANGES, same, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
 import { useAdjust } from './store'
+import { t } from '@/lib/i18n'
 
 /* The Adjust tool of the Fix station (handoff 18 §4): tone, colour and sharpness of the whole
  * picture and of parts of it, without a model. The preview is worked out by the core on a
@@ -24,8 +25,8 @@ import { useAdjust } from './store'
 
 const QUIET =
   'h-8 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60'
-const LETTERED = 'Adjust works on this picture without its lettering. After Keep, open Letter: its text is still there, and one Keep there puts it back.'
-const COMIC_PAGE = 'A comic page is adjusted panel by panel: adjust its pictures, then open the page again.'
+const LETTERED = t('Adjust works on this picture without its lettering. After Keep, open Letter: its text is still there, and one Keep there puts it back.')
+const COMIC_PAGE = t('A comic page is adjusted panel by panel: adjust its pictures, then open the page again.')
 const SOURCE_PIXELS = 400 // the long side of the small copy a brightness mask is read on
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -86,8 +87,8 @@ function SectionBox({ section }: { section: Section }) {
           <button
             type="button"
             disabled={!changed}
-            aria-label={off ? `Turn ${section.title} on` : `Turn ${section.title} off`}
-            title={off ? 'Turn this section on again' : 'Show the picture without this section'}
+            aria-label={off ? t('Turn {0} on', section.title) : t('Turn {0} off', section.title)}
+            title={off ? t('Turn this section on again') : t('Show the picture without this section')}
             onClick={() => {
               const state = useAdjust.getState()
               state.apply(withSteps(state.stack, section.ops, off))
@@ -105,8 +106,7 @@ function SectionBox({ section }: { section: Section }) {
                 state.apply(withoutSteps(state.stack, section.ops))
               }}
             >
-              Reset
-            </button>
+              {t('Reset')}</button>
           )}
           </>
         }
@@ -219,7 +219,7 @@ function Refusal({ picture, words }: { picture: Picture | undefined; words: stri
 export function AdjustStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
-  if (!fixing || !picture) return <Refusal picture={picture} words="Pick a picture and send it here from the tray." />
+  if (!fixing || !picture) return <Refusal picture={picture} words={t('Pick a picture and send it here from the tray.')} />
   if (picture.params.page) return <Refusal picture={picture} words={COMIC_PAGE} />
   return <Adjusting picture={picture} />
 }
@@ -597,21 +597,21 @@ function Adjusting({ picture }: { picture: Picture }) {
       // The look's name goes with it only while the look is unchanged (handoff 25).
       const look = state.look && same(state.look.stack, state.stack) ? state.look.name : ''
       const { tray } = await api.adjustKeep(picture.id, state.source, wire(state.stack), look)
-      const notice = lettered ? 'Kept. Its lettering is not on the new version yet.' : 'Kept.'
+      const notice = lettered ? t('Kept. Its lettering is not on the new version yet.') : t('Kept.')
       useStore.setState({
         tray,
         error: '',
         unkept: '',
         kept: useStore.getState().kept + 1,
         notice,
-        noticeUndo: lettered ? { notice, label: 'Open Letter', run: () => useStore.getState().openLetter(picture.id) } : null,
+        noticeUndo: lettered ? { notice, label: t('Open Letter'), run: () => useStore.getState().openLetter(picture.id) } : null,
       })
     } catch (error) {
       useStore.setState({ error: said(error) })
     }
   }
 
-  useUnkept('Adjust has changes you have not kept', differs ? wired : '')
+  useUnkept(t('Adjust has changes you have not kept'), differs ? wired : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: sizeOf(picture),
@@ -619,11 +619,11 @@ function Adjusting({ picture }: { picture: Picture }) {
     redo: () => useAdjust.getState().redo(),
     canUndo,
     canRedo,
-    undoHint: 'Undo (Ctrl+Z)',
-    redoHint: 'Redo (Ctrl+Shift+Z)',
+    undoHint: t('Undo (Ctrl+Z)'),
+    redoHint: t('Redo (Ctrl+Shift+Z)'),
     keep: () => void keep(),
     canKeep,
-    keepHint: 'Keep this: it takes the place of this picture in the tray',
+    keepHint: t('Keep this: it takes the place of this picture in the tray'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -658,8 +658,8 @@ function Adjusting({ picture }: { picture: Picture }) {
                     after={url}
                     at={splitting.at}
                     onAt={(at) => changeSplit((now) => ({ ...now, at }))}
-                    leftTag={graded?.from ? 'Before · as it was kept' : 'Before · the picture'}
-                    rightTag="After · your changes"
+                    leftTag={graded?.from ? t('Before · as it was kept') : t('Before · the picture')}
+                    rightTag={t('After · your changes')}
                   />
                 </div>
               ) : (
@@ -702,11 +702,11 @@ function Adjusting({ picture }: { picture: Picture }) {
                 />
               )}
               {working && (
-                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-[11px] text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>Working…</span>
+                <span className={cn('absolute right-2 rounded bg-[hsl(var(--canvas)/0.85)] px-1.5 text-[11px] text-muted-foreground', showSplit ? 'top-9' : 'top-2')}>{t('Working…')}</span>
               )}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Opening the picture…</p>
+            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
           )}
         </div>
         <div className="flex shrink-0 flex-col items-center gap-2 px-3 pb-3">
@@ -719,9 +719,8 @@ function Adjusting({ picture }: { picture: Picture }) {
               onPointerUp={() => setHolding(false)}
               onPointerLeave={() => setHolding(false)}
             >
-              Hold to see the picture
-            </button>
-            <span role="group" aria-label="How the picture is shown" className="flex items-center gap-1">
+              {t('Hold to see the picture')}</button>
+            <span role="group" aria-label={t('How the picture is shown')} className="flex items-center gap-1">
               <span className="flex rounded-md border border-input p-0.5">
                 {[false, true].map((on) => (
                   <button
@@ -734,15 +733,14 @@ function Adjusting({ picture }: { picture: Picture }) {
                       splitting.on === on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {on ? 'Split' : 'Whole'}
+                    {on ? t('Split') : t('Whole')}
                   </button>
                 ))}
               </span>
               <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">S</kbd>
             </span>
             <span className="text-[11px] text-muted-foreground">
-              or hold \ · the preview is worked out on a smaller copy; Keep makes it at full size.
-            </span>
+              {t('or hold \\ · the preview is worked out on a smaller copy; Keep makes it at full size.')}</span>
           </div>
         </div>
       </div>

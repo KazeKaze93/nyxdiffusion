@@ -8,6 +8,7 @@ import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MockupTemplate } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** The picture put on a mock-up template (a poster on a wall, a phone, a book) with the
  *  template's perspective and light, shown and saved as a PNG. Templates of add-ons that are on
@@ -70,9 +71,8 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="The picture on a poster, a framed print, a phone or a book, with their perspective and light" className={row}>
-        Put on a mock-up…
-      </button>
+      <button type="button" onClick={() => setOpen(true)} title={t('The picture on a poster, a framed print, a phone or a book, with their perspective and light')} className={row}>
+        {t('Put on a mock-up…')}</button>
       <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
@@ -82,8 +82,8 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
             className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[900px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
           >
             <div className="flex items-center gap-2">
-              <Dialog.Title className="flex-1 text-[15px] font-bold">Put on a mock-up</Dialog.Title>
-              <Dialog.Close aria-label="Close" className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Put on a mock-up')}</Dialog.Title>
+              <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                 <X className="size-4" aria-hidden />
               </Dialog.Close>
             </div>
@@ -102,7 +102,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
                   >
                     <img src={api.mockupThumbUrl(one.id)} alt="" className="aspect-[4/3] w-full rounded-[4px] object-cover" />
                     <span className="truncate">{one.name}</span>
-                    {one.from && <span className="truncate text-[11px] text-muted-foreground">from {one.from}</span>}
+                    {one.from && <span className="truncate text-[11px] text-muted-foreground">{t('from')}{' '}{one.from}</span>}
                   </button>
                 ))}
               </div>
@@ -110,17 +110,15 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
                 {made ? (
                   <img src={made.url} alt={name} className={cn('max-h-[66vh] max-w-full object-contain', busy && 'opacity-60')} />
                 ) : (
-                  <span className="text-xs text-muted-foreground">{busy ? 'Putting it on…' : 'Choose a template'}</span>
+                  <span className="text-xs text-muted-foreground">{busy ? t('Putting it on…') : t('Choose a template')}</span>
                 )}
               </div>
             </div>
             <div className="flex items-center gap-3">
               <p className="flex-1 text-xs text-muted-foreground">
-                The middle of the picture is cut to the template’s place. More templates come in add-ons (their mockups folder).
-              </p>
+                {t('The middle of the picture is cut to the template’s place. More templates come in add-ons (their mockups folder).')}</p>
               <Button className={cn('h-9', DISABLED)} disabled={!made || busy || made.template !== chosen} onClick={save}>
-                Save the mock-up
-              </Button>
+                {t('Save the mock-up')}</Button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

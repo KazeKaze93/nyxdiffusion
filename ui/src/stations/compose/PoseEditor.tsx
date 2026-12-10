@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { PoseFigure, PosePoint } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** OpenPose's body (COCO order) as controlnet_aux draws it (nyxdiffusion/pose_edit.py): its bones by
  * point, and their colours. These are the colours the model was taught on, shown as they are. */
@@ -18,8 +19,8 @@ const COLOURS = [
   '0,85,255', '0,0,255', '85,0,255', '170,0,255', '255,0,255', '255,0,170', '255,0,85',
 ]
 const NAMES = [
-  'nose', 'neck', 'right shoulder', 'right elbow', 'right wrist', 'left shoulder', 'left elbow', 'left wrist', 'right hip', 'right knee',
-  'right ankle', 'left hip', 'left knee', 'left ankle', 'right eye', 'left eye', 'right ear', 'left ear',
+  'nose', 'neck', t('right shoulder'), t('right elbow'), t('right wrist'), t('left shoulder'), t('left elbow'), t('left wrist'), t('right hip'), t('right knee'),
+  t('right ankle'), t('left hip'), t('left knee'), t('left ankle'), t('right eye'), t('left eye'), t('right ear'), t('left ear'),
 ]
 /** The figure's left and right points, swapped when it is mirrored. */
 const PAIRS: [number, number][] = [[2, 5], [3, 6], [4, 7], [8, 11], [9, 12], [10, 13], [14, 15], [16, 17]]
@@ -197,7 +198,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
     setSaving(true)
     setError('')
     try {
-      const answer = await api.poseSave(figures, width, height, `${name || 'Pose'}, set by hand`)
+      const answer = await api.poseSave(figures, width, height, t('{0}, set by hand', name || 'Pose'))
       useStore.getState().replaceRef(cardId, answer.card.id, answer.cards)
       onClose()
     } catch (failed) {
@@ -217,7 +218,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
           aria-describedby={undefined}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[min(1100px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-sm font-semibold">Set the pose by hand</Dialog.Title>
+          <Dialog.Title className="text-sm font-semibold">{t('Set the pose by hand')}</Dialog.Title>
           <div className="flex min-h-0 flex-1 gap-4">
             <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
               <div className="relative max-h-[calc(100vh-150px)] max-w-full" style={{ aspectRatio: `${width} / ${height}`, height: 'calc(100vh - 150px)' }}>
@@ -225,7 +226,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                 <svg
                   ref={svg}
                   role="img"
-                  aria-label="The pose"
+                  aria-label={t('The pose')}
                   viewBox={`0 0 ${width} ${height}`}
                   preserveAspectRatio="none"
                   className="absolute inset-0 size-full touch-none rounded bg-black/40"
@@ -284,7 +285,7 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                               onPointerDown={(event) => begin(event, number, joint)}
                               onDoubleClick={() => hide(number, joint)}
                             >
-                              <title>{`Figure ${number + 1}, ${NAMES[joint]}: drag to move, double-click to hide`}</title>
+                              <title>{t('Figure {0}, {1}: drag to move, double-click to hide', number + 1, NAMES[joint])}</title>
                             </circle>
                           ) : null,
                         )}
@@ -292,18 +293,16 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                     )
                   })}
                 </svg>
-                {!figures && !error && <p className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">Reading the pose…</p>}
+                {!figures && !error && <p className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{t('Reading the pose…')}</p>}
               </div>
             </div>
             <div className="flex w-[240px] shrink-0 flex-col gap-3 text-xs">
               <p className="leading-snug text-muted-foreground">
-                Drag a joint to move it, a bone to move the whole figure. A wrist takes its hand along, the nose its face. Double-click a joint to hide
-                it, for a part out of the frame or behind the body.
-              </p>
+                {t('Drag a joint to move it, a bone to move the whole figure. A wrist takes its hand along, the nose its face. Double-click a joint to hide it, for a part out of the frame or behind the body.')}</p>
               {note && <p className="leading-snug text-warning">{note}</p>}
               {!!figures?.length && (
                 <div className="flex flex-col gap-1.5">
-                  <span className="text-muted-foreground">Figure</span>
+                  <span className="text-muted-foreground">{t('Figure')}</span>
                   <div className="flex flex-wrap gap-1">
                     {figures.map((_, number) => (
                       <button
@@ -322,11 +321,11 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                   </div>
                   <Button variant="outline" size="sm" onClick={() => act(mirrored)}>
                     <FlipHorizontal2 className="size-3.5" aria-hidden />
-                    Mirror figure {chosen + 1}
+                    {t('Mirror figure')}{' '}{chosen + 1}
                   </Button>
                   {hidden > 0 && (
                     <Button variant="outline" size="sm" onClick={() => act((figure) => withAll(figure, width, height))}>
-                      Show its {hidden} hidden joint{hidden === 1 ? '' : 's'}
+                      {t('Show its {0} hidden {0|joint|joints}', hidden)}
                     </Button>
                   )}
                   <Button
@@ -338,27 +337,24 @@ export function PoseEditor({ cardId, name, onClose }: { cardId: string; name: st
                     }}
                   >
                     <Trash2 className="size-3.5" aria-hidden />
-                    Remove figure {chosen + 1}
+                    {t('Remove figure')}{' '}{chosen + 1}
                   </Button>
                 </div>
               )}
-              <Button variant="outline" size="sm" disabled={!figures || figures.length >= MOST} onClick={add} title={figures && figures.length >= MOST ? `${MOST} figures at most` : undefined}>
+              <Button variant="outline" size="sm" disabled={!figures || figures.length >= MOST} onClick={add} title={figures && figures.length >= MOST ? t('{0} figures at most', MOST) : undefined}>
                 <Plus className="size-3.5" aria-hidden />
-                Add a figure
-              </Button>
+                {t('Add a figure')}</Button>
               <Button variant="outline" size="sm" disabled={!history.length} onClick={undo} title="Ctrl+Z">
                 <Undo2 className="size-3.5" aria-hidden />
-                Undo
-              </Button>
+                {t('Undo')}</Button>
               {error && <p className="leading-snug text-destructive">{error}</p>}
               <div className="mt-auto flex flex-col gap-1.5">
-                <p className="leading-snug text-muted-foreground">Kept as a new reference card in place of this one. This card stays as it is.</p>
+                <p className="leading-snug text-muted-foreground">{t('Kept as a new reference card in place of this one. This card stays as it is.')}</p>
                 <Button disabled={!figures?.length || saving} onClick={() => void save()}>
-                  {saving ? 'Keeping…' : 'Keep this pose'}
+                  {saving ? t('Keeping…') : t('Keep this pose')}
                 </Button>
                 <Button variant="secondary" onClick={onClose}>
-                  Cancel
-                </Button>
+                  {t('Cancel')}</Button>
               </div>
             </div>
           </div>

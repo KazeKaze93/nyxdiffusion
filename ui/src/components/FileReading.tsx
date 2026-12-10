@@ -10,6 +10,7 @@ import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { FileRead } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** A text button that takes one line (handoff 28, 3.2). */
 const TAKE = 'text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -18,19 +19,19 @@ const QUIET = 'text-xs text-muted-foreground underline-offset-2 outline-none hov
 const sizeOf = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
 function sourceChip(read: FileRead) {
-  if (read.format === 'a1111') return `A1111 family · ${read.container === 'jpeg' ? 'JPEG' : read.container === 'webp' ? 'WebP' : 'PNG text'}`
-  if (read.format === 'comfyui') return 'ComfyUI · the graph'
-  if (read.format === 'nyxdiffusion') return 'NyxDiffusion'
-  return 'Nothing found'
+  if (read.format === 'a1111') return t('A1111 family · {0}', read.container === 'jpeg' ? 'JPEG' : read.container === 'webp' ? 'WebP' : 'PNG text')
+  if (read.format === 'comfyui') return t('ComfyUI · the graph')
+  if (read.format === 'nyxdiffusion') return t('NyxDiffusion')
+  return t('Nothing found')
 }
 
 function sourceLine(read: FileRead) {
-  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return 'What differs from the request has Take; the rest is the same already.'
+  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return t('What differs from the request has Take; the rest is the same already.')
   if (read.format === 'comfyui' && read.comfy?.read_from) {
     const [id, kind] = read.comfy.read_from.split(' · ')
     return read.comfy.samplers > 1
-      ? `${read.comfy.samplers} samplers; read from the one that starts from an empty picture (node ${id}, ${kind})`
-      : `Read from its sampler (node ${id}, ${kind})`
+      ? t('{0} samplers; read from the one that starts from an empty picture (node {1}, {2})', read.comfy.samplers, id, kind)
+      : t('Read from its sampler (node {0}, {1})', id, kind)
   }
   return ''
 }
@@ -60,7 +61,7 @@ function Folded({ text }: { text: string }) {
       </p>
       {long && (
         <button type="button" className={cn(QUIET, 'self-start')} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show all'}
+          {open ? t('Show less') : t('Show all')}
         </button>
       )}
     </>
@@ -76,15 +77,15 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   const markOf = useCardMarks(read.cards)
   const [more, setMore] = useState(false)
   const [raw, setRaw] = useState(false)
-  const unread = read.format === 'comfyui' && read.words === null ? `Made in ComfyUI. Its words were not read: ${read.comfy?.why || 'its graph could not be read'}.` : ''
+  const unread = read.format === 'comfyui' && read.words === null ? t('Made in ComfyUI. Its words were not read: {0}.', read.comfy?.why || 'its graph could not be read') : ''
 
   if (read.format === 'none') {
-    return <p className="text-[13px] leading-snug">This file does not say how it was made. Its text was taken off, or it was never written.</p>
+    return <p className="text-[13px] leading-snug">{t('This file does not say how it was made. Its text was taken off, or it was never written.')}</p>
   }
   if (unread && !lines.some((line) => line.value !== null)) return <p className="text-[13px] leading-snug">{unread}</p>
 
   const notes = (line: ReadLine) => {
-    if (line.key === 'model') return read.host.model.here ? ok('here, found by its file') : warn('not here: the one that is loaded stays')
+    if (line.key === 'model') return read.host.model.here ? ok(t('here, found by its file')) : warn('not here: the one that is loaded stays')
     if (line.key === 'sampler') {
       const s = read.settings
       return (s.sampler && !read.host.sampler) || (s.scheduler && !read.host.scheduler) ? warn('not on this host: the request’s stays') : null
@@ -97,8 +98,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       const gone = read.cards.filter((card) => !card.here)
       return gone.map((card) => (
         <p key={`${card.source}\n${card.name}`} className="text-xs text-muted-foreground">
-          {card.title} is not in your packs: Use its settings writes its words into the words instead, as a recipe does.
-        </p>
+          {card.title} {' '}{t('is not in your packs: Use its settings writes its words into the words instead, as a recipe does.')}</p>
       ))
     }
     return null
@@ -130,7 +130,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
               <span>
                 {shortModel(lora.name)} {lora.weight}
               </span>
-              <span className={cn('text-xs', lora.here ? 'text-muted-foreground' : 'text-warning')}>{lora.here ? '✓ here' : '⚠ not here'}</span>
+              <span className={cn('text-xs', lora.here ? 'text-muted-foreground' : 'text-warning')}>{lora.here ? t('✓ here') : t('⚠ not here')}</span>
             </li>
           ))}
         </ul>
@@ -145,16 +145,15 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
           <span className="pt-px text-xs text-muted-foreground">{line.label}</span>
           <div className="flex min-w-0 flex-col gap-1">
             {value(line)}
-            {line.differs && line.key !== 'loras' && <p className="break-words text-xs text-muted-foreground">now: {line.now.trim() || 'nothing'}</p>}
+            {line.differs && line.key !== 'loras' && <p className="break-words text-xs text-muted-foreground">{t('now:')}{' '}{line.now.trim() || 'nothing'}</p>}
             {notes(line)}
           </div>
           <div className="pt-px text-right">
             {line.take ? (
               <button type="button" className={TAKE} onClick={() => void takeRead(line.key)}>
-                Take
-              </button>
+                {t('Take')}</button>
             ) : line.value !== null && !line.differs && (line.key !== 'model' || read.host.model.here) ? (
-              <span className="text-xs text-muted-foreground">same as the request</span>
+              <span className="text-xs text-muted-foreground">{t('same as the request')}</span>
             ) : null}
           </div>
         </div>
@@ -162,7 +161,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       {read.other.length === 0 && read.raw && (
         <div className="flex flex-col gap-2 pt-3">
           <button type="button" className={cn(TAKE, 'self-start')} onClick={() => setRaw(!raw)}>
-            {raw ? 'Hide the whole text' : 'Show the whole text'}
+            {raw ? t('Hide the whole text') : t('Show the whole text')}
           </button>
           {raw && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background p-2 font-mono text-xs">{read.raw}</pre>}
         </div>
@@ -171,8 +170,8 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
         <div className="flex flex-col gap-2 pt-3">
           <button type="button" className="flex items-baseline gap-2 self-start text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setMore(!more)}>
             {more ? <ChevronLeft className="size-3.5 -rotate-90 self-center" aria-hidden /> : <ChevronRight className="size-3.5 self-center" aria-hidden />}
-            <span className="text-[13px] font-medium">Also in the file · {read.other.length}</span>
-            <span className="text-xs text-muted-foreground">not part of the request: read, not taken</span>
+            <span className="text-[13px] font-medium">{t('Also in the file ·')}{' '}{read.other.length}</span>
+            <span className="text-xs text-muted-foreground">{t('not part of the request: read, not taken')}</span>
           </button>
           {more && (
             <>
@@ -186,7 +185,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
               </dl>
               {read.raw && (
                 <button type="button" className={cn(TAKE, 'ml-5 self-start')} onClick={() => setRaw(!raw)}>
-                  {raw ? 'Hide the whole text' : 'Show the whole text'}
+                  {raw ? t('Hide the whole text') : t('Show the whole text')}
                 </button>
               )}
               {raw && read.raw && <pre className="ml-5 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-input bg-background p-2 font-mono text-xs">{read.raw}</pre>}
@@ -222,8 +221,8 @@ export function FileReading() {
 
   // What Use its settings takes, and what stays.
   const stays: string[] = []
-  if (found && found.settings.model && !found.host.model.here) stays.push('the loaded model stays')
-  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push('your cards are cleared: its words hold them')
+  if (found && found.settings.model && !found.host.model.here) stays.push(t('the loaded model stays'))
+  if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your cards are cleared: its words hold them'))
   const what = [takes.map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
 
   const onKey = (event: KeyboardEvent) => {
@@ -236,7 +235,7 @@ export function FileReading() {
 
   const reference = async () => {
     await addReference(file)
-    if (!useStore.getState().error) useStore.setState({ notice: `Kept ${file.name} as a reference card. It is on Compose, under Reference pictures.`, noticeUndo: null })
+    if (!useStore.getState().error) useStore.setState({ notice: t('Kept {0} as a reference card. It is on Compose, under Reference pictures.', file.name), noticeUndo: null })
   }
 
   return (
@@ -250,24 +249,23 @@ export function FileReading() {
           className="fixed left-1/2 top-1/2 z-50 flex h-[760px] max-h-[calc(100vh-48px)] w-[1040px] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-card shadow-lg outline-none"
         >
           <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
-            <Dialog.Title className="shrink-0 text-[15px] font-bold">What this file says</Dialog.Title>
+            <Dialog.Title className="shrink-0 text-[15px] font-bold">{t('What this file says')}</Dialog.Title>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{file.name}</span>
             <span className="flex-1" />
             {total > 1 && (
               <span className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                <Button variant="ghost" size="icon-sm" aria-label="The file before" disabled={reading.at === 0} onClick={() => readAt(reading.at - 1)}>
+                <Button variant="ghost" size="icon-sm" aria-label={t('The file before')} disabled={reading.at === 0} onClick={() => readAt(reading.at - 1)}>
                   <ChevronLeft aria-hidden />
                 </Button>
-                {reading.at + 1} of {total}
-                <Button variant="ghost" size="icon-sm" aria-label="The file after" disabled={reading.at === total - 1} onClick={() => readAt(reading.at + 1)}>
+                {reading.at + 1} {' '}{t('of')}{' '}{total}
+                <Button variant="ghost" size="icon-sm" aria-label={t('The file after')} disabled={reading.at === total - 1} onClick={() => readAt(reading.at + 1)}>
                   <ChevronRight aria-hidden />
                 </Button>
               </span>
             )}
             <Dialog.Close className="flex items-center gap-2 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
-              <Key>Esc</Key>
-              Close
-            </Dialog.Close>
+              <Key>{t('Esc')}</Key>
+              {t('Close')}</Dialog.Close>
           </div>
 
           <div className="relative flex min-h-0 flex-1">
@@ -290,7 +288,7 @@ export function FileReading() {
               {read === undefined ? (
                 <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" aria-hidden />
-                  Reading {file.name}…
+                  {t('Reading')}{' '}{file.name}…
                 </p>
               ) : typeof read === 'string' ? (
                 <p className="text-[13px] text-destructive">{read}</p>
@@ -310,31 +308,26 @@ export function FileReading() {
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-4 py-3">
             {takes.length > 0 && (
               <>
-                <Button onClick={() => void takeRead('all')}>Use its settings</Button>
+                <Button onClick={() => void takeRead('all')}>{t('Use its settings')}</Button>
                 <span className="min-w-0 flex-1 text-xs text-muted-foreground">{what}</span>
               </>
             )}
             <span className={cn(takes.length === 0 && 'flex-1')} />
             {total > 1 && (
               <Button variant="outline" size="sm" onClick={() => void addReadToLibrary(true)}>
-                Add all {total} to the library as one sheet
-              </Button>
+                {t('Add all')}{' '}{total} {' '}{t('to the library as one sheet')}</Button>
             )}
             <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void addReadToLibrary(false)}>
-              Add it to the library
-            </Button>
+              {t('Add it to the library')}</Button>
             <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void reference()}>
-              Use as a reference
-            </Button>
+              {t('Use as a reference')}</Button>
             {options?.tagger && (
-              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, 'Took its tags into your own words.')}>
-                Take its tags
-              </Button>
+              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Took its tags into your own words.'))}>
+                {t('Take its tags')}</Button>
             )}
             {!!options?.captioners?.length && (
               <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putDescription(file)}>
-                Take its description
-              </Button>
+                {t('Take its description')}</Button>
             )}
           </div>
         </Dialog.Content>

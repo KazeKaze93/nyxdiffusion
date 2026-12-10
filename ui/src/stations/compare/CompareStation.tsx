@@ -12,19 +12,20 @@ import { useClosing } from '@/lib/closing'
 import { cn } from '@/lib/utils'
 import { familyOf, sendable, useStore, type MatrixAsked } from '@/store'
 import type { AxisForm, CardRef, Composed, SamplingOption, Sheet } from '@/types'
+import { t } from '@/lib/i18n'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const HINTS: Record<string, string> = {
-  text: 'Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.',
-  emotions: 'One emotion on each line. Those it knows are put into the words with what draws them; any other line goes in as written. The seed, the words and the cards keep the character.',
-  cfg: 'One CFG value on each line.',
-  steps: 'One number of steps on each line.',
-  sampler: 'One sampler on each line, by its name.',
-  lora: 'From −2 to 3. 0 is the picture without it. 12 at most.',
+  text: t('Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.'),
+  emotions: t('One emotion on each line. Those it knows are put into the words with what draws them; any other line goes in as written. The seed, the words and the cards keep the character.'),
+  cfg: t('One CFG value on each line.'),
+  steps: t('One number of steps on each line.'),
+  sampler: t('One sampler on each line, by its name.'),
+  lora: t('From −2 to 3. 0 is the picture without it. 12 at most.'),
   lora_blocks:
-    'ALL is all of it, NOSTYLE without its style, STYLE its style only, NONE the picture without it; or block weights as sd-webui-lora-block-weight writes them.',
+    t('ALL is all of it, NOSTYLE without its style, STYLE its style only, NONE the picture without it; or block weights as sd-webui-lora-block-weight writes them.'),
 }
 const SAMPLES: Record<string, string> = {
   text: 'from above\nfrom below\nfrom side\n-',
@@ -32,7 +33,7 @@ const SAMPLES: Record<string, string> = {
   cfg: '3\n5\n7',
   steps: '15\n25\n40',
   lora: '0\n0.4\n0.8\n1.2',
-  lora_blocks: 'ALL\nNOSTYLE\nSTYLE',
+  lora_blocks: t('ALL\nNOSTYLE\nSTYLE'),
 }
 
 /** No names: one array, so a selector gives the same thing each time. */
@@ -40,16 +41,16 @@ const NO_NAMES: string[] = []
 const NO_OPTIONS: SamplingOption[] = []
 
 const KIND_LABELS: Record<string, string> = {
-  none: 'None: one row',
-  text: 'Words added',
-  without: 'Each card left out in turn',
-  emotions: 'Emotions of one character',
+  none: t('None: one row'),
+  text: t('Words added'),
+  without: t('Each card left out in turn'),
+  emotions: t('Emotions of one character'),
   cfg: 'CFG',
-  steps: 'Steps',
-  sampler: 'Sampler',
-  lora: 'LoRA weight',
-  lora_blocks: 'LoRA blocks',
-  sampling: 'Sampling option',
+  steps: t('Steps'),
+  sampler: t('Sampler'),
+  lora: t('LoRA weight'),
+  lora_blocks: t('LoRA blocks'),
+  sampling: t('Sampling option'),
 }
 
 /** The sampling options this model and host can take. */
@@ -72,21 +73,20 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
   const small = 'text-xs text-muted-foreground'
   return (
     <div className="flex flex-col gap-1.5">
-      <span className={small}>Which</span>
+      <span className={small}>{t('Which')}</span>
       <ToggleGroup<'one' | 'several'>
         value={several ? 'several' : 'one'}
         onValueChange={(value) => setAxis(which, { which: value })}
         items={[
-          { value: 'one', label: 'One option' },
-          { value: 'several', label: 'Several options' },
+          { value: 'one', label: t('One option') },
+          { value: 'several', label: t('Several options') },
         ]}
         className="self-start"
       />
       {!several && (
         <>
           <label className={cn(small, 'flex flex-col gap-1')}>
-            Option
-            <select aria-label="Option" className={cn(FIELD, 'text-foreground')} value={option?.name ?? ''} onChange={(event) => setAxis(which, { option: event.target.value, setting: '' })}>
+            {t('Option')}<select aria-label={t('Option')} className={cn(FIELD, 'text-foreground')} value={option?.name ?? ''} onChange={(event) => setAxis(which, { option: event.target.value, setting: '' })}>
               {listed.map((entry) => (
                 <option key={entry.name} value={entry.name}>
                   {entry.label}
@@ -96,8 +96,7 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
           </label>
           {numbers.length > 0 && (
             <label className={cn(small, 'flex flex-col gap-1')}>
-              Setting
-              <select aria-label="Setting" className={cn(FIELD, 'text-foreground')} value={setting?.key ?? ''} onChange={(event) => setAxis(which, { setting: event.target.value })}>
+              {t('Setting')}<select aria-label={t('Setting')} className={cn(FIELD, 'text-foreground')} value={setting?.key ?? ''} onChange={(event) => setAxis(which, { setting: event.target.value })}>
                 {numbers.map((entry) => (
                   <option key={entry.key} value={entry.key}>
                     {entry.label}
@@ -108,22 +107,22 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
           )}
         </>
       )}
-      <span className={small}>{several ? 'Options, one per line' : 'Values, one per line'}</span>
+      <span className={small}>{several ? t('Options, one per line') : t('Values, one per line')}</span>
       <textarea
-        aria-label={`${label}: ${several ? 'options' : 'values'}, one per line`}
+        aria-label={several ? t('{0}: options, one per line', label) : t('{0}: values, one per line', label)}
         rows={4}
         className={cn(AREA, problem && 'border-destructive')}
         value={form.values}
         spellCheck={false}
-        placeholder={several ? '-\nFreeU\nPAG' : setting ? `off\n${setting.default}\n${setting.max}` : 'off\non'}
+        placeholder={several ? t('-\nFreeU\nPAG') : setting ? `off\n${setting.default}\n${setting.max}` : 'off\non'}
         onChange={(event) => setAxis(which, { values: event.target.value })}
       />
       <p className="text-xs leading-snug text-muted-foreground">
         {several
-          ? 'Each is turned on beside the request’s own. - is the request as it is.'
+          ? t('Each is turned on beside the request’s own. - is the request as it is.')
           : setting
-            ? `From ${setting.min} to ${setting.max}, or off and on. off is the picture without it.`
-            : 'off and on only.'}
+            ? t('From {0} to {1}, or off and on. off is the picture without it.', setting.min, setting.max)
+            : t('off and on only.')}
       </p>
       {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
     </div>
@@ -145,14 +144,13 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
   return (
     <div className="flex flex-col gap-1">
       <label className="text-xs text-muted-foreground" htmlFor={`${listId}-field`}>
-        Which LoRA
-      </label>
+        {t('Which LoRA')}</label>
       <input
         id={`${listId}-field`}
         className={FIELD}
         list={listId}
         value={typed}
-        placeholder="Type to find one"
+        placeholder={t('Type to find one')}
         spellCheck={false}
         onChange={(event) => {
           setTyped(event.target.value)
@@ -169,11 +167,11 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
         <p className="text-xs leading-snug text-muted-foreground">
           {form.kind === 'lora_blocks'
             ? inWords
-              ? 'In the words already: its weight stays, its blocks change on each picture.'
-              : 'Not in the words: it is added at the end, at weight 1.'
+              ? t('In the words already: its weight stays, its blocks change on each picture.')
+              : t('Not in the words: it is added at the end, at weight 1.')
             : inWords
-              ? 'In the words already: its weight there is changed on each picture.'
-              : 'Not in the words: it is added at the end, at each weight.'}
+              ? t('In the words already: its weight there is changed on each picture.')
+              : t('Not in the words: it is added at the end, at each weight.')}
         </p>
       )}
     </div>
@@ -227,21 +225,20 @@ function AxisField({
       {(id) => (
         <div className="flex flex-col gap-1.5">
           <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: event.target.value === 'emotions' ? emotions.join('\n') : '' })}>
-            {optional && <option value="none">None: one row</option>}
-            <option value="text">Words added</option>
+            {optional && <option value="none">{t('None: one row')}</option>}
+            <option value="text">{t('Words added')}</option>
             {categories.map((entry) => (
               <option key={entry.name} value={`cards:${entry.name}`}>
-                Chosen cards: {entry.name} ({entry.count}), one at a time
-              </option>
+                {t('Chosen cards:')}{' '}{entry.name} ({entry.count}{t('), one at a time')}</option>
             ))}
-            {allTitles.length > 1 && <option value="without">Each card left out in turn ({allTitles.length + 1} pictures)</option>}
-            <option value="emotions">Emotions of one character</option>
-            <option value="cfg">CFG</option>
-            <option value="steps">Steps</option>
-            <option value="sampler">Sampler</option>
-            <option value="lora">LoRA weight</option>
-            {blocksCan && <option value="lora_blocks">LoRA blocks: its style, the rest</option>}
-            {listed.length > 0 && <option value="sampling">Sampling option</option>}
+            {allTitles.length > 1 && <option value="without">{t('Each card left out in turn ({0} pictures)', allTitles.length + 1)}</option>}
+            <option value="emotions">{t('Emotions of one character')}</option>
+            <option value="cfg">{t('CFG')}</option>
+            <option value="steps">{t('Steps')}</option>
+            <option value="sampler">{t('Sampler')}</option>
+            <option value="lora">{t('LoRA weight')}</option>
+            {blocksCan && <option value="lora_blocks">{t('LoRA blocks: its style, the rest')}</option>}
+            {listed.length > 0 && <option value="sampling">{t('Sampling option')}</option>}
           </select>
           {(form.kind === 'lora' || form.kind === 'lora_blocks') && <WhichLora which={which} />}
           {form.kind === 'sampling' ? (
@@ -249,20 +246,20 @@ function AxisField({
           ) : form.kind === 'without' ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {allTitles.length > 1
-                ? `All cards, then without ${allTitles.join(', without ')}.`
-                : 'Choose two cards or more on Compose: each is left out in turn.'}
+                ? t('All cards, then without {0}.', allTitles.join(', without '))
+                : t('Choose two cards or more on Compose: each is left out in turn.')}
             </p>
           ) : category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
-              {cardTitles(category).join(' · ') || 'No chosen card is of this category any more.'}
+              {cardTitles(category).join(' · ') || t('No chosen card is of this category any more.')}
             </p>
           ) : (
             form.kind !== 'none' && (
               <>
-                {form.kind === 'lora' && <span className="text-xs text-muted-foreground">Weights, one per line</span>}
-                {form.kind === 'lora_blocks' && <span className="text-xs text-muted-foreground">Blocks, one per line</span>}
+                {form.kind === 'lora' && <span className="text-xs text-muted-foreground">{t('Weights, one per line')}</span>}
+                {form.kind === 'lora_blocks' && <span className="text-xs text-muted-foreground">{t('Blocks, one per line')}</span>}
                 <textarea
-                  aria-label={form.kind === 'lora' ? `${label}: weights, one per line` : form.kind === 'lora_blocks' ? `${label}: blocks, one per line` : `${label}: values`}
+                  aria-label={form.kind === 'lora' ? t('{0}: weights, one per line', label) : form.kind === 'lora_blocks' ? t('{0}: blocks, one per line', label) : t('{0}: values', label)}
                   rows={4}
                   className={AREA}
                   value={form.values}
@@ -299,7 +296,7 @@ const HEADING = 28
 const COLUMN_HEAD = 24
 
 /** A value of an axis as its heading: the one that adds nothing is said in words. */
-const named = (name: string) => (name === '—' || name === '-' ? 'nothing added' : name)
+const named = (name: string) => (name === '—' || name === '-' ? t('nothing added') : name)
 
 /** A sheet with axes as a table: the first axis across, the second down.
  *
@@ -341,7 +338,7 @@ function MatrixBlock({
     ? `${matrix.xname}${matrix.yname ? ` × ${matrix.yname}` : ''}`
     : shape?.xname
       ? `${shape.xname}${shape.yname ? ` × ${shape.yname}` : ''}`
-      : 'A sheet with axes'
+      : t('A sheet with axes')
   // A sheet of one row has no headings of rows, so it spends no column on them.
   const headed = matrix ? !!matrix.yname : (shape?.down ?? 0) > 0
   const width = first?.width ?? request?.width ?? 1
@@ -370,10 +367,10 @@ function MatrixBlock({
         <h2 className="shrink-0 text-[13px]">{axes}</h2>
         <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
           {[
-            first ? `seed ${String(first.params.seed ?? '')}` : '',
-            job ? `${sheet.pictures.length} of ${total} arrived` : `${sheet.pictures.length} ${sheet.pictures.length === 1 ? 'picture' : 'pictures'}`,
-            picked ? `${picked} picked` : '',
-            rejected ? `${rejected} rejected` : '',
+            first ? t('seed {0}', String(first.params.seed ?? '')) : '',
+            job ? t('{0} of {1} arrived', sheet.pictures.length, total) : t('{0} {0|picture|pictures}', sheet.pictures.length),
+            picked ? t('{0} picked', picked) : '',
+            rejected ? t('{0} rejected', rejected) : '',
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -382,7 +379,7 @@ function MatrixBlock({
       </header>
       <div
         role="table"
-        aria-label={matrix ? `${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}` : 'A sheet with axes'}
+        aria-label={matrix ? `${matrix.xname}${matrix.yname ? ` by ${matrix.yname}` : ''}` : t('A sheet with axes')}
         className="grid gap-2"
         style={{ gridTemplateColumns: template, justifyContent: size === 'whole' ? 'start' : 'stretch' }}
       >
@@ -427,9 +424,9 @@ function MatrixBlock({
                     <div
                       className="flex items-center justify-center rounded-[6px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
                       style={{ aspectRatio: `${width} / ${height}` }}
-                      title={job ? undefined : 'Not made, or given up'}
+                      title={job ? undefined : t('Not made, or given up')}
                     >
-                      {job ? `${number}${number - 1 === next ? ' · being made' : ''}` : ''}
+                      {job ? `${number}${number - 1 === next ? t(' · being made') : ''}` : ''}
                     </div>
                   )}
                 </div>
@@ -517,23 +514,23 @@ export function CompareStation() {
     .map((form) => samplingAxisProblem(form, options.sampling ?? [], listed))
     .find(Boolean)
   const problem = !composed?.prompt.trim()
-    ? 'The request is empty: write its words on Pick or choose cards on Compose.'
+    ? t('The request is empty: write its words on Pick or choose cards on Compose.')
     : noLora
       ? [axisX, axisY].some((form) => form.kind === 'lora' && !form.lora)
-        ? 'Choose which LoRA’s weight changes.'
-        : 'Choose which LoRA’s blocks change.'
+        ? t('Choose which LoRA’s weight changes.')
+        : t('Choose which LoRA’s blocks change.')
       : samplingProblem
       ? samplingProblem
       : across === 0
-      ? 'Give the first axis at least one value.'
+      ? t('Give the first axis at least one value.')
       : axisY.kind !== 'none' && down === 0
-        ? 'Give the second axis a value, or set it to None.'
+        ? t('Give the second axis a value, or set it to None.')
         : same
-          ? 'The two axes are the same thing. Change one of them.'
+          ? t('The two axes are the same thing. Change one of them.')
           : across > options.axes.values || down > options.axes.values
-            ? `An axis has ${options.axes.values} values at most.`
+            ? t('An axis has {0} values at most.', options.axes.values)
             : total > options.axes.cells
-              ? `That is ${total} pictures; a sheet with axes has ${options.axes.cells} at most.`
+              ? t('That is {0} pictures; a sheet with axes has {1} at most.', total, options.axes.cells)
               : ''
   const matrices = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
   const known = new Set(sheets.map((sheet) => sheet.id))
@@ -551,7 +548,7 @@ export function CompareStation() {
         const category = form.kind.slice('cards:'.length)
         return { name: category, values: cardTitles(category) }
       }
-      if (form.kind === 'without') return { name: 'Cards left out', values: ['All cards', ...allTitles.map((title) => `Without ${title}`)] }
+      if (form.kind === 'without') return { name: t('Cards left out'), values: [t('All cards'), ...allTitles.map((title) => t('Without {0}', title))] }
       const seen = new Set<string>()
       const values = form.values
         .split('\n')
@@ -563,10 +560,10 @@ export function CompareStation() {
         form.kind === 'lora'
           ? `LoRA ${form.lora ?? ''}`
           : form.kind === 'lora_blocks'
-            ? `Blocks of ${form.lora ?? ''}`
+            ? t('Blocks of {0}', form.lora ?? '')
           : form.kind === 'sampling'
             ? samplingAxisName(form, listed)
-            : ({ text: 'Text', emotions: 'Emotion', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
+            : ({ text: t('Text'), emotions: t('Emotion'), cfg: 'CFG', steps: t('Steps'), sampler: t('Sampler') }[form.kind] ?? '')
       return { name, values }
     }
     const x = of(axisX)
@@ -584,30 +581,30 @@ export function CompareStation() {
   /** At the right of the newest sheet's heading: the size of the tiles, and the keys. */
   const tools = (
     <>
-      <span className="text-xs text-muted-foreground">Tiles</span>
-      <span role="group" aria-label="Size of the tiles" className="flex rounded-md bg-secondary p-0.5">
+      <span className="text-xs text-muted-foreground">{t('Tiles')}</span>
+      <span role="group" aria-label={t('Size of the tiles')} className="flex rounded-md bg-secondary p-0.5">
         {(['whole', 'large'] as Size[]).map((entry) => (
           <button
             key={entry}
             type="button"
             aria-pressed={size === entry}
-            title={entry === 'whole' ? 'Every row and column of the sheet in view at once' : 'Tiles as wide as the columns allow; the sheet scrolls'}
+            title={entry === 'whole' ? t('Every row and column of the sheet in view at once') : t('Tiles as wide as the columns allow; the sheet scrolls')}
             onClick={() => choose(entry)}
             className={cn(
               'h-6 rounded px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
               size === entry ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {entry === 'whole' ? 'Whole sheet' : 'Large'}
+            {entry === 'whole' ? t('Whole sheet') : t('Large')}
           </button>
         ))}
       </span>
       <span ref={keysInside} className="relative flex">
         <button
           type="button"
-          aria-label="Keys"
+          aria-label={t('Keys')}
           aria-expanded={keys}
-          title="The keys of this page"
+          title={t('The keys of this page')}
           onClick={() => setKeys(!keys)}
           className={cn(
             'flex size-7 items-center justify-center rounded-md border border-input text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
@@ -617,9 +614,8 @@ export function CompareStation() {
           ?
         </button>
         {keys && (
-          <p role="dialog" aria-label="Keys" className="absolute right-0 top-full z-30 mt-1 w-[340px] rounded-lg border bg-card p-3 text-xs leading-relaxed text-muted-foreground shadow-lg">
-            Click or Space picks · X rejects · V or a double click opens large, and C there keeps a picture beside the next
-          </p>
+          <p role="dialog" aria-label={t('Keys')} className="absolute right-0 top-full z-30 mt-1 w-[340px] rounded-lg border bg-card p-3 text-xs leading-relaxed text-muted-foreground shadow-lg">
+            {t('Click or Space picks · X rejects · V or a double click opens large, and C there keeps a picture beside the next')}</p>
         )}
       </span>
     </>
@@ -632,48 +628,45 @@ export function CompareStation() {
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-            <span>The request</span>
+            <span>{t('The request')}</span>
             <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
-              Cards
-            </button>
+              {t('Cards')}</button>
             <button type="button" className="hover:text-foreground hover:underline" onClick={() => goTo('pick')}>
-              Settings
-            </button>
+              {t('Settings')}</button>
           </div>
           <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-            {composed?.prompt || <span className="text-muted-foreground">Nothing yet.</span>}
+            {composed?.prompt || <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
           </p>
         </div>
-        <AxisField which="axisX" label="Across" categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
-        <AxisField which="axisY" label="Down" optional categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
+        <AxisField which="axisX" label={t('Across')} categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
+        <AxisField which="axisY" label={t('Down')} optional categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
         {/* A sheet can be asked for while a job runs: it waits its turn. */}
         <Button
           className={cn('shrink-0', DISABLED)}
           disabled={!!problem}
           onClick={() => void makeMatrix(asking())}
-          title={problem || 'Every picture is made with the same seed'}
+          title={problem || t('Every picture is made with the same seed')}
         >
-          {problem ? 'Make a sheet' : `Make a sheet of ${total}${axisY.kind === 'none' ? '' : ` · ${across} × ${down}`}`}
+          {problem ? t('Make a sheet') : t('Make a sheet of {0}{1}', total, axisY.kind === 'none' ? '' : ` · ${across} × ${down}`)}
         </Button>
         {/* Under the button, so that the button stays under the pointer that pressed it. */}
         {job && (
           <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
             <span className="min-w-0 truncate">
               {jobLine(job, jobs)}
-              {waiting > 0 && <span className="text-muted-foreground"> · {waiting} waiting</span>}
+              {waiting > 0 && <span className="text-muted-foreground"> · {waiting} {' '}{t('waiting')}</span>}
             </span>
             <button
               type="button"
               onClick={() => void cancel(job.id)}
               className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
             >
-              Cancel
-            </button>
+              {t('Cancel')}</button>
           </div>
         )}
         <p className="text-xs leading-snug text-muted-foreground">
           {problem ||
-            'Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Pick; -1 takes a new one for the whole sheet.'}
+            t('Every picture has the same seed and the same settings, so two of them differ only by what the axes say. The seed is the one on Pick; -1 takes a new one for the whole sheet.')}
         </p>
       </div>
       <HintStrip className="mx-3 mb-2" />
@@ -685,8 +678,8 @@ export function CompareStation() {
           {matrices.length + coming.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
               <p className="max-w-md">
-                No sheets with axes yet. Say on the left what changes across and what changes down, and press{' '}
-                <span className="text-foreground">Make a sheet</span>.
+                {t('No sheets with axes yet. Say on the left what changes across and what changes down, and press')}{' '}
+                <span className="text-foreground">{t('Make a sheet')}</span>.
               </p>
             </div>
           ) : (

@@ -15,6 +15,7 @@ import { SidePanel } from './components/SidePanel'
 import { TopBar } from './components/TopBar'
 import { declareFonts } from './fonts'
 import { useStore } from './store'
+import { t } from '@/lib/i18n'
 
 const TONES = {
   info: { icon: Info, className: 'text-muted-foreground' },
@@ -63,7 +64,7 @@ export function TextStation() {
         declareFonts(options.fonts)
         init(options)
       })
-      .catch((error: Error) => setStatus(`The text tool's server does not answer: ${error.message}`, 'error'))
+      .catch((error: Error) => setStatus(t('The text tool\'s server does not answer: {0}', error.message), 'error'))
     return onEditorMessage((message) => {
       const { closeFix, keepFix } = useWorks.getState()
       if (message.type === 'TF_CLOSE') closeFix()
@@ -74,7 +75,7 @@ export function TextStation() {
   // The editor opens what the tray sent, once its options are there.
   useEffect(() => {
     if (!ready || !fixing || !shown) return
-    void useStore.getState().openUrl(works.imageUrl(shown, 'full'), `seed ${String(picture?.params.seed ?? '')}`)
+    void useStore.getState().openUrl(works.imageUrl(shown, 'full'), t('seed {0}', String(picture?.params.seed ?? '')))
     // Only a change of the picture sent opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing])
@@ -85,7 +86,7 @@ export function TextStation() {
   // Lines written or erased, or a result blended, and not kept yet: leaving the page asks first.
   const blendedVersion = useStore((state) => state.resultVersion)
   const written = items.some((item) => item.text.trim() || item.erase)
-  useUnkept('Text has lines you have not kept', written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
+  useUnkept(t('Text has lines you have not kept'), written || blendedVersion !== null ? `${textKey}|${String(blendedVersion)}` : '')
   // In the top bar of the page: what the tool's own row had before, and every tool has. The
   // tool has one step back, to the image before the last "Use as the image", and no redo.
   const opened = useStore((state) => !!state.session)
@@ -95,10 +96,10 @@ export function TextStation() {
     size: sizeOf(picture),
     undo: () => void useStore.getState().undo(),
     canUndo: steps > 0,
-    undoHint: 'Go back to the image before the last “Use as the image”',
+    undoHint: t('Go back to the image before the last “Use as the image”'),
     keep: () => useStore.getState().toGallery(),
     canKeep: opened,
-    keepHint: 'Keep the result: it takes the place of this picture in the tray',
+    keepHint: t('Keep the result: it takes the place of this picture in the tray'),
     close: () => tellHost({ type: 'TF_CLOSE' }),
   })
   useEffect(() => {

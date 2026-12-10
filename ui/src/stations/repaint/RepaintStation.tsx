@@ -11,15 +11,16 @@ import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Finds, ReferenceCard, Stroke } from '@/types'
+import { t } from '@/lib/i18n'
 
 /** The buttons of Find, and what each makes a mask of. */
-const FIND_NAMES: Record<Finds, string> = { face: 'Faces', hand: 'Hands', body: 'Bodies', figure: 'Figure', background: 'Background' }
+const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
 const FIND_HINTS: Record<Finds, string> = {
-  face: "A mask of every face the host's detectors find",
-  hand: "A mask of every hand the host's detectors find",
-  body: "A mask of every body the host's detectors find",
-  figure: 'A mask of the figure, everything but the background, by the background removal model',
-  background: 'A mask of the background, everything but the figure, by the background removal model',
+  face: t('A mask of every face the host\'s detectors find'),
+  hand: t('A mask of every hand the host\'s detectors find'),
+  body: t('A mask of every body the host\'s detectors find'),
+  figure: t('A mask of the figure, everything but the background, by the background removal model'),
+  background: t('A mask of the background, everything but the figure, by the background removal model'),
 }
 
 const AREA =
@@ -262,7 +263,7 @@ export function RepaintStation() {
     try {
       const made = await api.mask({ id: fixing, ...body })
       setMask(made.mask || null)
-      if (body.find && !made.found) useStore.setState({ notice: `No ${FIND_NAMES[body.find].toLowerCase()} found on the picture.`, noticeUndo: null })
+      if (body.find && !made.found) useStore.setState({ notice: t('No {0} found on the picture.', FIND_NAMES[body.find].toLowerCase()), noticeUndo: null })
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -312,13 +313,13 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept('Repaint has strokes you have not kept', strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
+  useUnkept(t('Repaint has strokes you have not kept'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: sizeOf(picture),
     keep: () => void keep(),
     canKeep: !!shown && !running,
-    keepHint: 'Keep the variant on show: it takes the place of this picture in the tray',
+    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
     close: () => useStore.getState().closeFix(),
   })
 
@@ -386,7 +387,7 @@ export function RepaintStation() {
   }
 
   if (!fixing || !source) {
-    return <p className="m-auto text-sm text-muted-foreground">Pick a picture and send it here from the tray.</p>
+    return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
   const onShow = shown && !original ? shown : source
   // The places of the variants still to come, while the job runs.
@@ -490,7 +491,7 @@ export function RepaintStation() {
               )}
             </svg>
           ) : (
-            <p className="text-sm text-muted-foreground">Opening the picture…</p>
+            <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
           )}
         </div>
         {/* The strip stands from the press of Repaint on, with a dashed place for every variant
@@ -501,10 +502,10 @@ export function RepaintStation() {
               type="button"
               onClick={() => setShown(null)}
               className={cn(THUMB, shown === null && 'ring-2 ring-foreground')}
-              title="The picture with the painted spot"
+              title={t('The picture with the painted spot')}
             >
               <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
-              <span className={LABEL}>Picture</span>
+              <span className={LABEL}>{t('Picture')}</span>
             </button>
             {variants.map((id, index) => (
               <button key={id} type="button" onClick={() => setShown(id)} className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}>
@@ -528,8 +529,7 @@ export function RepaintStation() {
               onPointerLeave={() => setOriginal(false)}
               className={cn(QUIET, 'ml-2 shrink-0 px-3')}
             >
-              Hold to see the picture
-            </button>
+              {t('Hold to see the picture')}</button>
           </div>
         )}
       </div>
@@ -542,14 +542,14 @@ export function RepaintStation() {
           }}
           className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
           items={[
-            { value: 'repaint', label: 'Repaint it' },
-            { value: 'take', label: 'Take it away' },
-            ...(faceLimits?.can ? [{ value: 'face' as const, label: 'Another face' }] : []),
+            { value: 'repaint', label: t('Repaint it') },
+            { value: 'take', label: t('Take it away') },
+            ...(faceLimits?.can ? [{ value: 'face' as const, label: t('Another face') }] : []),
           ]}
         />
         {faceMode && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">The face of</span>
+            <span className="text-xs text-muted-foreground">{t('The face of')}</span>
             <div className="grid grid-cols-4 gap-1.5">
               {cards.map((card) => (
                 <button
@@ -568,8 +568,7 @@ export function RepaintStation() {
                 </button>
               ))}
               <button type="button" onClick={() => upload.current?.click()} className={cn(QUIET, 'aspect-square px-1 text-[11px]')}>
-                Add…
-              </button>
+                {t('Add…')}</button>
             </div>
             <input
               ref={upload}
@@ -585,18 +584,17 @@ export function RepaintStation() {
               }}
             />
             <p className="text-xs leading-snug text-muted-foreground">
-              Reference cards: a picture of the library becomes one with “Use as a reference”. The face on it is found by the face detector.
-            </p>
+              {t('Reference cards: a picture of the library becomes one with “Use as a reference”. The face on it is found by the face detector.')}</p>
           </div>
         )}
         <Labeled
-          label={take ? 'What is behind it' : faceMode ? 'How the face looks' : 'What should be here'}
+          label={take ? t('What is behind it') : faceMode ? t('How the face looks') : t('What should be here')}
           hint={
             take
-              ? 'Optional: what the spot shows once the thing is gone, such as a wooden floor'
+              ? t('Optional: what the spot shows once the thing is gone, such as a wooden floor')
               : faceMode
-                ? 'Optional: an expression or a look, such as smiling. Leave out what the picture already has'
-                : 'A description of the painted spot alone, not of the whole picture'
+                ? t('Optional: an expression or a look, such as smiling. Leave out what the picture already has')
+                : t('A description of the painted spot alone, not of the whole picture')
           }
         >
           {(id) => (
@@ -606,13 +604,13 @@ export function RepaintStation() {
               className={AREA}
               value={prompt}
               spellCheck={false}
-              placeholder={take ? 'optional: a wooden floor' : faceMode ? 'optional: smiling' : 'an open hand, five fingers'}
+              placeholder={take ? t('optional: a wooden floor') : faceMode ? t('optional: smiling') : t('an open hand, five fingers')}
               onChange={(event) => setPrompt(event.target.value)}
             />
           )}
         </Labeled>
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">In your hand</span>
+          <span className="text-xs text-muted-foreground">{t('In your hand')}</span>
           <ToggleGroup
             value={hand}
             onValueChange={(next) => {
@@ -622,8 +620,8 @@ export function RepaintStation() {
             }}
             className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
             items={[
-              { value: 'spot', label: 'Brush' },
-              ...(sam ? [{ value: 'click' as const, label: 'Click a thing' }] : []),
+              { value: 'spot', label: t('Brush') },
+              ...(sam ? [{ value: 'click' as const, label: t('Click a thing') }] : []),
               ...(take || faceMode
                 ? []
                 : [
@@ -632,8 +630,7 @@ export function RepaintStation() {
                       label: (
                         <>
                           {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
-                          Colour
-                        </>
+                          {t('Colour')}</>
                       ),
                     },
                   ]),
@@ -641,12 +638,12 @@ export function RepaintStation() {
           />
           {hand === 'click' && (
             <p className="text-xs leading-snug text-muted-foreground">
-              Click on the thing; click again to add a part of it. Alt+click or right-click marks what is not the thing. {sam}.
+              {t('Click on the thing; click again to add a part of it. Alt+click or right-click marks what is not the thing.')}{' '}{sam}.
             </p>
           )}
           {finds.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Find</span>
+              <span className="text-xs text-muted-foreground">{t('Find')}</span>
               {finds.map((what) => (
                 <button
                   key={what}
@@ -684,8 +681,8 @@ export function RepaintStation() {
               ))}
               <button
                 type="button"
-                aria-label="Pick a colour from the picture"
-                title="Pick a colour from the picture"
+                aria-label={t('Pick a colour from the picture')}
+                title={t('Pick a colour from the picture')}
                 aria-pressed={dropper}
                 disabled={!size}
                 onClick={() => setDropper(!dropper)}
@@ -694,8 +691,7 @@ export function RepaintStation() {
                 <Pipette className="size-3.5" aria-hidden />
               </button>
               <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
-                Other…
-              </button>
+                {t('Other…')}</button>
               <input
                 ref={other}
                 type="color"
@@ -710,8 +706,8 @@ export function RepaintStation() {
         )}
         {hand !== 'click' && (
           <Range
-            label="Brush width"
-            hint="The width of both brushes, as a share of the picture's shorter side"
+            label={t('Brush width')}
+            hint={t('The width of both brushes, as a share of the picture\'s shorter side')}
             value={brush}
             min={0.01}
             max={0.3}
@@ -722,19 +718,19 @@ export function RepaintStation() {
         )}
         {take ? (
           <Range
-            label="Strength"
-            hint="How strongly the model goes over the filled spot to take the seams away. 0: the fill alone, with no model"
+            label={t('Strength')}
+            hint={t('How strongly the model goes over the filled spot to take the seams away. 0: the fill alone, with no model')}
             value={takeStrength}
             min={takeLimits?.limits.strength[0] ?? 0}
             max={takeLimits?.limits.strength[1] ?? 0.8}
             step={0.05}
-            show={takeStrength === 0 ? 'fill only' : takeStrength.toFixed(2)}
+            show={takeStrength === 0 ? t('fill only') : takeStrength.toFixed(2)}
             onChange={setTakeStrength}
           />
         ) : faceMode ? (
           <Range
-            label="Strength"
-            hint="How much of the old face goes: low keeps its shape and look, high draws the new one more fully"
+            label={t('Strength')}
+            hint={t('How much of the old face goes: low keeps its shape and look, high draws the new one more fully')}
             value={faceStrength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
@@ -744,8 +740,8 @@ export function RepaintStation() {
           />
         ) : (
           <Range
-            label="Strength"
-            hint="How strongly the model goes over the spot: low keeps what is there, 1 leaves nothing of it"
+            label={t('Strength')}
+            hint={t('How strongly the model goes over the spot: low keeps what is there, 1 leaves nothing of it')}
             value={strength}
             min={limits?.limits.strength[0] ?? 0.2}
             max={limits?.limits.strength[1] ?? 1}
@@ -756,8 +752,8 @@ export function RepaintStation() {
         )}
         {runs > 1 || !take || takeStrength > 0 ? (
           <Range
-            label="Variants"
-            hint="How many tries to choose from"
+            label={t('Variants')}
+            hint={t('How many tries to choose from')}
             value={runs}
             min={limits?.limits.count[0] ?? 1}
             max={limits?.limits.count[1] ?? 8}
@@ -768,18 +764,17 @@ export function RepaintStation() {
         ) : null}
         <label className="flex cursor-pointer items-start justify-between gap-3">
           <span className="flex min-w-0 flex-col">
-            <span className="text-[13px]">Soft edges</span>
-            <span className="text-xs leading-snug text-muted-foreground">The spot fades into the picture over a wide edge. For skin and sky.</span>
+            <span className="text-[13px]">{t('Soft edges')}</span>
+            <span className="text-xs leading-snug text-muted-foreground">{t('The spot fades into the picture over a wide edge. For skin and sky.')}</span>
           </span>
           <Switch className="mt-0.5" checked={switches.soft} onCheckedChange={(value) => setSwitch('soft', value)} />
         </label>
         {inpaintModel && (
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span className="flex min-w-0 flex-col">
-              <span className="text-[13px]">Fit what is around</span>
+              <span className="text-[13px]">{t('Fit what is around')}</span>
               <span className="break-words text-xs leading-snug text-muted-foreground">
-                Uses {inpaintModel}. A new thing is drawn whole and sits on the surface.
-              </span>
+                {t('Uses')}{' '}{inpaintModel}{t('. A new thing is drawn whole and sits on the surface.')}</span>
             </span>
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch('inpaint', value)} />
           </label>
@@ -792,23 +787,21 @@ export function RepaintStation() {
             title="Ctrl+Z"
             className={cn(QUIET, 'flex-1')}
           >
-            {hand === 'click' ? 'Undo click' : 'Undo stroke'}
+            {hand === 'click' ? t('Undo click') : t('Undo stroke')}
           </button>
           <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={cn(QUIET, 'flex-1')}>
-            Clear
-          </button>
+            {t('Clear')}</button>
         </div>
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? 'Waiting' : `Variant ${Math.min(job.done + 1, job.total)} of ${job.total}`}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}
                 className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-                Cancel
-              </button>
+                {t('Cancel')}</button>
             </div>
           )}
           {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
@@ -819,26 +812,26 @@ export function RepaintStation() {
             disabled={!ready}
             title="Ctrl+Enter"
           >
-            {take ? 'Take it away' : faceMode ? 'Put the face on' : 'Repaint'} · {runs} {runs === 1 ? 'variant' : 'variants'}
+            {take ? t('Take it away') : faceMode ? t('Put the face on') : t('Repaint')} · {t('{0} {0|variant|variants}', runs)}
           </Button>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {take
               ? spot.length === 0 && !mask
-                ? 'Paint over the thing to take away, a little beyond its edge.'
-                : `The spot is filled from what is around it (${lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models'}), then the model goes over it lightly. Words are optional.`
+                ? t('Paint over the thing to take away, a little beyond its edge.')
+                : t('The spot is filled from what is around it ({0}), then the model goes over it lightly. Words are optional.', lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models')
               : faceMode
                 ? !donor
-                  ? 'Choose a picture to take the face from, or add one.'
+                  ? t('Choose a picture to take the face from, or add one.')
                   : strokes.length === 0 && !mask
-                    ? 'Mark the face to change: Find › Faces, a click on it, or the brush.'
-                    : 'The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.'
+                    ? t('Mark the face to change: Find › Faces, a click on it, or the brush.')
+                    : t('The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.')
               : strokes.length === 0 && !mask
-                ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
+                ? t('Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.')
                 : !prompt.trim()
-                  ? 'Say what should be in the painted spot.'
+                  ? t('Say what should be in the painted spot.')
                   : strokes.some((stroke) => stroke.colour)
-                    ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
-                    : 'Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.'}
+                    ? t('Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.')
+                    : t('Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.')}
           </p>
         </div>
       </aside>

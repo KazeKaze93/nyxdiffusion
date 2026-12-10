@@ -24,6 +24,7 @@ import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToHost } from './lib/layer'
 import { useStore } from './store'
+import { t } from '@/lib/i18n'
 
 export default function App() {
   const error = useStore((state) => state.error)
@@ -105,7 +106,7 @@ export default function App() {
             </main>
           )
         ) : (
-          !error && <p className="m-auto text-sm text-muted-foreground">Opening NyxDiffusion…</p>
+          !error && <p className="m-auto text-sm text-muted-foreground">{t('Opening NyxDiffusion…')}</p>
         )}
         {/* On Pick the line runs along the request strip instead, on Compare along its sheet area. */}
         {ready && station !== 'pick' && station !== 'compare' && <ProgressLine className="top-0 z-20" />}
@@ -113,7 +114,7 @@ export default function App() {
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">
-            <span className="text-sm font-semibold">Drop here to add it as a sheet of one</span>
+            <span className="text-sm font-semibold">{t('Drop here to add it as a sheet of one')}</span>
           </div>
         )}
       </div>

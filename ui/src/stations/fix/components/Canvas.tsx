@@ -14,6 +14,7 @@ import {
 import { eyeFrom, lids, radiusHandle } from '@/stations/fix/eyes'
 import { POSES } from '@/stations/fix/store'
 import type { DonorItem, EyeItem, Line, MouthItem, Point } from '@/stations/fix/types'
+import { t } from '@/lib/i18n'
 
 interface View {
   scale: number
@@ -199,24 +200,24 @@ function movePoint(marks: Marks, grip: Grip, to: Point): Marks {
 }
 
 function hint(tool: string, marks: Marks, canRun: boolean): string {
-  if (tool === 'mask') return 'Paint over the bad area. Alt or the eraser takes paint away.'
-  if (tool === 'bones') return 'Drag from the base of each finger to its tip, one stroke per finger; a limb from shoulder (hip) through elbow (knee) to wrist (ankle).'
-  if (tool === 'fan') return 'Drag from the wrist to the tip of the middle finger (heel to second toe for a foot).'
-  if (tool === 'split') return 'Drag along where two fused fingers should part, from the web towards the tips.'
-  if (tool === 'model') return 'Drag from the wrist to the tip of the middle finger (heel to second toe); pose it in the panel, see it in the Draft view.'
-  if (tool === 'teeth') return 'Drag from one corner of the open mouth to the other, then set the lips with Move.'
+  if (tool === 'mask') return t('Paint over the bad area. Alt or the eraser takes paint away.')
+  if (tool === 'bones') return t('Drag from the base of each finger to its tip, one stroke per finger; a limb from shoulder (hip) through elbow (knee) to wrist (ankle).')
+  if (tool === 'fan') return t('Drag from the wrist to the tip of the middle finger (heel to second toe for a foot).')
+  if (tool === 'split') return t('Drag along where two fused fingers should part, from the web towards the tips.')
+  if (tool === 'model') return t('Drag from the wrist to the tip of the middle finger (heel to second toe); pose it in the panel, see it in the Draft view.')
+  if (tool === 'teeth') return t('Drag from one corner of the open mouth to the other, then set the lips with Move.')
   if (tool === 'eye') {
     return marks.eyes.length
-      ? 'Drag from the inner corner (by the nose) to the outer one. Move adjusts the iris; the panel says which eye is the healthy one.'
-      : 'Drag from the inner corner of the eye (by the nose) to its outer corner.'
+      ? t('Drag from the inner corner (by the nose) to the outer one. Move adjusts the iris; the panel says which eye is the healthy one.')
+      : t('Drag from the inner corner of the eye (by the nose) to its outer corner.')
   }
   if (tool === 'donor') {
     const d = pendingDonor(marks)
-    if (!d) return 'Outline a good fragment to copy (a finger, a button, an earring).'
-    if (!d.from) return 'Now drag along the good fragment, base to tip.'
-    return 'Now drag where the copy goes, base to tip.'
+    if (!d) return t('Outline a good fragment to copy (a finger, a button, an earring).')
+    if (!d.from) return t('Now drag along the good fragment, base to tip.')
+    return t('Now drag where the copy goes, base to tip.')
   }
-  return canRun ? 'Drag handles to adjust; click a mark to select it, Delete removes it.' : ''
+  return canRun ? t('Drag handles to adjust; click a mark to select it, Delete removes it.') : ''
 }
 
 export function Canvas() {

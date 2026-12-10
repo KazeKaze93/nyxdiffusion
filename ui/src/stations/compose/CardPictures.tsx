@@ -11,6 +11,7 @@ import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
+import { t } from '@/lib/i18n'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -42,7 +43,7 @@ export function runPlace(job: Job | null, card: CardRef): { making: boolean; wai
   const at = job.state === 'running' || job.state === 'paused' ? job.done : 0
   if (index < at) return null
   if (index === at && job.state === 'running') return { making: true, waiting: '' }
-  return { making: false, waiting: `Waiting · ${ordinal(index - at + 1)}` }
+  return { making: false, waiting: t('Waiting · {0}', ordinal(index - at + 1)) }
 }
 
 /** The page's tiles and marks read their pictures again after any change made here or in the large view. */
@@ -67,7 +68,7 @@ export async function chooseCardPicture(card: CardRef, picture: string, title: s
   try {
     await api.choosePicture(card, picture)
     picturesChanged()
-    noticeWithUndo(`This picture is ${title}’s picture now.`)
+    noticeWithUndo(t('This picture is {0}’s picture now.', title))
   } catch (error) {
     useStore.setState({ error: (error as Error).message })
   }
@@ -124,7 +125,7 @@ export function CardMenu({
       live = false
     }
   }, [card])
-  const time = each > 0 ? `about ${roughly(each)}` : ''
+  const time = each > 0 ? t('about {0}', roughly(each)) : ''
   const shows = card?.picture ?? ''
   const hidden = !!card?.hidden && !!card.stylegrid
 
@@ -166,14 +167,14 @@ export function CardMenu({
             className="z-50 flex w-[290px] flex-col gap-0.5 rounded-lg border bg-card p-1.5 shadow-lg outline-none"
           >
             {card && (
-              <div role="menu" aria-label={`The picture of ${card.title}`} className="flex flex-col gap-0.5">
+              <div role="menu" aria-label={t('The picture of {0}', card.title)} className="flex flex-col gap-0.5">
                 {hidden && !shows ? (
-                  <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">Style Grid’s picture is hidden</p>
+                  <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{t('Style Grid’s picture is hidden')}</p>
                 ) : (
                   shows && <p className="px-2 pb-1 pt-0.5 text-xs leading-snug text-muted-foreground">{pictureFrom(card, true)}</p>
                 )}
                 <button type="button" role="menuitem" className={ITEM} onClick={() => void make()}>
-                  <span className="flex-1">{card.made ? 'Make a new one' : 'Make its picture'}</span>
+                  <span className="flex-1">{card.made ? t('Make a new one') : t('Make its picture')}</span>
                   {time && <span className="text-xs text-muted-foreground">{time}</span>}
                 </button>
                 {!!count && (
@@ -186,7 +187,7 @@ export function CardMenu({
                       onClose()
                     }}
                   >
-                    <span className="flex-1">Choose from pictures made with it…</span>
+                    <span className="flex-1">{t('Choose from pictures made with it…')}</span>
                     <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
                   </button>
                 )}
@@ -195,10 +196,9 @@ export function CardMenu({
                     type="button"
                     role="menuitem"
                     className={ITEM}
-                    onClick={() => void change(() => api.showPicture(card), `${card.title} shows Style Grid’s picture again.`)}
+                    onClick={() => void change(() => api.showPicture(card), t('{0} shows Style Grid’s picture again.', card.title))}
                   >
-                    Show Style Grid’s picture again
-                  </button>
+                    {t('Show Style Grid’s picture again')}</button>
                 ) : (
                   card.stylegrid &&
                   shows !== 'stylegrid' && (
@@ -206,10 +206,9 @@ export function CardMenu({
                       type="button"
                       role="menuitem"
                       className={ITEM}
-                      onClick={() => void change(() => api.useStyleGridPicture(card), `${card.title} shows Style Grid’s picture now.`)}
+                      onClick={() => void change(() => api.useStyleGridPicture(card), t('{0} shows Style Grid’s picture now.', card.title))}
                     >
-                      Use Style Grid’s picture
-                    </button>
+                      {t('Use Style Grid’s picture')}</button>
                   )
                 )}
                 {shows === 'stylegrid' && (
@@ -219,11 +218,10 @@ export function CardMenu({
                       type="button"
                       role="menuitem"
                       className={cn(ITEM, 'items-center')}
-                      onClick={() => void change(() => api.hidePicture(card), `Hid Style Grid’s picture of ${card.title}.`)}
+                      onClick={() => void change(() => api.hidePicture(card), t('Hid Style Grid’s picture of {0}.', card.title))}
                     >
                       <EyeOff className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                      Hide this picture
-                    </button>
+                      {t('Hide this picture')}</button>
                   </>
                 )}
                 {(shows === 'chosen' || shows === 'made') && (
@@ -233,13 +231,12 @@ export function CardMenu({
                       type="button"
                       role="menuitem"
                       className={cn(ITEM, 'text-destructive')}
-                      onClick={() => void change(() => api.removePicture(card), `Removed the picture of ${card.title}.`)}
+                      onClick={() => void change(() => api.removePicture(card), t('Removed the picture of {0}.', card.title))}
                     >
-                      Remove this picture
-                    </button>
+                      {t('Remove this picture')}</button>
                   </>
                 )}
-                {!shows && !hidden && <p className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">It has no picture yet</p>}
+                {!shows && !hidden && <p className="px-2 pb-0.5 pt-1 text-xs text-muted-foreground">{t('It has no picture yet')}</p>}
               </div>
             )}
           </Popover.Content>
@@ -275,11 +272,10 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">A picture for {card?.title}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('A picture for')}{' '}{card?.title}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            Pictures in the library made with this card: picked first, then the newest. Each was made with other cards too; they are named under it.
-          </p>
-          <div role="listbox" aria-label="Pictures made with it" className="scroll-thin grid min-h-0 grid-cols-4 gap-2 overflow-y-auto">
+            {t('Pictures in the library made with this card: picked first, then the newest. Each was made with other cards too; they are named under it.')}</p>
+          <div role="listbox" aria-label={t('Pictures made with it')} className="scroll-thin grid min-h-0 grid-cols-4 gap-2 overflow-y-auto">
             {(pictures ?? []).map((picture) => {
               const others = card ? picture.cards.filter((entry) => !same(entry, card)) : []
               return (
@@ -300,26 +296,24 @@ function Chooser({ card, onClose }: { card: Card | null; onClose: () => void }) 
                     className={cn('aspect-[3/4] w-full rounded-[5px] object-cover', chosen === picture.id && 'ring-2 ring-chosen')}
                   />
                   <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                    {picture.picked && 'picked · '}
-                    {others.length ? `+ ${others.map((entry) => cardTitle(entry.name)).join(', ')}` : 'this card alone'}
+                    {picture.picked && t('picked · ')}
+                    {others.length ? `+ ${others.map((entry) => cardTitle(entry.name)).join(', ')}` : t('this card alone')}
                   </span>
                 </button>
               )
             })}
           </div>
-          <p className="text-xs text-muted-foreground">The tile shows the middle of it at 3 : 4.</p>
+          <p className="text-xs text-muted-foreground">{t('The tile shows the middle of it at 3 : 4.')}</p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
+              {t('Cancel')}</Button>
             <Button
               size="sm"
               className={DISABLED}
               disabled={!chosen || !card}
               onClick={() => card && void chooseCardPicture(card, chosen, card.title).then(onClose)}
             >
-              Use this one
-            </Button>
+              {t('Use this one')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -355,11 +349,11 @@ const titleOf = (ask: MakeAsk) =>
       : ask.kind === 'pack'
         ? ask.name
         : ask.kind === 'favourites'
-          ? 'your favourites'
+          ? t('your favourites')
           : `“${ask.words}”`
 
 /** The run's label in the queue: the category, the card, the pack, `Favourites` or `“<words>”`. */
-const labelOf = (ask: MakeAsk) => (ask.kind === 'favourites' ? 'Favourites' : titleOf(ask))
+const labelOf = (ask: MakeAsk) => (ask.kind === 'favourites' ? t('Favourites') : titleOf(ask))
 
 const cardsFor = (ask: MakeAsk): Promise<Card[]> =>
   ask.kind === 'card'
@@ -444,7 +438,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
   const going = which === 'without' && !one ? without : (cards ?? [])
   const n = going.length
   const long = n > LONG_RUN
-  const kept = [fromStyleGrid && `${counted(fromStyleGrid)} from Style Grid stay under them`, chosenByHand && `${counted(chosenByHand)} chosen by hand stay as they are`].filter(
+  const kept = [fromStyleGrid && t('{0} from Style Grid stay under them', counted(fromStyleGrid)), chosenByHand && t('{0} chosen by hand stay as they are', counted(chosenByHand))].filter(
     Boolean,
   )
   const models = options?.models ?? []
@@ -469,52 +463,48 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
           onKeyDown={(event) => event.stopPropagation()}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[500px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-[10px] border bg-card p-4 shadow-lg outline-none"
         >
-          <Dialog.Title className="text-[15px] font-bold">Make pictures for {ask ? titleOf(ask) : ''}</Dialog.Title>
+          <Dialog.Title className="text-[15px] font-bold">{t('Make pictures for')}{' '}{ask ? titleOf(ask) : ''}</Dialog.Title>
           {!cards || !settings || !model ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden /> Reading the cards…
-            </p>
+              <Loader2 className="size-3.5 animate-spin" aria-hidden /> {' '}{t('Reading the cards…')}</p>
           ) : (
             <>
               {!one && (
-                <div role="radiogroup" aria-label="Which cards" className="flex flex-col gap-1.5 text-[13px]">
+                <div role="radiogroup" aria-label={t('Which cards')} className="flex flex-col gap-1.5 text-[13px]">
                   {without.length > 0 && (
                     <label className="flex items-start gap-2">
                       <input type="radio" name="which" className="mt-1" checked={which === 'without'} onChange={() => setWhich('without')} />
-                      <span>The {counted(without.length)} without a picture</span>
+                      <span>{t('The')}{' '}{counted(without.length)} {' '}{t('without a picture')}</span>
                     </label>
                   )}
                   <label className="flex items-start gap-2">
                     <input type="radio" name="which" className="mt-1" checked={which === 'all'} onChange={() => setWhich('all')} />
                     <span>
-                      All {counted(cards.length)}, the made ones made again
-                      {kept.length > 0 && <span className="text-muted-foreground"> ({kept.join('; ')})</span>}
+                      {t('All')}{' '}{counted(cards.length)}{t(', the made ones made again')}{kept.length > 0 && <span className="text-muted-foreground"> ({kept.join('; ')})</span>}
                     </span>
                   </label>
                 </div>
               )}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Base words · each card is added to these alone
-                <textarea rows={2} className={AREA} value={base} maxLength={2000} onChange={(event) => setBase(event.target.value)} />
+                {t('Base words · each card is added to these alone')}<textarea rows={2} className={AREA} value={base} maxLength={2000} onChange={(event) => setBase(event.target.value)} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Held back
-                <input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
+                {t('Held back')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
               </label>
-              <div role="group" aria-label="Model for card pictures" className="flex flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">Model for card pictures · kept for every run, apart from the request</span>
+              <div role="group" aria-label={t('Model for card pictures')} className="flex flex-col gap-1.5">
+                <span className="text-xs text-muted-foreground">{t('Model for card pictures · kept for every run, apart from the request')}</span>
                 <div className="flex items-center gap-2">
                   <Select
-                    label="Checkpoint"
+                    label={t('Checkpoint')}
                     className="h-8 min-w-0 flex-1 bg-background px-2"
                     value={onHost ?? ''}
-                    placeholder={gone ? shortModel(checkpoint) : 'Choose a model'}
+                    placeholder={gone ? shortModel(checkpoint) : t('Choose a model')}
                     options={models}
                     renderOption={(name) => shortModel(name)}
                     onValueChange={(name) => set({ checkpoint: name })}
                   />
                   <Select
-                    label="Sampler"
+                    label={t('Sampler')}
                     className="h-8 w-[140px] shrink-0 bg-background px-2"
                     value={model.sampler}
                     options={options?.samplers ?? []}
@@ -522,8 +512,8 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                   />
                   <input
                     type="number"
-                    aria-label="Steps"
-                    title="Steps"
+                    aria-label={t('Steps')}
+                    title={t('Steps')}
                     className={NUMBER}
                     min={options?.limits.steps?.[0]}
                     max={options?.limits.steps?.[1]}
@@ -542,12 +532,11 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                     onChange={(event) => event.target.value !== '' && set({ cfg: Number(event.target.value) || 0 })}
                   />
                 </div>
-                {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} is not here any more: choose another model for card pictures.</p>}
+                {gone && <p className="text-xs text-destructive">{shortModel(checkpoint)} {' '}{t('is not here any more: choose another model for card pictures.')}</p>}
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {settings.width} × {settings.height} · {model.steps} steps · CFG {model.cfg} · one seed for all (
-                  <input
+                  {settings.width} × {settings.height} · {t('{0} {0|step|steps} · CFG {1}', model.steps, model.cfg)} {' '}{t('· one seed for all (')}<input
                     type="number"
-                    aria-label="Seed"
+                    aria-label={t('Seed')}
                     min={0}
                     className="inline-block h-5 w-[92px] rounded border border-input bg-background px-1 text-center text-xs tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 [&::-webkit-inner-spin-button]:appearance-none"
                     value={seed}
@@ -555,33 +544,29 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                   />
                   ) ·{' '}
                   <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => setModel(requestModel())}>
-                    Take the request’s
-                  </button>
+                    {t('Take the request’s')}</button>
                 </p>
               </div>
               <div className={cn('rounded-[6px] px-3 py-2 text-xs', long ? 'border border-warning/50 bg-warning/10' : 'bg-secondary')}>
                 <p className="font-semibold">
-                  {counted(n)} {n === 1 ? 'picture' : 'pictures'} · {time ? `about ${time} at the last measured speed` : 'time unknown until the first one is made'}
+                  {counted(n)} {n === 1 ? 'picture' : 'pictures'} · {time ? t('about {0} at the last measured speed', time) : t('time unknown until the first one is made')}
                 </p>
                 {!one && (
                   <p className="mt-1 leading-snug text-muted-foreground">
-                    Made category by category. Sheets you ask for meanwhile are made between two cards. Stop keeps what is made; making the ones without a
-                    picture again goes on from there.
-                  </p>
+                    {t('Made category by category. Sheets you ask for meanwhile are made between two cards. Stop keeps what is made; making the ones without a picture again goes on from there.')}</p>
                 )}
               </div>
               {long && (
                 <label className="flex items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
-                  {time ? `I know this runs for about ${time}` : `I know this is ${counted(n)} pictures`}
+                  {time ? t('I know this runs for about {0}', time) : t('I know this is {0} pictures', counted(n))}
                 </label>
               )}
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={onClose}>
-                  Cancel
-                </Button>
+                  {t('Cancel')}</Button>
                 <Button size="sm" className={DISABLED} disabled={!n || !base.trim() || gone || !checkpoint || (long && !sure)} onClick={make}>
-                  Make {counted(n)} {n === 1 ? 'picture' : 'pictures'}
+                  {t('Make {0} {1|picture|pictures}', counted(n), n)}
                 </Button>
               </div>
             </>
@@ -601,7 +586,7 @@ export function MakeChip({ without, making, onClick, label }: { without: number;
       onClick={onClick}
       className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
     >
-      {making ? 'Making…' : label ?? (without > 0 ? `Make pictures · ${counted(without)} without` : 'Make pictures')}
+      {making ? t('Making…') : label ?? (without > 0 ? t('Make pictures · {0} without', counted(without)) : t('Make pictures'))}
     </button>
   )
 }

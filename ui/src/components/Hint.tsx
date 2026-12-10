@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useRef, useState,
 
 import { cn } from '@/lib/utils'
 import type { Description } from '@/types'
+import { t } from '@/lib/i18n'
 
 /* The hint strip (handoff 15c §4, G2): at the foot of a panel, what the setting under the
  * pointer means; with no pointer over one, the focused setting; with neither, a quiet line.
@@ -89,7 +90,7 @@ export function HintStrip({ className }: { className?: string }) {
   const hint = scope ? (scope.hints.get(scope.hover) ?? scope.hints.get(scope.focus)) : undefined
   const entry = hint?.entry
   return (
-    <div role="note" aria-label="What the setting does" className={cn('shrink-0 border-t pt-2', className)}>
+    <div role="note" aria-label={t('What the setting does')} className={cn('shrink-0 border-t pt-2', className)}>
       <p className="line-clamp-3 h-[51px] text-xs leading-[1.4] text-muted-foreground">
         {hint ? (
           <>
@@ -111,7 +112,7 @@ export function HintStrip({ className }: { className?: string }) {
             )}
           </>
         ) : (
-          'Point at a setting to see what it does.'
+          t('Point at a setting to see what it does.')
         )}
       </p>
     </div>
@@ -126,7 +127,7 @@ export function ListDetail({ entry }: { entry?: Description | null }) {
     <>
       <span className={cn('text-[11px] leading-snug text-muted-foreground', entry.source === 'unknown' && 'italic')}>{entry.summary}</span>
       {entry.measured && (
-        <span className="text-[11px] leading-snug tabular-nums text-muted-foreground">measured: {entry.measured}</span>
+        <span className="text-[11px] leading-snug tabular-nums text-muted-foreground">{t('measured:')}{' '}{entry.measured}</span>
       )}
     </>
   )

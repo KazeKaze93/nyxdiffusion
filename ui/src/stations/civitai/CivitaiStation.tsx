@@ -10,6 +10,7 @@ import {
   KINDS,
   PERIODS,
   SORTS,
+  KIND_WORDS,
   defaultFilters,
   keepFilters,
   resultsLine,
@@ -28,6 +29,7 @@ import type { CivitaiInstalled, CivitaiItem, ModelEntry } from '@/types'
 
 import { DownloadsPart, KeyRow, UpdatesPart, UpdatesList } from './LeftParts'
 import { ModelPage } from './ModelPage'
+import { t } from '@/lib/i18n'
 
 /* The Civitai station, variant CV1 (handoff 15d §3): filters, downloads, updates and the key on
  * the left; the results in the middle; the model page on the right. */
@@ -161,13 +163,13 @@ export function CivitaiStation() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       {/* The left column: what to look for, downloads, updates, the key. */}
-      <aside aria-label="Search Civitai" className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
+      <aside aria-label={t('Search Civitai')} className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
         <label className="relative block">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
-            aria-label="Search Civitai"
-            placeholder="Words, or paste a Civitai link"
+            aria-label={t('Search Civitai')}
+            placeholder={t('Words, or paste a Civitai link')}
             value={words}
             onChange={(event) => setWords(event.target.value)}
             onPaste={(event) => {
@@ -179,8 +181,8 @@ export function CivitaiStation() {
           />
         </label>
 
-        <div role="group" aria-label="Kind" className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Kind</span>
+        <div role="group" aria-label={t('Kind')} className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('Kind')}</span>
           <div className="flex flex-wrap gap-1.5">
             {KINDS.map((kind) => {
               const on = shownFilters.kinds.includes(kind)
@@ -192,15 +194,15 @@ export function CivitaiStation() {
                   onClick={() => setFilters({ kinds: on ? shownFilters.kinds.filter((one) => one !== kind) : [...shownFilters.kinds, kind] })}
                   className={cn(CHIP, chipLook(on))}
                 >
-                  {kind}
+                  {KIND_WORDS[kind]}
                 </button>
               )
             })}
           </div>
         </div>
 
-        <div role="group" aria-label="Made for" className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Made for</span>
+        <div role="group" aria-label={t('Made for')} className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">{t('Made for')}</span>
           <div className="flex flex-wrap gap-1.5">
             {[...BASES, ...shownFilters.bases.filter((base) => !BASES.includes(base))].map((base) => {
               const on = shownFilters.bases.includes(base)
@@ -219,15 +221,15 @@ export function CivitaiStation() {
             <OtherBase bases={shownFilters.bases} add={(base) => setFilters({ bases: [...shownFilters.bases, base].slice(0, 10) })} />
           </div>
           {lineDefault && shownFilters.bases.length > 0 && loaded && (
-            <span className="text-[11px] text-muted-foreground">Set from {shortName(loaded)}’s line.</span>
+            <span className="text-[11px] text-muted-foreground">{t('Set from')}{' '}{shortName(loaded)}{t('’s line.')}</span>
           )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Sort</span>
+            <span className="text-xs text-muted-foreground">{t('Sort')}</span>
             <Select
-              label="Sort"
+              label={t('Sort')}
               className="h-[30px] text-xs"
               value={shownFilters.sort}
               onValueChange={(sort) => setFilters({ sort })}
@@ -236,9 +238,9 @@ export function CivitaiStation() {
             />
           </label>
           <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Period</span>
+            <span className="text-xs text-muted-foreground">{t('Period')}</span>
             <Select
-              label="Period"
+              label={t('Period')}
               className="h-[30px] text-xs"
               value={shownFilters.period}
               onValueChange={(period) => setFilters({ period })}
@@ -249,10 +251,9 @@ export function CivitaiStation() {
         </div>
 
         <label className="flex items-center justify-between gap-2 text-xs">
-          Adult models
-          {/* No orange on the station: the switch is on in the foreground colour. */}
+          {t('Adult models')}{/* No orange on the station: the switch is on in the foreground colour. */}
           <Switch
-            aria-label="Adult models"
+            aria-label={t('Adult models')}
             checked={shownFilters.adult}
             onCheckedChange={(adult) => setFilters({ adult })}
             className="data-[state=checked]:bg-foreground"
@@ -274,15 +275,14 @@ export function CivitaiStation() {
 
         <div className="mt-auto flex flex-col gap-3 pt-1">
           <button type="button" className={BORDERED} onClick={() => useStore.getState().setDraftOpen(true)}>
-            Post a draft to Civitai…
-          </button>
+            {t('Post a draft to Civitai…')}</button>
           <div className={LINE} />
           <KeyRow trigger={keyRow} />
         </div>
       </aside>
 
       {/* The middle column: the results, or the answer about newer versions. */}
-      <section aria-label="Results" className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
+      <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
         {showUpdates && updates ? (
           <UpdatesList updates={updates} index={index} kinds={shownFilters.kinds.map((kind) => FOLDER_KIND[kind])} back={() => setShowUpdates(false)} open={open} />
         ) : (
@@ -294,38 +294,35 @@ export function CivitaiStation() {
                   <>
                     <span>{problem}</span>
                     <button type="button" className={QUIET_LINK} onClick={() => keyRow.current?.click()}>
-                      Set the key
-                    </button>
+                      {t('Set the key')}</button>
                   </>
                 ) : (
                   <>
                     <span className="text-destructive">{problem}</span>
                     <button type="button" className={QUIET_LINK} onClick={() => setNonce((count) => count + 1)}>
-                      Try again
-                    </button>
+                      {t('Try again')}</button>
                   </>
                 )}
               </div>
             ) : !searching && !items.length ? (
               <p className="text-xs text-muted-foreground">
-                Nothing on Civitai matches{asked.trim() ? ` “${asked.trim()}”` : ' these filters'}
-                {basesNamed ? ` for ${basesNamed}` : ''}.{' '}
+                {t('Nothing on Civitai matches')}{asked.trim() ? ` “${asked.trim()}”` : t(' these filters')}
+                {basesNamed ? t(' for {0}', basesNamed) : ''}.{' '}
                 {basesNamed && (
                   <button type="button" className={QUIET_LINK} onClick={() => setFilters({ bases: [] })}>
-                    Search every base
-                  </button>
+                    {t('Search every base')}</button>
                 )}
               </p>
             ) : null}
             <div className="relative">
-              {searching && items.length === 0 && <p className="text-xs text-muted-foreground">Searching Civitai…</p>}
+              {searching && items.length === 0 && <p className="text-xs text-muted-foreground">{t('Searching Civitai…')}</p>}
               {searching && items.length > 0 && (
-                <p className="absolute inset-x-0 top-0 z-10 text-center text-xs text-muted-foreground">Searching Civitai…</p>
+                <p className="absolute inset-x-0 top-0 z-10 text-center text-xs text-muted-foreground">{t('Searching Civitai…')}</p>
               )}
               <div
                 ref={grid}
                 role="listbox"
-                aria-label="Models on Civitai"
+                aria-label={t('Models on Civitai')}
                 tabIndex={items.length ? 0 : -1}
                 onKeyDown={onGridKey}
                 className={cn(
@@ -340,17 +337,16 @@ export function CivitaiStation() {
             </div>
             {next && !problem && (
               <button type="button" disabled={searching} onClick={() => void more()} className={cn(BORDERED, 'mt-4 w-auto px-3')}>
-                Show 20 more
-              </button>
+                {t('Show 20 more')}</button>
             )}
           </>
         )}
       </section>
 
       {/* The right column: the model page. */}
-      <aside aria-label="The model on Civitai" className="scroll-thin flex w-[440px] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
+      <aside aria-label={t('The model on Civitai')} className="scroll-thin flex w-[440px] shrink-0 flex-col gap-2.5 overflow-y-auto border-l px-4 py-3">
         {selected === null ? (
-          <p className="text-xs text-muted-foreground">Choose a model to read its page.</p>
+          <p className="text-xs text-muted-foreground">{t('Choose a model to read its page.')}</p>
         ) : (
           <ModelPage
             key={`${selected}-${chosenVersion ?? ''}`}
@@ -425,30 +421,27 @@ function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => voi
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button type="button" disabled={full} className={cn(CHIP, chipLook(false), 'disabled:opacity-50')}>
-          Other…
-        </button>
+          {t('Other…')}</button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content data-keeps-panels side="bottom" align="start" sideOffset={6} className="z-50 flex w-[240px] flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-lg outline-none">
-          <span className="text-xs text-muted-foreground">Another base, as Civitai names it</span>
+          <span className="text-xs text-muted-foreground">{t('Another base, as Civitai names it')}</span>
           <div className="flex gap-1.5">
             <input
               autoFocus
-              aria-label="Another base"
+              aria-label={t('Another base')}
               value={text}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && take()}
-              placeholder="Flux.1 D"
+              placeholder={t('Flux.1 D')}
               className="h-7 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             />
             <button type="button" onClick={take} className={cn(BORDERED, 'h-7 w-auto')}>
-              Add
-            </button>
+              {t('Add')}</button>
           </div>
           <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setOpen(false)}>
             <X className="mr-1 inline size-3" aria-hidden />
-            Close
-          </button>
+            {t('Close')}</button>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

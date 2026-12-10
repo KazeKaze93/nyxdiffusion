@@ -1,5 +1,6 @@
 import type { CheckpointDefaults, LoraChip, ModelEntry, Options, SheetRequest } from '@/types'
 import { regionsWords } from '@/lib/regions'
+import { t } from '@/lib/i18n'
 
 /* LoRAs as chips (handoff 15b §4), the lines and bases models are made for (§3.3), a
  * checkpoint's own settings (§5.1–5.3) and the names a model goes by. The tag forms are the
@@ -155,7 +156,7 @@ export function wordsWithChips(words: string, chips: LoraChip[] | undefined): st
 export function scheduleProblem(chip: LoraChip): string {
   if (!overSteps(chip)) return ''
   for (const part of chip.text.split(',')) {
-    if (!POINT.test(part)) return `A LoRA's weight over the steps is written WEIGHT@WHEN, as 0@0,1@0.5: '${part.trim()}' is not.`
+    if (!POINT.test(part)) return t('A LoRA\'s weight over the steps is written WEIGHT@WHEN, as 0@0,1@0.5: \'{0}\' is not.', part.trim())
   }
   return ''
 }
@@ -203,7 +204,7 @@ export const embeddingWord = (entry: ModelEntry, host: string) =>
 /** The lines a LoRA or a checkpoint can be made for (model_index.LINES). */
 export const LINES = ['NoobAI', 'Illustrious', 'Pony', 'Animagine']
 /** NoobAI is built on Illustrious: their LoRAs work with each other's checkpoints. */
-const lineGroup = (line: string) => (line === 'NoobAI' ? 'Illustrious' : line)
+const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line)
 export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
 
 /** The kind of model a family of ComfyUI's own is, as the index names bases. */
@@ -221,8 +222,8 @@ export function madeFor(options: Options | null, model: string, checkpoints: Mod
  * ('made for Pony'); '' when it is not, or when that cannot be told. A model whose base is not
  * known is never one; lines count only when both are known (decisions 8 and 9). */
 export function otherBase(entry: ModelEntry, against: { base: string; line: string }): string {
-  if (entry.base && against.base && entry.base !== against.base) return `made for ${entry.base}`
-  if (entry.kind === 'loras' && entry.line && against.line && !sameLine(entry.line, against.line)) return `made for ${entry.line}`
+  if (entry.base && against.base && entry.base !== against.base) return t('made for {0}', entry.base)
+  if (entry.kind === 'loras' && entry.line && against.line && !sameLine(entry.line, against.line)) return t('made for {0}', entry.line)
   return ''
 }
 
@@ -241,11 +242,11 @@ export function finishingSentence(how: {
   poseKept?: boolean
 }): string {
   return [
-    how.scale !== undefined ? `${how.upscaler || 'the host’s upscaler'} × ${how.scale}` : how.upscaler || '',
-    how.enlargeOnly ? 'enlarge only' : how.denoise !== undefined ? `strength ${how.denoise}` : '',
-    how.tiles && !how.enlargeOnly ? 'in tiles' : '',
-    how.details === 'off' ? 'details off' : how.details?.length ? `details: ${how.details.join(', ')}` : '',
-    how.poseKept && !how.enlargeOnly ? 'pose kept' : '',
+    how.scale !== undefined ? `${how.upscaler || t('the host’s upscaler')} × ${how.scale}` : how.upscaler || '',
+    how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('strength {0}', how.denoise) : '',
+    how.tiles && !how.enlargeOnly ? t('in tiles') : '',
+    how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.join(', ')) : '',
+    how.poseKept && !how.enlargeOnly ? t('pose kept') : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -257,18 +258,18 @@ export function finishingSentence(how: {
 export function plainWay(params: { regions?: { prompts?: string[] } | null; sampling?: Record<string, unknown> | null; refs?: { kind?: string }[]; controls?: { type?: string }[] }, poseKept: boolean): string {
   const regions = params.regions
   if (regions && Object.keys(regions).length) {
-    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? 'a LoRA in a region' : 'regions'
+    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? t('a LoRA in a region') : 'regions'
   }
-  if (params.sampling && 'hypertile' in params.sampling) return 'HyperTile'
-  if (poseKept && ((params.refs ?? []).some((pick) => pick.kind === 'pose') || (params.controls ?? []).some((unit) => unit.type === 'pose'))) return 'a pose kept'
+  if (params.sampling && 'hypertile' in params.sampling) return t('HyperTile')
+  if (poseKept && ((params.refs ?? []).some((pick) => pick.kind === 'pose') || (params.controls ?? []).some((unit) => unit.type === 'pose'))) return t('a pose kept')
   return ''
 }
 
 /** The server's sentence of why a picture went the plain way, in the same few words. */
 export function plainWhy(sentence: string): string {
-  if (/LoRA in a region/i.test(sentence)) return 'a LoRA in a region'
-  if (/HyperTile/i.test(sentence)) return 'HyperTile'
-  if (/pose/i.test(sentence)) return 'a pose kept'
+  if (/LoRA in a region/i.test(sentence)) return t('a LoRA in a region')
+  if (/HyperTile/i.test(sentence)) return t('HyperTile')
+  if (/pose/i.test(sentence)) return t('a pose kept')
   if (/regions/i.test(sentence)) return 'regions'
   return sentence
 }
@@ -291,23 +292,23 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   const parts: string[] = []
   const missing: string[] = []
   if (own.width !== undefined && own.height !== undefined) parts.push(`${own.width} × ${own.height}`)
-  if (own.steps !== undefined) parts.push(`${own.steps} steps`)
+  if (own.steps !== undefined) parts.push(t('{0} {0|step|steps}', own.steps))
   if (own.cfg !== undefined) parts.push(`CFG ${own.cfg}`)
   if (own.sampler) {
     if (options.samplers.includes(own.sampler)) parts.push(own.sampler)
-    else missing.push(`Its sampler “${own.sampler}” is not on this host; the form keeps its own.`)
+    else missing.push(t('Its sampler “{0}” is not on this host; the form keeps its own.', own.sampler))
   }
   if (own.scheduler) {
     if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)
-    else missing.push(`Its schedule “${own.scheduler}” is not on this host; the form keeps its own.`)
+    else missing.push(t('Its schedule “{0}” is not on this host; the form keeps its own.', own.scheduler))
   }
   let upscaler = own.upscaler
   if (upscaler && !options.upscalers.includes(upscaler)) {
-    missing.push(`Its upscaler “${upscaler}” is not on this host; finishing keeps its own.`)
+    missing.push(t('Its upscaler “{0}” is not on this host; finishing keeps its own.', upscaler))
     upscaler = undefined
   }
   const finishing = finishingSentence({ upscaler, scale: own.scale, denoise: own.denoise })
-  if (finishing) parts.push(`finishes ${finishing}`)
+  if (finishing) parts.push(t('finishes {0}', finishing))
   return { line: parts.join(' · '), missing }
 }
 
@@ -326,7 +327,7 @@ export function ownFormValues(own: CheckpointDefaults, options: Options): Partia
 /** What changed between two forms, as the notice says it: `30 steps, CFG 6`. */
 export function changesLine(before: SheetRequest, after: SheetRequest): string {
   const parts: string[] = []
-  if (before.steps !== after.steps) parts.push(`${after.steps} steps`)
+  if (before.steps !== after.steps) parts.push(t('{0} {0|step|steps}', after.steps))
   if (before.cfg !== after.cfg) parts.push(`CFG ${after.cfg}`)
   if (before.sampler !== after.sampler) parts.push(after.sampler)
   if (before.scheduler !== after.scheduler) parts.push(after.scheduler)
@@ -339,10 +340,10 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
   return [
     shortName(request.model || loaded),
     `${request.width} × ${request.height}`,
-    `${request.steps} steps`,
+    t('{0} {0|step|steps}', request.steps),
     `CFG ${request.cfg}`,
     request.sampler,
-    request.regions ? regionsWords(request.regions, false) : regionCount ? `regions ${regionCount}` : '',
+    request.regions ? regionsWords(request.regions, false) : regionCount ? t('regions {0}', regionCount) : '',
     secondModelWords(request),
   ]
     .filter(Boolean)
@@ -352,7 +353,7 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
 /** The second model as the settings sentence ends with it: `then nyx_v1 from 50%`, `mixed with nyx_v1 at 50%`. */
 export const secondModelWords = (request: SheetRequest) =>
   request.switch
-    ? `then ${shortName(request.switch.model)} from ${Math.round(request.switch.at * 100)}%`
+    ? t('then {0} from {1}%', shortName(request.switch.model), Math.round(request.switch.at * 100))
     : request.mix
-      ? `mixed with ${shortName(request.mix.model)} at ${Math.round(request.mix.ratio * 100)}%`
+      ? t('mixed with {0} at {1}%', shortName(request.mix.model), Math.round(request.mix.ratio * 100))
       : ''
