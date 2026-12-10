@@ -577,7 +577,13 @@ class Works(object):
         if job.kind == "finish":
             return self._run_finish(job)
         if job.kind == "repaint":
-            return self._run_repaint(job)
+            try:
+                return self._run_repaint(job)
+            finally:
+                # The engine of the picture's sheet, built behind whatever is asked for meanwhile.
+                record = self.library.get(job.request["source"]) if job.request.get("turbo") else None
+                if record is not None:
+                    self._turbo_later(dict(record["params"], turbo=True))
         if job.kind == "redraw":
             return self._run_redraw(job)
         if job.kind == "extend":
@@ -705,7 +711,7 @@ class Works(object):
 
     def _turbo_later(self, request):
         # type: (Dict[str, Any]) -> None
-        """After a sheet with turbo asked for: a job that builds the engine for its set when
+        """After a sheet, finish or repaint with turbo asked for: a job that builds the engine for its set when
         there is none, behind whatever is asked for meanwhile. Once for each set."""
         if not request.get("turbo") or not self.host.can_turbo():
             return
@@ -975,7 +981,9 @@ class Works(object):
             params = dict(record["params"], finish=how)
             if how.get("detail"):
                 try:
-                    out, params["detailed"] = detail.run(out, record["params"], self.host.repaint, self.detail_plan(how.get("steps")),
+                    # With turbo the repaints of detailing run on the sheet's engine too.
+                    sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
+                    out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
                                                          stopped=lambda: job.stop)
                 except Exception as error:
                     # The finished picture is not lost to a detector that failed: it is kept
@@ -2270,6 +2278,9 @@ class Works(object):
                    # An inpainting ControlNet followed too (host.inpaint_controlnet()): the spot
                    # is drawn to fit what is around it. Off unless asked for.
                    "inpaint": body.get("inpaint") is True}
+        # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
+        if body.get("turbo") is True and self.host.can_turbo():
+            request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():
             return 400, {"error": "The host has no inpainting ControlNet (union ProMax, promax in its name): "
                                   "turn Inpaint model off."}
@@ -2310,7 +2321,8 @@ class Works(object):
                 how["inpaint"] = self._inpaint_model()
                 if not how["inpaint"]:
                     raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
-            out, infotext = self.host.repaint(image, mask, record["params"], how)
+            sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]
+            out, infotext = self.host.repaint(image, mask, sheet, how)
             if job.stop:
                 return  # given up half-way: not kept
             done = dict(how, colours=len(colours)) if colours else how
