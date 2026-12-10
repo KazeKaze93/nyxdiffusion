@@ -1,0 +1,577 @@
+"""The A1111 family's prompt syntax on NyxDiffusion's engine and ComfyUI.
+
+Words written for AUTOMATIC1111, Forge or reForge mean the same here:
+
+- prompt editing over the steps, [a:b:when], [a:when] and [a::when], and alternation, [a|b];
+- on the models with a CLIP text encoder (SD 1.x, SD 2.x, SDXL), the way those hosts read
+  the words: (word), [word] and (word:1.3) weights, BREAK, the prompt cut into chunks of 75
+  tokens (moved back to a comma when one is near), and the weights put on as their
+  "Original" emphasis does (the encoder's output times the weight, its mean then brought
+  back), so a prompt from reForge or Civitai gives the same picture.
+
+Which reading a model gets is settled when it runs, by its text encoder: one of CLIP's kind
+gets the A1111 family's; any other (the language models of the diffusion transformers)
+keeps ComfyUI's, as it has no chunks of 75 tokens to begin with. Editing and alternation
+work on every model.
+
+The parser of the editing syntax follows the grammar of AUTOMATIC1111's
+modules/prompt_parser.py (written there with lark, here by hand, so nothing more is
+installed); parse_attention, the chunking of tokenize_line and the "Original" emphasis are
+ported from modules/prompt_parser.py, sd_hijack_clip.py and sd_emphasis.py of
+stable-diffusion-webui (AGPL-3.0, as NyxDiffusion), with reForge's (word:xN) repeat.
+
+Step ranges: each text of a prompt's schedule is a conditioning of its own marked with the
+share of the steps it covers (STEPS_KEY). A wrapper of the sampler (place_steps) turns the
+shares into noise levels on the very schedule the run has, so a text changes at the step
+the A1111 family changes it. A finish (hires) runs on the last text of each schedule, as
+there.
+"""
+import math
+import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
+FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
+LAST_TEXT_KEY = "nyxdiffusion_last_text"      # transformer_options: a finish, on the last texts
+CHUNK = 75
+COMMA_BACKTRACK = 20
+
+
+# ------------------------------------------------------------ editing and alternation
+
+class _Unparsed(Exception):
+    pass
+
+
+NUMBER = re.compile(r"\s*([+-]?(?:\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?))\s*\]")
+SPECIAL = "\\[]():|"
+
+
+def _sequence(text, at, top):
+    # type: (str, int, bool) -> Tuple[List[Any], int]
+    """The parts from `at` up to a character this level does not take. At the top, a bracket
+    that opens nothing whole is kept as it is, as the grammar's stray brackets; "|" there is
+    not in the grammar at all."""
+    parts = []  # type: List[Any]
+    size = len(text)
+    while at < size:
+        char = text[at]
+        if char not in SPECIAL or char == "\\":
+            start = at
+            while at < size and (text[at] not in SPECIAL or text[at] == "\\"):
+                if text[at] == "\\":
+                    if at + 1 >= size:
+                        raise _Unparsed()
+                    at += 2
+                else:
+                    at += 1
+            parts.append(text[start:at])
+            continue
+        if char in "([":
+            made = _bracket(text, at)
+            if made is not None:
+                parts.append(made[0])
+                at = made[1]
+                continue
+            if not top:
+                return parts, at
+            parts.append(char)
+            at += 1
+            continue
+        if not top:
+            return parts, at
+        if char == "|":
+            raise _Unparsed()
+        parts.append(char)
+        at += 1
+    return parts, at
+
+
+def _bracket(text, at):
+    # type: (str, int) -> Optional[Tuple[Any, int]]
+    size = len(text)
+    if text[at] == "(":
+        inner, end = _sequence(text, at + 1, False)
+        if end < size and text[end] == ")":
+            return ("text", ["("] + inner + [")"]), end + 1
+        if end < size and text[end] == ":":
+            weight, close = _sequence(text, end + 1, False)
+            if close < size and text[close] == ")":
+                return ("text", ["("] + inner + [":"] + weight + [")"]), close + 1
+        return None
+    inner, end = _sequence(text, at + 1, False)
+    if end >= size:
+        return None
+    if text[end] == "]":
+        return ("text", ["["] + inner + ["]"]), end + 1
+    if text[end] == "|":
+        options = [inner]
+        while end < size and text[end] == "|":
+            option, end = _sequence(text, end + 1, False)
+            options.append(option)
+        if end < size and text[end] == "]":
+            return ("alternate", options), end + 1
+        return None
+    if text[end] == ":":
+        number = NUMBER.match(text, end + 1)
+        if number is not None:
+            return ("scheduled", None, inner, number.group(1)), number.end()
+        after, colon = _sequence(text, end + 1, False)
+        if colon < size and text[colon] == ":":
+            number = NUMBER.match(text, colon + 1)
+            if number is not None:
+                return ("scheduled", inner, after, number.group(1)), number.end()
+    return None
+
+
+def _walk(parts, found):
+    # type: (List[Any], List[Any]) -> None
+    for part in parts:
+        if isinstance(part, tuple):
+            found.append(part)
+            if part[0] == "text":
+                _walk(part[1], found)
+            elif part[0] == "alternate":
+                for option in part[1]:
+                    _walk(option, found)
+            else:
+                _walk(part[1] or [], found)
+                _walk(part[2], found)
+
+
+def _render(parts, step, whens):
+    # type: (List[Any], int, Dict[int, int]) -> str
+    out = []
+    for part in parts:
+        if not isinstance(part, tuple):
+            out.append(part)
+        elif part[0] == "text":
+            out.append(_render(part[1], step, whens))
+        elif part[0] == "alternate":
+            options = part[1]
+            out.append(_render(options[(step - 1) % len(options)], step, whens))
+        else:
+            out.append(_render(part[1] or [], step, whens) if step <= whens[id(part)] else _render(part[2], step, whens))
+    return "".join(out)
+
+
+def schedule(prompt, steps):
+    # type: (str, int) -> List[Tuple[int, str]]
+    """[(end_at_step, text)] as the A1111 family's get_learned_conditioning_prompt_schedules
+    gives it: a text is used while the step (counted from 0) is at most its end_at_step and
+    above the one before's. A prompt the grammar does not take is one text."""
+    steps = max(1, int(steps))
+    try:
+        parts, end = _sequence(prompt, 0, True)
+    except _Unparsed:
+        return [(steps, prompt)]
+    if end != len(prompt):
+        return [(steps, prompt)]
+    found = []  # type: List[Any]
+    _walk(parts, found)
+    ends = {steps}
+    whens = {}  # type: Dict[int, int]
+    for part in found:
+        if part[0] == "scheduled":
+            value = float(part[3])
+            value = value * steps if "." in part[3] else value
+            when = min(steps, int(value))
+            whens[id(part)] = when
+            if when >= 1:
+                ends.add(when)
+        elif part[0] == "alternate":
+            ends.update(range(1, steps + 1))
+    return [(end_at, _render(parts, end_at, whens)) for end_at in sorted(ends)]
+
+
+def ranges(prompt, steps):
+    # type: (str, int) -> List[Tuple[str, float, float]]
+    """(text, start, stop) for each text of the schedule, start and stop shares of the steps
+    (stop not included). The same text in a row is one range."""
+    steps = max(1, int(steps))
+    made = []  # type: List[Tuple[str, float, float]]
+    before = -1
+    for end_at, text in schedule(prompt, steps):
+        start, stop = before + 1, min(steps, end_at + 1)
+        before = end_at
+        if stop <= start:
+            continue
+        if made and made[-1][0] == text:
+            made[-1] = (text, made[-1][1], stop / float(steps))
+        else:
+            made.append((text, start / float(steps), stop / float(steps)))
+    if made:
+        made[-1] = (made[-1][0], made[-1][1], 1.0)
+    return made
+
+
+# ------------------------------------------------------------ weights (A1111 family)
+
+ATTENTION = re.compile(r"""
+\\\(|
+\\\)|
+\\\[|
+\\]|
+\\\\|
+\\|
+\(|
+\[|
+:\s*(x?[+-]?[.\d]+)\s*\)|
+\)|
+]|
+[^\\()\[\]:]+|
+:
+""", re.X)
+BREAK = re.compile(r"\s*\bBREAK\b\s*", re.S)
+
+
+def parse_attention(text):
+    # type: (str) -> List[List[Any]]
+    """[[text, weight]] as the A1111 family's parse_prompt_attention gives them; BREAK is
+    ["BREAK", -1]."""
+    res = []  # type: List[List[Any]]
+    round_brackets = []  # type: List[int]
+    square_brackets = []  # type: List[int]
+
+    def multiply_range(start, multiplier):
+        for position in range(start, len(res)):
+            res[position][1] *= multiplier
+
+    for found in ATTENTION.finditer(text):
+        part = found.group(0)
+        weight = found.group(1)
+        if part.startswith("\\"):
+            res.append([part[1:], 1.0])
+        elif part == "(":
+            round_brackets.append(len(res))
+        elif part == "[":
+            square_brackets.append(len(res))
+        elif weight is not None and round_brackets:
+            if weight.lower().startswith("x"):
+                value = float(weight[1:])
+                start = round_brackets.pop()
+                segment = res[start:]
+                count = max(1, int(abs(value)))
+                tail = (abs(value) % 1) + (abs(value) >= 1)
+                res[start:] = [[piece, mult] for _ in range(count) for piece, mult in segment]
+                if tail > 1e-4:
+                    for one in res[-len(segment):]:
+                        one[1] *= tail
+                if value < 0:
+                    multiply_range(start, -1.0)
+            else:
+                multiply_range(round_brackets.pop(), float(weight))
+        elif part == ")" and round_brackets:
+            multiply_range(round_brackets.pop(), 1.1)
+        elif part == "]" and square_brackets:
+            multiply_range(square_brackets.pop(), 1 / 1.1)
+        else:
+            for number, piece in enumerate(re.split(BREAK, part)):
+                if number > 0:
+                    res.append(["BREAK", -1])
+                res.append([piece, 1.0])
+    for position in round_brackets:
+        multiply_range(position, 1.1)
+    for position in square_brackets:
+        multiply_range(position, 1 / 1.1)
+    if not res:
+        res = [["", 1.0]]
+    merged = [list(res[0])]
+    for piece, weight in res[1:]:
+        if abs(weight - merged[-1][1]) < 1e-4:
+            merged[-1][0] += piece
+        else:
+            merged.append([piece, weight])
+    return merged
+
+
+def chunks(parsed, tokenized, start, end, comma):
+    # type: (List[List[Any]], List[List[int]], int, int, Optional[int]) -> List[Tuple[List[int], List[float]]]
+    """(tokens, multipliers) of 77 each, as the A1111 family's tokenize_line cuts them:
+    75 tokens a chunk between the start and end tokens, padded with the end token; BREAK
+    begins a new chunk; at a full chunk the words after a comma no more than 20 tokens back
+    go on to the next one."""
+    made = []  # type: List[Tuple[List[int], List[float]]]
+    tokens, mults = [], []  # type: List[int], List[float]
+    last_comma = [-1]
+
+    def next_chunk():
+        add = CHUNK - len(tokens)
+        made.append(([start] + tokens + [end] * add + [end], [1.0] + mults + [1.0] * add + [1.0]))
+        del tokens[:]
+        del mults[:]
+        last_comma[0] = -1
+
+    for ids, (text, weight) in zip(tokenized, parsed):
+        if text == "BREAK" and weight == -1:
+            next_chunk()
+            continue
+        for token in ids:
+            if comma is not None and token == comma:
+                last_comma[0] = len(tokens)
+            elif len(tokens) == CHUNK and last_comma[0] != -1 and len(tokens) - last_comma[0] <= COMMA_BACKTRACK:
+                cut = last_comma[0] + 1
+                moved, moved_mults = tokens[cut:], mults[cut:]
+                del tokens[cut:]
+                del mults[cut:]
+                next_chunk()
+                tokens.extend(moved)
+                mults.extend(moved_mults)
+            if len(tokens) == CHUNK:
+                next_chunk()
+            tokens.append(token)
+            mults.append(float(weight))
+    if tokens or not made:
+        next_chunk()
+    return made
+
+
+# ------------------------------------------------------------ encoding
+
+def _clip_parts(clip):
+    # type: (Any) -> Optional[List[Tuple[str, Any, Any]]]
+    """(key, tokenizer, encoder) of each of the model's text encoders when all are CLIP's
+    kind (77 tokens, start and end tokens, the token-weight encoder), else None."""
+    try:
+        keys = list(clip.tokenize("").keys())
+    except Exception:
+        return None
+    if not keys or any(key not in ("l", "g", "h") for key in keys):
+        return None
+    found = []
+    for key in keys:
+        tokenizer = getattr(clip.tokenizer, "clip_" + key, None)
+        encoder = getattr(clip.cond_stage_model, "clip_" + key, None)
+        if tokenizer is None or encoder is None or getattr(tokenizer, "max_length", None) != CHUNK + 2 \
+                or getattr(tokenizer, "start_token", None) is None or getattr(tokenizer, "end_token", None) is None \
+                or not hasattr(encoder, "encode_token_weights"):
+            return None
+        found.append((key, tokenizer, encoder))
+    return found
+
+
+def _ids(tokenizer, text):
+    # type: (Any, str) -> List[int]
+    ids = tokenizer.tokenizer(text)["input_ids"]
+    return list(ids[getattr(tokenizer, "tokens_start", 1):-1])
+
+
+def _comma(tokenizer):
+    # type: (Any) -> Optional[int]
+    ids = _ids(tokenizer, ",")
+    return ids[0] if len(ids) == 1 else None
+
+
+def _a1111_tokens(parts, text):
+    # type: (List[Tuple[str, Any, Any]], str) -> Dict[str, List[Tuple[List[int], List[float]]]]
+    parsed = parse_attention(text)
+    made = {}
+    for key, tokenizer, _ in parts:
+        tokenized = [[] if piece == "BREAK" and weight == -1 else _ids(tokenizer, piece) for piece, weight in parsed]
+        cut = chunks(parsed, tokenized, tokenizer.start_token, tokenizer.end_token, _comma(tokenizer))
+        if not getattr(tokenizer, "pad_with_end", True):
+            # SD 2 and SDXL's second encoder: after the first end token, the pad token.
+            cut = [(ids[:ids.index(tokenizer.end_token) + 1] + [tokenizer.pad_token] * (len(ids) - ids.index(tokenizer.end_token) - 1), mults)
+                   for ids, mults in cut]
+        made[key] = cut
+    return made
+
+
+class _Emphasis(object):
+    """While on, each CLIP encoder runs on weights of 1 and puts the A1111 family's
+    "Original" emphasis on: the output of each chunk times its multipliers, then scaled
+    back to the mean it had. `means` holds, per encoder and chunk, the (before, after) mean
+    to scale with: the mean over all the texts of a schedule, as those hosts take it over
+    the batch they encode together; None takes each chunk's own."""
+
+    def __init__(self, parts, multipliers, means=None, record=None):
+        self.parts = parts
+        self.multipliers = multipliers
+        self.means = means
+        self.record = record
+
+    def __enter__(self):
+        import torch
+
+        for key, _, encoder in self.parts:
+            def encode(pairs, key=key, encoder=encoder):
+                plain = [[(pair[0], 1.0) + tuple(pair[2:]) for pair in chunk] for chunk in pairs]
+                result = type(encoder).encode_token_weights(encoder, plain)
+                out = result[0].clone()
+                size = out.shape[-2] // max(1, len(pairs))
+                for number in range(len(pairs)):
+                    mults = self.multipliers[key][number] if number < len(self.multipliers[key]) else [1.0] * size
+                    z = out[:, number * size:(number + 1) * size]
+                    weighted = z * torch.tensor(mults[:size], dtype=z.dtype, device=z.device).reshape(1, -1, 1)
+                    if self.record is not None:
+                        self.record.setdefault((key, number), []).append((z.float().sum().item(), weighted.float().sum().item(), z.numel()))
+                    if self.means is not None and (key, number) in self.means:
+                        before, after = self.means[(key, number)]
+                    else:
+                        before, after = z.mean(), weighted.mean()
+                    out[:, number * size:(number + 1) * size] = weighted * (before / after)
+                return (out,) + tuple(result[1:])
+
+            encoder.encode_token_weights = encode
+        return self
+
+    def __exit__(self, *exc):
+        for _, _, encoder in self.parts:
+            try:
+                del encoder.encode_token_weights
+            except AttributeError:
+                pass
+        return False
+
+
+def _encode_a1111(clip, parts, text, means=None, record=None):
+    # type: (Any, List[Tuple[str, Any, Any]], str, Any, Any) -> Any
+    cut = _a1111_tokens(parts, text)
+    tokens = dict((key, [[(token, 1.0) for token in ids] for ids, _ in chunks_of]) for key, chunks_of in cut.items())
+    multipliers = dict((key, [mults for _, mults in chunks_of]) for key, chunks_of in cut.items())
+    with _Emphasis(parts, multipliers, means, record):
+        return clip.encode_from_tokens_scheduled(tokens)
+
+
+def _empty_chunk_record(clip, parts, record):
+    """The empty chunk the A1111 family encodes for a text with fewer chunks than another of
+    its batch: start, then end tokens."""
+    tokens = {}
+    multipliers = {}
+    for key, tokenizer, _ in parts:
+        ids = [tokenizer.start_token] + [tokenizer.end_token] * (CHUNK + 1)
+        if not getattr(tokenizer, "pad_with_end", True):
+            ids = ids[:2] + [tokenizer.pad_token] * (len(ids) - 2)
+        tokens[key] = [[(token, 1.0) for token in ids]]
+        multipliers[key] = [[1.0] * len(ids)]
+    with _Emphasis(parts, multipliers, None, record):
+        clip.encode_from_tokens_scheduled(tokens)
+
+
+def _plain(text):
+    # type: (str) -> str
+    """Words for an encoder that is not CLIP's kind: BREAK, which only cuts CLIP's chunks,
+    left out."""
+    return re.sub(BREAK, " ", text).strip()
+
+
+def encode(clip, text, steps):
+    # type: (Any, str, int) -> List[Any]
+    """The conditioning of `text`: one entry per text of its schedule, marked with its share
+    of the steps when there is more than one."""
+    import nodes
+
+    spans = ranges(text or "", steps)
+    parts = None if "embedding:" in (text or "") else _clip_parts(clip)
+    texts = [one for one, _, _ in spans]
+    made = []
+    if parts is None:
+        encoded = [nodes.CLIPTextEncode().encode(clip, _plain(one))[0] for one in texts]
+    elif len(set(texts)) == 1:
+        encoded = [_encode_a1111(clip, parts, texts[0])]
+    else:
+        # The A1111 family encodes all the texts of a schedule (repeats too) as one batch,
+        # and its emphasis takes the mean over the batch, a shorter text's missing chunks
+        # standing in as empty ones: first the sums of each, then each scaled with them.
+        batch = [one for _, one in schedule(text, steps)]
+        unique = list(dict.fromkeys(texts))
+        sums = {}
+        for one in set(batch) | set(unique):
+            record = {}  # type: Dict[Any, List[Tuple[float, float, int]]]
+            _encode_a1111(clip, parts, one, record=record)
+            sums[one] = record
+        keys = set(key for record in sums.values() for key in record)
+        empty = None
+        if any(key not in sums[one] for one in batch for key in keys):
+            empty = {}
+            _empty_chunk_record(clip, parts, empty)
+        means = {}
+        for key in keys:
+            rows = [row for one in batch for row in (sums[one].get(key) or empty[(key[0], 0)])]
+            count = float(sum(row[2] for row in rows))
+            means[key] = (sum(row[0] for row in rows) / count, sum(row[1] for row in rows) / count)
+        done = dict((one, _encode_a1111(clip, parts, one, means=means)) for one in unique)
+        encoded = [done[one] for one in texts]
+    if len(spans) == 1:
+        return encoded[0]
+    for conditioning, (_, start, stop) in zip(encoded, spans):
+        for tensor, extra in conditioning:
+            extra = dict(extra)
+            extra[STEPS_KEY] = (start, stop)
+            made.append([tensor, extra])
+    return made
+
+
+def has_steps(conditioning):
+    # type: (Any) -> bool
+    return any(STEPS_KEY in one[1] for one in (conditioning or []))
+
+
+# ------------------------------------------------------------ steps to noise levels
+
+def _boundary(sigmas, step):
+    # type: (Sequence[float], int) -> float
+    """A noise level between step-1's and step's."""
+    return (float(sigmas[step - 1]) + float(sigmas[step])) / 2.0
+
+
+def levels(start, stop, sigmas, offset=0, last=False):
+    # type: (float, float, Sequence[float], int, bool) -> Optional[Tuple[Optional[float], Optional[float]]]
+    """(timestep_start, timestep_end) for a text over [start, stop) of the steps of the whole
+    schedule `sigmas`, for a part of it that begins at step `offset`; None when the text is
+    not used in the run at all. `last`: a finish, which takes the last text only."""
+    if last:
+        return (None, None) if stop >= 1.0 else None
+    steps = len(sigmas) - 1
+    first, end = int(round(start * steps)), int(round(stop * steps))
+    if end <= first:
+        return None
+    return (_boundary(sigmas, first) if first > 0 else None, _boundary(sigmas, end) if end < steps else None)
+
+
+def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs):
+    """ComfyUI's OUTER_SAMPLE wrapper: the marked conditionings get the noise levels of their
+    steps on this run's schedule; a text the run does not reach is left out."""
+    guider = executor.class_obj
+    options = (guider.model_options or {}).get("transformer_options", {})
+    full = options.get(FULL_SIGMAS_KEY)
+    last = bool(options.get(LAST_TEXT_KEY))
+    whole = [float(one) for one in (full if full is not None else sigmas)]
+    offset = 0
+    if full is not None:
+        first = float(sigmas[0])
+        offset = min(range(len(whole)), key=lambda number: abs(whole[number] - first))
+    for kind, conds in list(guider.conds.items()):
+        kept = []
+        for cond in conds:
+            if STEPS_KEY not in cond:
+                kept.append(cond)
+                continue
+            start, stop = cond[STEPS_KEY]
+            found = levels(start, stop, whole, offset, last)
+            if found is None:
+                continue
+            cond = dict(cond)
+            if found[0] is not None:
+                cond["timestep_start"] = found[0]
+            if found[1] is not None:
+                cond["timestep_end"] = found[1]
+            kept.append(cond)
+        guider.conds[kind] = kept
+    return executor(noise, latent_image, sampler, sigmas, *args, **kwargs)
+
+
+def with_steps(model, positive, negative, full_sigmas=None, last=False):
+    """`model`, or a clone that places the marked conditionings' steps when there are any."""
+    if not (has_steps(positive) or has_steps(negative)):
+        return model
+    import comfy.patcher_extension
+
+    model = model.clone()
+    model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, "nyxdiffusion_prompt_steps", place_steps)
+    options = model.model_options.setdefault("transformer_options", {})
+    if full_sigmas is not None:
+        options[FULL_SIGMAS_KEY] = [float(one) for one in full_sigmas]
+    if last:
+        options[LAST_TEXT_KEY] = True
+    return model
