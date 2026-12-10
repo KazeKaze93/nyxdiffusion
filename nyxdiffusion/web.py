@@ -2129,6 +2129,13 @@ class Works(object):
             return own
         return own or kept
 
+    def answer_library_search(self, body=None):
+        """The pictures of the sheets that match body's words, card, model, lora, since, until
+        and mark, a page at a time (nyxdiffusion.library_search)."""
+        from . import library_search
+
+        return 200, library_search.search(self.library.records(), body or {}, self.cards.get)
+
     def answer_stats(self, query=None):
         """What is picked and what never is: see recipes.statistics(). With it, in "disk", what
         the data folder holds (see disk())."""
@@ -3733,7 +3740,7 @@ def routes(works, tools):
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
+                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/library/search", works.answer_library_search), ("/gguf/install", works.answer_gguf_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),

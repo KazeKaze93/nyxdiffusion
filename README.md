@@ -68,6 +68,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
+| **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
 | **Civitai** | Search, a model's page, downloads into the host's folders, updates of installed models, and drafts posted from the tray. |
 | **Merge** | Checkpoints mixed into one by a share for each block, LoRAs baked in, a LoRA taken out of two checkpoints; tried on a sheet before it is saved. |
@@ -133,7 +134,7 @@ On Linux or macOS `./nyxdiffusion.sh` does the same. The page opens at `http://1
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
