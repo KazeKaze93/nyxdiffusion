@@ -534,6 +534,7 @@ class ComfyHost(Host):
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
+        self._cutoff = None         # Cutoff's settings for the pass going on (_for_pass), None: off
         self._vae_choice = ""       # the VAE file of the pass going on (_for_pass), "": the model's own
         self._vae_loaded = None     # type: Any  # (file, vae) of the VAE chosen last
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
@@ -947,11 +948,12 @@ class ComfyHost(Host):
         return loaded[1], self._skipped(loaded[2]), self._chosen_vae(name, loaded[1], loaded[3])
 
     def _for_pass(self, params):
-        """The Clip skip and the VAE of the pass about to run, from the request or the picture's
-        settings; {} for the model's own (the tools of Fix)."""
+        """The Clip skip, the VAE and Cutoff of the pass about to run, from the request or the
+        picture's settings; {} for the model's own (the tools of Fix)."""
         params = params if isinstance(params, dict) else {}
         value = params.get("clipSkip")
         self._clip_skip = int(value) if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 12 else 0
+        self._cutoff = (sampling.clean(params.get("sampling")) or {}).get("cutoff")
         vae = params.get("vae")
         self._vae_choice = vae if isinstance(vae, str) else ""
 
@@ -1054,7 +1056,8 @@ class ComfyHost(Host):
 
         steps = int(steps or 25)
         negative = split_loras(lora_steps.flat(negative, steps))[0]
-        return model, vae, prompt_syntax.encode(clip, text, steps), prompt_syntax.encode(clip, negative, steps)
+        # Cutoff on the positive words alone, as sd-webui-cutoff by default.
+        return model, vae, prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps)
 
     @staticmethod
     def _over_steps(model, clip, over):
@@ -1942,7 +1945,7 @@ class ComfyHost(Host):
         from . import prompt_syntax
 
         steps = int(steps or 25)
-        return {"model": model, "at": float(switch["at"]), "positive": prompt_syntax.encode(clip, text, steps),
+        return {"model": model, "at": float(switch["at"]), "positive": prompt_syntax.encode(clip, text, steps, self._cutoff),
                 "negative": prompt_syntax.encode(clip, split_loras(negative)[0], steps)}
 
     def _check_mix(self, model, mix):
