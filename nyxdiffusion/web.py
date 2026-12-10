@@ -86,6 +86,8 @@ SAMPLING_SETTING_LABELS = {
     "detail": {"amount": "Amount", "start": "Start", "end": "End", "bias": "Bias", "exponent": "Exponent",
                "start_offset": "Start offset", "end_offset": "End offset", "fade": "Fade", "smooth": "Smooth",
                "cfg_scale_override": "CFG (0: the pass's)"},
+    "easycache": {"reuse_threshold": "Threshold", "start_percent": "Start", "end_percent": "End"},
+    "lazycache": {"reuse_threshold": "Threshold", "start_percent": "Start", "end_percent": "End"},
     "rescalecfg": {"multiplier": "Multiplier"},
     "dynthres": {"mimic_scale": "Mimic CFG", "threshold_percentile": "Percentile", "mimic_mode": "Mimic schedule",
                  "mimic_scale_min": "Mimic minimum", "cfg_mode": "CFG schedule", "cfg_scale_min": "CFG minimum",

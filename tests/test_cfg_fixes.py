@@ -71,6 +71,9 @@ class WiringTest(unittest.TestCase):
         self.assertIsNotNone(sampling.conflict({"sampling": {"rescalecfg": {}, "dynthres": {}}}))
         self.assertIsNotNone(sampling.conflict({"sampling": {"autocfg": {}, "perpneg": {}}}))
         self.assertIsNone(sampling.conflict({"sampling": {"rescalecfg": {}, "skimmed": {}, "apg": {}}}))
+        self.assertIsNotNone(sampling.conflict({"sampling": {"easycache": {}, "lazycache": {}}}))
+        self.assertIsNotNone(sampling.conflict({"sampling": {"deepcache": {}, "easycache": {}}}))
+        self.assertEqual(sampling.clean({"easycache": True})["easycache"], {"reuse_threshold": 0.2, "start_percent": 0.15, "end_percent": 0.95})
 
     def test_applied_on_every_host(self):
         for name, kind in (("rescalecfg", "cfg"), ("dynthres", "cfg"), ("autocfg", "cfg"), ("skimmed", "pre")):

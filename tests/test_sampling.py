@@ -244,6 +244,8 @@ class SamplingTest(unittest.TestCase):
             if module is None:
                 continue  # NyxDiffusion's own (Perp-Neg)
             for roots, own in hosts:
+                if own and name in sampling.COMFY_ONLY:
+                    continue  # not offered on the A1111 family
                 found = own and kind in guidance.NODES.get(module, {})
                 for root in roots:
                     path = os.path.join(root, module + ".py")
