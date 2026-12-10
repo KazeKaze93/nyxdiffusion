@@ -1,4 +1,5 @@
 import type {
+  TurboState,
   AxisForm,
   CivitaiDownload,
   CivitaiInstalled,
@@ -69,12 +70,15 @@ export const api = {
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   /** early: shown at half of its steps, where the host can (options.early). */
-  sheet: (request: SheetRequest, early = false) => post<{ job: Job; sheet: string }>('/sheet', { request, early }),
+  sheet: (request: SheetRequest, early = false, turbo = false) => post<{ job: Job; sheet: string }>('/sheet', { request, early, turbo }),
   /** A sheet varied along one or two axes, every picture with the same seed. */
   matrix: (request: SheetRequest, x: unknown, y: unknown) => post<{ job: Job; sheet: string }>('/matrix', { request, x, y }),
   /** A sheet of pictures like one that is there. */
-  like: (id: string, strength: number, count: number, early = false) =>
-    post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count }, early }),
+  like: (id: string, strength: number, count: number, early = false, turbo = false) =>
+    post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count }, early, turbo }),
+  /** Turbo (TensorRT): whether the engine has it, and what it does for a sheet of `request`. */
+  turbo: (request: SheetRequest | null) => post<TurboState>('/turbo/for', request ? { request } : {}),
+  turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
   finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => post<{ finish: FinishHow }>('/finish/settings', { how }),

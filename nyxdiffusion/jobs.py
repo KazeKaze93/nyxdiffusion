@@ -14,7 +14,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 KEEP = 30  # finished jobs remembered, for the page to show what happened
-YIELDING = ("card_pictures", "go_on", "prepare")  # kinds that let the jobs asked meanwhile go first
+YIELDING = ("card_pictures", "go_on", "prepare", "turbo")  # kinds that let the jobs asked meanwhile go first
 
 
 class Job(object):
