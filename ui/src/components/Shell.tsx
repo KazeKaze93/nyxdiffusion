@@ -234,7 +234,7 @@ export function TopBar() {
     )
   }
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
-  const side = (id: 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', label: string, hint: string) => (
+  const side = (id: 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', label: string, hint: string) => (
     <button
       type="button"
       aria-current={station === id ? 'page' : undefined}
@@ -249,7 +249,8 @@ export function TopBar() {
   )
   const [more, setMore] = useState(false)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const SIDES: ['recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = [
+  const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = [
+    ['library', 'Library', 'Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks'],
     ['recipes', 'Recipes', 'The way of working kept as files: use again, hand to others'],
     ['stats', 'Statistics', 'Which cards and settings get picked, and which never do'],
     ['civitai', 'Civitai', 'Find models on Civitai, download them, post drafts'],
@@ -310,7 +311,7 @@ export function TopBar() {
             // of working folds into one menu, so that nothing in the bar is cut at 1280.
             <Popover.Root open={more} onOpenChange={setMore}>
               <Popover.Trigger asChild>
-                <button type="button" title="Recipes, Statistics, Civitai, Add-ons" className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
+                <button type="button" title="Library, Recipes, Statistics, Civitai, Add-ons" className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
                   More
                   <ChevronDown className="size-3.5" aria-hidden />
                   {downloading && <span aria-label="downloading" className="ml-0.5 size-1.5 rounded-full bg-foreground" />}
