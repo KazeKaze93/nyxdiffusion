@@ -194,7 +194,7 @@ class Host(object):
     def want_turbo(self, on):
         # type: (bool) -> None
         """The turbo switch as the last request sent it: the tools with a page of their own
-        (anatomy) follow it."""
+        (anatomy, text) follow it."""
 
     def turbo_state(self):
         # type: () -> Dict[str, Any]
