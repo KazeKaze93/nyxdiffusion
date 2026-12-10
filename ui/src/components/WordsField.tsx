@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+
+import { api } from '@/api'
+import { triggersOf } from '@/lib/loras'
+import { LEAST, matching, pieceAt, putIn, spliced, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
+import { cn } from '@/lib/utils'
+import { isSentences } from '@/lib/words'
+import { useStore } from '@/store'
+
+/** The tag list, asked for once per page, the first time a words field is typed in. */
+let listed: Promise<ListedTag[]> | null = null
+const tagList = () => {
+  listed ??= api
+    .tagList()
+    .then((made) => made.tags)
+    .catch(() => {
+      listed = null
+      return []
+    })
+  return listed
+}
+
+const MOST = 8
+const CARDS = 3
+
+type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
+  value: string
+  onChange: (text: string) => void
+  /** Offer cards by their names too, chosen into the request rather than written. */
+  cards?: boolean
+  /** The textarea itself, for a caller that keeps it. */
+  areaRef?: (element: HTMLTextAreaElement | null) => void
+}
+
+/** A words field that offers booru tags while a tag is typed: the tagger's list and the data
+ * folder's lists, the trigger words of the LoRAs chosen, and (with `cards`) card names. Up and
+ * Down move, Enter or Tab take one, Escape closes. Words written as sentences are left alone
+ * unless Ctrl+Space asks for tags. */
+export function WordsField({ value, onChange, cards = false, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [shown, setShown] = useState<Suggestion[]>([])
+  const [at, setAt] = useState(0)
+  const asked = useRef(0)
+  // Asked for with Ctrl+Space in sentences: the piece is the word being typed.
+  const wordOnly = useRef(false)
+
+  const close = () => {
+    asked.current += 1
+    setShown([])
+    setAt(0)
+  }
+
+  const offer = async (text: string, caret: number, forced = false) => {
+    const sentences = isSentences(text)
+    const piece = pieceAt(text, caret, forced && sentences)
+    const ask = ++asked.current
+    wordOnly.current = forced && sentences
+    if (!piece || (!forced && sentences)) return setShown([])
+    const typed = piece.typed.toLowerCase()
+    const state = useStore.getState()
+    const triggers: Suggestion[] = []
+    for (const chip of state.request?.loras ?? []) {
+      const entry = state.models.loras?.find((one) => one.name.toLowerCase() === chip.name.toLowerCase())
+      for (const word of triggersOf(entry)) {
+        if (word.toLowerCase().includes(typed) && !triggers.some((one) => one.text === word))
+          triggers.push({ text: word, note: `${chip.name}`, kind: 'trigger' })
+      }
+    }
+    const tags = matching(await tagList(), piece.typed, MOST)
+    let found: Suggestion[] = []
+    if (cards && typed.length >= LEAST + 1) {
+      try {
+        const made = await api.findCards('', '', piece.typed, 0)
+        // The search also reads descriptions: only cards whose name says what is typed.
+        const named = (card: { title: string; name: string }) =>
+          ` ${(card.title || card.name).toLowerCase().replace(/[_\s]+/g, ' ')}`.includes(` ${typed.replace(/[_\s]+/g, ' ')}`)
+        found = made.cards
+          .filter(named)
+          .slice(0, CARDS)
+          .map((card) => ({
+            text: card.title || card.name, // The same name can be in several packs: the pack tells them apart.
+            note: `card · ${card.category} · ${card.source.replace(/^styles_/i, '').replace(/\.csv$/i, '')}`,
+            kind: 'card',
+            card: { source: card.source, name: card.name },
+          }))
+      } catch {
+        found = []
+      }
+    }
+    if (ask !== asked.current) return
+    setShown([...triggers.slice(0, 3), ...tags, ...found].slice(0, MOST + CARDS))
+    setAt(0)
+  }
+
+  const take = (suggestion: Suggestion) => {
+    const box = area.current
+    if (!box) return
+    const piece = pieceAt(value, box.selectionStart, wordOnly.current)
+    close()
+    if (!piece) return
+    const made = suggestion.card ? takeOut(value, piece) : wordOnly.current ? spliced(value, piece, suggestion.text) : putIn(value, piece, suggestion.text)
+    if (suggestion.card)
+      useStore.getState().toggleCard({
+        source: suggestion.card.source,
+        name: suggestion.card.name,
+      })
+    onChange(made.text)
+    requestAnimationFrame(() => {
+      box.focus()
+      box.setSelectionRange(made.caret, made.caret)
+    })
+  }
+
+  useEffect(() => () => void (asked.current += 1), [])
+
+  return (
+    <div className="relative">
+      <textarea
+        {...rest}
+        ref={(element) => {
+          area.current = element
+          areaRef?.(element)
+        }}
+        value={value}
+        className={className}
+        aria-autocomplete="list"
+        aria-expanded={shown.length > 0}
+        onChange={(event) => {
+          onChange(event.target.value)
+          void offer(event.target.value, event.target.selectionStart)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === ' ' && event.ctrlKey) {
+            event.preventDefault()
+            void offer(value, event.currentTarget.selectionStart, true)
+            return
+          }
+          if (shown.length) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              const step = event.key === 'ArrowDown' ? 1 : -1
+              setAt((at + step + shown.length) % shown.length)
+              return
+            }
+            if (event.key === 'Enter' || event.key === 'Tab') {
+              event.preventDefault()
+              take(shown[at])
+              return
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              close()
+              return
+            }
+          }
+          onKeyDown?.(event)
+        }}
+        onBlur={(event) => {
+          close()
+          onBlur?.(event)
+        }}
+      />
+      {shown.length > 0 && (
+        <ul
+          role="listbox"
+          aria-label="Tags to put in"
+          className="absolute inset-x-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover py-1 text-xs text-popover-foreground shadow-lg"
+        >
+          {shown.map((suggestion, index) => (
+            <li
+              key={`${suggestion.kind}:${suggestion.text}:${index}`}
+              role="option"
+              aria-selected={index === at}
+              // Taken on the press, before the field loses its focus and closes the list.
+              onMouseDown={(event) => {
+                event.preventDefault()
+                take(suggestion)
+              }}
+              onMouseEnter={() => setAt(index)}
+              className={cn('flex cursor-pointer items-baseline justify-between gap-3 px-2 py-1', index === at && 'bg-accent text-accent-foreground')}
+            >
+              <span className="truncate">{suggestion.text}</span>
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {suggestion.kind === 'trigger' ? `trigger · ${suggestion.note}` : suggestion.note}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

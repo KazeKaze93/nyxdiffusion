@@ -116,6 +116,8 @@ export const api = {
       method: 'POST',
       body: from instanceof Blob ? from : '',
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
+  /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
+  tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {
     const query = new URLSearchParams()
