@@ -8,8 +8,8 @@ in proportion.
 
 What a pass of several cannot hold goes one picture at a time, as before, and why_not() says
 why: the words drawn for each picture, references (their pictures take the batch already),
-guides, regions, turbo (its engine is built for one picture), a sheet shown half-way, transparent
-pictures, and a sampler not tried in a batch.
+guides, regions, turbo (its engine is built for one picture), transparent pictures, and a sampler
+not tried in a batch. A batch shown half-way is carried on one picture at a time (comfy.state_of).
 
 Plain Python, nothing of a host.
 """
@@ -62,8 +62,6 @@ def why_not(request, samplers=SAMPLERS):
         return "Regions are made one picture at a time."
     if request.get("turbo"):
         return "Turbo's engine is built for one picture at a time."
-    if request.get("early"):
-        return "A sheet shown half-way is made one picture at a time: turn that off for pictures at once."
     if request.get("transparent"):
         return "Transparent pictures are made one at a time."
     if request.get("sampler") not in samplers:

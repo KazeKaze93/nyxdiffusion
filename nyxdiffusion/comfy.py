@@ -506,6 +506,19 @@ def _part_sampler(name, at=None, state=None):
     return Part(base.sampler_function, base.extra_options, base.inpaint_options)
 
 
+def state_of(state, index):
+    # type: (Dict[str, Any], int) -> Dict[str, Any]
+    """The state of one picture of a batch that stopped half-way (_part_sampler's .kept): the
+    picture as the sampler holds it, or the model's answers so far, cut to that picture. Going on
+    from it alone gives the picture its seed gives alone."""
+    cut = dict(state)
+    if "x" in cut:
+        cut["x"] = state["x"][index:index + 1]
+    if "answers" in cut:
+        cut["answers"] = [answer[index:index + 1] for answer in state["answers"]]
+    return cut
+
+
 def pack_state(state):
     # type: (Dict[str, Any]) -> bytes
     """A stopped picture's state as bytes, for the library to keep."""
@@ -2507,9 +2520,7 @@ class ComfyHost(Host):
         early = EARLY_SHARE if request.get("early") else None
         # Several pictures at once where the request allows it (nyxdiffusion.batching); a pass
         # the card has no memory for is made again with half as many.
-        # A sheet is shown half-way only where its sampler can stop there (_sample's `parts`).
-        halfway = early is not None and request["sampler"] in EARLY_SAMPLERS and "deepcache" not in (request.get("sampling") or {})
-        at_once = 1 if batching.why_not(dict(request, early=halfway)) else batching.size(request)
+        at_once = 1 if batching.why_not(request) else batching.size(request)
         index = 0
         while index < count:
             if stopped():
@@ -2523,7 +2534,7 @@ class ComfyHost(Host):
                     params["subseed"] = int(request["subseed"]) + number
                 batch.append(params)
             try:
-                made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early if len(batch) < 2 else None,
+                made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early,
                                                                      batch=batch if len(batch) > 1 else None), stopped)
             except Exception as error:  # noqa: BLE001 - only running out of memory is taken
                 if len(batch) < 2 or not _out_of_memory(error):
@@ -2534,7 +2545,7 @@ class ComfyHost(Host):
                 continue
             if made is None or stopped():
                 return  # a picture given up half-way is not a picture
-            for params, picture in zip(batch, made[0]):
+            for number, (params, picture) in enumerate(zip(batch, made[0])):
                 params["model"] = made[1]
                 params.pop("early", None)
                 if len(batch) > 1:
@@ -2542,7 +2553,7 @@ class ComfyHost(Host):
                 else:
                     params.pop("batch", None)
                 if made[2] is not None:
-                    params["_early"] = pack_state(made[2])
+                    params["_early"] = pack_state(state_of(made[2], number) if len(batch) > 1 else made[2])
                 on_image(picture, params, "")
             index += len(batch)
 
@@ -2611,8 +2622,10 @@ class ComfyHost(Host):
             if looks and family == "anima":
                 self._unlike_anima(model)
         if batch:
-            # Each picture decoded on its own: the memory of one, the same pixels.
-            return [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))], self._checkpoint, None
+            # Each picture decoded on its own: the memory of one, the same pixels. A batch that
+            # stopped half-way keeps the state of the whole pass; generate() cuts it (state_of).
+            pictures = [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))]
+            return pictures, self._checkpoint, self._kept if early is not None else None
         # The last of the batch: references stand before it.
         if transparent:
             return [self._with_alpha(vae, samples)], self._checkpoint, self._kept if early is not None else None

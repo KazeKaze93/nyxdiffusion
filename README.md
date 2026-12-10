@@ -263,7 +263,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 - **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.
 - **The prompt**: the A1111 family's syntax works on the app's engine and in ComfyUI too: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5 and SDXL also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
 - **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. On the app's engine `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
-- **Pictures at once**, in the sheet's form on the app's engine and in ComfyUI: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo, a sheet shown half-way (on by default: turn it off for pictures at once) and transparent pictures go one picture at a time, and the form says why. A pass the card has no memory for is made again with half as many.
+- **Pictures at once**, in the sheet's form on the app's engine and in ComfyUI: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo and transparent pictures go one picture at a time, and the form says why. A batch shown half-way is carried on one picture at a time, each to the picture its seed gives alone. A pass the card has no memory for is made again with half as many.
 
 ## The tray and the large view
 
