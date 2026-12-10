@@ -452,6 +452,8 @@ export interface Options {
     mask?: { sam: string; finds: Finds[]; cutout?: string }
     /** Taking a thing away: its own strength (0 is the fill alone) and LaMa's file, '' when OpenCV fills. */
     take?: { strength: number; limits: { strength: [number, number] }; lama: string }
+    /** A face put on from a reference card: whether the host can, and the strength it starts with. */
+    face?: { can: boolean; strength: number }
   }
   /** Redrawing a whole picture with new words: the strength and the number of variants it starts with, and their limits. */
   redraw?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }

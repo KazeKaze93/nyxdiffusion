@@ -183,5 +183,60 @@ class MaskRouteTest(unittest.TestCase):
         self.assertEqual(self.works.answer_repaint({"id": self.picture["id"], "prompt": "x", "mask": "data:image/png;base64,AAAA"})[0], 400)
 
 
+class FaceFromPictureTest(unittest.TestCase):
+    """A face put on from a reference card, in Repaint (body["face"])."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.works = Works(FakeHost(), os.path.join(self.root, "data"))
+        self.picture = self.works.library.add(Image.new("RGB", (256, 320), (60, 110, 200)),
+                                              {"prompt": "1girl, solo, black hair, blue eyes, masterpiece", "seed": 5}, "sheet")
+        self.card = self.works.references.add(Image.new("RGB", (200, 240), (220, 90, 40)), "donor")
+        self.mask = segment.to_data_url(square((256, 320), (60, 40, 180, 160)))
+
+    def test_the_words_keep_who_is_there_and_drop_the_old_face(self):
+        from nyxdiffusion.web import face_words
+
+        self.assertEqual(face_words("1girl, solo, black hair, blue eyes, best quality"), "1girl, best quality, face, portrait")
+        self.assertEqual(face_words("no humans, scenery"), "face, portrait")
+
+    def test_the_surest_face_of_the_donor_is_cut_out_square(self):
+        image = Image.new("RGB", (400, 300))
+
+        def finder(picture, path, confidence):
+            return [(0.4, square(picture.size, (10, 10, 40, 40))), (0.9, square(picture.size, (200, 100, 260, 180)))]
+
+        crop = segment.face_crop(image, ["face.pt"], finder, margin=0.25)
+        self.assertEqual(crop.size, (121, 121))       # 81 tall, a quarter of it on each side
+        self.assertIsNone(segment.face_crop(image, ["face.pt"], lambda picture, path, confidence: []))
+
+    def test_a_host_that_cannot_says_so(self):
+        body = {"id": self.picture["id"], "prompt": "", "face": self.card["id"], "mask": self.mask, "count": 1}
+        self.assertEqual(self.works.answer_repaint(body)[0], 400)
+        self.assertFalse(self.works.answer_options()[1]["repaint"]["face"]["can"])
+
+    def test_the_face_goes_to_the_host_with_the_spot(self):
+        seen = []
+
+        def repaint(host, image, mask, params, how):
+            seen.append(how)
+            return image, ""
+
+        with mock.patch.object(FakeHost, "faces", lambda host: True), mock.patch.object(FakeHost, "repaint", repaint):
+            body = {"id": self.picture["id"], "prompt": "", "face": self.card["id"], "mask": self.mask, "count": 1, "strength": 0.8}
+            status, said = self.works.answer_repaint(body)
+            self.assertEqual(status, 200, said)
+            self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+            self.assertEqual(self.works.answer_repaint(dict(body, face="gone"))[0], 404)
+            self.assertEqual(self.works.answer_repaint(dict(body, take=True))[0], 400)
+        self.assertEqual(seen[0]["prompt"], "1girl, masterpiece, face, portrait")
+        self.assertEqual(seen[0]["looks"][0]["weight"], 1.0)
+        self.assertEqual(seen[0]["looks"][0]["image"].size, (200, 240))    # no detector here: the whole card
+        made = self.works.library.get(self.works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+        self.assertEqual(made["params"]["repaint"]["face"], self.card["id"])
+        self.assertNotIn("looks", made["params"]["repaint"])
+
+
 if __name__ == "__main__":
     unittest.main()

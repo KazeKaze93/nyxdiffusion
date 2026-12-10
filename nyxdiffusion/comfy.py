@@ -639,6 +639,10 @@ class ComfyHost(Host):
     def transparent(self):
         return self._layer_files() is not None
 
+    def faces(self):
+        # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
+        return _node_mappings() is not None
+
     def _layered(self, model):
         """The model with LayerDiffuse's attention patches on, as a LoRA is put on (SDXL only)."""
         import comfy.supported_models
@@ -1619,7 +1623,7 @@ class ComfyHost(Host):
         return told
 
     def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                levels=None, guide=None, checkpoint=None, turbo=None):
+                levels=None, guide=None, checkpoint=None, turbo=None, looks=None):
         """One masked pass, done as the A1111 family's "only masked" does it: a square around
         the area, enlarged to `resolution`, repainted from what is there, and pasted back
         through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
@@ -1658,6 +1662,11 @@ class ComfyHost(Host):
         pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
         noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
         latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
+        if looks:
+            # The reference pictures beside the piece in one batch (_like), each kept as it is.
+            model, batch = self._like(model, vae, looks, {"samples": latent["samples"]}, fit[0], fit[1])
+            kept = torch.zeros((len(looks),) + tuple(noise_mask.shape[1:]))
+            latent = {"samples": batch["samples"], "noise_mask": torch.cat([kept, noise_mask])}
         if guide is not None:
             if guide.get("kind") == "repaint":
                 # Union ProMax's repaint: the square with the spot blacked out, as xinsir's own
@@ -1678,7 +1687,7 @@ class ComfyHost(Host):
                 positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
                 float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
         samples = self._sample(model, positive, negative_c, latent, settings, seed, denoise=float(strength))
-        painted = np.asarray(self._picture(vae, samples))
+        painted = np.asarray(self._picture(vae, samples[-1:]))  # the last of the batch: references stand before it
         return P.paste(image, painted, area, box, float(blur))
 
     @staticmethod
@@ -2464,11 +2473,17 @@ class ComfyHost(Host):
         guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
         # Turbo: the engine of the picture's sheet, when the words of the pass load the same LoRAs.
         sheet = dict(params, prompt=how["prompt"]) if params.get("turbo") else None
+        # A face put on from another picture: followed inside the spot by the model's own attention.
+        looks = how.get("looks") or None
+        if looks:
+            if self.family(self._checkpoint_for(params.get("model"))):
+                raise RuntimeError("A face is put on with SD 1.5 and SDXL checkpoints only.")
+            sheet = None  # turbo's engine does not take the reference beside the picture
 
         def work():
             return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, int(how.get("padding", 64)), float(how.get("blur", 24)) if soft else 8.0,
-                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet)
+                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet, looks=looks)
 
         return Image.fromarray(self._run(work)), ""
 
