@@ -74,7 +74,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'recipes' | 'stats' | 'civitai' | 'addons'
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
   readDownloads: () => Promise<void>
@@ -299,7 +299,7 @@ let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
-const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai']
+const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'recipes', 'stats', 'civitai', 'addons']
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null

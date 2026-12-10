@@ -478,6 +478,8 @@ export interface Recipe {
   name: string
   note: string
   created: number
+  /** The name of the add-on it comes with: then it is not deleted here. */
+  addon?: string
   request: Partial<Omit<SheetRequest, 'cards'>> & { cards: Card[] }
   finish?: Partial<FinishHow>
   axes?: { x?: AxisForm; y?: AxisForm }
@@ -747,12 +749,16 @@ export interface Look {
   name: string
   stack: unknown
   created: number
+  /** The name of the add-on it comes with: then it is not renamed or deleted here. */
+  addon?: string
 }
 
 /** A LUT taken in from a .cube file; a LUT step names it by id. */
 export interface Lut {
   id: string
   name: string
+  /** The name of the add-on it comes with: then it is not deleted here. */
+  addon?: string
   kind: '3d' | '1d'
   size: number
   created: number
@@ -790,4 +796,21 @@ export interface TurboState {
   disk?: string
   engines?: { checkpoint: string; loras: [string, number][]; width: number; height: number; bytes: number }[]
   for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off'; why: string }
+}
+
+/** An add-on: a folder of data (packs, LUTs, fonts, looks, recipes), no code. */
+export interface Addon {
+  id: string
+  name: string
+  version: string
+  author: string
+  url: string
+  license: string
+  description: string
+  /** What is in it; empty when it cannot be read (problem says why). */
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number }
+  /** Why it cannot be switched on; empty when it can. */
+  problem: string
+  on: boolean
+  cover: boolean
 }
