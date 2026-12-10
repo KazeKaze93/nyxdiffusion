@@ -355,6 +355,8 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 同一组工具里的 `Click a thing` 不用画笔就能做出这一处：点一下那样东西，Segment Anything 就把它圈出来；再点一下加上一部分，Alt+点击或右键标出不属于它的地方。需要 transformers 格式的 SAM 或 SAM 2 文件夹（比如 `facebook/sam2.1-hiera-small`，176 MB），放在模型旁边的 `sams` 文件夹里；不会下载任何东西。`Find: Faces / Hands / Bodies` 把宿主检测器找到的所有东西（细化时用的那些）做成这一处。两种方式都能用于重画和去掉东西，画笔也可以在它们做出的这一处上再加。
 
+`Another face` 是 Repaint 的第三种方式（SD 1.5 和 SDXL 大模型，在引擎和 ComfyUI 里），把另一张图片的脸换上：选一张参考卡（查看器里的 `Use as a reference`，或用 `Add…` 加一个文件），标出要换的脸（`Find › Faces`），按 `Put the face on`。卡片上的脸由人脸检测器找到，模型在标出的地方照着它画，用这张图片的画风和光线；文字可以不写（写表情），默认取图片自己文字里的 `1girl` 之类。带过来的更多是眼睛和脸的神态，而不是确切的脸型，所以多做几个变体：四个里可能有一个在手碰到脸的地方出现色块；只框住脸的蒙版效果更好。
+
 查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由 ComfyUI 自己的加载器运行：应用和 ComfyUI 里能用，A1111 系列里不能用。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。

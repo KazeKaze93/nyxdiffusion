@@ -178,6 +178,26 @@ def found_mask(image, paths, finder, confidence=0.3, grow=4):
     return mask, count
 
 
+def face_crop(image, paths, finder, confidence=0.3, margin=0.2):
+    # type: (Image.Image, Sequence[str], Any, float, float) -> Optional[Image.Image]
+    """The surest face these detectors find on a picture, cut out square with `margin` of its
+    size around it (hair and chin in it); None when none is found. `finder` is detail.find."""
+    best = None  # type: Optional[Tuple[float, Tuple[int, int, int, int]]]
+    for path in paths:
+        for score, mask in finder(image, path, confidence):
+            box = mask.convert("L").resize(image.size).getbbox()
+            if box and (best is None or score > best[0]):
+                best = (score, box)
+    if best is None:
+        return None
+    x0, y0, x1, y1 = best[1]
+    side = int(max(x1 - x0, y1 - y0) * (1 + 2 * margin))
+    side = min(side, image.width, image.height)
+    left = int(min(max((x0 + x1) / 2.0 - side / 2.0, 0), image.width - side))
+    top = int(min(max((y0 + y1) / 2.0 - side / 2.0, 0), image.height - side))
+    return image.convert("RGB").crop((left, top, left + side, top + side))
+
+
 def to_data_url(mask):
     # type: (Image.Image) -> str
     buffer = io.BytesIO()
