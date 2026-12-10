@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tagger, tiled, wildcards
+from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -495,6 +495,17 @@ class Works(object):
         if kept is None or kept.folder != folder:
             kept = self._tagger_kept = tagger.Tagger(folder)
         return kept
+
+    def answer_tag_list(self):
+        """The booru tags offered while the words are typed (nyxdiffusion.tag_list): the
+        tagger's own list and the lists in the data folder's "tags" folder."""
+        found = self._tagger()
+        listed = os.path.join(found.folder, "selected_tags.csv") if found is not None else None
+        if not hasattr(self, "_tag_list"):
+            self._tag_list = tag_list.TagList()
+        made = self._tag_list.get(listed, os.path.join(self.folder, "tags"))
+        made["folder"] = os.path.join(self.folder, "tags")
+        return 200, made
 
     def _captioners(self):
         """The captioners on disk (nyxdiffusion.captioner), Florence-2 first; each kept once
@@ -3098,6 +3109,7 @@ def routes(works, tools):
 
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
+        ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
         ("GET", "/turbo", "json", works.answer_turbo),
         ("GET", "/jobs", "json", works.answer_jobs),
         ("GET", "/library", "json", works.answer_library),

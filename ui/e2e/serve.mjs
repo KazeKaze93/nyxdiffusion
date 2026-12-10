@@ -20,6 +20,9 @@ mkdirSync(join(run, 'styles'), { recursive: true })
 // A wildcard list for __pets__ in the words.
 mkdirSync(join(run, 'data', 'wildcards'), { recursive: true })
 writeFileSync(join(run, 'data', 'wildcards', 'pets.txt'), 'cat\ndog\nfox\n')
+// A tag list, as tagcomplete's lists are written, for the tags offered while typing.
+mkdirSync(join(run, 'data', 'tags'), { recursive: true })
+writeFileSync(join(run, 'data', 'tags', 'test.csv'), 'red_hair,0,9000,"redhead"\nred_eyes,0,8000,""\nsmile_(expression),0,100,""\n')
 
 // The Style Grid format: every field quoted, UTF-8 with BOM, CRLF.
 const pack = (rows) =>
