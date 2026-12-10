@@ -78,6 +78,14 @@ class Host(object):
         "height", "family"}}. The page puts them into the form when such a model is picked."""
         return {}
 
+    def node_inputs(self, module, kind):
+        # type: (str, str) -> Optional[Dict[str, Any]]
+        """What one of ComfyUI's core nodes (comfy_extras.<module>.<kind>) takes and gives, for a
+        sampling option of an add-on: {"required": {...}, "optional": {...}, "outputs": [...]}
+        as the node says, or None where there is no such node or no ComfyUI (the A1111 family:
+        add-ons' sampling options are ComfyUI's)."""
+        return None
+
     def detectors(self):
         # type: () -> List[str]
         """The files of the detectors this host has, for detailing a finished picture (see

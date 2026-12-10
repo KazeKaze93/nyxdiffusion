@@ -747,6 +747,17 @@ class ComfyHost(Host):
         ways.append({"kind": "character", "with": "the model's own attention, no extra model"})
         return ways
 
+    def node_inputs(self, module, kind):
+        import importlib
+
+        try:
+            node = getattr(importlib.import_module("comfy_extras." + module), kind)
+            inputs = node.INPUT_TYPES()
+            outputs = list(getattr(node, "RETURN_TYPES", None) or [])
+        except Exception:
+            return None
+        return {"required": dict(inputs.get("required") or {}), "optional": dict(inputs.get("optional") or {}), "outputs": outputs}
+
     def detectors(self):
         """The detector files of ComfyUI: where the Impact Pack keeps them (the ultralytics
         folders, also those an extra_model_paths.yaml names), bbox and segm alike."""
@@ -1689,11 +1700,11 @@ class ComfyHost(Host):
         unet = sampling.unet_only(request["sampling"])
         if unet and self.family(name):
             raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
-                               % (sampling.LABELS[unet[0]], name))
+                               % (sampling._label(unet[0]), name))
         dit = sampling.dit_only(request["sampling"])
         if dit and not self.family(name):
             raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
-                               % (sampling.LABELS[dit[0]], name))
+                               % (sampling._label(dit[0]), name))
 
     def _empty(self, request_model):
         """Empty words encoded by the checkpoint's own text encoder (Perp-Neg's pass)."""

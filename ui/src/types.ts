@@ -58,6 +58,8 @@ export interface SamplingOption {
   /** It cannot go with a LoRA in a part's words. */
   regionLora?: boolean
   settings: SamplingSetting[]
+  /** The name of the add-on it comes from. */
+  addon?: string
 }
 
 /** What a setting or a value means (nyxdiffusion/describe.py). */
@@ -65,7 +67,8 @@ export interface Description {
   summary: string
   use?: string
   measured?: string
-  source: 'named' | 'parts' | 'unknown'
+  /** addon: written by the add-on that brings it, not by NyxDiffusion. */
+  source: 'named' | 'parts' | 'unknown' | 'addon'
 }
 
 export interface Descriptions {
@@ -808,7 +811,13 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number }
+  /** It runs code of its own in the engine (its sampling options). */
+  code: boolean
+  /** Its code, as it is now, was trusted. */
+  trusted: boolean
+  /** Why what it brings could not be loaded although it is on; empty when all is loaded. */
+  failed: string
   /** Why it cannot be switched on; empty when it can. */
   problem: string
   on: boolean
