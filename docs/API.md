@@ -62,7 +62,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 - `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only; a model of another kind (SD 1.5 into SDXL, an SDXL checkpoint into Anima) fails the job, checked by the weights' names and shapes in both files' headers (`nyxdiffusion/mixing.py`);
 - `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps.
 
-`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture (`nyxdiffusion/wildcards.py`); `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`).
+`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture, variants `{a|b}` and wildcard lists `__name__` (Dynamic Prompts' syntax, lists in `<data>/wildcards` and add-ons) an option or a line for each picture (`nyxdiffusion/wildcards.py`); `GET /options` has the lists in `wildcards`; `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`).
 
 ## The library
 

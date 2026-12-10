@@ -148,10 +148,11 @@ def sampling_table():
 
 def has_tokens(request):
     # type: (Dict[str, Any]) -> bool
-    """Whether a request's words, or the words of one of its regions, have Style Grid tokens."""
+    """Whether a request's words, or the words of one of its regions, have Style Grid tokens,
+    variants or wildcard lists: what each picture draws for itself."""
     given = request.get("regions") or {}
     texts = [request.get("prompt"), request.get("negative")] + list(given.get("prompts") or []) + list(given.get("negatives") or [])
-    return any(wildcards.has_tokens(text) for text in texts)
+    return any(wildcards.has_tokens(text) or wildcards.has_variants(text) for text in texts)
 
 
 def carried(params):
@@ -219,6 +220,7 @@ EXTEND_LIMITS = {"strength": (0.5, 1.0), "count": (1, 8)}
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
+MAX_LISTED = 2000  # wildcard lists named in the options
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
 MAX_FINISH = 64           # pictures finished by one job
@@ -279,6 +281,8 @@ class Works(object):
         self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
+        # Wildcard lists for __name__ in the words: the user's folder first, then the add-ons'.
+        self.wildcard_folder = os.path.join(self.folder, "wildcards")
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"), lambda: self.addons.files("recipes"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
@@ -848,8 +852,12 @@ class Works(object):
         if not has_tokens(request):
             return request
         by_category = self.cards.by_category()
+        lists = self.wildcard_lists()
 
         def draw(text, against):
+            # Variants and wildcard lists first: a list's line may hold a Style Grid token.
+            text = wildcards.expand(str(text or ""), lists, seed, index)
+            against = wildcards.expand(str(against or ""), lists, seed, index, "negative")
             words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
             negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
             return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
@@ -867,6 +875,13 @@ class Works(object):
             made["regions"] = dict(given, prompts=prompts, negatives=negatives)
         made["drawn"] = drawn
         return made
+
+    def wildcard_lists(self):
+        # type: () -> Dict[str, List[str]]
+        """{name: entries} of the wildcard lists: <data>/wildcards and its folders, then the
+        add-ons' (named by the file alone)."""
+        extra = [(path, os.path.splitext(os.path.basename(path))[0]) for path, _, _ in self.addons.files("wildcards")]
+        return wildcards.read_lists(self.wildcard_folder, extra)
 
     def _composed_regions(self, request):
         # type: (Dict[str, Any]) -> None
@@ -1065,6 +1080,10 @@ class Works(object):
                      "modelDefaults": host.model_defaults(),
                      # The sampling options, their settings and limits (sampling_table).
                      "sampling": sampling_table(),
+                     # The wildcard lists for __name__ in the words, by name with their number of
+                     # entries, and the folder the user puts their own .txt lists in.
+                     "wildcards": {"folder": self.wildcard_folder,
+                                   "lists": dict((name, len(entries)) for name, entries in sorted(self.wildcard_lists().items())[:MAX_LISTED])},
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
                      # The line of models each checkpoint belongs to, where its note or its files say it.
