@@ -39,7 +39,8 @@ REMEMBERED = "standalone.json"
 DEFAULT_PORT = 8190
 # Node packs NyxDiffusion uses on ComfyUI, by folder name in lower case: the preprocessors of its
 # guides, and the detectors of going over details after finishing.
-KNOWN_PACKS = ("comfyui_controlnet_aux", "comfyui-impact-pack", "comfyui-impact-subpack")
+# ComfyUI-GGUF loads GGUF models where ComfyUI has it (else NyxDiffusion installs its own copy).
+KNOWN_PACKS = ("comfyui_controlnet_aux", "comfyui-impact-pack", "comfyui-impact-subpack", "comfyui-gguf")
 # The name ComfyUI knows NyxDiffusion's node pack by: the link in the engine folder. Not
 # "nyxdiffusion": ComfyUI loads the packs it is told to by folder name, so a NyxDiffusion of that
 # name in ComfyUI's own custom_nodes would be loaded too, and a pass would go to the wrong copy.

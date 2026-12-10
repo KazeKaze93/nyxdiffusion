@@ -1058,6 +1058,10 @@ class Works(object):
             self.host.install_turbo(lambda line: print("turbo:", line, flush=True), lambda: job.stop)
             job.done = job.total
             return None
+        if job.kind == "gguf_install":
+            self.host.install_gguf(lambda line: print("gguf:", line, flush=True), lambda: job.stop)
+            job.done = job.total
+            return None
         request = job.request
         early = []  # type: List[str]
 
@@ -1224,6 +1228,15 @@ class Works(object):
         if state.get("installed"):
             return 200, {"installed": True}
         return 200, {"job": self.queue.submit("turbo_install", {}, 1)}
+
+    def answer_gguf_install(self, _body=None):
+        """Install the GGUF loader (nyxdiffusion.gguf_models) in NyxDiffusion's own engine."""
+        state = self.host.gguf_state()
+        if not state.get("can"):
+            return 400, {"error": "GGUF models are loaded by ComfyUI-GGUF: install it in ComfyUI."}
+        if state.get("installed"):
+            return 200, {"installed": True}
+        return 200, {"job": self.queue.submit("gguf_install", {}, 1)}
 
     def _prepare_later(self, ids):
         # type: (List[str]) -> None
@@ -1500,6 +1513,8 @@ class Works(object):
                      # The Merge station: whether this host merges, and the ranks of a LoRA taken out.
                      # Several pictures in one pass: whether this host can, how many at most, the samplers tried.
                      "batch": {"can": host.batches(), "most": batching.MOST, "samplers": [name for name in batching.SAMPLERS if name in host.samplers()]},
+                     # GGUF models: whether this host loads them, and those found that wait for the loader.
+                     "gguf": host.gguf_state(),
                      "merge": {"can": host.merges(), "ranks": list(merging.RANKS), "rank": merging.RANK, "loraWeights": list(merging.LORA_WEIGHT),
                                "mostLoras": merging.MOST_LORAS, "folder": merging.SUBFOLDER},
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
@@ -3718,7 +3733,7 @@ def routes(works, tools):
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
+                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),

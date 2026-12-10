@@ -566,6 +566,14 @@ export const useStore = create<State>((set, get) => {
             })
             continue
           }
+          // The GGUF loader installed: the models read again, the GGUF ones among them.
+          if (job.kind === 'gguf_install' && was && was.state !== job.state) {
+            if (job.state === 'done') {
+              set({ notice: 'The GGUF loader is installed: the GGUF models are in the list of models.', noticeUndo: null })
+              void get().reloadOptions()
+            } else if (job.state === 'failed') set({ error: job.error || 'The GGUF loader could not be installed.', notice: '' })
+            continue
+          }
           // A merge saved or a LoRA taken out: the lists of models read again, and it is said where it went.
           if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
             if (job.state === 'done') {

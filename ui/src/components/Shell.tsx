@@ -73,6 +73,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   prepare: 'Getting finishing ready',
   turbo: 'Building turbo for this set',
   turbo_install: 'Installing turbo',
+  gguf_install: 'Installing the GGUF loader',
   merge_save: 'Saving the merge',
   lora_extract: 'Taking a LoRA out',
 }

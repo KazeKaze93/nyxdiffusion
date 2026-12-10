@@ -81,7 +81,7 @@
 | | |
 |---|---|
 | 宿主 | Windows 10 或 11 上的桌面应用，需要 NVIDIA 显卡（Linux 和 macOS 暂无）；或 ComfyUI；或 AUTOMATIC1111、Forge 或 reForge |
-| 模型 | 各处都支持 SD 1.5 和 SDXL 大模型。应用的引擎和 ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，见 [ComfyUI](#comfyui) |
+| 模型 | 各处都支持 SD 1.5 和 SDXL 大模型。应用的引擎和 ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [ComfyUI](#comfyui) |
 | Python 包 | `numpy`、`scipy`、`opencv-python`、`Pillow` 9.2 或更新。两个宿主本身都已自带 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | `ultralytics` 和检测模型，用于精修后细修局部：在 A1111 系列中随 ADetailer 安装，在 ComfyUI 中随 Impact Pack 安装。`onnxruntime` 供文字工具的检测器使用，没有它也能只凭外观工作。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |

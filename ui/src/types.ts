@@ -460,6 +460,8 @@ export interface Options {
   transparent?: boolean
   /** Several pictures in one pass: whether this host can, how many at most, the samplers that may. */
   batch?: { can: boolean; most: number; samplers: string[] }
+  /** GGUF models: whether this host loads them, and the ones found that wait for the loader. */
+  gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[] }
   /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
   loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
@@ -655,7 +657,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'merge_save' | 'lora_extract'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
