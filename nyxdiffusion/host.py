@@ -307,6 +307,16 @@ class Host(object):
         # type: (Callable[[str], None], Callable[[], bool]) -> None
         raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")
 
+    def gguf_state(self):
+        # type: () -> Dict[str, Any]
+        """GGUF models as the page shows them: {"can", "installed", "download", "waiting"}
+        (nyxdiffusion.gguf_models). Hosts on ComfyUI only."""
+        return {"can": False}
+
+    def install_gguf(self, say, stopped):
+        # type: (Callable[[str], None], Callable[[], bool]) -> None
+        raise RuntimeError("GGUF models are loaded on ComfyUI only.")
+
     def build_turbo(self, request, stopped):
         # type: (Dict[str, Any], Callable[[], bool]) -> None
         raise RuntimeError("Turbo is in NyxDiffusion's own engine only.")

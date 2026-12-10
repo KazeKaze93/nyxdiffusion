@@ -44,7 +44,7 @@ def parse(argv):
     parser.add_argument("--models-root", default="", help="a folder of models laid out as Stability Matrix's")
     parser.add_argument("--data", default="", help="the folder for pictures, recipes and the rest")
     parser.add_argument("--engine-dir", default="", help="the folder for the engine's own files (default: the data folder)")
-    parser.add_argument("--uv", default="", help="the uv NyxDiffusion ships, for installing turbo")
+    parser.add_argument("--uv", default="", help="the uv NyxDiffusion ships, for installing turbo and the GGUF loader")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--listen", default="127.0.0.1", help="the address to listen on; 0.0.0.0 for the network")
     return parser.parse_args(given), more
@@ -256,6 +256,7 @@ def main(argv=None):
     adapter.INSTALL = os.path.abspath(args.comfyui) if args.comfyui else ""
     host = adapter.ComfyHost(direct=True)
     host.use_turbo(os.path.join(args.engine_dir, "turbo"), args.uv)
+    host.use_gguf(os.path.join(args.engine_dir, "gguf"), args.uv)
     print("NyxDiffusion: own engine, core %s, Python %s" % (args.core, sys.executable))
     print("NyxDiffusion: models of %s" % (args.comfyui or "the core's own folder"))
     print("NyxDiffusion: %s (Ctrl+C here stops it)" % address(args.listen, args.port), flush=True)
