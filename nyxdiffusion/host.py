@@ -191,6 +191,11 @@ class Host(object):
         """Whether this host has turbo (nyxdiffusion.turbo): NyxDiffusion's own engine only."""
         return False
 
+    def want_turbo(self, on):
+        # type: (bool) -> None
+        """The turbo switch as the last request sent it: the tools with a page of their own
+        (anatomy) follow it."""
+
     def turbo_state(self):
         # type: () -> Dict[str, Any]
         """Turbo as the page shows it: {"can", "installed", "download", "disk", "engines"}."""
