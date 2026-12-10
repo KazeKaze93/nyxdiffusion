@@ -40,6 +40,9 @@ FIELDS = {
     "clipSkip": ("Which layer of the text encoder the words are read from, counted from the last; 0 is the model's own.",
                  "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last, "
                  "so on NyxDiffusion's engine and ComfyUI it does nothing for them; the A1111 family passes it on as its own Clip skip."),
+    "vae": ("What turns the finished latent into pixels, and a picture into a latent for a finish or a repaint.",
+            "Most checkpoints carry their own: leave it on that. Another VAE changes colour and fine detail a little; "
+            "it has to be made for the model's line (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
     "cfg": ("How closely the picture follows the words.",
             "Low (3 to 5) is softer and more natural; high (7 to 10) follows harder and burns colours. CFG++ samplers want about 1 to 2."),
     "size": ("The picture's size. Models draw best near the size they were trained at (SDXL: about one megapixel).",

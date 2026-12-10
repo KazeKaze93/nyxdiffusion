@@ -331,6 +331,7 @@ function Made({ picture, sheet, finished }: { picture: Picture | undefined; shee
     params.steps ? `${params.steps} steps` : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
     params.clipSkip ? `clip skip ${params.clipSkip}` : '',
+    params.vae ? `VAE ${modelName(params.vae)}` : '',
     named('sampler'),
     named('scheduler'),
   ]
