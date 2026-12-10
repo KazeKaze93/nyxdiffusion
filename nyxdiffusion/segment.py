@@ -1,0 +1,214 @@
+"""A mask by a click on a thing: Segment Anything (SAM, SAM 2) in transformers' own classes, when
+a model is on disk, and masks of the faces, hands and bodies the host's detectors find.
+
+A SAM model is a folder in transformers' layout (config.json, model.safetensors and the
+processor's .json files, as facebook/sam2.1-hiera-small or facebook/sam-vit-base are published)
+in a "sams", "sam2" or "SAM" folder beside the models, or in "sams" of the data folder. Nothing
+is ever downloaded. Each picture's image embedding is kept for a few pictures, so the second
+click on a picture costs only the small mask decoder."""
+import base64
+import io
+import json
+import os
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from PIL import Image, ImageChops, ImageFilter
+
+FOLDERS = ("sams", "sam2", "SAM")
+KINDS = {"sam": "sam", "sam_hq": "sam", "sam2": "sam2", "sam2_video": "sam2"}
+# Masks of the things the host's detectors find: which detector files are for each.
+FINDS = (("face", ("face",)), ("hand", ("hand",)), ("body", ("person", "body")))
+# Pictures whose embedding is kept.
+KEPT = 4
+# A mask from the page: at most this many bytes of PNG.
+MOST_MASK = 8 * 1024 * 1024
+
+
+def folders_of(model_folders, data_dir):
+    # type: (Any, str) -> List[str]
+    """Where SAM models may be: "sams", "sam2" or "SAM" beside each of the host's model folders,
+    by their real path, and "sams" in the data folder."""
+    found = []  # type: List[str]
+    for paths in (model_folders or {}).values():
+        for path in paths or []:
+            for name in FOLDERS:
+                beside = os.path.join(os.path.dirname(os.path.realpath(path)), name)
+                if beside not in found:
+                    found.append(beside)
+    found.append(os.path.join(data_dir, "sams"))
+    return found
+
+
+def kind_of(folder):
+    # type: (str) -> str
+    """"sam" or "sam2" for a model folder in transformers' layout, else ""."""
+    try:
+        with open(os.path.join(folder, "config.json"), encoding="utf-8") as handle:
+            config = json.load(handle)
+    except (IOError, OSError, ValueError):
+        return ""
+    if not isinstance(config, dict) or not any(name.endswith(".safetensors") or name.endswith(".bin") for name in os.listdir(folder)):
+        return ""
+    return KINDS.get(str(config.get("model_type") or ""), "")
+
+
+def find(folders):
+    # type: (Sequence[str]) -> List[str]
+    """The SAM model folders in these folders (a folder may be one itself), SAM 2 first, then
+    by name."""
+    found = []  # type: List[Tuple[int, str, str]]
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        for path in [folder] + sorted(os.path.join(folder, name) for name in os.listdir(folder)):
+            kind = kind_of(path) if os.path.isdir(path) else ""
+            if kind and path not in [one[2] for one in found]:
+                found.append((0 if kind == "sam2" else 1, os.path.basename(path).lower(), path))
+    return [path for _, _, path in sorted(found)]
+
+
+class Segmenter(object):
+    """One SAM model: loaded once, on the graphics card only while it works."""
+
+    def __init__(self, folder, make_room=None):
+        # type: (str, Any) -> None
+        self.folder = folder
+        self.kind = kind_of(folder)
+        self.name = os.path.basename(folder.rstrip("\\/"))
+        self.make_room = make_room
+        self._model = None  # type: Any
+        self._processor = None  # type: Any
+        self._embeddings = OrderedDict()  # type: OrderedDict
+
+    def _load(self):
+        # type: () -> Tuple[Any, Any]
+        if self._model is None:
+            if self.kind == "sam2":
+                from transformers import Sam2Model as Model, Sam2Processor as Processor
+            else:
+                from transformers import SamModel as Model, SamProcessor as Processor
+            self._processor = Processor.from_pretrained(self.folder)
+            self._model = Model.from_pretrained(self.folder).eval()
+        return self._model, self._processor
+
+    def _device(self):
+        # type: () -> Any
+        import torch
+
+        try:
+            import comfy.model_management as memory
+
+            return memory.get_torch_device()
+        except Exception:
+            return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def mask(self, image, key, points):
+        # type: (Image.Image, str, List[Tuple[float, float, bool]]) -> Tuple[Image.Image, float]
+        """The mask of the thing at these points ((x, y, on): on is a point of the thing, off
+        one of what is not), and how sure the model is of it (0 to 1)."""
+        import torch
+
+        if not points:
+            raise ValueError("Click on the thing first.")
+        model, processor = self._load()
+        device = self._device()
+        image = image.convert("RGB")
+        given = [[[[float(x), float(y)] for x, y, _ in points]]]
+        labels = [[[1 if on else 0 for _, _, on in points]]]
+        inputs = processor(images=image, input_points=given, input_labels=labels, return_tensors="pt")
+        if self.make_room is not None and getattr(device, "type", "") == "cuda":
+            self.make_room(1024 ** 3)
+        try:
+            model.to(device)
+            with torch.no_grad():
+                keyed = "%s:%dx%d" % (key, image.width, image.height)
+                kept = self._embeddings.get(keyed)
+                if kept is None:
+                    kept = model.get_image_embeddings(inputs["pixel_values"].to(device))
+                    kept = [part.to("cpu") for part in kept] if isinstance(kept, (list, tuple)) else kept.to("cpu")
+                    self._embeddings[keyed] = kept
+                    while len(self._embeddings) > KEPT:
+                        self._embeddings.popitem(last=False)
+                else:
+                    self._embeddings.move_to_end(keyed)
+                embeddings = [part.to(device) for part in kept] if isinstance(kept, (list, tuple)) else kept.to(device)
+                # One point: three guesses, the surest taken. More points say enough for one.
+                several = len(points) == 1
+                asked = dict((name, value.to(device)) for name, value in inputs.items()
+                             if name in ("input_points", "input_labels"))
+                out = model(image_embeddings=embeddings, multimask_output=several, **asked)
+        finally:
+            model.to("cpu")
+        masks = processor.post_process_masks(out.pred_masks.cpu(), inputs["original_sizes"])[0][0]
+        scores = out.iou_scores[0, 0].float().cpu()
+        best = int(scores.argmax())
+        made = Image.fromarray((masks[best].numpy() > 0).astype("uint8") * 255, "L")
+        return made, round(float(scores[best]), 3)
+
+
+def detectors_for(detectors, what):
+    # type: (Sequence[str], str) -> List[str]
+    """The host's detector files for "face", "hand" or "body"."""
+    from .detail import ENDINGS
+
+    words = dict(FINDS).get(what, ())
+    # Only detector files, as detailing takes them: not what a download left beside them.
+    return [path for path in detectors if path.lower().endswith(ENDINGS) and any(word in os.path.basename(path).lower() for word in words)]
+
+
+def finds(detectors):
+    # type: (Sequence[str]) -> List[str]
+    """What the host's detectors can find a mask of: "face", "hand", "body"."""
+    return [what for what, _ in FINDS if detectors_for(detectors, what)]
+
+
+def found_mask(image, paths, finder, confidence=0.3, grow=4):
+    # type: (Image.Image, Sequence[str], Any, float, int) -> Tuple[Image.Image, int]
+    """Everything these detectors find, as one mask grown a little, and how many were found.
+    `finder` is detail.find."""
+    mask = Image.new("L", image.size, 0)
+    count = 0
+    for path in paths:
+        for _, one in finder(image, path, confidence):
+            mask = ImageChops.lighter(mask, one.convert("L").resize(image.size))
+            count += 1
+    if count and grow:
+        mask = mask.filter(ImageFilter.MaxFilter(2 * grow + 1))
+    return mask, count
+
+
+def to_data_url(mask):
+    # type: (Image.Image) -> str
+    buffer = io.BytesIO()
+    mask.convert("L").save(buffer, "PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def from_data_url(given, size):
+    # type: (Any, Tuple[int, int]) -> Optional[Image.Image]
+    """A mask the page sent back (a PNG data URL), at the picture's size, white where it is
+    on; None when there is none or it cannot be read."""
+    if not isinstance(given, str) or not given.startswith("data:image/png;base64,"):
+        return None
+    try:
+        data = base64.b64decode(given.split(",", 1)[1], validate=True)
+    except (ValueError, TypeError):
+        return None
+    if len(data) > MOST_MASK:
+        return None
+    try:
+        mask = Image.open(io.BytesIO(data))
+        mask.load()
+    except Exception:
+        return None
+    mask = mask.convert("L")
+    if mask.size != tuple(size):
+        mask = mask.resize(size, Image.NEAREST)
+    mask = mask.point(lambda value: 255 if value > 127 else 0)
+    return mask if mask.getbbox() else None
+
+
+def as_dict(segmenter):
+    # type: (Optional[Segmenter]) -> Dict[str, str]
+    return {"name": segmenter.name, "kind": segmenter.kind} if segmenter is not None else {"name": "", "kind": ""}
