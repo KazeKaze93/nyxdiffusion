@@ -35,6 +35,10 @@ REFORGE_UPSCALERS = ["Lanczos", "Nearest", "4x-UltraSharpV2", "4x_IllustrationJa
 COMFY_SAMPLERS_FILE = r"D:\SD\Packages\ComfyUI\comfy\samplers.py"
 
 
+# ComfyUI core's samplers the A1111 family does not have, measured on NyxDiffusion's engine
+COMFY_ONLY_SAMPLERS = ["seeds_2", "seeds_3", "cfgpp_ud10_ab", "uni_pc_bh2"]
+
+
 class DescribeTest(unittest.TestCase):
     def test_every_setting_kind_the_core_knows_is_described(self):
         self.assertEqual(sorted(describe.SAMPLING), sorted(sampling.OPTIONS))
@@ -107,6 +111,9 @@ class DescribeTest(unittest.TestCase):
             if name in found:
                 self.assertEqual(found[name]["source"], "named", name)
         self.assertIn("CFG about 1 to 2", found["euler_cfg_pp"]["summary"])
+        # Each of the core's samplers has words of its own and a measured line.
+        self.assertEqual([name for name in names if found[name]["source"] == "unknown"], [])
+        self.assertEqual([name for name in names if "measured" not in found[name]], [])
 
     def test_what_was_measured_goes_with_its_value(self):
         found = describe.catalog(REFORGE_SAMPLERS, REFORGE_SCHEDULERS, REFORGE_UPSCALERS)
@@ -114,6 +121,8 @@ class DescribeTest(unittest.TestCase):
         # Every measured name is one of the host's own: none is a spelling that matches nothing.
         for group, listed in (("samplers", REFORGE_SAMPLERS), ("schedulers", REFORGE_SCHEDULERS), ("upscalers", REFORGE_UPSCALERS)):
             keys = set(describe._key(name) for name in listed)
+            if group == "samplers":
+                keys |= set(describe._key(name) for name in COMFY_ONLY_SAMPLERS)
             for name, text in describe._MEASURED[group]:
                 self.assertIn(describe._key(name), keys, (group, name))
                 self.assertTrue(text.endswith("."), (group, name))
