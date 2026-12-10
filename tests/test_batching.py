@@ -24,6 +24,8 @@ class BatchingTest(unittest.TestCase):
         plain = {"batch": 4, "sampler": "euler", "prompt": "a lighthouse", "negative": ""}
         self.assertEqual(batching.why_not(plain), "")
         self.assertEqual(batching.why_not(dict(plain, batch=1, regions={"x": 1})), "")
+        # A sheet shown half-way goes in a batch too: each picture is carried on alone.
+        self.assertEqual(batching.why_not(dict(plain, early=True)), "")
         cases = [
             ({"prompt": "a {sg:Scene:Night} lighthouse"}, "Words drawn"),
             ({"prompt": "a {red|blue} lighthouse"}, "Words drawn"),
@@ -32,7 +34,6 @@ class BatchingTest(unittest.TestCase):
             ({"_controls": [{"kind": "depth"}]}, "Guides"),
             ({"regions": {"parts": []}}, "Regions"),
             ({"turbo": True}, "Turbo"),
-            ({"early": True}, "half-way"),
             ({"transparent": True}, "Transparent"),
             ({"sampler": "some_addon_sampler"}, "This sampler"),
         ]
@@ -71,7 +72,7 @@ if __name__ == "__main__":
 class PassesTest(unittest.TestCase):
     """ComfyHost.generate() with the model pass stubbed: which pictures go into which pass."""
 
-    def host(self, fail_above=None):
+    def host(self, fail_above=None, kept=None):
         from nyxdiffusion.comfy import ComfyHost
 
         host = object.__new__(ComfyHost)
@@ -82,7 +83,7 @@ class PassesTest(unittest.TestCase):
             if fail_above is not None and len(seeds) > fail_above:
                 raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")
             passes.append(seeds)
-            return ["picture %d" % seed for seed in seeds], "model.safetensors", None
+            return ["picture %d" % seed for seed in seeds], "model.safetensors", kept(seeds) if kept and early else None
 
         host._made = made
         host._on_queue = lambda run, stopped: run()
@@ -93,14 +94,14 @@ class PassesTest(unittest.TestCase):
     def make(self, host, **request):
         made = []
         host.generate(dict({"prompt": "a lighthouse", "negative": "", "sampler": "euler", "seed": 10}, **request), request.pop("count", 5),
-                      lambda image, params, infotext: made.append((image, params["seed"], params.get("batch"))), lambda: False)
+                      lambda image, params, infotext: made.append((image, params["seed"], params.get("batch"), params.get("_early"))), lambda: False)
         return made
 
     def test_pictures_go_in_passes_with_their_own_seeds(self):
         host, passes = self.host()
         made = self.make(host, batch=2, count=5)
         self.assertEqual(passes, [[10, 11], [12, 13], [14]])
-        self.assertEqual(made, [("picture 10", 10, 2), ("picture 11", 11, 2), ("picture 12", 12, 2), ("picture 13", 13, 2), ("picture 14", 14, None)])
+        self.assertEqual([one[:3] for one in made], [("picture 10", 10, 2), ("picture 11", 11, 2), ("picture 12", 12, 2), ("picture 13", 13, 2), ("picture 14", 14, None)])
         # What cannot go in a batch goes one at a time.
         host, passes = self.host()
         self.make(host, batch=4, count=3, sampler="euler_dy")
@@ -110,9 +111,34 @@ class PassesTest(unittest.TestCase):
         host, passes = self.host(fail_above=2)
         made = self.make(host, batch=8, count=6)
         self.assertEqual(passes, [[10, 11], [12, 13], [14, 15]])
-        self.assertEqual([seed for _, seed, _ in made], list(range(10, 16)))
+        self.assertEqual([one[1] for one in made], list(range(10, 16)))
         # Another error is not taken for that.
         host, passes = self.host()
         host._made = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("The model pass broke."))
         with self.assertRaisesRegex(RuntimeError, "broke"):
             self.make(host, batch=4, count=4)
+
+
+class HalfWayTest(unittest.TestCase):
+    def test_a_batch_shown_half_way_keeps_a_state_for_each_picture(self):
+        import torch
+
+        from nyxdiffusion.comfy import state_of, unpack_state
+
+        def kept(seeds):
+            # The picture as the sampler holds it, and the model's answers so far: one row a picture.
+            rows = torch.tensor([[float(seed)] for seed in seeds])
+            return {"x": rows, "answers": [rows * 2, rows * 3], "at": 12, "steps": 25, "drawn": 11}
+
+        passes = PassesTest()
+        host, made_in = passes.host(kept=kept)
+        made = passes.make(host, batch=3, count=4, early=True)
+        self.assertEqual(made_in, [[10, 11, 12], [13]])
+        for _, seed, _, state in made:
+            state = unpack_state(state)
+            self.assertEqual(state["x"].tolist(), [[float(seed)]])
+            self.assertEqual([answer.tolist() for answer in state["answers"]], [[[seed * 2.0]], [[seed * 3.0]]])
+            self.assertEqual((state["at"], state["steps"], state["drawn"]), (12, 25, 11))
+        whole = kept([1, 2])
+        self.assertEqual(state_of(whole, 1)["x"].tolist(), [[2.0]])
+        self.assertEqual(whole["x"].tolist(), [[1.0], [2.0]])  # the pass's own state is left as it was
