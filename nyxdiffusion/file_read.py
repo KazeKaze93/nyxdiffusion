@@ -318,7 +318,8 @@ def read(data):
         found.update(format="a1111", words=params.get("prompt") or "", negative=params.get("negative") or "",
                      other=other, raw=text, loras=loras_in(params.get("prompt") or ""))
         found["settings"] = dict((key, params[key]) for key in
-                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model") if key in params)
+                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model", "clipSkip")
+                                 if key in params)
     elif isinstance(info.get("prompt"), str):
         try:
             graph = json.loads(info["prompt"])

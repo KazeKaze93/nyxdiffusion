@@ -882,12 +882,21 @@ try:
                 # A request with reference cards brings a runner with the host's ControlNet alone.
                 p.scripts = runner if runner is not None else scripts.ScriptRunner()
                 p.script_args = list(args or [])
+                # Clip skip of the request: the host's own setting for this pass only, then back
+                # to what the user has there (0: the user's setting stays as it is).
+                skip = request.get("clipSkip")
+                skip = int(skip) if isinstance(skip, int) and not isinstance(skip, bool) and 0 < skip <= 12 else 0
+                kept_skip = getattr(shared.opts, "CLIP_stop_at_last_layers", None)
+                if skip and kept_skip is not None:
+                    shared.opts.CLIP_stop_at_last_layers = skip
                 shared.state.begin(job=job)
                 try:
                     processed = processing.process_images(p)
                     interrupted = bool(getattr(shared.state, "interrupted", False))
                 finally:
                     shared.state.end()
+                    if skip and kept_skip is not None:
+                        shared.opts.CLIP_stop_at_last_layers = kept_skip
                     p.close()
             if not interrupted:
                 self._checked(checks)
@@ -1071,7 +1080,8 @@ try:
                 checks.append((tiles.seen, "The tiled finish did not take part in the pass; see the host's console."))
             # The checkpoint stays the one that is loaded: the name a picture carries is the
             # host's own wording of it, not always one the host can load by.
-            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler")}, "nyxdiffusion finish", runner, units)
+            processed, _ = self._pass(p, {"scheduler": done.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip")},
+                                      "nyxdiffusion finish", runner, units)
             self._checked(checks)
             if not processed.images:
                 raise RuntimeError("The model pass gave no image.")
@@ -1123,7 +1133,8 @@ try:
                 do_not_save_samples=True,
                 do_not_save_grid=True,
             )
-            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler")}, "nyxdiffusion repaint", runner, args)
+            processed, _ = self._pass(p, {"scheduler": how.get("scheduler") or params.get("scheduler"), "clipSkip": params.get("clipSkip")},
+                                      "nyxdiffusion repaint", runner, args)
             # A repaint meant to follow the inpainting model must not pass for one that did.
             if guide is not None and not done:
                 raise RuntimeError("ControlNet did not take part in the repaint; see the host's console.")

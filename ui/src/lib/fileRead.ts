@@ -3,7 +3,7 @@ import { wordsWithChips } from '@/lib/loras'
 import type { FileRead, Options, SheetRequest } from '@/types'
 
 /** The lines of a reading, in the order the window shows them (handoff 28, 3.2). */
-export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'seed' | 'model' | 'loras'
+export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'clipSkip' | 'seed' | 'model' | 'loras'
 
 export interface ReadLine {
   key: ReadKey
@@ -62,6 +62,10 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     line('sampler', 'Sampler', 'sampler', value, [request.sampler, request.scheduler].filter(Boolean).join(' · '), change, Object.keys(change).length > 0)
   }
   if (s.cfg != null) line('cfg', 'CFG', 'CFG', String(s.cfg), String(request.cfg), { cfg: take.cfg }, take.cfg !== undefined && take.cfg !== request.cfg)
+  if (s.clipSkip != null) {
+    const now = request.clipSkip ?? 0
+    line('clipSkip', 'Clip skip', 'clip skip', String(s.clipSkip), now ? String(now) : 'the model’s', { clipSkip: take.clipSkip }, take.clipSkip !== undefined && take.clipSkip !== now)
+  }
   if (s.seed != null) {
     const now = request.seed === -1 ? 'random' : String(request.seed)
     line('seed', 'Seed', 'seed', s.seed === -1 ? 'random' : String(s.seed), now, { seed: take.seed }, take.seed !== undefined && take.seed !== request.seed)
