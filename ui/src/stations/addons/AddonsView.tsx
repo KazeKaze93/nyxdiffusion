@@ -23,6 +23,7 @@ function holds(contents: Addon['contents']) {
     count(contents.looks, 'look', 'looks'),
     count(contents.recipes, 'recipe', 'recipes'),
     count(contents.sampling, 'sampling option', 'sampling options'),
+    count(contents.mockups, 'mock-up template', 'mock-up templates'),
   ]
     .filter(Boolean)
     .join(' · ')

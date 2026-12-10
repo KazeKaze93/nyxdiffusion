@@ -9,6 +9,7 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     recipes/  .json, recipes as the Recipes view hands them out
     wildcards/ .txt, wildcard lists for __name__ in the words (nyxdiffusion.wildcards), one entry
               a line
+    mockups/  templates for mock-ups (nyxdiffusion.mockups): <name>.json beside its picture
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
 
@@ -48,6 +49,7 @@ KINDS = {
     "recipes": (".json",),
     "sampling": (".json", ".py"),
     "wildcards": (".txt",),
+    "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
 }
 CODE = ".py"
 MAX_SETTINGS = 16
@@ -339,7 +341,7 @@ def check(folder):
     the first thing wrong."""
     from PIL import ImageFont
 
-    from . import adjust, luts
+    from . import adjust, luts, mockups
     from .cards import read_pack
 
     manifest = read_manifest(folder)
@@ -384,9 +386,17 @@ def check(folder):
     names = [option["name"] for option in options]
     if len(set(names)) != len(names):
         raise Refused("Two of its sampling options have one name.")
+    templates = 0
+    for path in found["mockups"]:
+        if path.lower().endswith(".json"):
+            try:
+                mockups.read_template(path)
+            except mockups.Refused as error:
+                raise Refused("mockups/%s" % error)
+            templates += 1
     return dict(manifest, contents={"packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
-                                    "sampling": len(options)})
+                                    "sampling": len(options), "mockups": templates})
 
 
 def read_recipe(path):
@@ -565,6 +575,11 @@ class Addons(object):
                 entry["error"] = str(error)
             found.append(entry)
         return found
+
+    def mockup_folders(self):
+        # type: () -> List[str]
+        return [os.path.join(self.folder, addon_id, "mockups") for addon_id in self.on()
+                if os.path.isdir(os.path.join(self.folder, addon_id, "mockups"))]
 
     def font_folders(self):
         # type: () -> List[str]

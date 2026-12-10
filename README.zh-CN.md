@@ -359,6 +359,8 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由 ComfyUI 自己的加载器运行：应用和 ComfyUI 里能用，A1111 系列里不能用。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
 
+旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕或书的封面上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切。这四个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）：模板是一张图片和同名的 `.json`，`corners` 是位置的四个角（图片像素，从左上角起顺时针），`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。
+
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
 - 第二支画笔 `Colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
@@ -479,7 +481,7 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 ## 附加组件
 
-顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方和采样选项。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问；采样选项在应用的引擎和 ComfyUI 上可用。附加组件保存在数据文件夹的 `addons/` 中。
+顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项和样机模板。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问；采样选项在应用的引擎和 ComfyUI 上可用。附加组件保存在数据文件夹的 `addons/` 中。
 
 ## ComfyUI
 

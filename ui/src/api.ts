@@ -1,5 +1,6 @@
 import type {
   Finds,
+  MockupTemplate,
   Addon,
   TurboState,
   AxisForm,
@@ -189,6 +190,15 @@ export const api = {
   /** A picked picture with its background taken away, as a PNG with alpha. */
   cutout: async (id: string): Promise<Blob> => {
     const response = await fetch(BASE + '/fix/cutout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
+  /** The templates of mock-ups, the app's own and those of the add-ons that are on. */
+  mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
+  mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
+  /** A picture put on a template, as a PNG as large as the template. */
+  mockup: async (id: string, template: string): Promise<Blob> => {
+    const response = await fetch(BASE + '/mockup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, template }) })
     if (!response.ok) await unwrap(response)
     return response.blob()
   },
