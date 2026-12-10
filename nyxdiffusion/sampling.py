@@ -83,6 +83,11 @@ OPTIONS = {
     # moves by 1.4 of 255 on average, 12% faster; 0.4 moves it by 3.0, 18% faster.
     "latecfg": (None, "SkipLateCFG", {"share": (0.3, 0.0, 1.0)}, False),
     "discardsigma": (None, "DiscardPenultimateSigma", {}, False),
+    # NyxDiffusion's own (nag_patch below): normalized attention guidance (arXiv 2505.21179) as
+    # ComfyUI's NAGuidance node has it, with the window over the steps that node leaves out and
+    # reForge has. Scale, alpha and tau are the node's defaults.
+    "nag": (None, "NAG", {"nag_scale": (5.0, 0.0, 50.0), "nag_alpha": (0.5, 0.0, 1.0), "nag_tau": (1.5, 1.0, 10.0),
+                          "start_percent": (0.0, 0.0, 1.0), "end_percent": (1.0, 0.0, 1.0)}, False),
     # NyxDiffusion's own (deep_cache_patch below), arXiv 2312.00858. Measured on nyx_nai, 25 steps,
     # Euler a: depth 3, a whole pass every 2nd step, 33% faster; every 3rd, 43%. The same character
     # and look, the framing and the small things not the same (12 to 22 of 255 on average).
@@ -93,7 +98,8 @@ OPTIONS = {
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
-ORDER = ["deepcache", "deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "perpneg", "skipcfg", "latecfg", "discardsigma"]
+ORDER = ["deepcache", "deepshrink", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "perpneg", "skipcfg", "latecfg",
+         "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -103,7 +109,12 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag")
+
+# Options for some families alone: NAG works on the attention of FLUX's blocks (ComfyUI's
+# attention output patches, which Anima and Z-Image do not read, and which on a UNet reach
+# self-attention, not the words). The names are comfy.FAMILIES' keys.
+FAMILY_ONLY = {"nag": ("flux2klein",)}  # type: Dict[str, Tuple[str, ...]]
 
 # Where skip-layer guidance starts in each family when the request does not say: where
 # skipping three blocks was found harmless at the default scale (ROADMAP §5). Anima has 40
@@ -221,7 +232,7 @@ def conflict(request):
 
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
-          "discardsigma": "Discard penultimate sigma"}
+          "discardsigma": "Discard penultimate sigma", "nag": "NAG"}
 
 
 def _label(name):
@@ -394,6 +405,52 @@ def slg_patch(model, settings, family, helpers):
     return patched
 
 
+def nag_patch(model, settings):
+    # type: (Any, Dict[str, Any]) -> Any
+    """Normalized attention guidance on a clone of the model: in each attention block, the
+    output for the words is pushed away from the output for the negative, its size held to
+    nag_tau times the words' own, and blended in by nag_alpha; inside the window of steps
+    alone. The negative is worked out also at CFG 1, where ComfyUI would leave it out."""
+    import torch
+
+    timing = model.get_model_object("model_sampling")
+    high, low = float(timing.percent_to_sigma(settings["start_percent"])), float(timing.percent_to_sigma(settings["end_percent"]))
+    scale, alpha, tau = float(settings["nag_scale"]), float(settings["nag_alpha"]), float(settings["nag_tau"])
+    patched = model.clone()
+
+    def guided(out, extra):
+        which = extra.get("cond_or_uncond")
+        if not which or 0 not in which or 1 not in which:
+            return out
+        sigmas = extra.get("sigmas")
+        if sigmas is not None and len(sigmas) and not low <= float(sigmas[0]) <= high:
+            return out
+        part = extra.get("img_slice")
+        whole = out
+        if part is not None:
+            out = out[:, part[0]:part[1]]
+        half = out.shape[0] // len(which)
+        pos = slice(half * which.index(0), half * (which.index(0) + 1))
+        neg = slice(half * which.index(1), half * (which.index(1) + 1))
+        z_pos, z_neg = out[pos], out[neg]
+        pushed = z_pos * scale - z_neg * (scale - 1.0)
+        size_pos = torch.norm(z_pos, p=1, dim=-1, keepdim=True).clamp_min(1e-6)
+        size = torch.norm(pushed, p=1, dim=-1, keepdim=True).clamp_min(1e-6)
+        ratio = size / size_pos
+        held = pushed * (torch.clamp(ratio, max=tau) / ratio)
+        final = held * alpha + z_pos * (1.0 - alpha)
+        if part is None:
+            out[pos] = final
+            return out
+        whole[pos, part[0]:part[1]] = final
+        whole[neg, part[0]:part[1]] = final
+        return whole
+
+    patched.set_model_attn1_output_patch(guided)
+    patched.disable_model_cfg1_optimization()
+    return patched
+
+
 def apply(model, options, node=None, empty=None, helpers=None, family=None):
     # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
@@ -427,6 +484,11 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
             continue
         if name == "deepcache":
             model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)
+            continue
+        if name == "nag":
+            if family not in FAMILY_ONLY["nag"]:
+                raise RuntimeError("NAG works on FLUX.2 Klein here: turn it off for this model.")
+            model = nag_patch(model, options[name])
             continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
