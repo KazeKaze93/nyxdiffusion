@@ -116,6 +116,15 @@ export const api = {
       method: 'POST',
       body: from instanceof Blob ? from : '',
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
+  /** A dropped file, or a picture of the library, described in sentences by a captioner. */
+  describe: (from: Blob | { id: string }, captioner?: string) => {
+    const query = new URLSearchParams()
+    if (!(from instanceof Blob)) query.set('id', from.id)
+    if (captioner) query.set('captioner', captioner)
+    return fetch(`${BASE}/describe${query.size ? `?${query}` : ''}`, { method: 'POST', body: from instanceof Blob ? from : '' }).then((response) =>
+      unwrap<{ text: string; captioner: string; device: string }>(response),
+    )
+  },
   /** The whole picture drawn again with new words, as variants. */
   redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
   /** Mark a card a favourite, or take the mark off. */

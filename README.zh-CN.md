@@ -137,7 +137,7 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 - 卡片的图片按以下顺序取：你为它选的图、为它生成的图，或 Style Grid 已为它保存的缩略图（只读，从不写入）。分类标题上的 `Make pictures · N without` 会用请求的模型和采样设置补齐缺图：每张卡片单独叠加在一次性设定的基础词上，整次运行用一个种子；运行会显示在队列里，可以停止。卡包或 Favourites 上的 `···` 可为整个卡包或所有收藏生成，搜索结果则提供 `Make pictures for these N`。这个对话框为卡片图单独保存一套模型设置（大模型、采样器、步数、CFG），与请求分开，并会告诉你要生成多少张、大约要多久；超过 200 张需要勾选确认。生成按分类逐个进行，期间提交的草稿页会在两张卡片之间插入生成：运行自动暂停，然后自行继续。右键卡片有 `Make its picture`、`Choose from pictures made with it…`、`Use Style Grid's picture`、`Hide this picture`（隐藏 Style Grid 的图，不动它的文件）和 `Remove this picture`；用卡片生成的图在大图视图里有 `Use as a card's picture`。S 尺寸下，鼠标在磁贴上停留时显示图片。在网格之外，卡片以小圆形标记或分类颜色的圆点显示它的图片：在选中的卡片上、大图视图的列表里、Compare 卡片轴的标题里；在 Recipes 和 Statistics 中，有图片的名称带点状下划线。鼠标在这些地方停留时会显示大图。
 - 分类标题上的 `One of these per picture` 会在你的词里插入 `{sg:category}`：草稿页上的每张图都会从这个分类里抽一张卡片。
 - 卡片由卡包和名称共同确定，所以两个卡包里的同名卡片是两张不同的卡片。
-- 提示词按 Style Grid 的规则拼接：先是你的词，然后是按选择顺序排列的卡片；包含 `{prompt}` 的卡片会把它前面的内容放到这个位置；重复的标签只保留一次，取较高的权重；提示词里也要的负面标签会被去掉。
+- 提示词按 Style Grid 的规则拼接：先是你的词，然后是按选择顺序排列的卡片；包含 `{prompt}` 的卡片会把它前面的内容放到这个位置；重复的标签只保留一次，取较高的权重；提示词里也要的负面标签会被去掉。写成句子的词（给带语言编码器的模型）保持原样，接在句子后面的内容用空格而不是逗号连接。
 - `Make a sheet of N` 生成草稿页并转到 Pick。草稿页的设置在按钮上方，显示为一行；点击它会打开与 Pick 上相同的表单。
 - 你的词里可以使用 Style Grid 的标记：`{sg:lighting}` 为每张图从该分类抽一张卡片（同一种子抽到同一张），`{sgd:lighting}` 像发牌一样在整页草稿中分发，所有卡片都出现一遍之前不会重复。每张图都会保存抽取后的词和抽到的卡片。
 - 支持 Dynamic Prompts 写法的变体与通配符列表：`{red|blue|green}` 每张图取一个，`{2$$hat|scarf|gloves}` 取两个，`{0.2::rare|common}` 带权重。`__places__` 从 NyxDiffusion 数据目录下 `wildcards` 文件夹里的 `places.txt` 取一行（也支持子文件夹：`__places/indoor__`、`__places/*__`）；附加组件也可以带来列表。Compose 会在词的下方说明每一项会抽出什么。
@@ -226,7 +226,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **磁贴** | 三种尺寸，`S` `M` `L`。草稿页标题显示时间、你的词，以及选中和淘汰的数量。 |
 | **再来几张相似的** | 在某张图上按 `M`，会生成一页与它相似的图：种子相同，每张有自己的变异种子（variation seed）。滑块决定它们可以有多大差别。 |
 | **仔细看** | `V` 或双击以大图打开：见 [托盘与大图视图](#托盘与大图视图)。 |
-| **读取图片文件** | 把图片拖到页面上会打开 `What this file says`：它的词和设置与你的请求及当前宿主逐项对照，读取来源可以是 A1111 系列的文本（PNG、JPEG、WebP）、ComfyUI 工作流（从以空白图开始的那个采样器读取），或 NyxDiffusion 自己的文本。在你做出选择之前不会写入任何东西：`Use its settings`（可撤销）、对单行点 `Take`、`Add it to the library`、`Use as a reference` 或 `Take its tags`。多个文件会逐个读取，也可以作为一页导入。 |
+| **读取图片文件** | 把图片拖到页面上会打开 `What this file says`：它的词和设置与你的请求及当前宿主逐项对照，读取来源可以是 A1111 系列的文本（PNG、JPEG、WebP）、ComfyUI 工作流（从以空白图开始的那个采样器读取），或 NyxDiffusion 自己的文本。在你做出选择之前不会写入任何东西：`Use its settings`（可撤销）、对单行点 `Take`、`Add it to the library`、`Use as a reference`、`Take its tags` 或 `Take its description`。多个文件会逐个读取，也可以作为一页导入。 |
 | **队列** | 一次只运行一个任务，其余的排队等候。提交的草稿页会立刻出现在页面上，每张待生成的图都有一个虚线磁贴占位，所以图片到来时布局不会跳动。取消的任务会在当前这张图生成完后结束。 |
 
 每张图都以带生成参数的 PNG 保存，格式与 A1111 系列写入的相同。更换大模型也会改变宿主的大模型，就像在宿主页面上选择它一样。
@@ -261,7 +261,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | `←` `→` | 在草稿页中翻看 |
 | `Esc` | 关闭 |
 
-草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。
+草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL 或 Qwen3-VL 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。没有在生成时它在显卡上运行，先请宿主腾出空间，每张图之后回到内存。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
 
 ![大图视图中两张草稿并排，同步缩放和移动](docs/images/viewer-compare.jpg)
 

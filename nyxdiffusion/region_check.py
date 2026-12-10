@@ -18,6 +18,8 @@ Plain Python; the tagger is given.
 import re
 from typing import Any, Callable, Dict, List, Sequence, Set
 
+from .words import is_sentences
+
 from . import regions
 
 HOLDS = 0.5
@@ -32,6 +34,7 @@ def words_of(text, known):
     """The booru tags a prompt names, as the tagger writes them with spaces: weights,
     brackets, LoRA tags and BREAK left out, and only tags the tagger knows."""
     text = re.sub(r"<[^>]*>", " ", str(text or ""))
+    sentences = is_sentences(text)
     found = set()
     for part in re.split(r"[,\n]|\bBREAK\b", text):
         # Escaped brackets are the tag's own ("smile \(expression\)"); the others are weights.
@@ -40,6 +43,28 @@ def words_of(text, known):
         word = word.replace("\x01", "(").replace("\x02", ")").strip().lower().replace("_", " ")
         if word and word in known:
             found.add(word)
+        elif sentences and len(word.split()) >= 2:
+            # A clause of a sentence: the tags named inside it, the longest first.
+            found.update(_named_in(word, known))
+    return found
+
+
+def _named_in(clause, known, longest=4):
+    # type: (str, Set[str], int) -> Set[str]
+    """The tags the tagger knows named inside a clause, as runs of up to `longest` words; a
+    word in a longer tag found is not taken again on its own."""
+    tokens = re.findall(r"[a-z0-9']+", clause)
+    taken = [False] * len(tokens)
+    found = set()
+    for size in range(min(longest, len(tokens)), 0, -1):
+        for start in range(len(tokens) - size + 1):
+            if any(taken[start:start + size]):
+                continue
+            run = " ".join(tokens[start:start + size])
+            if run in known:
+                found.add(run)
+                for place in range(start, start + size):
+                    taken[place] = True
     return found
 
 

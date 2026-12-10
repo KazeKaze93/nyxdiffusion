@@ -18,6 +18,7 @@ import {
 import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import { exampleRequest } from './lib/civitai'
 import { readLines, takeLines, type ReadKey } from './lib/fileRead'
+import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import type {
   AxisForm,
@@ -220,6 +221,8 @@ name`. */
   /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
    * picture of the library opens Compose too. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
+  /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
+  putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<void>
   view: (viewing: Viewing | null) => void
@@ -403,19 +406,20 @@ export let tagsRead = false
 /** A tag as compared: no case, spaces and underscores alike, escapes left out. */
 const tagKey = (tag: string) => tag.replace(/\\/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The words with the tags they lack put in at the end, after ", ". */
+/** The words with the tags they lack put in at the end, after ", " (after a space when the
+ * words end a sentence). Words written as sentences already have a tag they say anywhere. */
 export function withTags(words: string, tags: string) {
   const have = new Set(words.split(',').map(tagKey).filter(Boolean))
+  const sentences = isSentences(words)
   const fresh: string[] = []
   for (const tag of tags.split(',').map((entry) => entry.trim()).filter(Boolean)) {
     const key = tagKey(tag)
-    if (have.has(key)) continue
+    if (have.has(key) || (sentences && says(words, key))) continue
     have.add(key)
     fresh.push(tag)
   }
   if (!fresh.length) return { text: words, added: 0 }
-  const base = words.replace(/[\s,]+$/, '')
-  return { text: base ? `${base}, ${fresh.join(', ')}` : fresh.join(', '), added: fresh.length }
+  return { text: joinWords([words, fresh.join(', ')]), added: fresh.length }
 }
 
 /** At most three names, then how many more. */
@@ -734,7 +738,7 @@ ${one.name}`, one])) } }))
           request: {
             ...now,
             cards: [...cleared.cards, ...now.cards.filter((card) => !cleared.cards.some((old) => old.source === card.source && old.name === card.name))],
-            prompt: [cleared.prompt, now.prompt].filter(Boolean).join(', '),
+            prompt: joinWords([cleared.prompt, now.prompt]),
             refs: refs.slice(0, 3),
             // The guides come back with their settings, before any put in since, as many as there is room for.
             controls: [...cleared.controls.filter((guide) => kept.has(guide.ref)), ...(now.controls ?? [])].slice(0, get().options?.controls?.max ?? 4),
@@ -1211,6 +1215,31 @@ ${one.name}`, one])) } }))
           error: '',
           notice,
           noticeUndo: added ? { notice, run } : null,
+        })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    putDescription: async (from) => {
+      try {
+        // A caption takes seconds, the first one longer: the model is loaded then.
+        set({ error: '', notice: 'Describing the picture…', noticeUndo: null })
+        const { text } = await api.describe(from)
+        const request = get().request
+        if (!request || !text) return
+        const was = request.prompt
+        const notice = 'Its description put in at the end of your words.'
+        const run = () => {
+          const now = get().request
+          if (now) set({ request: { ...now, prompt: was }, notice: '', noticeUndo: null })
+        }
+        set({
+          ...(!(from instanceof Blob) ? { station: 'compose' as const, viewing: null } : {}),
+          request: { ...request, prompt: joinWords([was, text]) },
+          error: '',
+          notice,
+          noticeUndo: { notice, run },
         })
       } catch (error) {
         fail(error)
