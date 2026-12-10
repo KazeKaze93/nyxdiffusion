@@ -79,7 +79,7 @@ export const api = {
   /** Turbo (TensorRT): whether the engine has it, and what it does for a sheet of `request`. */
   turbo: (request: SheetRequest | null) => post<TurboState>('/turbo/for', request ? { request } : {}),
   turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
-  finish: (ids: string[], how: FinishHow) => post<{ job: Job }>('/finish', { ids, how }),
+  finish: (ids: string[], how: FinishHow, turbo = false) => post<{ job: Job }>('/finish', { ids, how, turbo }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => post<{ finish: FinishHow }>('/finish/settings', { how }),
   /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
