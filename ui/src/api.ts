@@ -178,6 +178,8 @@ export const api = {
     inpaint?: boolean
     turbo?: boolean
     take?: boolean
+    /** A reference card whose face is put on in the spot. */
+    face?: string
     /** A mask from /fix/mask, as it came. */
     mask?: string
   }) => post<{ job: Job }>('/fix/repaint', body),

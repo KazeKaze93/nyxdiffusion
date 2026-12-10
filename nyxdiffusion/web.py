@@ -214,6 +214,23 @@ REPAINT_LIMITS = {"strength": (0.2, 1.0), "count": (1, 8)}
 # Taking a thing away: the spot filled from around it, then a light pass over it (0: the fill
 # alone, one picture, no model).
 TAKE = {"strength": 0.3}
+# A face put on from another picture: the words of the pass when none are given, and its strength.
+FACE_WORDS = "face, portrait"
+FACE = {"strength": 0.8}
+
+
+def face_words(prompt):
+    # type: (str) -> str
+    """The words of a face put on when none are given: who is in the picture and its quality
+    tags, from the picture's own words, then FACE_WORDS. The rest of them would hold the old
+    face (its eye colour, its hair) against the new one; with no one named, the model draws
+    steam or dirt on the cheeks instead of a face."""
+    kept = []
+    for piece in prompt.split(","):
+        tag = piece.strip()
+        if tag.lower() in tipo.QUALITY or (tag.lower() in tipo.SPECIAL and tag.lower() != "no humans"):
+            kept.append(tag)
+    return ", ".join(kept + [FACE_WORDS])
 TAKE_LIMITS = {"strength": (0.0, 0.8)}
 # Redrawing a whole picture with new words (image to image): how much may change, how many tries.
 REDRAW = {"strength": 0.5, "count": 4}
@@ -1332,6 +1349,7 @@ class Works(object):
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model(),
+                                     face={"can": self.host.faces(), "strength": FACE["strength"]},
                                      mask={"sam": segment.as_dict(self._segmenter())["name"], "finds": self._finds(),
                                            "cutout": self._background_model()},
                                      take=dict(TAKE, limits=dict((key, list(value)) for key, value in TAKE_LIMITS.items()),
@@ -2650,6 +2668,14 @@ class Works(object):
             return 404, {"error": "That picture is not in the library."}
         take = body.get("take") is True
         prompt = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
+        # A face put on from a reference card: the face found on it, followed inside the spot.
+        face = body.get("face") if isinstance(body.get("face"), str) and body.get("face") else None
+        if face is not None and (take or not self.host.faces()):
+            return 400, {"error": "A face cannot be put on here." if not take else "Take a thing away or put a face on, not both."}
+        if face is not None and self.references.path(face) is None:
+            return 404, {"error": "That reference picture is gone."}
+        if face is not None and not prompt.strip():
+            prompt = face_words(str(record["params"].get("prompt") or ""))
         if not prompt.strip() and not take:
             return 400, {"error": "Write what should be there."}
         strokes = clean_strokes(body.get("strokes"), record["width"], record["height"])
@@ -2689,6 +2715,8 @@ class Works(object):
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
         if drawn is not None:
             request["mask"] = body["mask"]
+        if face is not None:
+            request["face"] = face
         if take:
             request["take"] = True
             if not request["strength"]:
@@ -2731,6 +2759,13 @@ class Works(object):
         prompt, negative = request["prompt"], str(record["params"].get("negative") or "")
         if region >= 0:
             prompt, negative = regions.words_for(given, region, request["prompt"], negative)
+        looks = None
+        if request.get("face"):
+            donor = self.references.open(request["face"])
+            if donor is None:
+                raise RuntimeError("The reference picture of the face is gone.")
+            paths = segment.detectors_for(self.host.detectors(), "face") if detail.available() else []
+            looks = [{"image": segment.face_crop(donor, paths, detail.find) or donor.convert("RGB"), "weight": 1.0}]
         for index in range(job.total):
             if job.stop:
                 return
@@ -2746,10 +2781,12 @@ class Works(object):
                 if not how["inpaint"]:
                     raise RuntimeError("The host has no inpainting ControlNet any more: turn Inpaint model off.")
             sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]
-            out, infotext = self.host.repaint(image, mask, sheet, how)
+            out, infotext = self.host.repaint(image, mask, sheet, dict(how, looks=looks) if looks else how)
             if job.stop:
                 return  # given up half-way: not kept
             done = dict(how, colours=len(colours)) if colours else dict(how, take=took) if took else how
+            if looks:
+                done = dict(done, face=request["face"])
             variant = self.library.add(out, dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])

@@ -10,7 +10,7 @@ import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Finds, Stroke } from '@/types'
+import type { Finds, ReferenceCard, Stroke } from '@/types'
 
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: 'Faces', hand: 'Hands', body: 'Bodies', figure: 'Figure', background: 'Background' }
@@ -139,8 +139,15 @@ export function RepaintStation() {
   const [prompt, setPrompt] = useState('')
   const [strength, setStrength] = useState(limits?.strength ?? 0.75)
   // What is done with the spot: repainted by words, or the thing in it taken away.
-  const [mode, setMode] = useState<'repaint' | 'take'>('repaint')
+  const [mode, setMode] = useState<'repaint' | 'take' | 'face'>('repaint')
   const take = mode === 'take'
+  // A face put on from another picture: a reference card, its face followed inside the spot.
+  const faceLimits = limits?.face
+  const faceMode = mode === 'face'
+  const [faceStrength, setFaceStrength] = useState(faceLimits?.strength ?? 0.8)
+  const [cards, setCards] = useState<ReferenceCard[]>([])
+  const [donor, setDonor] = useState<string | null>(null)
+  const upload = useRef<HTMLInputElement>(null)
   const takeLimits = limits?.take
   const [takeStrength, setTakeStrength] = useState(takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
@@ -220,7 +227,29 @@ export function RepaintStation() {
   // Taking away: colour strokes have no part in it; the words are not needed.
   const spot = take ? strokes.filter((stroke) => !stroke.colour) : strokes
   const runs = take && takeStrength === 0 ? 1 : count
-  const ready = !!size && (spot.length > 0 || !!mask) && (take || prompt.trim().length > 0) && !running && !masking
+  const ready =
+    !!size && (spot.length > 0 || !!mask) && (take || (faceMode ? !!donor : prompt.trim().length > 0)) && !running && !masking
+
+  // The reference cards to take a face from, read when that mode is first chosen.
+  useEffect(() => {
+    if (!faceMode) return
+    api
+      .references()
+      .then((made) => {
+        setCards(made.cards)
+        setDonor((chosen) => (chosen && made.cards.some((card) => card.id === chosen) ? chosen : (made.cards[0]?.id ?? null)))
+      })
+      .catch(() => setCards([]))
+  }, [faceMode])
+  const addDonor = async (file: File) => {
+    try {
+      const made = await api.addReference(file, file.name.replace(/\.[^.]+$/, ''))
+      setCards(made.cards)
+      setDonor(made.card.id)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
 
   /** The mask asked for anew: from these points, or from what a detector finds. */
   const askMask = async (body: { points?: typeof points; find?: Finds }) => {
@@ -264,10 +293,11 @@ export function RepaintStation() {
     if (!ready) return
     setShown(null)
     setAsked(runs)
-    const started = await useStore.getState().repaint(spot, prompt, take ? takeStrength : strength, runs, {
+    const started = await useStore.getState().repaint(spot, prompt, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
       soft: switches.soft,
       inpaint: switches.inpaint && !!inpaintModel,
       take,
+      ...(faceMode && donor ? { face: donor } : {}),
       ...(mask ? { mask } : {}),
     })
     setJobId(started)
@@ -311,7 +341,7 @@ export function RepaintStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength, points, hand, mask])
+  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength, faceStrength, donor, points, hand, mask])
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {
@@ -508,30 +538,75 @@ export function RepaintStation() {
           value={mode}
           onValueChange={(next) => {
             setMode(next)
-            if (next === 'take' && hand === 'colour') setHand('spot')
+            if (next !== 'repaint' && hand === 'colour') setHand('spot')
           }}
           className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
           items={[
             { value: 'repaint', label: 'Repaint it' },
             { value: 'take', label: 'Take it away' },
+            ...(faceLimits?.can ? [{ value: 'face' as const, label: 'Another face' }] : []),
           ]}
         />
+        {faceMode && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">The face of</span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {cards.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  title={card.name}
+                  aria-label={card.name}
+                  aria-pressed={donor === card.id}
+                  onClick={() => setDonor(card.id)}
+                  className={cn(
+                    'aspect-square overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                    donor === card.id && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
+                  )}
+                >
+                  <img src={api.referenceUrl(card.id, 'thumb')} alt="" className="size-full object-cover" />
+                </button>
+              ))}
+              <button type="button" onClick={() => upload.current?.click()} className={cn(QUIET, 'aspect-square px-1 text-[11px]')}>
+                Add…
+              </button>
+            </div>
+            <input
+              ref={upload}
+              type="file"
+              accept="image/*"
+              tabIndex={-1}
+              aria-hidden
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void addDonor(file)
+              }}
+            />
+            <p className="text-xs leading-snug text-muted-foreground">
+              Reference cards: a picture of the library becomes one with “Use as a reference”. The face on it is found by the face detector.
+            </p>
+          </div>
+        )}
         <Labeled
-          label={take ? 'What is behind it' : 'What should be here'}
+          label={take ? 'What is behind it' : faceMode ? 'How the face looks' : 'What should be here'}
           hint={
             take
               ? 'Optional: what the spot shows once the thing is gone, such as a wooden floor'
-              : 'A description of the painted spot alone, not of the whole picture'
+              : faceMode
+                ? 'Optional: an expression or a look, such as smiling. Leave out what the picture already has'
+                : 'A description of the painted spot alone, not of the whole picture'
           }
         >
           {(id) => (
             <textarea
               id={id}
-              rows={take ? 2 : 4}
+              rows={take || faceMode ? 2 : 4}
               className={AREA}
               value={prompt}
               spellCheck={false}
-              placeholder={take ? 'optional: a wooden floor' : 'an open hand, five fingers'}
+              placeholder={take ? 'optional: a wooden floor' : faceMode ? 'optional: smiling' : 'an open hand, five fingers'}
               onChange={(event) => setPrompt(event.target.value)}
             />
           )}
@@ -549,7 +624,7 @@ export function RepaintStation() {
             items={[
               { value: 'spot', label: 'Brush' },
               ...(sam ? [{ value: 'click' as const, label: 'Click a thing' }] : []),
-              ...(take
+              ...(take || faceMode
                 ? []
                 : [
                     {
@@ -590,7 +665,7 @@ export function RepaintStation() {
             </div>
           )}
         </div>
-        {!take && hand !== 'click' && (
+        {!take && !faceMode && hand !== 'click' && (
           <>
             <div className="flex flex-wrap items-center gap-1.5">
               {colours.map((entry) => (
@@ -655,6 +730,17 @@ export function RepaintStation() {
             step={0.05}
             show={takeStrength === 0 ? 'fill only' : takeStrength.toFixed(2)}
             onChange={setTakeStrength}
+          />
+        ) : faceMode ? (
+          <Range
+            label="Strength"
+            hint="How much of the old face goes: low keeps its shape and look, high draws the new one more fully"
+            value={faceStrength}
+            min={limits?.limits.strength[0] ?? 0.2}
+            max={limits?.limits.strength[1] ?? 1}
+            step={0.05}
+            show={faceStrength.toFixed(2)}
+            onChange={setFaceStrength}
           />
         ) : (
           <Range
@@ -733,13 +819,19 @@ export function RepaintStation() {
             disabled={!ready}
             title="Ctrl+Enter"
           >
-            {take ? 'Take it away' : 'Repaint'} · {runs} {runs === 1 ? 'variant' : 'variants'}
+            {take ? 'Take it away' : faceMode ? 'Put the face on' : 'Repaint'} · {runs} {runs === 1 ? 'variant' : 'variants'}
           </Button>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {take
               ? spot.length === 0 && !mask
                 ? 'Paint over the thing to take away, a little beyond its edge.'
                 : `The spot is filled from what is around it (${lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models'}), then the model goes over it lightly. Words are optional.`
+              : faceMode
+                ? !donor
+                  ? 'Choose a picture to take the face from, or add one.'
+                  : strokes.length === 0 && !mask
+                    ? 'Mark the face to change: Find › Faces, a click on it, or the brush.'
+                    : 'The face of the chosen picture is drawn in the marked spot, in this picture’s style and light. SD 1.5 and SDXL checkpoints.'
               : strokes.length === 0 && !mask
                 ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
                 : !prompt.trim()
