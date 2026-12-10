@@ -10,7 +10,17 @@ import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Stroke } from '@/types'
+import type { Finds, Stroke } from '@/types'
+
+/** The buttons of Find, and what each makes a mask of. */
+const FIND_NAMES: Record<Finds, string> = { face: 'Faces', hand: 'Hands', body: 'Bodies', figure: 'Figure', background: 'Background' }
+const FIND_HINTS: Record<Finds, string> = {
+  face: "A mask of every face the host's detectors find",
+  hand: "A mask of every hand the host's detectors find",
+  body: "A mask of every body the host's detectors find",
+  figure: 'A mask of the figure, everything but the background, by the background removal model',
+  background: 'A mask of the background, everything but the figure, by the background removal model',
+}
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -213,7 +223,7 @@ export function RepaintStation() {
   const ready = !!size && (spot.length > 0 || !!mask) && (take || prompt.trim().length > 0) && !running && !masking
 
   /** The mask asked for anew: from these points, or from what a detector finds. */
-  const askMask = async (body: { points?: typeof points; find?: 'face' | 'hand' | 'body' }) => {
+  const askMask = async (body: { points?: typeof points; find?: Finds }) => {
     if (!fixing) return
     if (body.points && !body.points.some((point) => point.on)) {
       setMask(null)
@@ -223,8 +233,7 @@ export function RepaintStation() {
     try {
       const made = await api.mask({ id: fixing, ...body })
       setMask(made.mask || null)
-      if (body.find && !made.found)
-        useStore.setState({ notice: `No ${body.find === 'body' ? 'bodies' : `${body.find}s`} found on the picture.`, noticeUndo: null })
+      if (body.find && !made.found) useStore.setState({ notice: `No ${FIND_NAMES[body.find].toLowerCase()} found on the picture.`, noticeUndo: null })
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -561,7 +570,7 @@ export function RepaintStation() {
             </p>
           )}
           {finds.length > 0 && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-muted-foreground">Find</span>
               {finds.map((what) => (
                 <button
@@ -572,10 +581,10 @@ export function RepaintStation() {
                     setPoints([])
                     void askMask({ find: what })
                   }}
-                  title={`A mask of every ${what} the host's detectors find`}
+                  title={FIND_HINTS[what]}
                   className={cn(QUIET, 'h-[26px] flex-1 px-2')}
                 >
-                  {what === 'face' ? 'Faces' : what === 'hand' ? 'Hands' : 'Bodies'}
+                  {FIND_NAMES[what]}
                 </button>
               ))}
             </div>

@@ -143,26 +143,43 @@ def soft_mask(area, levels, strength, blur=6.0):
     return np.minimum(soft_edge(area, blur), share).astype(np.float32)
 
 
+def crop_rect(mask, pad, side):
+    # type: (np.ndarray, int, int) -> Tuple[int, int, int, int]
+    """The place the model works on: the square of crop_box, or, where the mask is longer than
+    a square inside the picture can hold (a figure or a background the picture's full height),
+    the rectangle around it with `pad` to spare: (x0, y0, width, height)."""
+    x0, y0, size = crop_box(mask, pad)
+    ys, xs = np.nonzero(mask)
+    if ys.max() - ys.min() + 1 <= size and xs.max() - xs.min() + 1 <= size:
+        return x0, y0, size, size
+    h, w = mask.shape
+    x0, y0 = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
+    x1, y1 = min(w, int(xs.max()) + 1 + pad), min(h, int(ys.max()) + 1 + pad)
+    return x0, y0, x1 - x0, y1 - y0
+
+
 def crop(image, area, side=1024, pad=48, blur=6.0):
-    # type: (np.ndarray, np.ndarray, int, int, float) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int, int]]
-    """The square the model works on: (image at side x side, its mask as uint8 0..255,
-    (x0, y0, size) in the full picture)."""
-    x0, y0, size = crop_box(area, context_padding(area, pad))
-    piece = cv2.resize(image[y0:y0 + size, x0:x0 + size], (side, side), interpolation=cv2.INTER_LANCZOS4)
-    soft = soft_edge(area, blur)[y0:y0 + size, x0:x0 + size]
-    mask = cv2.resize(soft, (side, side), interpolation=cv2.INTER_LINEAR)
-    return piece, (np.clip(mask, 0, 1) * 255).astype(np.uint8), (x0, y0, size)
+    # type: (np.ndarray, np.ndarray, int, int, float) -> Tuple[np.ndarray, np.ndarray, Tuple[int, int, int, int]]
+    """The place the model works on (crop_rect): (image with its longer side at `side`, in
+    multiples of 8, its mask as uint8 0..255, (x0, y0, width, height) in the full picture)."""
+    x0, y0, width, height = crop_rect(area, context_padding(area, pad), side)
+    scale = float(side) / max(width, height)
+    size = (max(8, int(round(width * scale / 8.0)) * 8), max(8, int(round(height * scale / 8.0)) * 8))
+    piece = cv2.resize(image[y0:y0 + height, x0:x0 + width], size, interpolation=cv2.INTER_LANCZOS4)
+    soft = soft_edge(area, blur)[y0:y0 + height, x0:x0 + width]
+    mask = cv2.resize(soft, size, interpolation=cv2.INTER_LINEAR)
+    return piece, (np.clip(mask, 0, 1) * 255).astype(np.uint8), (x0, y0, width, height)
 
 
 def paste(image, result, area, box, blur=6.0):
-    # type: (np.ndarray, np.ndarray, np.ndarray, Tuple[int, int, int], float) -> np.ndarray
-    """Put the model's square back into the full picture, through the area's soft edge:
-    nothing outside it changes."""
-    x0, y0, size = box
-    back = cv2.resize(result, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
-    a = soft_edge(area, blur)[y0:y0 + size, x0:x0 + size, None]
+    # type: (np.ndarray, np.ndarray, np.ndarray, Tuple[int, ...], float) -> np.ndarray
+    """Put the model's piece back into the full picture, through the area's soft edge:
+    nothing outside it changes. `box` is crop's (x0, y0, width, height), or (x0, y0, side)."""
+    x0, y0, width, height = box if len(box) == 4 else (box[0], box[1], box[2], box[2])
+    back = cv2.resize(result, (width, height), interpolation=cv2.INTER_AREA).astype(np.float32)
+    a = soft_edge(area, blur)[y0:y0 + height, x0:x0 + width, None]
     out = image.astype(np.float32).copy()
-    out[y0:y0 + size, x0:x0 + size] = out[y0:y0 + size, x0:x0 + size] * (1.0 - a) + back * a
+    out[y0:y0 + height, x0:x0 + width] = out[y0:y0 + height, x0:x0 + width] * (1.0 - a) + back * a
     return np.clip(out, 0, 255).astype(np.uint8)
 
 

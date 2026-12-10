@@ -355,6 +355,8 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 同一组工具里的 `Click a thing` 不用画笔就能做出这一处：点一下那样东西，Segment Anything 就把它圈出来；再点一下加上一部分，Alt+点击或右键标出不属于它的地方。需要 transformers 格式的 SAM 或 SAM 2 文件夹（比如 `facebook/sam2.1-hiera-small`，176 MB），放在模型旁边的 `sams` 文件夹里；不会下载任何东西。`Find: Faces / Hands / Bodies` 把宿主检测器找到的所有东西（细化时用的那些）做成这一处。两种方式都能用于重画和去掉东西，画笔也可以在它们做出的这一处上再加。
 
+查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由 ComfyUI 自己的加载器运行：应用和 ComfyUI 里能用，A1111 系列里不能用。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
+
 - 第二支画笔 `Colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
 - `Fit what is around` 在宿主有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。
 

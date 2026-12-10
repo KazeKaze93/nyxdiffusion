@@ -1,4 +1,5 @@
 """A mask by a click on a thing or by the detectors (nyxdiffusion/segment.py, POST /fix/mask) and its use in Repaint."""
+import io
 import json
 import os
 import shutil
@@ -127,10 +128,48 @@ class MaskRouteTest(unittest.TestCase):
 
         with mock.patch.object(FakeHost, "detectors", lambda host: ["/m/face_yolov8n.pt"]), \
                 mock.patch.object(detail, "available", lambda: True), mock.patch.object(detail, "find", finder):
-            self.assertEqual(self.works.answer_options()[1]["repaint"]["mask"], {"sam": "", "finds": ["face"]})
+            self.assertEqual(self.works.answer_options()[1]["repaint"]["mask"], {"sam": "", "finds": ["face"], "cutout": ""})
             status, made = self.works.answer_mask({"id": self.picture["id"], "find": "face"})
             self.assertEqual((status, made["found"], made["model"]), (200, 1, "face_yolov8n.pt"))
             self.assertEqual(self.works.answer_mask({"id": self.picture["id"], "find": "hand"})[0], 400)
+
+    def test_the_figure_and_the_background_and_a_cut_out(self):
+        def figure_mask(host, image, model):
+            return square(image.size, (60, 40, 200, 300)) if model == "birefnet.safetensors" else None
+
+        with mock.patch.object(FakeHost, "background_models", lambda host: ["birefnet_lite.safetensors", "birefnet.safetensors"]),                 mock.patch.object(FakeHost, "figure_mask", figure_mask), mock.patch.object(detail, "available", lambda: False):
+            options = self.works.answer_options()[1]["repaint"]["mask"]
+            self.assertEqual((options["finds"], options["cutout"]), (["figure", "background"], "birefnet.safetensors"))   # the lite one last
+            status, made = self.works.answer_mask({"id": self.picture["id"], "find": "figure"})
+            self.assertEqual((status, made["found"], made["model"]), (200, 1, "birefnet.safetensors"))
+            self.assertEqual(segment.from_data_url(made["mask"], (256, 320)).getbbox(), (60, 40, 201, 301))
+            background = segment.from_data_url(self.works.answer_mask({"id": self.picture["id"], "find": "background"})[1]["mask"], (256, 320))
+            self.assertEqual((background.getpixel((10, 10)), background.getpixel((100, 100))), (255, 0))
+            status, data, kind = self.works.answer_cutout({"id": self.picture["id"]})
+        self.assertEqual((status, kind), (200, "image/png"))
+        cut = Image.open(io.BytesIO(data))
+        self.assertEqual((cut.mode, cut.size, cut.getpixel((10, 10))[3], cut.getpixel((100, 100))[3]), ("RGBA", (256, 320), 0, 255))
+        status, said = self.works.answer_cutout({"id": self.picture["id"]})   # no model now
+        self.assertEqual(status, 404)
+        self.assertIn("BiRefNet", said["error"])
+        self.assertEqual(self.works.answer_mask({"id": self.picture["id"], "find": "figure"})[0], 400)
+
+    def test_a_long_area_is_worked_on_as_a_rectangle(self):
+        import numpy as np
+        from nyxdiffusion.tools.anatomy import passes
+
+        image = np.zeros((1152, 896, 3), np.uint8)
+        tall = np.zeros((1152, 896), bool)
+        tall[:, :300] = True                            # the picture's full height: no square inside it holds that
+        piece, mask, box = passes.crop(image, tall, 1024, 48)
+        self.assertEqual((box, piece.shape[:2], mask.shape), ((0, 0, 348, 1152), (1024, 312), (1024, 312)))
+        small = np.zeros((1152, 896), bool)
+        small[500:600, 400:500] = True                  # a square, as before
+        piece, mask, box = passes.crop(image, small, 1024, 48)
+        self.assertEqual((box[2], box[3], piece.shape[:2]), (box[2], box[2], (1024, 1024)))
+        image[:] = 10
+        back = passes.paste(image, np.full((1024, 312, 3), 200, np.uint8), tall, (0, 0, 348, 1152), 1.0)
+        self.assertEqual((back[600, 100, 0], back[600, 600, 0]), (200, 10))
 
     def test_repaint_takes_a_mask_alone_and_changes_only_it(self):
         mask = segment.to_data_url(square((256, 320), (20, 20, 60, 60)))
