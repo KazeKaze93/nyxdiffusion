@@ -2169,6 +2169,10 @@ class ComfyHost(Host):
             tiles = tiled.Tiles() if how.get("tiles") else None
             if tiles is not None:
                 model = tiles.apply(model.clone())
+            # Turbo, when asked for and built: the engine of the picture's sheet takes its finish
+            # too (never in tiles).
+            if tiles is None:
+                model = self._turbo_on(model, params, params.get("width") or image.width, params.get("height") or image.height)
             # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
             latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
             samples = self._sample(model, positive, negative, latent, request,

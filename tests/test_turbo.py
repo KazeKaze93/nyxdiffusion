@@ -56,6 +56,10 @@ class Fast(FakeHost):
 class WhatMayUseItTest(unittest.TestCase):
     def test_a_plain_request_may(self):
         self.assertIsNone(turbo.why_not({"prompt": "a cat", "sampling": {"latecfg": {}, "discardsigma": {}, "skipcfg": {}}}))
+        self.assertIsNone(turbo.why_not({"prompt": "a cat", "width": 896, "height": 1152}))
+
+    def test_a_size_out_of_steps_of_32_may_not(self):
+        self.assertTrue(turbo.why_not({"prompt": "a cat", "width": 900, "height": 1152}))
 
     def test_what_changes_the_unet_inside_may_not(self):
         for request in ({"regions": [{}]}, {"_controls": [{}]}, {"_references": [{}]}, {"mix": {"model": "b"}},
@@ -131,12 +135,16 @@ class WrapperTest(unittest.TestCase):
         self.call(Shape(2, 4, 144, 112))
         self.call(Shape(1, 4, 144, 112))
         self.call(Shape(2, 4, 144, 112), context=231)
-        self.assertEqual(len(self.engine_calls), 3)
-        self.assertEqual(self.run.used, 3)
+        self.call(Shape(1, 4, 216, 168))  # its finish at 1.5 times
+        self.call(Shape(1, 4, 288, 224))  # and at twice
+        self.assertEqual(len(self.engine_calls), 5)
+        self.assertEqual(self.run.used, 5)
         self.assertEqual(self.model_calls, [])
 
     def test_anything_else_runs_the_model(self):
-        self.call(Shape(2, 4, 192, 128))  # another size (a finish)
+        self.call(Shape(2, 4, 128, 112))  # smaller than its sheet
+        self.call(Shape(1, 4, 296, 224))  # more than twice its sheet
+        self.call(Shape(1, 4, 218, 168))  # not in steps of 4
         self.call(Shape(3, 4, 144, 112))  # a bigger batch
         self.call(Shape(2, 4, 144, 112), context=385)  # a longer prompt
         self.call(Shape(2, 4, 144, 112), y=False)  # no size conditioning (not SDXL)
@@ -144,7 +152,7 @@ class WrapperTest(unittest.TestCase):
         self.call(Shape(2, 4, 144, 112), options={"patches": {"output_block_patch": [1]}})  # FreeU and the like
         self.call(Shape(2, 4, 144, 112), options={"patches_replace": {"attn1": {}}})  # PAG and the like
         self.assertEqual(self.engine_calls, [])
-        self.assertEqual(len(self.model_calls), 7)
+        self.assertEqual(len(self.model_calls), 9)
 
 
 class SheetTest(unittest.TestCase):
@@ -183,6 +191,29 @@ class SheetTest(unittest.TestCase):
         works.answer_sheet({"request": SHEET, "turbo": True})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([job["kind"] for job in works.answer_jobs()[1]["jobs"]], ["sheet"])
+
+    def test_a_finish_with_turbo_uses_it_and_has_its_size_built_after(self):
+        host = Fast()
+        finished = []
+        finish = host.finish
+
+        def remembered(image, params, how):
+            finished.append(params.get("turbo"))
+            return finish(image, params, how)
+
+        host.finish = remembered
+        works = Works(host, self.folder)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        ids = [picture["id"] for picture in works.answer_library()[1]["sheets"][0]["pictures"]]
+        works.answer_finish({"ids": ids[:1], "how": {"scale": 1.5, "detail": False}, "turbo": True})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(finished, [True])
+        self.assertEqual([(one["width"], one["height"]) for one in host.built], [(SHEET["width"], SHEET["height"])])
+        works.answer_finish({"ids": ids[1:], "how": {"scale": 1.5, "detail": False}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(finished, [True, None])
+        self.assertEqual(len(host.built), 1)
 
     def test_the_page_is_told_what_turbo_does_for_a_request(self):
         works = Works(Fast(), self.folder)

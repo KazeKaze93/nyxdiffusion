@@ -1146,7 +1146,7 @@ ${one.name}`, one])) } }))
       const ids = tray.filter((picture) => !picture.final).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
-        started((await api.finish(ids, finish)).job)
+        started((await api.finish(ids, finish, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
