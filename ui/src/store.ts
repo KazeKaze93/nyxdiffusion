@@ -393,7 +393,7 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
 
 /** Why the pictures of the sheet go one at a time though more at once are asked for, or ''
  * (nyxdiffusion/batching.py why_not(), as far as the page can tell). */
-export function batchBlock(state: Pick<State, 'request' | 'options' | 'early' | 'turbo'>): string {
+export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>): string {
   const { request, options } = state
   if (!request || (request.batch ?? 1) <= 1) return ''
   if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
@@ -402,9 +402,6 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'early' | 
   if (request.controls?.length) return 'Guides are followed one picture at a time.'
   if (request.regions) return 'Regions are made one picture at a time.'
   if (state.turbo) return 'Turbo’s engine is built for one picture at a time.'
-  // Half-way only where its sampler can stop there (EarlyField).
-  if (state.early && options?.early?.includes(request.sampler) && !request.sampling?.deepcache)
-    return 'A sheet shown half-way is made one picture at a time: turn that off for pictures at once.'
   if (request.transparent) return 'Transparent pictures are made one at a time.'
   if (!options?.batch?.samplers.includes(request.sampler)) return 'This sampler is made one picture at a time.'
   return ''
