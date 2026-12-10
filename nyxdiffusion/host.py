@@ -112,6 +112,37 @@ class Host(object):
         [{"image", "weight"}], the face followed inside the spot as a character reference is."""
         return False
 
+    def merges(self):
+        # type: () -> bool
+        """Whether checkpoints can be merged (the Merge station, nyxdiffusion.merging): a pass
+        with request["merge"] runs on the merged model, save_merge() and extract_lora() write
+        files. ComfyUI and the app; the A1111 family has mergers of its own."""
+        return False
+
+    def merge_blocks(self, name):
+        # type: (str) -> List[str]
+        """The blocks of a checkpoint's UNet that can be given shares of their own; [] for one
+        merged as a whole."""
+        return []
+
+    def merge_path(self, kind, name, near):
+        # type: (str, str, str) -> str
+        """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") named so is written:
+        beside the checkpoint `near`, the one it is made from."""
+        return ""
+
+    def save_merge(self, recipe, name, stopped):
+        # type: (Dict[str, Any], str, Any) -> str
+        """Put the merge together and write it as NAME.safetensors in the checkpoints folder's
+        NyxDiffusion folder, with its note beside it; the path written."""
+        raise RuntimeError("This host cannot merge checkpoints.")
+
+    def extract_lora(self, tuned, base, rank, name, stopped):
+        # type: (str, str, int, str, Any) -> str
+        """Write the difference of two checkpoints as a LoRA of that rank (NAME.safetensors in
+        the loras folder's NyxDiffusion folder); the path written."""
+        raise RuntimeError("This host cannot take a LoRA out of two checkpoints.")
+
     def transparent(self):
         # type: () -> bool
         """Whether a sheet can be made with a transparent background (LayerDiffuse on SDXL, its

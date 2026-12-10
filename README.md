@@ -38,6 +38,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Recipes](#recipes)
 - [Statistics](#statistics)
 - [Civitai](#civitai)
+- [Merge](#merge)
 - [Add-ons](#add-ons)
 - [ComfyUI](#comfyui)
 - [Both hosts on one library](#both-hosts-on-one-library)
@@ -69,6 +70,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
 | **Civitai** | Search, a model's page, downloads into the host's folders, updates of installed models, and drafts posted from the tray. |
+| **Merge** | Checkpoints mixed into one by a share for each block, LoRAs baked in, a LoRA taken out of two checkpoints; tried on a sheet before it is saved. |
 | **Add-ons** | Packs of cards, LUTs, fonts, looks, recipes and sampling options from other people, added from a `.zip` and switched on and off without a restart. |
 | **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
 
@@ -478,6 +480,17 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 - **Your models on Civitai**: `Look for newer versions…` sends the hashes of your model files to Civitai, only when you press it, and lists the models that have a newer version.
 - **Posting**: `Post a draft to Civitai…` beside the tray sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
 - **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` where the host runs, which wins over a kept key.
+
+## Merge
+
+`Merge`, at the right of the top bar, makes checkpoints into one; in the app and on the ComfyUI page (the A1111 family has mergers of its own).
+
+- **Mix checkpoints**: `Weighted sum` (some of the first, some of the second) or `Add difference` (what the second learned beyond the third, added to the first), with a share. `By blocks` gives each part of the model a share of its own: `Base`, `In`, `Middle`, `Out`, or `Each block…` (IN00 to OUT11 on SD 1.5, IN00 to OUT08 on SDXL), with presets such as `The second's look, the first's composition`. `Share of the second's text encoder` mixes how the words are read; 0 keeps the first one's. `LoRAs baked in` puts LoRAs into the result for good; with no second checkpoint, only the LoRAs are baked into the first.
+- **Try on a sheet** makes a sheet of the request on Compose on the merge, nothing written; its pictures remember the merge, so finishing them uses it too.
+- **Save** writes the checkpoint to a `NyxDiffusion` folder in the checkpoints folder the first checkpoint is in, with a `.json` note beside it saying how it was made (also in the file's header as `sd_merge_recipe`). A file of that name is never written over.
+- **Take a LoRA out**: the difference of a trained checkpoint from the one it was trained from, as a LoRA of the rank you choose (4 to 256), written to a `NyxDiffusion` folder among the LoRAs beside it. Its names are the A1111 family's, so it works there and in ComfyUI.
+
+Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before anything is loaded. Models loaded in parts (Anima, FLUX.2 Klein, Z-Image) are not merged yet.
 
 ## Add-ons
 

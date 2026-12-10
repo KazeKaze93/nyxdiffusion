@@ -29,7 +29,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import detail, file_read
+from . import detail, file_read, merging
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -408,6 +408,21 @@ class Works(object):
             if isinstance(at, bool) or not isinstance(at, (int, float)) or at != at:
                 at = 0.5
             request["switch"] = {"model": switch["model"], "at": round(max(SWITCH_LIMITS[0], min(SWITCH_LIMITS[1], float(at))), 3)}
+        # Checkpoints merged for this pass, nothing saved (the Merge station's trial sheet; a
+        # picture made so is finished on the same merge): nyxdiffusion.merging's recipe, its first
+        # checkpoint the request's. Left out where the host cannot merge or the recipe is wrong
+        # (answer_sheet says why first).
+        merge = given.get("merge")
+        if isinstance(merge, dict) and self.host.merges():
+            try:
+                recipe = merging.clean(merge, self.host.models(), self.host.loras())
+            except merging.Refused:
+                recipe = None
+            if recipe is not None:
+                request["merge"] = recipe
+                request["model"] = recipe["a"]
+                request.pop("mix", None)
+                request.pop("switch", None)
         return request
 
     def clean_finish(self, given):
@@ -780,6 +795,94 @@ class Works(object):
         made.save(buffer, "PNG")
         return 200, buffer.getvalue(), "image/png"
 
+    # ------------------------------------------------------------ the Merge station
+
+    def merge_problem(self, given):
+        # type: (Any) -> str
+        """Why a merge recipe of a request cannot be made; "" when it can or there is none."""
+        if given is None:
+            return ""
+        if not self.host.merges():
+            return "This host cannot merge checkpoints: merge them in ComfyUI or the app."
+        try:
+            merging.clean(given, self.host.models(), self.host.loras())
+        except merging.Refused as error:
+            return str(error)
+        return ""
+
+    def answer_merge_blocks(self, query=None):
+        """The blocks of a checkpoint's UNet that take shares of their own: {"blocks": [...]};
+        [] for a checkpoint merged as a whole."""
+        name = str((query or {}).get("model") or "")
+        if name not in self.host.models():
+            return 404, {"error": "That checkpoint is not here."}
+        return 200, {"blocks": self.host.merge_blocks(name) if self.host.merges() else []}
+
+    def _new_file(self, kind, name, near):
+        # type: (str, str, str) -> str
+        """The name, as the host lists it, of a file the Merge station is to write beside the
+        checkpoint `near`; Refused when one of that name is there."""
+        path = self.host.merge_path(kind, name, near)
+        if not path:
+            raise merging.Refused("This host cannot merge checkpoints: merge them in ComfyUI or the app.")
+        if os.path.exists(path):
+            raise merging.Refused("There is a file named %s.safetensors in that folder already: give another name." % name)
+        return merging.SUBFOLDER + os.sep + name + ".safetensors"
+
+    def answer_merge_save(self, body):
+        """Save a merge as a checkpoint: {"merge": recipe, "name"}. A job; its note says the file."""
+        body = body or {}
+        why = self.merge_problem(body.get("merge") if body.get("merge") is not None else {})
+        if why:
+            return 400, {"error": why}
+        try:
+            recipe = merging.clean(body["merge"], self.host.models(), self.host.loras())
+            name = merging.clean_name(body.get("name"))
+            listed = self._new_file("checkpoints", name, recipe["a"])
+        except merging.Refused as error:
+            return 400, {"error": str(error)}
+        job = self.queue.submit("merge_save", {"merge": recipe, "name": name, "label": "Saving %s" % name}, 1)
+        return 200, {"job": job, "file": listed}
+
+    def answer_merge_extract(self, body):
+        """Take a LoRA out of two checkpoints: {"tuned", "base", "rank", "name"}. A job."""
+        body = body or {}
+        if not self.host.merges():
+            return 400, {"error": "This host cannot take a LoRA out: do it in ComfyUI or the app."}
+        models = self.host.models()
+        tuned, base = body.get("tuned"), body.get("base")
+        try:
+            for value, label in ((tuned, "the checkpoint that was trained on"), (base, "the checkpoint it was trained from")):
+                if not isinstance(value, str) or not value:
+                    raise merging.Refused("Choose %s." % label)
+                if value not in models:
+                    raise merging.Refused("The checkpoint %s is not here." % value)
+            if tuned == base:
+                raise merging.Refused("Choose two different checkpoints.")
+            rank = merging.clean_rank(body.get("rank"))
+            name = merging.clean_name(body.get("name"))
+            listed = self._new_file("loras", name, tuned)
+        except merging.Refused as error:
+            return 400, {"error": str(error)}
+        job = self.queue.submit("lora_extract", {"tuned": tuned, "base": base, "rank": rank, "name": name, "label": "Taking out %s" % name}, 1)
+        return 200, {"job": job, "file": listed}
+
+    def _run_merge(self, job):
+        request = job.request
+        stopped = lambda: job.stop  # noqa: E731
+        if job.kind == "merge_save":
+            path = self.host.save_merge(request["merge"], request["name"], stopped)
+            note = merging.note(request["merge"], {})
+            kind = "checkpoints"
+        else:
+            path = self.host.extract_lora(request["tuned"], request["base"], request["rank"], request["name"], stopped)
+            note = merging.extracted_note(request["tuned"], request["base"], request["rank"])
+            kind = "loras"
+        with open(path[:-len(".safetensors")] + ".json", "w", encoding="utf-8") as out:
+            json.dump(note, out, indent=2, ensure_ascii=False)
+        job.notes = {"file": merging.SUBFOLDER + os.sep + request["name"] + ".safetensors", "kind": kind}
+        job.done = job.total
+
     def answer_mockups(self, query=None):
         """The templates of mock-ups: the app's own and those of the add-ons that are on."""
         return 200, {"templates": self.templates.list()}
@@ -942,6 +1045,8 @@ class Works(object):
             return self._run_go_on(job)
         if job.kind == "prepare":
             return self._run_prepare(job)
+        if job.kind in ("merge_save", "lora_extract"):
+            return self._run_merge(job)
         if job.kind == "turbo":
             return self._run_turbo(job)
         if job.kind == "turbo_install":
@@ -1385,6 +1490,9 @@ class Works(object):
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(), "transparent": host.transparent(),
+                     # The Merge station: whether this host merges, and the ranks of a LoRA taken out.
+                     "merge": {"can": host.merges(), "ranks": list(merging.RANKS), "rank": merging.RANK, "loraWeights": list(merging.LORA_WEIGHT),
+                               "mostLoras": merging.MOST_LORAS, "folder": merging.SUBFOLDER},
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
@@ -1454,6 +1562,9 @@ class Works(object):
         else:
             # Regions that cannot be used are refused with the reason, not left out unsaid.
             why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+            if why:
+                return 400, {"error": why}
+            why = self.merge_problem((body.get("request") or {}).get("merge") if isinstance(body.get("request"), dict) else None)
             if why:
                 return 400, {"error": why}
             request = self.clean(body.get("request"))
@@ -3545,6 +3656,7 @@ def routes(works, tools):
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/mockups", "json", works.answer_mockups),
+        ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
         ("GET", "/civitai/key", "json", works.answer_civitai_key),
         ("GET", "/civitai/search", "json", works.answer_civitai_search),
@@ -3589,7 +3701,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),

@@ -1,0 +1,205 @@
+"""The Merge station's recipes: two or three checkpoints of one kind made into one, by a share
+for the whole model or for each block of its UNet, with LoRAs baked in; and a LoRA taken out of
+the difference of two checkpoints.
+
+A recipe (request["merge"], and what is saved):
+    {"a": the first checkpoint, "b": the second ("" to bake LoRAs into the first alone),
+     "c": the third (add difference only) or "",
+     "method": "sum" (A·(1 − r) + B·r) or "difference" (A + (B − C)·r),
+     "ratio": r for the whole model, 0..1,
+     "blocks": {"BASE": r, "IN00": r, ..., "M00": r, "OUT00": r, ...}, each one given in place of
+               the ratio for that block (the A1111 family's names of the blocks),
+     "clip": the share of the text encoder taken the same way, 0..1,
+     "loras": [{"name": a LoRA's name, "weight": -2..2}, ...] baked into the result}
+
+The model is put together by the host when the pass runs (nothing is written until it is saved);
+this file only checks a recipe, tells a weight's block, and writes the note kept beside a file.
+Plain Python, nothing of a host.
+"""
+import json
+import re
+from typing import Any, Dict, List, Optional
+
+from . import model_index
+
+METHODS = ("sum", "difference")
+MOST_LORAS = 8
+LORA_WEIGHT = (-2.0, 2.0)
+RANKS = (4, 256)
+RANK = 32
+MOST_NAME = 80
+# A file's name: letters, digits and a few signs, no folder.
+NAME = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,80}$")
+SUBFOLDER = "NyxDiffusion"
+BLOCK = re.compile(r"^(?:model\.)?(?:diffusion_model\.)?(input_blocks|middle_block|output_blocks)\.(\d+)\.")
+
+
+class Refused(ValueError):
+    """A recipe that cannot be made: its sentence is shown as it is."""
+
+
+def block_of(key):
+    # type: (str) -> str
+    """The block a weight of the UNet belongs to, as the A1111 family's mergers name them: IN00…,
+    M00, OUT00…; BASE for the rest (the time and class embeddings, the last layers)."""
+    found = BLOCK.match(key)
+    if not found:
+        return "BASE"
+    if found.group(1) == "middle_block":
+        return "M00"
+    return "%s%02d" % ("IN" if found.group(1) == "input_blocks" else "OUT", int(found.group(2)))
+
+
+def _order(block):
+    # type: (str) -> tuple
+    if block == "BASE":
+        return (0, 0)
+    head = 1 if block.startswith("IN") else 2 if block == "M00" else 3
+    return (head, int(re.sub(r"\D", "", block) or 0))
+
+
+def blocks_of(path):
+    # type: (str) -> List[str]
+    """The blocks of the UNet of a checkpoint file, in order; [] when its header cannot be read
+    or it has no UNet of that kind (models of other families are merged as a whole)."""
+    _, shapes = model_index.read_safetensors_shapes(path)
+    found = set(block_of(key) for key in shapes if key.startswith("model.diffusion_model."))
+    if not any(block != "BASE" for block in found):
+        return []
+    return sorted(found, key=_order)
+
+
+def ratio_of(key, recipe):
+    # type: (str, Dict[str, Any]) -> float
+    """The share of B (and C) for one weight of the UNet."""
+    return float(recipe["blocks"].get(block_of(key), recipe["ratio"]))
+
+
+def _share(value, label, default=None):
+    # type: (Any, str, Optional[float]) -> float
+    if value is None and default is not None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not 0.0 <= value <= 1.0:
+        raise Refused("%s is a share from 0 to 1." % label)
+    return round(float(value), 4)
+
+
+def clean(given, models, loras=None):
+    # type: (Any, List[str], Optional[List[str]]) -> Dict[str, Any]
+    """A recipe checked against the host's checkpoints (and LoRAs); Refused with the reason."""
+    if not isinstance(given, dict):
+        raise Refused("The recipe of the merge could not be read.")
+    method = given.get("method", "sum")
+    if method not in METHODS:
+        raise Refused("A merge is a weighted sum or an added difference.")
+    asked_loras = given.get("loras") or []
+    names = {}
+    for key, label in (("a", "first"), ("b", "second"), ("c", "third")):
+        name = given.get(key) or ""
+        if key == "c" and method == "sum":
+            name = ""
+        if not isinstance(name, str):
+            raise Refused("The %s checkpoint could not be read." % label)
+        alone = key == "b" and method == "sum" and not name and isinstance(asked_loras, list) and len(asked_loras) > 0
+        if (key != "c" or method == "difference") and not alone:
+            if not name:
+                raise Refused("Choose the %s checkpoint." % label)
+            if name not in models:
+                raise Refused("The checkpoint %s is not here." % name)
+        names[key] = name
+    if len(set(name for name in names.values() if name)) < len([name for name in names.values() if name]):
+        raise Refused("Choose different checkpoints.")
+    blocks = given.get("blocks") or {}
+    if not isinstance(blocks, dict) or len(blocks) > 40:
+        raise Refused("The shares of the blocks could not be read.")
+    kept_blocks = {}
+    for block, value in blocks.items():
+        if not isinstance(block, str) or not re.match(r"^(BASE|M00|IN\d\d|OUT\d\d)$", block):
+            raise Refused("There is no block %s." % block)
+        kept_blocks[block] = _share(value, "The share of %s" % block)
+    found_loras = []
+    asked = given.get("loras") or []
+    if not isinstance(asked, list) or len(asked) > MOST_LORAS:
+        raise Refused("At most %d LoRAs are baked in at once." % MOST_LORAS)
+    for one in asked:
+        if not isinstance(one, dict) or not isinstance(one.get("name"), str) or not one["name"]:
+            raise Refused("A LoRA to bake in could not be read.")
+        if loras is not None and one["name"] not in loras:
+            raise Refused("The LoRA %s is not here." % one["name"])
+        weight = one.get("weight", 1.0)
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight != weight \
+                or not LORA_WEIGHT[0] <= weight <= LORA_WEIGHT[1]:
+            raise Refused("A LoRA's weight is from %g to %g." % LORA_WEIGHT)
+        found_loras.append({"name": one["name"], "weight": round(float(weight), 3)})
+    return {"a": names["a"], "b": names["b"], "c": names["c"], "method": method,
+            "ratio": _share(given.get("ratio"), "The share", 0.5), "blocks": kept_blocks,
+            "clip": _share(given.get("clip"), "The share of the text encoder", 0.0), "loras": found_loras}
+
+
+def clean_name(given):
+    # type: (Any) -> str
+    """A file name for a saved model, without its extension; Refused when it cannot be one."""
+    name = given.strip() if isinstance(given, str) else ""
+    if name.lower().endswith(".safetensors"):
+        name = name[:-len(".safetensors")].strip()
+    if not name or not NAME.match(name) or name.strip(". ") != name:
+        raise Refused("Give the new file a name: letters, digits, spaces, - and _; no folder.")
+    return name
+
+
+def clean_rank(given):
+    # type: (Any) -> int
+    if given is None:
+        return RANK
+    if isinstance(given, bool) or not isinstance(given, int) or not RANKS[0] <= given <= RANKS[1]:
+        raise Refused("The rank of the LoRA is from %d to %d." % RANKS)
+    return given
+
+
+def _short(name):
+    # type: (str) -> str
+    return re.sub(r"\.(safetensors|ckpt|sft)$", "", name.replace("\\", "/").rsplit("/", 1)[-1], flags=re.I)
+
+
+def describe(recipe):
+    # type: (Dict[str, Any]) -> str
+    """One sentence of how a merge was made, for the note beside its file and for the page."""
+    share = int(round(recipe["ratio"] * 100))
+    a, b, c = _short(recipe["a"]), _short(recipe["b"]), _short(recipe["c"])
+    if not recipe["b"]:
+        said = a
+    elif recipe["method"] == "sum":
+        said = "%s at %d%% and %s at %d%%" % (a, 100 - share, b, share)
+    else:
+        said = "%s with %d%% of the difference of %s and %s added" % (a, share, b, c)
+    if recipe["blocks"]:
+        said += ", other shares for %d blocks" % len(recipe["blocks"])
+    if recipe["b"] and recipe["clip"]:
+        said += ", the text encoder at %d%%" % int(round(recipe["clip"] * 100))
+    elif recipe["b"]:
+        said += ", the text encoder of %s" % a
+    if recipe["loras"]:
+        said += "; LoRAs baked in: " + ", ".join("%s at %g" % (one["name"], one["weight"]) for one in recipe["loras"])
+    return "Made in NyxDiffusion's Merge: " + said + "."
+
+
+def note(recipe, sources):
+    # type: (Dict[str, Any], Dict[str, str]) -> Dict[str, Any]
+    """The NAME.json written beside a saved checkpoint, in the shape the A1111 family's model
+    pages read (description, notes), with the recipe and the files' sha256 kept for later."""
+    return {"description": describe(recipe), "notes": describe(recipe),
+            "nyxdiffusion": {"merge": recipe, "sources": sources}}
+
+
+def metadata(recipe):
+    # type: (Dict[str, Any]) -> Dict[str, str]
+    """What goes into the safetensors header: the A1111 family's sd_merge_recipe and NyxDiffusion's."""
+    return {"sd_merge_recipe": json.dumps({"type": "nyxdiffusion-merge", "description": describe(recipe), "recipe": recipe}),
+            "nyxdiffusion.merge": json.dumps(recipe)}
+
+
+def extracted_note(tuned, base, rank):
+    # type: (str, str, int) -> Dict[str, Any]
+    said = "Taken out in NyxDiffusion's Merge: the difference of %s from %s, rank %d." % (_short(tuned), _short(base), rank)
+    return {"description": said, "notes": said, "preferred weight": 1.0,
+            "nyxdiffusion": {"extracted": {"tuned": tuned, "base": base, "rank": rank}}}

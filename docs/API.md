@@ -42,6 +42,18 @@ Everything is under `/nyxdiffusion` on the host's address, the same on both host
 | `POST /civitai/post/preview` | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
 | `POST /civitai/post` | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
 
+## Merge
+
+Where `options.merge.can` (the app and ComfyUI). A recipe (`nyxdiffusion/merging.py`): `{a, b, c, method, ratio, blocks, clip, loras}`; `method` `sum` (A·(1 − r) + B·r) or `difference` (A + (B − C)·r); `blocks` `{BASE, IN00…, M00, OUT00…: r}` in place of `ratio` for those blocks; `clip` the text encoder's share; `loras` `[{name, weight}]` baked in. `b` may be empty when there are LoRAs: they are baked into `a` alone.
+
+| Route | Body or query | What it does |
+|---|---|---|
+| `GET /merge/blocks` | `model` | `{blocks}`: the blocks of a checkpoint's UNet that take shares of their own; `[]` for one merged as a whole |
+| `POST /merge/save` | `merge`, `name` | A `merge_save` job: the checkpoint written to `NyxDiffusion/` of the checkpoints folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
+| `POST /merge/extract` | `tuned`, `base`, `rank` (4 to 256, 32), `name` | A `lora_extract` job: the difference as a LoRA with kohya's names, written to `NyxDiffusion/` of the LoRA folder beside `tuned`'s |
+
+A done job's `notes` say `{file, kind}`.
+
 ## Jobs
 
 | Route | Body | What it does |
@@ -60,7 +72,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 - `regions`: parts of the frame with words of their own (`nyxdiffusion/regions.py`);
 - `sampling`: options of the host's own extensions, all off unless named: `deepshrink`, `hypertile`, `freeu`, `sag`, `pag`, `fresca`, `apg`, `tcfg`, `slg`, `perpneg`, each `true` or its settings (`nyxdiffusion/sampling.py`);
 - `mix`: `{model, ratio}`, a second checkpoint mixed in for this pass only; a model of another kind (SD 1.5 into SDXL, an SDXL checkpoint into Anima) fails the job, checked by the weights' names and shapes in both files' headers (`nyxdiffusion/mixing.py`);
-- `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps.
+- `switch`: `{model, at}`, a second checkpoint the pass goes on with from a share of its steps;
+- `merge`: a merge recipe (below) tried for this pass, nothing saved; its `a` becomes the request's `model`, and `mix` and `switch` are left out. Where the host cannot merge, or the recipe is wrong, the sheet is answered 400 with the reason.
 
 `{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture, variants `{a|b}` and wildcard lists `__name__` (Dynamic Prompts' syntax, lists in `<data>/wildcards` and add-ons) an option or a line for each picture (`nyxdiffusion/wildcards.py`); `GET /options` has the lists in `wildcards`; `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`).
 

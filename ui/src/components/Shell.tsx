@@ -73,6 +73,8 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   prepare: 'Getting finishing ready',
   turbo: 'Building turbo for this set',
   turbo_install: 'Installing turbo',
+  merge_save: 'Saving the merge',
+  lora_extract: 'Taking a LoRA out',
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
@@ -231,7 +233,7 @@ export function TopBar() {
     )
   }
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
-  const side = (id: 'recipes' | 'stats' | 'civitai' | 'addons', label: string, hint: string) => (
+  const side = (id: 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', label: string, hint: string) => (
     <button
       type="button"
       aria-current={station === id ? 'page' : undefined}
@@ -245,10 +247,12 @@ export function TopBar() {
     </button>
   )
   const [more, setMore] = useState(false)
-  const SIDES: ['recipes' | 'stats' | 'civitai' | 'addons', string, string][] = [
+  const canMerge = useStore((state) => !!state.options?.merge?.can)
+  const SIDES: ['recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = [
     ['recipes', 'Recipes', 'The way of working kept as files: use again, hand to others'],
     ['stats', 'Statistics', 'Which cards and settings get picked, and which never do'],
     ['civitai', 'Civitai', 'Find models on Civitai, download them, post drafts'],
+    ...(canMerge ? [['merge', 'Merge', 'Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints'] as ['merge', string, string]] : []),
     ['addons', 'Add-ons', 'Packs of cards, LUTs, fonts, looks, recipes and sampling options made by others'],
   ]
   const tools: { id: FixTool; label: string; hint: string }[] = [
