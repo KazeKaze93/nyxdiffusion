@@ -234,3 +234,14 @@ NyxDiffusion as an app of its own, with a host as the engine only. Decided 2026-
 | The extension for the A1111 family: kept as it is, fixes only (decided 2026-12-09); the ComfyUI extension stays | done | — |
 | A proper icon for the app (window, taskbar, tray, installer, uninstaller, shortcuts, the first-start screen): a white N with a small orange crescent on dark, `app/src-tauri/icons/app-icon.svg` | done | app |
 | A Stability Matrix package for the launcher | not started | launcher |
+
+## 10. Open to other people: built to their taste, a live picture of the work, add-ons
+
+Asked for on 2026-12-10. Each of these needs a design of its own (on a Design canvas, with the user) before any code: what is written here is the aim and the questions to settle, not a decided plan.
+
+| Item | Status | Layers |
+|---|---|---|
+| The app made to other people's taste, a constructor more than a fixed program: which stations and panels are shown and in what order, what a station's form holds and in what layout, presets of the whole setup to keep, share and load. To settle: what can be moved and what stays fixed (the path make, pick, finish, fix), where a setup is kept (the data folder, a file to share), how a setup made for an older version is read, and that the default stays exactly as it is now | planned | page, core (settings) |
+| A live picture of the work while a sheet is made, animated and drawn from the sampler and the other settings, as an option (off by default): for example the noise going down along the sampler's own schedule, the steps as a path with the ancestral samplers' added noise shown, the CFG's pull, a refiner or a second checkpoint taking over, the turbo engine or DeepCache skipping work. To settle: which kinds of picture and animation (several to choose from), what the engine sends while it works (steps, sigmas, previews) and how often, and that it costs the pass nothing measurable | planned | page, core (progress) |
+| Add-ons: scripts and extensions by other people, as the A1111 family and ComfyUI have them, but in a structure of NyxDiffusion's own, since theirs cannot be taken over one to one. To settle: what an add-on can add (a sampling option, a tool of Fix, a station or panel, a post-process, a node of the pass) and through which fixed entry points; how it is packaged, found, installed, turned off and updated; what it may touch (the pass, the library, files, the network) and how that is shown to the user; Python 3.9-compatible core, its page part in its own frame; and whether a ComfyUI custom node or an A1111 script can be wrapped as one | planned | core, page, app |
+
