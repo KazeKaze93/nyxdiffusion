@@ -149,6 +149,7 @@ export const api = {
     strength: number
     count: number
     inpaint?: boolean
+    turbo?: boolean
   }) => post<{ job: Job }>('/fix/extend', body),
   /** What the model is shown of a card by a guide's preprocessor, as a picture; `signal` drops a request no longer wanted. */
   guidePreview: (guide: Pick<Guide, 'ref' | 'type' | 'preprocessor' | 'resolution' | 'settings'>, signal?: AbortSignal) => {
