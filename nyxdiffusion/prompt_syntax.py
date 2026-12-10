@@ -28,6 +28,13 @@ still attended to. The context carries keys and values side by side, row by row 
 ComfyUI-ppm's port does), so a batch that ComfyUI joins keeps them paired; ControlNet gets
 the plain context. On other models a negative weight is ComfyUI's.
 
+Cutoff (hnmr293's sd-webui-cutoff, MIT), on the same CLIP models: a colour word is kept on
+the thing it is written for. The words are read in parts between commas; for the tokens of
+each part with a colour, the words are encoded again with the colours of the other parts
+replaced by "_", and those tokens' rows are moved that far (the weight) towards the new
+ones, so "blue hair, red shoes" does not give blue shoes. The colours are found in the words
+by themselves.
+
 Step ranges: each text of a prompt's schedule is a conditioning of its own marked with the
 share of the steps it covers (STEPS_KEY). A wrapper of the sampler (place_steps) turns the
 shares into noise levels on the very schedule the run has, so a text changes at the step
@@ -36,7 +43,7 @@ there.
 """
 import math
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight tags, (1, n, C)
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
@@ -366,6 +373,95 @@ def _negpip_rows(clip, parts, targets):
     return torch.cat(rows, dim=1) if rows else None
 
 
+# ------------------------------------------------------------ Cutoff
+
+# The colour words Cutoff keeps on their things, found in the words by themselves.
+COLOURS = ("red", "blue", "green", "yellow", "pink", "purple", "orange", "black", "white", "grey", "gray",
+           "brown", "silver", "gold", "golden", "blonde", "aqua", "cyan", "magenta", "violet", "beige",
+           "crimson", "navy", "teal", "turquoise", "lavender", "maroon", "scarlet", "indigo", "emerald")
+_COLOUR = re.compile(r"\b(%s)\b" % "|".join(COLOURS), re.I)
+CUTOFF_PAD = "_"
+
+
+def cutoff_targets(text):
+    # type: (str) -> List[str]
+    """The colour words of `text`, as written, each once."""
+    return list(dict.fromkeys(found.group(1) for found in _COLOUR.finditer(text or "")))
+
+
+def _cutoff_parts(text, targets, count):
+    # type: (str, List[str], Callable[[str], int]) -> Tuple[List[str], List[str]]
+    """The parts of `text` between commas, as they are and with the targets replaced by as
+    many "_" as they have tokens (sd-webui-cutoff's CutoffPrompt)."""
+    patterns = [(re.compile(r"\b" + re.escape(one) + r"\b"), " " + " ".join([CUTOFF_PAD] * count(one)) + " ") for one in targets]
+    base = text.split(",")
+    cut = []
+    for part in base:
+        for pattern, padding in patterns:
+            part = pattern.sub(padding, part)
+        cut.append(part)
+    return base, cut
+
+
+def _token_parts(parts, text):
+    # type: (List[Tuple[str, Any, Any]], str) -> List[int]
+    """For each place of the encoded words (77 a chunk), the number of the comma-separated
+    part its token belongs to; -1 for the start, end and pad tokens and the commas
+    (sd-webui-cutoff's token_to_block)."""
+    key, tokenizer, _ = parts[0]
+    comma = _comma(tokenizer)
+    edges = (tokenizer.start_token, tokenizer.end_token, getattr(tokenizer, "pad_token", None))
+    found = []
+    part = 0
+    for ids, _ in _a1111_tokens(parts[:1], text)[key]:
+        for place, token in enumerate(ids):
+            if place == 0 or place == len(ids) - 1 or token in edges:
+                found.append(-1)
+            elif comma is not None and token == comma:
+                part += 1
+                found.append(-1)
+            else:
+                found.append(part)
+    return found
+
+
+def _with_cutoff(clip, parts, text, conditioning, cutoff):
+    """`conditioning` (the encoding of `text`) with Cutoff on: the rows of the tokens in a part
+    with a colour moved towards the encoding without the other parts' colours ("strong": the
+    other tokens towards the one without any)."""
+    targets = cutoff_targets(text)
+    if not targets:
+        return conditioning
+    import torch
+
+    tokenizer = parts[0][1]
+    base, cut = _cutoff_parts(text, targets, lambda one: len(_ids(tokenizer, one)))
+    active = set(number for number in range(len(base)) if base[number] != cut[number])
+    if len(active) < 2 and not cutoff.get("strong"):
+        return conditioning
+    places = {}  # type: Dict[str, List[int]]
+    for place, number in enumerate(_token_parts(parts, text)):
+        if number in active:
+            words = ",".join(cut[one] if one in active and one != number else base[one] for one in range(len(base)))
+        else:
+            words = ",".join(cut) if cutoff.get("strong") else text
+        places.setdefault(words, []).append(place)
+    weight = float(cutoff.get("weight", 0.5))
+    made = []
+    for tensor, extra in conditioning:
+        out = tensor.clone()
+        for words, at in places.items():
+            if words == text:
+                continue
+            other = _encode_a1111(clip, parts, words)[0][0].to(out)
+            if other.shape != out.shape:
+                continue
+            index = torch.tensor(at, device=out.device)
+            out[:, index] = torch.lerp(out[:, index], other[:, index], weight)
+        made.append([out, extra])
+    return made
+
+
 # ------------------------------------------------------------ encoding
 
 def _clip_parts(clip):
@@ -495,10 +591,11 @@ def _plain(text):
     return re.sub(BREAK, " ", text).strip()
 
 
-def encode(clip, text, steps):
-    # type: (Any, str, int) -> List[Any]
+def encode(clip, text, steps, cutoff=None):
+    # type: (Any, str, int, Optional[Dict[str, Any]]) -> List[Any]
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
-    of the steps when there is more than one."""
+    of the steps when there is more than one. cutoff: Cutoff's settings ("weight", "strong")
+    when it is on; it works on CLIP models only."""
     spans = ranges(text or "", steps)
     parts = None if "embedding:" in (text or "") else _clip_parts(clip)
     targets = [negative_targets(one) if parts is not None else [] for one, _, _ in spans]
@@ -537,6 +634,12 @@ def encode(clip, text, steps):
             means[key] = (sum(row[0] for row in rows) / count, sum(row[1] for row in rows) / count)
         done = dict((one, _encode_a1111(clip, parts, one, means=means)) for one in unique)
         encoded = [done[one] for one in texts]
+    if parts is not None and cutoff:
+        done = {}
+        for number, one in enumerate(texts):
+            if one not in done:
+                done[one] = _with_cutoff(clip, parts, one, encoded[number], cutoff)
+            encoded[number] = done[one]
     assert len(encoded) == len(spans) == len(targets)
     for conditioning, (_, start, stop), tags in zip(encoded, spans, targets):
         rows = _negpip_rows(clip, parts, tags) if tags else None

@@ -28,6 +28,8 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
   out, the deeper part's result taken from the last whole pass (NyxDiffusion's own, on ComfyUI);
 - discardsigma: reForge's Discard penultimate sigma, the schedule made for one step more and its
   last step but one left out (done by the host where it works out the schedule, on ComfyUI).
+- cutoff: Cutoff, each colour word kept on the thing it is written for; on the encoding of the
+  words, not the model (nyxdiffusion.prompt_syntax), SD 1.x and SDXL on ComfyUI.
 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
@@ -123,6 +125,10 @@ OPTIONS = {
     # Euler a: depth 3, a whole pass every 2nd step, 33% faster; every 3rd, 43%. The same character
     # and look, the framing and the small things not the same (12 to 22 of 255 on average).
     "deepcache": (None, "DeepCache", {"every": (2, 2, 5), "depth": (3, 1, 6)}, True),
+    # Cutoff (nyxdiffusion.prompt_syntax, after hnmr293's sd-webui-cutoff): not on the model but
+    # on the encoding of the words, for CLIP text encoders, so SD 1.x and SDXL. The extension's
+    # weight, its limits and default; "strong" is its "Cutoff strongly".
+    "cutoff": (None, "Cutoff", {"weight": (0.5, -1.0, 2.0), "strong": (False, None, None)}, True),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
@@ -130,7 +136,7 @@ OPTIONS = {
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
 ORDER = ["deepcache", "easycache", "lazycache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
-         "discardsigma"]
+         "discardsigma", "cutoff"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -140,7 +146,7 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache", "cutoff")
 
 # Step caches: one at a time, as each keeps its own idea of the last step worked out.
 CACHES = ("deepcache", "easycache", "lazycache")
@@ -274,7 +280,7 @@ LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag":
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma", "nag": "NAG",
           "detail": "Detail Daemon", "rescalecfg": "CFG Rescale", "dynthres": "Dynamic Thresholding", "autocfg": "AutomaticCFG",
-          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache"}
+          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache", "cutoff": "Cutoff"}
 
 # Options that put the CFG together in a way of their own (a sampler CFG function): one at a
 # time, as each replaces the others'.
@@ -606,8 +612,8 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         module, kind, _, _ = OPTIONS[name]
         if name in COMFY_ONLY and (helpers is None or "patch_replace" not in helpers):
             raise RuntimeError("%s works on ComfyUI and NyxDiffusion's own engine only." % _label(name))
-        if name == "discardsigma":
-            continue  # the host's schedule does it (comfy.py)
+        if name in ("discardsigma", "cutoff"):
+            continue  # the host's schedule does it, or the encoding of the words (comfy.py)
         if name == "skipcfg":
             model = skip_cfg_patch(model, options[name]["share"])
             continue
