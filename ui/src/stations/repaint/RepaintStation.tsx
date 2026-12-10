@@ -82,7 +82,10 @@ function store(key: string, value: unknown) {
 const HEX = /^#[0-9a-f]{6}$/
 const isColours = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && HEX.test(entry))
 const isSwitches = (value: unknown): value is { soft: boolean; inpaint: boolean } =>
-  !!value && typeof value === 'object' && typeof (value as { soft?: unknown }).soft === 'boolean' && typeof (value as { inpaint?: unknown }).inpaint === 'boolean'
+  !!value &&
+  typeof value === 'object' &&
+  typeof (value as { soft?: unknown }).soft === 'boolean' &&
+  typeof (value as { inpaint?: unknown }).inpaint === 'boolean'
 
 /** The colour of the picture shown at a pixel, read from the picture itself, not from the screen. */
 async function colourAt(url: string, x: number, y: number): Promise<string | null> {
@@ -125,6 +128,12 @@ export function RepaintStation() {
   const [brush, setBrush] = useState(0.06) // of the picture's shorter side
   const [prompt, setPrompt] = useState('')
   const [strength, setStrength] = useState(limits?.strength ?? 0.75)
+  // What is done with the spot: repainted by words, or the thing in it taken away.
+  const [mode, setMode] = useState<'repaint' | 'take'>('repaint')
+  const take = mode === 'take'
+  const takeLimits = limits?.take
+  const [takeStrength, setTakeStrength] = useState(takeLimits?.strength ?? 0.3)
+  const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useState(limits?.count ?? 4)
   const [jobId, setJobId] = useState<string | null>(null)
   // How many variants were asked for with the last press of Repaint; 0 before the first one.
@@ -190,15 +199,19 @@ export function RepaintStation() {
   }, [variants.length])
 
   const width = size ? Math.max(2, Math.round(brush * Math.min(size.width, size.height))) : 0
-  const ready = !!size && strokes.length > 0 && prompt.trim().length > 0 && !running
+  // Taking away: colour strokes have no part in it; the words are not needed.
+  const spot = take ? strokes.filter((stroke) => !stroke.colour) : strokes
+  const runs = take && takeStrength === 0 ? 1 : count
+  const ready = !!size && spot.length > 0 && (take || prompt.trim().length > 0) && !running
 
   const run = async () => {
     if (!ready) return
     setShown(null)
-    setAsked(count)
-    const started = await useStore.getState().repaint(strokes, prompt, strength, count, {
+    setAsked(runs)
+    const started = await useStore.getState().repaint(spot, prompt, take ? takeStrength : strength, runs, {
       soft: switches.soft,
       inpaint: switches.inpaint && !!inpaintModel,
+      take,
     })
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
@@ -241,7 +254,7 @@ export function RepaintStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, strokes, prompt, strength, count, switches, dropper])
+  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength])
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {
@@ -332,7 +345,16 @@ export function RepaintStation() {
                   {hand === 'colour' && colour ? (
                     <>
                       <circle cx={pointer[0]} cy={pointer[1]} r={width / 2} fill="none" stroke={colour} strokeWidth={3} vectorEffect="non-scaling-stroke" />
-                      <circle cx={pointer[0]} cy={pointer[1]} r={width / 2} fill="none" stroke="white" strokeWidth={1} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+                      <circle
+                        cx={pointer[0]}
+                        cy={pointer[1]}
+                        r={width / 2}
+                        fill="none"
+                        stroke="white"
+                        strokeWidth={1}
+                        strokeDasharray="4 3"
+                        vectorEffect="non-scaling-stroke"
+                      />
                     </>
                   ) : (
                     <circle
@@ -394,82 +416,105 @@ export function RepaintStation() {
         )}
       </div>
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">
-        <Labeled label="What should be here" hint="A description of the painted spot alone, not of the whole picture">
+        <ToggleGroup
+          value={mode}
+          onValueChange={(next) => {
+            setMode(next)
+            if (next === 'take') setHand('spot')
+          }}
+          className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
+          items={[
+            { value: 'repaint', label: 'Repaint it' },
+            { value: 'take', label: 'Take it away' },
+          ]}
+        />
+        <Labeled
+          label={take ? 'What is behind it' : 'What should be here'}
+          hint={
+            take
+              ? 'Optional: what the spot shows once the thing is gone, such as a wooden floor'
+              : 'A description of the painted spot alone, not of the whole picture'
+          }
+        >
           {(id) => (
             <textarea
               id={id}
-              rows={4}
+              rows={take ? 2 : 4}
               className={AREA}
               value={prompt}
               spellCheck={false}
-              placeholder="an open hand, five fingers"
+              placeholder={take ? 'optional: a wooden floor' : 'an open hand, five fingers'}
               onChange={(event) => setPrompt(event.target.value)}
             />
           )}
         </Labeled>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">In your hand</span>
-          <ToggleGroup
-            value={hand}
-            onValueChange={(next) => {
-              // Paint colour with no colour yet: the browser's own picker opens to choose one.
-              if (next === 'colour' && !colour) return other.current?.click()
-              setHand(next)
-            }}
-            className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
-            items={[
-              { value: 'spot', label: 'Mark the spot' },
-              {
-                value: 'colour',
-                label: (
-                  <>
-                    {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
-                    Paint colour
-                  </>
-                ),
-              },
-            ]}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {colours.map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              aria-label={entry}
-              title={entry}
-              onClick={() => choose(entry)}
-              className={cn(
-                'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                hand === 'colour' && entry === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
-              )}
-              style={{ background: entry }}
-            />
-          ))}
-          <button
-            type="button"
-            aria-label="Pick a colour from the picture"
-            title="Pick a colour from the picture"
-            aria-pressed={dropper}
-            disabled={!size}
-            onClick={() => setDropper(!dropper)}
-            className={cn(QUIET, 'flex size-[26px] items-center justify-center', dropper && 'bg-secondary text-foreground')}
-          >
-            <Pipette className="size-3.5" aria-hidden />
-          </button>
-          <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
-            Other…
-          </button>
-          <input
-            ref={other}
-            type="color"
-            tabIndex={-1}
-            aria-hidden
-            className="pointer-events-none absolute size-0 opacity-0"
-            value={colour ?? '#000000'}
-            onChange={(event) => choose(event.target.value)}
-          />
-        </div>
+        {!take && (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-muted-foreground">In your hand</span>
+              <ToggleGroup
+                value={hand}
+                onValueChange={(next) => {
+                  // Paint colour with no colour yet: the browser's own picker opens to choose one.
+                  if (next === 'colour' && !colour) return other.current?.click()
+                  setHand(next)
+                }}
+                className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
+                items={[
+                  { value: 'spot', label: 'Mark the spot' },
+                  {
+                    value: 'colour',
+                    label: (
+                      <>
+                        {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
+                        Paint colour
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {colours.map((entry) => (
+                <button
+                  key={entry}
+                  type="button"
+                  aria-label={entry}
+                  title={entry}
+                  onClick={() => choose(entry)}
+                  className={cn(
+                    'size-[26px] shrink-0 rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                    hand === 'colour' && entry === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
+                  )}
+                  style={{ background: entry }}
+                />
+              ))}
+              <button
+                type="button"
+                aria-label="Pick a colour from the picture"
+                title="Pick a colour from the picture"
+                aria-pressed={dropper}
+                disabled={!size}
+                onClick={() => setDropper(!dropper)}
+                className={cn(QUIET, 'flex size-[26px] items-center justify-center', dropper && 'bg-secondary text-foreground')}
+              >
+                <Pipette className="size-3.5" aria-hidden />
+              </button>
+              <button type="button" onClick={() => other.current?.click()} className={cn(QUIET, 'h-[26px] px-2')}>
+                Other…
+              </button>
+              <input
+                ref={other}
+                type="color"
+                tabIndex={-1}
+                aria-hidden
+                className="pointer-events-none absolute size-0 opacity-0"
+                value={colour ?? '#000000'}
+                onChange={(event) => choose(event.target.value)}
+              />
+            </div>
+          </>
+        )}
         <Range
           label="Brush width"
           hint="The width of both brushes, as a share of the picture's shorter side"
@@ -480,26 +525,41 @@ export function RepaintStation() {
           show={`${width} px`}
           onChange={setBrush}
         />
-        <Range
-          label="Strength"
-          hint="How strongly the model goes over the spot: low keeps what is there, 1 leaves nothing of it"
-          value={strength}
-          min={limits?.limits.strength[0] ?? 0.2}
-          max={limits?.limits.strength[1] ?? 1}
-          step={0.05}
-          show={strength.toFixed(2)}
-          onChange={setStrength}
-        />
-        <Range
-          label="Variants"
-          hint="How many tries to choose from"
-          value={count}
-          min={limits?.limits.count[0] ?? 1}
-          max={limits?.limits.count[1] ?? 8}
-          step={1}
-          show={String(count)}
-          onChange={setCount}
-        />
+        {take ? (
+          <Range
+            label="Strength"
+            hint="How strongly the model goes over the filled spot to take the seams away. 0: the fill alone, with no model"
+            value={takeStrength}
+            min={takeLimits?.limits.strength[0] ?? 0}
+            max={takeLimits?.limits.strength[1] ?? 0.8}
+            step={0.05}
+            show={takeStrength === 0 ? 'fill only' : takeStrength.toFixed(2)}
+            onChange={setTakeStrength}
+          />
+        ) : (
+          <Range
+            label="Strength"
+            hint="How strongly the model goes over the spot: low keeps what is there, 1 leaves nothing of it"
+            value={strength}
+            min={limits?.limits.strength[0] ?? 0.2}
+            max={limits?.limits.strength[1] ?? 1}
+            step={0.05}
+            show={strength.toFixed(2)}
+            onChange={setStrength}
+          />
+        )}
+        {runs > 1 || !take || takeStrength > 0 ? (
+          <Range
+            label="Variants"
+            hint="How many tries to choose from"
+            value={runs}
+            min={limits?.limits.count[0] ?? 1}
+            max={limits?.limits.count[1] ?? 8}
+            step={1}
+            show={String(count)}
+            onChange={setCount}
+          />
+        ) : null}
         <label className="flex cursor-pointer items-start justify-between gap-3">
           <span className="flex min-w-0 flex-col">
             <span className="text-[13px]">Soft edges</span>
@@ -519,7 +579,13 @@ export function RepaintStation() {
           </label>
         )}
         <div className="flex shrink-0 gap-2">
-          <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes((list) => list.slice(0, -1))} title="Ctrl+Z" className={cn(QUIET, 'flex-1')}>
+          <button
+            type="button"
+            disabled={!strokes.length || running}
+            onClick={() => setStrokes((list) => list.slice(0, -1))}
+            title="Ctrl+Z"
+            className={cn(QUIET, 'flex-1')}
+          >
             Undo stroke
           </button>
           <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes([])} className={cn(QUIET, 'flex-1')}>
@@ -540,17 +606,27 @@ export function RepaintStation() {
             </div>
           )}
           {/* One main button at a time: this one until there are variants, Keep in the top bar after. */}
-          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
-            Repaint · {count} {count === 1 ? 'variant' : 'variants'}
+          <Button
+            variant={variants.length ? 'secondary' : 'default'}
+            className={cn('h-9 w-full shrink-0', DISABLED)}
+            onClick={() => void run()}
+            disabled={!ready}
+            title="Ctrl+Enter"
+          >
+            {take ? 'Take it away' : 'Repaint'} · {runs} {runs === 1 ? 'variant' : 'variants'}
           </Button>
           <p className="text-[11px] leading-snug text-muted-foreground">
-            {strokes.length === 0
-              ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
-              : !prompt.trim()
-                ? 'Say what should be in the painted spot.'
-                : strokes.some((stroke) => stroke.colour)
-                  ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
-                  : 'Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.'}
+            {take
+              ? spot.length === 0
+                ? 'Paint over the thing to take away, a little beyond its edge.'
+                : `The spot is filled from what is around it (${lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models'}), then the model goes over it lightly. Words are optional.`
+              : strokes.length === 0
+                ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
+                : !prompt.trim()
+                  ? 'Say what should be in the painted spot.'
+                  : strokes.some((stroke) => stroke.colour)
+                    ? 'Describe only what is in the spot. Colour strokes turn into things at a strength of about 0.9; lower, they stay patches of colour.'
+                    : 'Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.'}
           </p>
         </div>
       </aside>

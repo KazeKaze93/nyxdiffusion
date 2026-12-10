@@ -2360,7 +2360,7 @@ class ComfyHost(Host):
 
         def work():
             return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
-                                int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
+                                int(how["seed"]), settings, 1024, int(how.get("padding", 64)), float(how.get("blur", 24)) if soft else 8.0,
                                 levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet)
 
         return Image.fromarray(self._run(work)), ""
