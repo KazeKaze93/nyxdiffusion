@@ -110,14 +110,15 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
   await goTo(page, 'Fix')
   await page.getByRole('button', { name: 'Repaint', exact: true }).click()
 
-  await expect(page.getByRole('radio', { name: 'Mark the spot' })).toHaveAttribute('data-state', 'on')
+  await expect(page.getByRole('radio', { name: 'Brush', exact: true })).toHaveAttribute('data-state', 'on')
   await expect(page.getByRole('button', { name: 'Other…' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Click a thing' })).toHaveCount(0) // no SAM model beside the fake host's models
   await expect(page.getByText('Fit what is around')).toHaveCount(0) // the fake host has no inpainting model
 
   // A colour from the browser's own picker: it is in hand and first in the row.
   // The picker itself is the browser's own window; the hidden input behind `Other…` takes the value.
   await page.locator('input[type=color]').fill('#2266cc', { force: true })
-  await expect(page.getByRole('radio', { name: /Paint colour/ })).toHaveAttribute('data-state', 'on')
+  await expect(page.getByRole('radio', { name: /^Colour/ })).toHaveAttribute('data-state', 'on')
   await expect(page.getByRole('button', { name: '#2266cc' })).toBeVisible()
 
   const svg = page.locator('svg[preserveAspectRatio="xMidYMid meet"]')
@@ -129,7 +130,7 @@ test('Repaint: two brushes, a colour from the picker, undo in order, and what is
     await page.mouse.up()
   }
   await stroke(0) // colour
-  await page.getByRole('radio', { name: 'Mark the spot' }).click()
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click()
   await stroke(40) // spot
   await expect(svg.locator('polyline[stroke="#2266cc"]')).toHaveCount(1)
   await expect(svg.locator('polyline')).toHaveCount(2)
@@ -192,7 +193,7 @@ test('in a tab of its own the page asks before it is left while Repaint holds st
   await page.getByRole('button', { name: 'Repaint', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Undo stroke' })).toBeDisabled()
   expect(await held()).toBe(false)
-  await page.getByRole('radio', { name: 'Mark the spot' }).click()
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click()
   const box = (await page.locator('svg[preserveAspectRatio="xMidYMid meet"]').boundingBox())!
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6)
   await page.mouse.down()

@@ -1,0 +1,148 @@
+"""A mask by a click on a thing or by the detectors (nyxdiffusion/segment.py, POST /fix/mask) and its use in Repaint."""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from PIL import Image, ImageDraw  # noqa: E402
+
+from nyxdiffusion import detail, segment  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+
+def wait_for(condition, seconds=10.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return condition()
+
+
+def model_folder(root, name, model_type, weights="model.safetensors"):
+    folder = os.path.join(root, name)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "config.json"), "w") as handle:
+        json.dump({"model_type": model_type}, handle)
+    open(os.path.join(folder, weights), "wb").close()
+    return folder
+
+
+def square(size, box):
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rectangle(box, fill=255)
+    return mask
+
+
+class SegmentTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_sam_models_are_found_beside_the_models_sam_2_first(self):
+        checkpoints = os.path.join(self.root, "models", "checkpoints")
+        os.makedirs(checkpoints)
+        sams = os.path.join(self.root, "models", "sams")
+        os.makedirs(sams)
+        vit = model_folder(sams, "sam-vit-base", "sam")
+        small = model_folder(sams, "sam2.1-hiera-small", "sam2_video")
+        model_folder(sams, "not-sam", "clip")
+        open(os.path.join(sams, "sam_vit_b_01ec64.pth"), "wb").close()   # the original format is not read
+        os.makedirs(os.path.join(sams, "empty"))
+        folders = segment.folders_of({"checkpoints": [checkpoints]}, os.path.join(self.root, "data"))
+        self.assertEqual(segment.find(folders), [small, vit])
+        self.assertEqual(segment.kind_of(small), "sam2")
+        self.assertEqual(segment.Segmenter(vit).name, "sam-vit-base")
+
+    def test_a_mask_goes_to_the_page_and_back_as_it_was(self):
+        mask = square((64, 48), (10, 10, 30, 20))
+        url = segment.to_data_url(mask)
+        self.assertTrue(url.startswith("data:image/png;base64,"))
+        back = segment.from_data_url(url, (64, 48))
+        self.assertEqual(back.getbbox(), (10, 10, 31, 21))
+        self.assertEqual(segment.from_data_url(url, (128, 96)).size, (128, 96))   # another size: made to fit
+        for wrong in (None, "", "data:image/jpeg;base64,AAAA", "data:image/png;base64,???", "data:image/png;base64,AAAA",
+                      segment.to_data_url(Image.new("L", (8, 8), 0))):       # an empty mask is none
+            self.assertIsNone(segment.from_data_url(wrong, (64, 48)))
+
+    def test_the_detectors_say_what_they_can_find(self):
+        paths = ["/m/face_yolov8n.pt", "/m/hand_yolov8s.pt", "/m/person_yolov8m-seg.pt", "/m/ntd11_anime.pt", "/m/.cache/face_yolov8m.pt.metadata"]
+        self.assertEqual(segment.finds(paths), ["face", "hand", "body"])
+        self.assertEqual(segment.finds(paths[:1]), ["face"])
+        self.assertEqual(segment.detectors_for(paths, "body"), ["/m/person_yolov8m-seg.pt"])
+
+        def finder(image, path, confidence):
+            return [(0.9, square(image.size, (5, 5, 10, 10))), (0.5, square(image.size, (40, 30, 50, 40)))]
+
+        mask, count = segment.found_mask(Image.new("RGB", (64, 48)), ["/m/face.pt"], finder, grow=2)
+        self.assertEqual((count, mask.getbbox()), (2, (3, 3, 53, 43)))
+
+
+class MaskRouteTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.works = Works(FakeHost(), os.path.join(self.root, "data"))
+        self.picture = self.works.library.add(Image.new("RGB", (256, 320), (60, 110, 200)), {"prompt": "a cat", "seed": 5}, "sheet")
+        self.works.library.mark(self.picture["id"], {"picked": True})
+
+    def test_a_click_needs_a_model_and_a_point_on_the_picture(self):
+        ask = self.works.answer_mask
+        self.assertEqual(ask({"id": "nope", "points": [{"x": 1, "y": 1}]})[0], 404)
+        self.assertEqual(ask({"id": self.picture["id"], "points": []})[0], 400)
+        self.assertEqual(ask({"id": self.picture["id"], "points": [{"x": 999, "y": 1}, {"x": "1", "y": 2}]})[0], 400)
+        self.assertEqual(ask({"id": self.picture["id"], "points": [{"x": 5, "y": 5, "on": False}]})[0], 400)
+        status, said = ask({"id": self.picture["id"], "points": [{"x": 5, "y": 5}]})
+        self.assertEqual(status, 404)
+        self.assertIn("SAM", said["error"])
+
+    def test_a_click_is_given_to_sam_with_the_newest_version(self):
+        seen = {}
+
+        class Segmenter(object):
+            name, folder = "sam2.1-hiera-small", "x"
+
+            def mask(self, image, key, points):
+                seen.update(size=image.size, key=key, points=points)
+                return square(image.size, (20, 20, 60, 60)), 0.97
+
+        with mock.patch.object(Works, "_segmenter", lambda works: Segmenter()):
+            status, made = self.works.answer_mask({"id": self.picture["id"], "points": [{"x": 40, "y": 40}, {"x": 10, "y": 10, "on": False}]})
+        self.assertEqual(status, 200)
+        self.assertEqual((made["score"], made["model"]), (0.97, "sam2.1-hiera-small"))
+        self.assertEqual(seen["points"], [(40.0, 40.0, True), (10.0, 10.0, False)])
+        self.assertEqual(seen["key"], self.picture["id"])
+        self.assertEqual(segment.from_data_url(made["mask"], (256, 320)).getbbox(), (20, 20, 61, 61))
+
+    def test_the_detectors_make_a_mask_of_every_face(self):
+        def finder(image, path, confidence):
+            return [(0.8, square(image.size, (100, 100, 140, 150)))] if "face" in path else []
+
+        with mock.patch.object(FakeHost, "detectors", lambda host: ["/m/face_yolov8n.pt"]), \
+                mock.patch.object(detail, "available", lambda: True), mock.patch.object(detail, "find", finder):
+            self.assertEqual(self.works.answer_options()[1]["repaint"]["mask"], {"sam": "", "finds": ["face"]})
+            status, made = self.works.answer_mask({"id": self.picture["id"], "find": "face"})
+            self.assertEqual((status, made["found"], made["model"]), (200, 1, "face_yolov8n.pt"))
+            self.assertEqual(self.works.answer_mask({"id": self.picture["id"], "find": "hand"})[0], 400)
+
+    def test_repaint_takes_a_mask_alone_and_changes_only_it(self):
+        mask = segment.to_data_url(square((256, 320), (20, 20, 60, 60)))
+        status, said = self.works.answer_repaint({"id": self.picture["id"], "prompt": "a red ball", "strength": 1, "count": 1, "seed": 2,
+                                                  "mask": mask})
+        self.assertEqual(status, 200, said)
+        self.assertTrue(wait_for(lambda: not self.works.queue.busy()))
+        made = self.works.library.open(self.works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+        self.assertNotEqual(made.getpixel((40, 40)), (60, 110, 200))
+        self.assertEqual(made.getpixel((200, 300)), (60, 110, 200))
+        self.assertEqual(self.works.answer_repaint({"id": self.picture["id"], "prompt": "x", "mask": "data:image/png;base64,AAAA"})[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
