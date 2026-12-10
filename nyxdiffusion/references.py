@@ -95,16 +95,19 @@ class References(object):
         os.replace(temp, self.index_file)
         self._lock.saved()
 
-    def add(self, image, name=""):
-        # type: (Image.Image, str) -> Dict[str, Any]
+    def add(self, image, name="", pose=None):
+        # type: (Image.Image, str, Optional[Dict[str, Any]]) -> Dict[str, Any]
         """Keep a picture as a reference card. A very large one is made smaller: no host
-        follows a reference at more than its own size."""
+        follows a reference at more than its own size. `pose`: a pose set by hand, {"figures",
+        "width", "height"} (nyxdiffusion.pose_edit), whose skeleton the picture is."""
         image = image.convert("RGB")
         if max(image.size) > MAX_SIDE:
             image.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
         card_id = uuid.uuid4().hex
         card = {"id": card_id, "name": str(name or "")[:MAX_NAME], "width": image.width, "height": image.height,
                 "created": time.time()}
+        if pose is not None:
+            card["pose"] = pose
         os.makedirs(self.folder, exist_ok=True)
         with self._lock:
             image.save(self._file(card_id, False), "PNG")
@@ -133,6 +136,13 @@ class References(object):
             if card_id not in self._cards:
                 return None
         return self._file(card_id, thumb)
+
+    def pose_of(self, card_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        """The pose set by hand a card is the skeleton of, or None for a picture."""
+        with self._lock:
+            pose = (self._cards.get(card_id) or {}).get("pose")
+        return pose if isinstance(pose, dict) and isinstance(pose.get("figures"), list) else None
 
     def open(self, card_id):
         # type: (str) -> Optional[Image.Image]

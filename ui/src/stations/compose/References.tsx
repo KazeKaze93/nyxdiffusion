@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
 
+import { PoseEditor } from './PoseEditor'
+
 const WORDS: Record<RefKind, { label: string; hint: string }> = {
   pose: { label: 'Pose', hint: 'The pose of the body is followed. Who it is and where comes from your words and cards.' },
   character: {
@@ -148,6 +150,9 @@ export function ChosenReferences() {
   // Not with a model of a family of its own (Anima and the other DiT models): those have no guides.
   const poseGuides = useStore((state) => !!state.options?.controls?.types.pose && !familyOf(state))
   const regions = useStore((state) => !!state.request?.regions)
+  // An Anima model follows the outline of the picture, not a skeleton.
+  const anima = useStore((state) => familyOf(state) === 'anima')
+  const [editing, setEditing] = useState<string | null>(null)
   const { toggleRef, setRef } = useStore.getState()
   if (!chosen.length) return null
   return (
@@ -203,6 +208,18 @@ export function ChosenReferences() {
                   Not with regions: a Pose reference only.
                 </p>
               )}
+              {pick.kind === 'pose' && (
+                <button
+                  type="button"
+                  disabled={anima}
+                  title={anima ? 'An Anima model follows the outline of the picture, not a skeleton.' : 'Move its joints, mirror it, add a figure'}
+                  onClick={() => setEditing(pick.id)}
+                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
+                >
+                  {card?.pose ? 'Edit the pose' : 'Set the pose by hand'}
+                </button>
+              )}
+              {editing === pick.id && <PoseEditor cardId={pick.id} name={card?.name ?? ''} onClose={() => setEditing(null)} />}
               <p className="text-[11px] leading-snug text-muted-foreground" title={way ? `Here: ${way.with}` : undefined}>
                 {pick.kind === 'pose' && poseGuides
                   ? 'The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.'

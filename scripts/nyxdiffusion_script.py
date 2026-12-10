@@ -831,6 +831,10 @@ try:
                     if pose is None:
                         raise RuntimeError("The host has no ControlNet model for poses any more.")
                     module, model = pose
+                    # A pose set by hand: its picture is the skeleton already (the core drew it at
+                    # the frame's size), to be followed as it is.
+                    if reference.get("pose") is not None:
+                        module = "None"
                     fidelity = -1  # not a setting of a pose
                 else:
                     module, model = self.LOOK_MODULE, "None"

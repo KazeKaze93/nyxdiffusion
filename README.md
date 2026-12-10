@@ -231,6 +231,8 @@ While there are regions, `Cards go to` above the grid says which part's words a 
 
 Where a tagger is on disk, each picture made with regions is checked: the tagger reads each part and looks for that part's own words, and for the other parts' words. The tile on Pick carries the result (`2 of 2`, or what went wrong, such as `Part 2 took part 1's look`), and the large view says per part what was seen and what came from another part.
 
+**A pose set by hand.** A Pose reference in the request has `Set the pose by hand`: its skeleton, as the host's pose reader finds it in the picture fitted to the frame, lies over the picture, and each joint can be dragged. A bone moves the whole figure, a wrist takes its hand along and the nose its face; a double-click hides a joint (out of the frame, behind the body), `Mirror` turns a figure the other way round, `Add a figure` puts a standing one beside, four at most, and Ctrl+Z goes back a step. `Keep this pose` keeps it as a reference card of its own in the old one's place; the old card stays. Its picture is the skeleton drawn as an OpenPose preprocessor draws it, and the host follows it as it is, with no pose read: on ComfyUI it needs only the `openpose` ControlNet, on Forge and reForge the unit has no preprocessor. Regions `From the pose` take its figures as they are set. An Anima model follows a pose by the outline of the picture, which a pose set by hand has none of, so there it is not offered.
+
 ## Pick: sheets and choosing
 
 ![Pick: the request in one line, sheets with picked and rejected drafts, the tray in groups at the bottom](docs/images/pick.jpg)
