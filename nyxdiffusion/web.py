@@ -1561,7 +1561,7 @@ class Works(object):
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
-                     "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS}}
+                     "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS, "emotions": [name for name, _words in axes.EMOTIONS]}}
 
     def answer_sheet(self, body):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.

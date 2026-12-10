@@ -1421,6 +1421,31 @@ class AxesTest(Temp):
         # The form keeps all the cards.
         self.assertEqual(works.settings()["cards"], picks)
 
+    def test_each_card_left_out_in_turn(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        picks = [{"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "CLOTHES_Coat"}]
+        pictures = self.matrix(works, request={"cards": picks}, x={"kind": "without"})
+        matrix = pictures[0]["params"]["matrix"]
+        self.assertEqual((matrix["xname"], matrix["xs"]), ("Cards left out", ["All cards", "Without Park", "Without Coat"]))
+        self.assertEqual(matrix["xcards"], [None, picks[0], picks[1]])
+        self.assertEqual([p["params"]["cards"] for p in pictures], [picks, picks[1:], picks[:1]])
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, park, trees, blue sky, red coat, (scarf:1.2)", "1girl, red coat, (scarf:1.2)", "1girl, park, trees, blue sky"])
+        self.assertEqual(len(set(p["params"]["seed"] for p in pictures)), 1)
+        # One card leaves nothing to compare.
+        self.assertEqual(works.answer_matrix({"request": {"prompt": "a cat", "cards": picks[:1]}, "x": {"kind": "without"}})[0], 400)
+
+    def test_the_emotions_of_one_character(self):
+        works = Works(FakeHost(), self.folder, self.packs())
+        pictures = self.matrix(works, x={"kind": "emotions", "values": "happy\nAngry\nhappy\nwistful"})
+        matrix = pictures[0]["params"]["matrix"]
+        self.assertEqual((matrix["xname"], matrix["xs"]), ("Emotion", ["happy", "Angry", "wistful"]))
+        # A known emotion brings what draws it; another line goes in as written.
+        self.assertEqual([p["params"]["prompt"] for p in pictures],
+                         ["1girl, happy, smiling", "1girl, angry, furrowed brows, clenched teeth", "1girl, wistful"])
+        self.assertEqual(len(set(p["params"]["seed"] for p in pictures)), 1)
+        self.assertEqual(works.answer_options()[1]["axes"]["emotions"][:3], ["neutral", "happy", "laughing"])
+
     def test_a_lora_at_several_weights(self):
         from nyxdiffusion.axes import with_lora_weight
 

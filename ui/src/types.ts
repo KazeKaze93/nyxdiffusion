@@ -510,7 +510,8 @@ export interface Options {
     limits: Record<'weight' | 'start' | 'end' | 'resolution', [number, number]>
   }
   /** A sheet with axes: how many values an axis may have, and how many pictures the sheet. */
-  axes: { values: number; cells: number }
+  /** `emotions`: the names the emotions axis knows, in its order. */
+  axes: { values: number; cells: number; emotions?: string[] }
   /** The sampling options, in the order they go on the model. */
   sampling?: SamplingOption[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
