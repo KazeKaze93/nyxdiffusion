@@ -1,5 +1,6 @@
 import { shortModel } from '@/components/CardMark'
 import { wordsWithChips } from '@/lib/loras'
+import { joinWords } from '@/lib/words'
 import type { FileRead, Options, SheetRequest } from '@/types'
 
 /** The lines of a reading, in the order the window shows them (handoff 28, 3.2). */
@@ -105,7 +106,7 @@ export function takeLines(read: FileRead, request: SheetRequest, lines: ReadLine
   if (lines.some((line) => line.key === 'loras' && line.take)) {
     const words = wordsWithChips(next.prompt, next.loras)
     const tags = loraTags(read).filter((tag) => !words.toLowerCase().includes(tag.toLowerCase()))
-    next = { ...next, prompt: [words.replace(/[\s,]+$/, ''), ...tags].filter(Boolean).join(', '), loras: [] }
+    next = { ...next, prompt: joinWords([words, tags.join(', ')]), loras: [] }
   }
   return next
 }

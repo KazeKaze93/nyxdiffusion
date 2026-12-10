@@ -20,6 +20,8 @@ Plain torch, nothing of a host: made and tested on its own (tests/test_regions.p
 import math
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from .words import join as join_words
+
 BASE = -1   # a token of the base prompt: seen everywhere
 PAD = -2    # a filler token: seen nowhere
 FAR = -10000.0  # the bias of what is not to be seen; finite, so that a softmax never gets NaN
@@ -221,8 +223,8 @@ def words_for(given, number, prompt, negative):
     """The words for a part of a picture of region `number`: the base's and the region's."""
     if number < 0 or number >= len(given.get("prompts") or []):
         return prompt, negative
-    joined = ", ".join(text for text in (prompt, given["prompts"][number]) if str(text).strip())
-    against = ", ".join(text for text in (negative, (given.get("negatives") or [""] * (number + 1))[number]) if str(text).strip())
+    joined = join_words([prompt, given["prompts"][number]])
+    against = join_words([negative, (given.get("negatives") or [""] * (number + 1))[number]])
     return joined, against
 
 

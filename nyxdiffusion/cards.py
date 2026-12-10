@@ -16,6 +16,7 @@ from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .tools.stylegrid.prompt_ops import dedup_prompt, drop_shared_tags
+from .words import is_sentences, join as join_words
 
 MAX_CARDS = 40      # in one request
 PAGE = 200          # cards in one answer of find()
@@ -80,7 +81,8 @@ def _category(name, explicit, source):
 
 
 def _join(parts):
-    return ", ".join(part for part in (piece.strip().strip(",").strip() for piece in parts) if part)
+    # After a sentence with a space, else with ", " (nyxdiffusion.words).
+    return join_words(parts)
 
 
 class Cards(object):
@@ -227,8 +229,8 @@ class Cards(object):
 
         The cards come after the text, in their order; a card that has {prompt} in it takes
         what is before it into that place. Tags said twice are said once, and a negative tag
-        that is also in the prompt is left out: it would cancel it. With no cards the texts are
-        returned as they came."""
+        that is also in the prompt is left out: it would cancel it; words written as sentences
+        are left as they are. With no cards the texts are returned as they came."""
         used = [self.get(pick["source"], pick["name"]) for pick in self.clean(picks)]
         used = [card for card in used if card]
         if not used:
@@ -243,7 +245,14 @@ class Cards(object):
                     positive = merged
                 else:
                     against = merged
-        positive = dedup_prompt(positive)
-        against, dropped = drop_shared_tags(dedup_prompt(against), positive)
+        # Saying a tag once, and leaving a negative tag the prompt has out, take the words
+        # apart at commas: words written as sentences are left as they are.
+        dropped = []  # type: List[str]
+        if not is_sentences(positive):
+            positive = dedup_prompt(positive)
+        if not is_sentences(against):
+            against = dedup_prompt(against)
+            if not is_sentences(positive):
+                against, dropped = drop_shared_tags(against, positive)
         return {"prompt": positive, "negative": against, "dropped": dropped,
                 "used": [dict((key, card[key]) for key in ("source", "name", "title", "category")) for card in used]}

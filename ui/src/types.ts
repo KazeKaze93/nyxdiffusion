@@ -424,6 +424,8 @@ export interface Options {
   settings: SheetRequest
   /** The tagger that reads booru tags off a picture, '' where none is on disk. */
   tagger?: string
+  /** The captioners that describe a picture in sentences, the first used; [] where none is on disk. */
+  captioners?: string[]
   finish: FinishHow
   /** How pictures are finished with nothing set by hand: the host's own settings, else NyxDiffusion's own. */
   finishBase?: FinishHow
