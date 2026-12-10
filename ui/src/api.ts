@@ -1,5 +1,6 @@
 import type {
   Finds,
+  MergeRecipe,
   ColourStats,
   MockupTemplate,
   Addon,
@@ -202,6 +203,11 @@ export const api = {
     pieces: { id: string; x: number; y: number; width: number; cut: boolean; flip: boolean }[]
   }) => post<{ picture: Picture; tray: Picture[]; cut: boolean }>('/collage', body),
   /** The templates of mock-ups, the app's own and those of the add-ons that are on. */
+  /** The Merge station: the blocks of a checkpoint, a merge saved, a LoRA taken out (jobs). */
+  mergeBlocks: (model: string) => get<{ blocks: string[] }>(`/merge/blocks?model=${encodeURIComponent(model)}`),
+  mergeSave: (merge: MergeRecipe, name: string) => post<{ job: Job; file: string }>('/merge/save', { merge, name }),
+  mergeExtract: (tuned: string, base: string, rank: number, name: string) =>
+    post<{ job: Job; file: string }>('/merge/extract', { tuned, base, rank, name }),
   mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
   mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
   /** A picture put on a template, as a PNG as large as the template. */
