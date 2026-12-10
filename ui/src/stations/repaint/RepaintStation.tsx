@@ -142,7 +142,13 @@ export function RepaintStation() {
   const [shown, setShown] = useState<string | null>(null) // a variant on show, or null for the picture
   const [original, setOriginal] = useState(false) // held: the picture instead of the variant
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
-  const [hand, setHand] = useState<'spot' | 'colour'>('spot')
+  const [hand, setHand] = useState<'spot' | 'colour' | 'click'>('spot')
+  // A mask without a brush: points clicked on a thing (SAM), or what the detectors found.
+  const [points, setPoints] = useState<{ x: number; y: number; on: boolean }[]>([])
+  const [mask, setMask] = useState<string | null>(null)
+  const [masking, setMasking] = useState(false)
+  const sam = limits?.mask?.sam ?? ''
+  const finds = limits?.mask?.finds ?? []
   const [colours, setColours] = useState<string[]>(() => stored(COLOURS_KEY, [], isColours))
   const [colour, setColour] = useState<string | null>(colours[0] ?? null)
   const [switches, setSwitches] = useState(() => stored(SWITCHES_KEY, { soft: false, inpaint: false }, isSwitches))
@@ -180,6 +186,8 @@ export function RepaintStation() {
   useEffect(() => {
     setSize(null)
     setStrokes([])
+    setPoints([])
+    setMask(null)
     setShown(null)
     setJobId(null)
     setAsked(0)
@@ -202,7 +210,46 @@ export function RepaintStation() {
   // Taking away: colour strokes have no part in it; the words are not needed.
   const spot = take ? strokes.filter((stroke) => !stroke.colour) : strokes
   const runs = take && takeStrength === 0 ? 1 : count
-  const ready = !!size && spot.length > 0 && (take || prompt.trim().length > 0) && !running
+  const ready = !!size && (spot.length > 0 || !!mask) && (take || prompt.trim().length > 0) && !running && !masking
+
+  /** The mask asked for anew: from these points, or from what a detector finds. */
+  const askMask = async (body: { points?: typeof points; find?: 'face' | 'hand' | 'body' }) => {
+    if (!fixing) return
+    if (body.points && !body.points.some((point) => point.on)) {
+      setMask(null)
+      return
+    }
+    setMasking(true)
+    try {
+      const made = await api.mask({ id: fixing, ...body })
+      setMask(made.mask || null)
+      if (body.find && !made.found)
+        useStore.setState({ notice: `No ${body.find === 'body' ? 'bodies' : `${body.find}s`} found on the picture.`, noticeUndo: null })
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setMasking(false)
+    }
+  }
+  const click = (point: { x: number; y: number; on: boolean }) => {
+    const next = [...points, point]
+    setPoints(next)
+    void askMask({ points: next })
+  }
+  const undo = () => {
+    if (hand === 'click' && points.length) {
+      const next = points.slice(0, -1)
+      setPoints(next)
+      void askMask({ points: next })
+    } else {
+      setStrokes((list) => list.slice(0, -1))
+    }
+  }
+  const clear = () => {
+    setStrokes([])
+    setPoints([])
+    setMask(null)
+  }
 
   const run = async () => {
     if (!ready) return
@@ -212,6 +259,7 @@ export function RepaintStation() {
       soft: switches.soft,
       inpaint: switches.inpaint && !!inpaintModel,
       take,
+      ...(mask ? { mask } : {}),
     })
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
@@ -225,7 +273,7 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept('Repaint has strokes you have not kept', strokes.length || shown ? `${strokes.length}:${shown ?? ''}` : '')
+  useUnkept('Repaint has strokes you have not kept', strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: sizeOf(picture),
@@ -247,14 +295,14 @@ export function RepaintStation() {
         void run()
       } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ' && !typing(event.target)) {
         event.preventDefault()
-        setStrokes((list) => list.slice(0, -1))
+        undo()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength])
+  }, [ready, strokes, prompt, strength, count, switches, dropper, mode, takeStrength, points, hand, mask])
 
   /** Where the pointer is, in the pixels of the picture. */
   const at = (event: PointerEvent): [number, number] | null => {
@@ -268,6 +316,11 @@ export function RepaintStation() {
   }
   const onDown = (event: PointerEvent<SVGSVGElement>) => {
     const point = at(event)
+    if (point && hand === 'click' && !dropper && !shown && !running && (event.button === 0 || event.button === 2)) {
+      // A click on the thing; Alt or the right button: on what is not the thing.
+      click({ x: point[0], y: point[1], on: event.button === 0 && !event.altKey })
+      return
+    }
     if (!point || event.button !== 0) return
     if (dropper) {
       // The colour under the click, from the picture shown (a variant when one is on show).
@@ -310,7 +363,8 @@ export function RepaintStation() {
               viewBox={`0 0 ${size.width} ${size.height}`}
               preserveAspectRatio="xMidYMid meet"
               className="h-full w-full"
-              style={{ cursor: dropper ? 'crosshair' : shown || running ? 'default' : 'none', touchAction: 'none' }}
+              style={{ cursor: dropper || hand === 'click' ? 'crosshair' : shown || running ? 'default' : 'none', touchAction: 'none' }}
+              onContextMenu={(event) => hand === 'click' && event.preventDefault()}
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
@@ -339,8 +393,33 @@ export function RepaintStation() {
                     <circle key={index} cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill={paint} fillOpacity={opacity} />
                   )
                 })}
+              {/* The mask made by clicks or by the detectors, as the spot's orange; the points clicked. */}
+              {mask && (!shown || original) && (
+                <g pointerEvents="none">
+                  <defs>
+                    <mask id="repaint-found">
+                      <image href={mask} width={size.width} height={size.height} />
+                    </mask>
+                  </defs>
+                  <rect width={size.width} height={size.height} fill="hsl(var(--primary))" fillOpacity={0.5} mask="url(#repaint-found)" />
+                </g>
+              )}
+              {(!shown || original) &&
+                points.map((point, index) => (
+                  <circle
+                    key={`point-${index}`}
+                    cx={point.x}
+                    cy={point.y}
+                    r={Math.max(4, Math.min(size.width, size.height) / 120)}
+                    fill={point.on ? 'hsl(var(--primary))' : 'black'}
+                    stroke="white"
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
               {/* The brush in hand, where the pointer is. */}
-              {pointer && !dropper && !shown && !running && (
+              {pointer && !dropper && !shown && !running && hand !== 'click' && (
                 <g pointerEvents="none">
                   {hand === 'colour' && colour ? (
                     <>
@@ -420,7 +499,7 @@ export function RepaintStation() {
           value={mode}
           onValueChange={(next) => {
             setMode(next)
-            if (next === 'take') setHand('spot')
+            if (next === 'take' && hand === 'colour') setHand('spot')
           }}
           className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
           items={[
@@ -448,32 +527,62 @@ export function RepaintStation() {
             />
           )}
         </Labeled>
-        {!take && (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground">In your hand</span>
-              <ToggleGroup
-                value={hand}
-                onValueChange={(next) => {
-                  // Paint colour with no colour yet: the browser's own picker opens to choose one.
-                  if (next === 'colour' && !colour) return other.current?.click()
-                  setHand(next)
-                }}
-                className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
-                items={[
-                  { value: 'spot', label: 'Mark the spot' },
-                  {
-                    value: 'colour',
-                    label: (
-                      <>
-                        {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
-                        Paint colour
-                      </>
-                    ),
-                  },
-                ]}
-              />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">In your hand</span>
+          <ToggleGroup
+            value={hand}
+            onValueChange={(next) => {
+              // Paint colour with no colour yet: the browser's own picker opens to choose one.
+              if (next === 'colour' && !colour) return other.current?.click()
+              setHand(next)
+            }}
+            className="w-full [&>*]:h-8 [&>*]:flex-1 [&>*]:justify-center [&>[data-state=on]]:font-semibold"
+            items={[
+              { value: 'spot', label: 'Brush' },
+              ...(sam ? [{ value: 'click' as const, label: 'Click a thing' }] : []),
+              ...(take
+                ? []
+                : [
+                    {
+                      value: 'colour' as const,
+                      label: (
+                        <>
+                          {colour && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: colour }} />}
+                          Colour
+                        </>
+                      ),
+                    },
+                  ]),
+            ]}
+          />
+          {hand === 'click' && (
+            <p className="text-xs leading-snug text-muted-foreground">
+              Click on the thing; click again to add a part of it. Alt+click or right-click marks what is not the thing. {sam}.
+            </p>
+          )}
+          {finds.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Find</span>
+              {finds.map((what) => (
+                <button
+                  key={what}
+                  type="button"
+                  disabled={!size || running || masking}
+                  onClick={() => {
+                    setPoints([])
+                    void askMask({ find: what })
+                  }}
+                  title={`A mask of every ${what} the host's detectors find`}
+                  className={cn(QUIET, 'h-[26px] flex-1 px-2')}
+                >
+                  {what === 'face' ? 'Faces' : what === 'hand' ? 'Hands' : 'Bodies'}
+                </button>
+              ))}
             </div>
+          )}
+        </div>
+        {!take && hand !== 'click' && (
+          <>
             <div className="flex flex-wrap items-center gap-1.5">
               {colours.map((entry) => (
                 <button
@@ -515,16 +624,18 @@ export function RepaintStation() {
             </div>
           </>
         )}
-        <Range
-          label="Brush width"
-          hint="The width of both brushes, as a share of the picture's shorter side"
-          value={brush}
-          min={0.01}
-          max={0.3}
-          step={0.005}
-          show={`${width} px`}
-          onChange={setBrush}
-        />
+        {hand !== 'click' && (
+          <Range
+            label="Brush width"
+            hint="The width of both brushes, as a share of the picture's shorter side"
+            value={brush}
+            min={0.01}
+            max={0.3}
+            step={0.005}
+            show={`${width} px`}
+            onChange={setBrush}
+          />
+        )}
         {take ? (
           <Range
             label="Strength"
@@ -581,14 +692,14 @@ export function RepaintStation() {
         <div className="flex shrink-0 gap-2">
           <button
             type="button"
-            disabled={!strokes.length || running}
-            onClick={() => setStrokes((list) => list.slice(0, -1))}
+            disabled={(hand === 'click' ? !points.length : !strokes.length) || running}
+            onClick={undo}
             title="Ctrl+Z"
             className={cn(QUIET, 'flex-1')}
           >
-            Undo stroke
+            {hand === 'click' ? 'Undo click' : 'Undo stroke'}
           </button>
-          <button type="button" disabled={!strokes.length || running} onClick={() => setStrokes([])} className={cn(QUIET, 'flex-1')}>
+          <button type="button" disabled={(!strokes.length && !mask && !points.length) || running} onClick={clear} className={cn(QUIET, 'flex-1')}>
             Clear
           </button>
         </div>
@@ -617,10 +728,10 @@ export function RepaintStation() {
           </Button>
           <p className="text-[11px] leading-snug text-muted-foreground">
             {take
-              ? spot.length === 0
+              ? spot.length === 0 && !mask
                 ? 'Paint over the thing to take away, a little beyond its edge.'
                 : `The spot is filled from what is around it (${lama ? `LaMa, ${lama}` : 'OpenCV; LaMa does better when its file is in an inpaint folder beside the models'}), then the model goes over it lightly. Words are optional.`
-              : strokes.length === 0
+              : strokes.length === 0 && !mask
                 ? 'Paint over the spot on the picture. The model repaints only what is painted, with a little around it to blend in.'
                 : !prompt.trim()
                   ? 'Say what should be in the painted spot.'
