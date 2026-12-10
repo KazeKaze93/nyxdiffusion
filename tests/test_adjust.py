@@ -442,8 +442,30 @@ class StackTest(unittest.TestCase):
     def test_the_registry_has_the_ops_of_iterations_18_to_23_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (43, "lut"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (70, "bloom"), (71, "glow"), (72, "vignette"),
+                          (42, "split_toning"), (43, "lut"), (44, "colour_match"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
+
+    def test_colours_like_a_picture_take_its_mean_and_spread(self):
+        import cv2
+
+        warm = adjust.colour_stats(Image.new("RGB", (32, 32), (170, 140, 115)))   # within reach at the light of `cool`
+        cool = np.zeros((8, 8, 3), np.float32)
+        cool[:, :4] = (0.1, 0.2, 0.5)
+        cool[:, 4:] = (0.2, 0.4, 0.8)
+        made = run([dict(op="colour_match", name="warm", **warm)], cool)
+        lab = cv2.cvtColor(np.clip(made, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab).reshape(-1, 3)
+        self.assertAlmostEqual(float(lab[:, 1].mean()), warm["mean"][1], delta=3)     # its red-green
+        self.assertAlmostEqual(float(lab[:, 2].mean()), warm["mean"][2], delta=3)     # its blue-yellow
+        before = cv2.cvtColor(cool, cv2.COLOR_RGB2Lab).reshape(-1, 3)
+        self.assertAlmostEqual(float(lab[:, 0].mean()), float(before[:, 0].mean()), delta=3)   # its light stays
+        lit = run([dict(op="colour_match", name="warm", tone=100, **warm)], cool)
+        lab = cv2.cvtColor(np.clip(lit, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab).reshape(-1, 3)
+        self.assertAlmostEqual(float(lab[:, 0].mean()), warm["mean"][0], delta=3)              # with tone, its light too
+        self.assertTrue(np.allclose(run([dict(op="colour_match", amount=0, **warm)], cool), cool, atol=1e-4))
+        self.assertTrue(adjust.step_neutral(adjust.clean_stack({"v": 1, "steps": [dict(op="colour_match", amount=0, **warm)], "parts": []})["steps"][0]))
+        for wrong in ({"mean": [50, 0]}, {"mean": [150, 0, 0]}, {"spread": [0, 1, 1]}, {"amount": 101}, {"name": 4}):
+            with self.assertRaises(adjust.Refused):
+                adjust.clean_stack({"v": 1, "steps": [dict({"op": "colour_match"}, **wrong)], "parts": []})
 
     def test_white_balance_warms_and_keeps_a_grey_bright(self):
         grey = flat((0.5, 0.5, 0.5))
@@ -675,6 +697,29 @@ class FineDetailTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": "fine_detail", "amount": 0}], "parts": []})))
         image = scene()
         self.assertGreater(float(np.abs(run([{"op": "fine_detail", "amount": 60}], image) - image).max()), 0.002)
+
+
+class ColourRoutesTest(unittest.TestCase):
+    def setUp(self):
+        from nyxdiffusion.host import FakeHost
+        from nyxdiffusion.web import Works
+
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.works = Works(FakeHost(), self.folder)
+
+    def test_the_colours_of_a_picture_or_a_file(self):
+        picture = self.works.library.add(Image.new("RGB", (64, 48), (230, 140, 60)), {"prompt": "x", "seed": 51}, "sheet")
+        status, said = self.works.answer_colours({"id": picture["id"]})
+        self.assertEqual((status, said["name"]), (200, "seed 51"))
+        self.assertEqual(said["mean"], adjust.colour_stats(Image.new("RGB", (64, 48), (230, 140, 60)))["mean"])
+        self.assertEqual(self.works.answer_colours({"id": "gone"})[0], 404)
+        data = io.BytesIO()
+        Image.new("RGB", (40, 40), (20, 60, 200)).save(data, "PNG")
+        status, said = self.works.answer_colours_file(data.getvalue(), "night")
+        self.assertEqual((status, said["name"], len(said["spread"])), (200, "night", 3))
+        self.assertLess(said["mean"][2], 0)          # blue: towards blue on blue-yellow
+        self.assertEqual(self.works.answer_colours_file(b"not a picture", "x")[0], 400)
 
 
 class PartsTest(unittest.TestCase):

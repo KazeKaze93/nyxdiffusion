@@ -77,6 +77,7 @@ export const SLOTS: Record<string, number> = {
   saturation: 41,
   split_toning: 42,
   lut: 43,
+  colour_match: 44,
   clarity: 50,
   sharpen: 51,
   fine_detail: 52,
@@ -102,6 +103,7 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   saturation: { saturation: 0, vibrance: 0 },
   split_toning: { balance: 0 },
   lut: { strength: 100 },
+  colour_match: { amount: 100, tone: 0 },
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
   fine_detail: { amount: 0 },
@@ -251,6 +253,7 @@ export function stepChanges(step: Step) {
   const main = MAIN[step.op]
   if (main) return !!step[main]
   if (step.op === 'lut') return !!step.lut && ((step.strength as number | undefined) ?? 100) > 0
+  if (step.op === 'colour_match') return ((step.amount as number | undefined) ?? 100) > 0 || !!step.tone
   if (step.op === 'denoise') return ['luminance', 'colour'].some((key) => !!step[key])
   if (step.op === 'split_toning') return ['shadows', 'highlights'].some((which) => !!(step[which] as { amount?: number } | undefined)?.amount)
   return true

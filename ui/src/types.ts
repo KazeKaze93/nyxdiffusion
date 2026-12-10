@@ -261,6 +261,13 @@ export interface RefPick {
 }
 
 /** A picture kept to be followed. */
+/** The colours of a picture in Lab, as Adjust's colour_match step keeps them. */
+export interface ColourStats {
+  name: string
+  mean: [number, number, number]
+  spread: [number, number, number]
+}
+
 /** A template of mock-ups: `from` is the add-on it comes from, '' for the app's own. */
 export interface MockupTemplate {
   id: string

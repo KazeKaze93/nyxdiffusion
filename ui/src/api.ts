@@ -1,5 +1,6 @@
 import type {
   Finds,
+  ColourStats,
   MockupTemplate,
   Addon,
   TurboState,
@@ -279,6 +280,10 @@ export const api = {
     fetch(`${BASE}/adjust/luts/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ lut: Lut; already: boolean; luts: Lut[] }>(response),
     ),
+  /** The colours of a picture as Adjust's colour_match step takes them: of one in the library, or of a file. */
+  colours: (id: string) => post<ColourStats>('/adjust/colours', { id }),
+  coloursOfFile: (file: Blob, name: string) =>
+    fetch(`${BASE}/adjust/colours/file?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<ColourStats>(response)),
   lutDelete: (id: string) => post<{ deleted: Lut; luts: Lut[] }>('/adjust/luts/delete', { id }),
   lutRestore: (id: string) => post<{ lut: Lut; luts: Lut[] }>('/adjust/luts/restore', { id }),
   /** The reference cards, and the ways this host can follow one. */
