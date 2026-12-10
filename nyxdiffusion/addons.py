@@ -7,6 +7,8 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     fonts/    .ttf, .otf, .ttc for Letter and the text tool
     looks/    .json, looks for Adjust as looks.json keeps them ({"looks": [...]})
     recipes/  .json, recipes as the Recipes view hands them out
+    wildcards/ .txt, wildcard lists for __name__ in the words (nyxdiffusion.wildcards), one entry
+              a line
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
 
@@ -45,6 +47,7 @@ KINDS = {
     "looks": (".json",),
     "recipes": (".json",),
     "sampling": (".json", ".py"),
+    "wildcards": (".txt",),
 }
 CODE = ".py"
 MAX_SETTINGS = 16

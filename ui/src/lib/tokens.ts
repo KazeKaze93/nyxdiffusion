@@ -69,3 +69,116 @@ export function tokenLine(token: Token, known: boolean, count: number | null, sh
   if (token.spec) return `${token.text} ${cards}.`
   return token.kind === 'sgd' ? `${token.text} ${cards}, none twice before all have come.` : `${token.text} ${cards}, drawn anew for each.`
 }
+
+/** A variant, {a|b}, or a wildcard list, __name__, at the top of the words, as
+ * nyxdiffusion/wildcards.py expand() reads them: only to say what each draws. */
+export type Variant = { kind: 'variant'; text: string; options: number; low: number; high: number; list: string } | { kind: 'list'; text: string; name: string }
+
+const LIST = /^__([A-Za-z0-9_\-./*]+?)__/
+const COUNT = /^\s*(\d*)\s*(-?)\s*(\d*)\s*\$\$/
+
+/** The variants and lists of a text, outside one another, in their order, each once. */
+export function variantsOf(text: string): Variant[] {
+  const found: Variant[] = []
+  const seen = new Set<string>()
+  const add = (variant: Variant) => {
+    if (seen.has(variant.text)) return
+    seen.add(variant.text)
+    found.push(variant)
+  }
+  let at = 0
+  while (at < text.length) {
+    const char = text[at]
+    if (char === '\\') {
+      at += 2
+      continue
+    }
+    if (char === '{') {
+      let depth = 0
+      let end = -1
+      for (let index = at; index < text.length; index++) {
+        if (text[index] === '\\') {
+          index++
+          continue
+        }
+        if (text[index] === '{') depth++
+        else if (text[index] === '}' && --depth === 0) {
+          end = index
+          break
+        }
+      }
+      if (end < 0) break
+      const whole = text.slice(at, end + 1)
+      if (!/^\{sgd?:/i.test(whole)) add(variantOf(whole))
+      at = end + 1
+      continue
+    }
+    const list = char === '_' ? LIST.exec(text.slice(at)) : null
+    if (list) {
+      add({ kind: 'list', text: list[0], name: list[1].toLowerCase() })
+      at += list[0].length
+      continue
+    }
+    at++
+  }
+  return found
+}
+
+function variantOf(whole: string): Variant {
+  let body = whole.slice(1, -1)
+  let low = 1
+  let high = 1
+  const count = COUNT.exec(body)
+  if (count && (count[1] || count[2] || count[3])) {
+    body = body.slice(count[0].length)
+    if (count[2]) {
+      low = count[1] ? Number(count[1]) : 1
+      high = count[3] ? Number(count[3]) : -1
+    } else low = high = Number(count[1] || count[3])
+    const cut = body.indexOf('$$')
+    if (cut >= 0 && !body.slice(0, cut).includes('|') && !body.slice(0, cut).includes('{')) body = body.slice(cut + 2)
+  }
+  let depth = 0
+  let options = 1
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index]
+    if (char === '\\') index++
+    else if (char === '{') depth++
+    else if (char === '}') depth--
+    else if (char === '|' && depth === 0) options++
+  }
+  const alone = options === 1 ? /^__([A-Za-z0-9_\-./*]+?)__$/.exec(body.trim()) : null
+  return { kind: 'variant', text: whole, options, low, high, list: alone ? alone[1].toLowerCase() : '' }
+}
+
+/** The entries a list name draws from: its own, or with * those of every list it matches;
+ * null when none does. */
+export function listSize(name: string, lists: Record<string, number>): number | null {
+  if (!name.includes('*')) return name in lists ? lists[name] : null
+  const pattern = new RegExp('^' + name.replace(/[.+?^$()|[\]\\{}]/g, '\\$&').replace(/\*+/g, '.*') + '$')
+  const matched = Object.keys(lists).filter((one) => pattern.test(one))
+  return matched.length ? matched.reduce((sum, one) => sum + lists[one], 0) : null
+}
+
+/** What a variant or a list draws, in one line under the words. `lists` is null while the
+ * page has not had them. */
+export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): string {
+  const missing = (name: string) =>
+    `No wildcard list ${name}: ${variant.text} stays as written. Put ${name.includes('*') ? 'the .txt lists' : `${name}.txt`} into ${folder || 'the wildcards folder'}.`
+  if (variant.kind === 'list') {
+    const size = lists ? listSize(variant.name, lists) : null
+    if (lists && size === null) return missing(variant.name)
+    return size === null ? `${variant.text} one line of ${variant.name} per picture.` : `${variant.text} one of ${size} ${size === 1 ? 'line' : 'lines'} per picture.`
+  }
+  let options = variant.options
+  if (variant.list) {
+    const size = lists ? listSize(variant.list, lists) : null
+    if (lists && size === null) return missing(variant.list)
+    if (size !== null) options = size
+  }
+  const high = variant.high < 0 ? options : Math.min(variant.high, options)
+  const low = Math.min(variant.low, high)
+  const many = low === high ? `${high}` : `${low} to ${high}`
+  if (low === 1 && high === 1) return `${variant.text} one of ${options} per picture.`
+  return `${variant.text} ${many} of ${options}, none twice, per picture.`
+}

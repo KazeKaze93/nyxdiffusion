@@ -17,6 +17,9 @@ const port = process.env.NYXD_E2E_PORT ?? '7871'
 rmSync(run, { recursive: true, force: true })
 mkdirSync(join(run, 'data'), { recursive: true })
 mkdirSync(join(run, 'styles'), { recursive: true })
+// A wildcard list for __pets__ in the words.
+mkdirSync(join(run, 'data', 'wildcards'), { recursive: true })
+writeFileSync(join(run, 'data', 'wildcards', 'pets.txt'), 'cat\ndog\nfox\n')
 
 // The Style Grid format: every field quoted, UTF-8 with BOM, CRLF.
 const pack = (rows) =>

@@ -80,6 +80,25 @@ class SheetAndFavouritesTest(unittest.TestCase):
             self.assertEqual(params["own"]["prompt"], "1girl, {sgd:hair}")                       # the words as written
         self.assertEqual(sorted(p["params"]["seed"] for p in pictures), [50, 51, 52])
 
+    def test_each_picture_draws_its_own_variant_and_list_line(self):
+        works = self.works
+        os.makedirs(works.wildcard_folder)
+        with io.open(os.path.join(works.wildcard_folder, "pets.txt"), "w", encoding="utf-8") as handle:
+            handle.write("cat\ndog\nfox\n")
+        self.assertEqual(works.answer_options()[1]["wildcards"]["lists"], {"pets": 3})
+        works.answer_sheet({"request": {"prompt": "a __pets__, {red|blue|green} {sg:hair}", "negative": "{lowres|blurry}", "count": 6,
+                                        "seed": 50, "width": 256, "height": 320}})
+        end = time.time() + 10
+        while works.queue.busy() and time.time() < end:
+            time.sleep(0.02)
+        pictures = works.answer_library()[1]["sheets"][0]["pictures"]
+        self.assertEqual(len(pictures), 6)
+        prompts = [p["params"]["prompt"] for p in pictures]
+        self.assertTrue(all("{" not in one and "__" not in one and " hair" in one for one in prompts))
+        self.assertGreater(len(set(prompts)), 1)
+        self.assertEqual({p["params"]["negative"] for p in pictures} - {"lowres", "blurry"}, set())
+        self.assertEqual(pictures[0]["params"]["own"]["prompt"], "a __pets__, {red|blue|green} {sg:hair}")
+
     def test_favourite_cards_are_marked_and_can_be_listed_alone(self):
         works = self.works
         self.assertEqual(works.answer_card_favourite({"source": "one.csv", "name": "Nope", "favourite": True})[0], 404)
@@ -94,6 +113,63 @@ class SheetAndFavouritesTest(unittest.TestCase):
         works.answer_card_favourite({"source": "one.csv", "name": "SCENE_Park", "favourite": True})
         again = Works(FakeHost(), os.path.join(self.folder, "data"), os.path.join(self.folder, "styles"))
         self.assertEqual([card["name"] for card in again.answer_cards_find({"favourites": "1"})[1]["cards"]], ["SCENE_Park"])
+
+LISTS = {"colours": ["red", "blue", "{dark|light} green"], "colours-warm": ["orange"], "people/africa": ["Namibian"],
+         "people/asia": ["Thai"], "season": ["summer", "__colours__ autumn"]}
+
+
+class VariantsTest(unittest.TestCase):
+    def draws(self, text, times=200):
+        return set(wildcards.expand(text, LISTS, seed) for seed in range(times))
+
+    def test_one_of_the_options_the_same_for_the_same_seed(self):
+        self.assertEqual(self.draws("a {red|blue} dress"), {"a red dress", "a blue dress"})
+        self.assertEqual(wildcards.expand("{a|b|c|d}", LISTS, 7, 2), wildcards.expand("{a|b|c|d}", LISTS, 7, 2))
+        self.assertEqual(len(set(wildcards.expand("{a|b|c|d}", LISTS, 7, index) for index in range(40))), 4)
+        self.assertEqual(self.draws("{a}"), {"a"})
+
+    def test_weights_counts_ranges_and_joiners(self):
+        self.assertEqual(self.draws("{0::never|always}"), {"always"})
+        counts = [wildcards.expand("{9::common|1::rare}", LISTS, seed) for seed in range(400)]
+        self.assertGreater(counts.count("common"), 300)
+        two = self.draws("{2$$a|b|c}")
+        self.assertTrue(all(len(one.split(", ")) == 2 and len(set(one.split(", "))) == 2 for one in two))
+        self.assertEqual(len(two), 6)                                     # none twice, either order
+        self.assertEqual({len(one.split(" and ")) for one in self.draws("{1-3$$ and $$a|b|c|d}")}, {1, 2, 3})
+        self.assertEqual({len(one.split(", ")) for one in self.draws("{-2$$a|b|c}")}, {1, 2})
+        self.assertEqual(self.draws("{5$$a|b}"), {"a, b", "b, a"})        # no more than there are
+
+    def test_wildcard_lists_nested_globbed_and_inside_variants(self):
+        self.assertEqual(self.draws("__colours__"), {"red", "blue", "dark green", "light green"})
+        self.assertEqual(self.draws("__season__"), {"summer", "red autumn", "blue autumn", "dark green autumn", "light green autumn"})
+        self.assertEqual(self.draws("__colours*__"), {"red", "blue", "dark green", "light green", "orange"})
+        self.assertEqual(self.draws("__people/**__"), {"Namibian", "Thai"})
+        three = self.draws("{3$$__colours__}")
+        self.assertTrue(all(len(one.split(", ")) == 3 for one in three))
+        self.assertEqual(self.draws("__unknown__ hat"), {"__unknown__ hat"})    # left as written
+
+    def test_style_grid_tokens_and_escaped_braces_stay(self):
+        self.assertEqual(self.draws("{sg:hair}, {sgd:scene:park}"), {"{sg:hair}, {sgd:scene:park}"})
+        self.assertEqual(self.draws(r"\{json\} {x|x}"), {"{json} x"})
+        self.assertTrue(wildcards.has_variants("a {x|y}") and wildcards.has_variants("__x__"))
+        self.assertFalse(wildcards.has_variants(r"{sg:hair}, \{x\}, (a:1.2), [a|b], a_b"))
+
+    def test_lists_read_from_folders_comments_and_the_first_name_kept(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.makedirs(os.path.join(folder, "People"))
+        with io.open(os.path.join(folder, "Colours.txt"), "w", encoding="utf-8") as handle:
+            handle.write("# a comment\nred\n\n  blue  \n")
+        with io.open(os.path.join(folder, "People", "Asia.txt"), "w", encoding="utf-8") as handle:
+            handle.write("Thai\n")
+        extra = os.path.join(folder, "other.txt")
+        with io.open(extra, "w", encoding="utf-8") as handle:
+            handle.write("green\n")
+        found = wildcards.read_lists(folder, [(extra, "colours"), (extra, "more")])
+        self.assertEqual(found["colours"], ["red", "blue"])
+        self.assertEqual(found["people/asia"], ["Thai"])
+        self.assertEqual(found["more"], ["green"])
+
 
 
 if __name__ == "__main__":

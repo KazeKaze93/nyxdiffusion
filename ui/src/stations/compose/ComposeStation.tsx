@@ -12,7 +12,7 @@ import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
-import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf } from '@/lib/tokens'
+import { cardTitle, holdsToken, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { cardTargetOf, requestBlock, sendable, useStore } from '@/store'
 import type { Card, CardRef, Composed, ModelKind, Pack } from '@/types'
@@ -888,6 +888,8 @@ export function ComposeStation() {
   const [named, setNamed] = useState<Record<string, string[] | null>>({})
   const words = request?.prompt ?? ''
   const tokens = useMemo(() => tokensOf(words), [words])
+  const variants = useMemo(() => variantsOf(words), [words])
+  const wildcardLists = useStore((state) => state.options?.wildcards)
   useEffect(() => {
     for (const token of tokens) {
       const known = categories.get(token.category)
@@ -957,6 +959,10 @@ export function ComposeStation() {
     const count = !known ? null : !token.spec ? known.count : names ? sliceOf(names, token.category, token.spec).length : null
     return tokenLine(token, !!known || !packs, count, known?.shown ?? token.category)
   })
+  // And one for each variant, {a|b}, and wildcard list, __name__.
+  for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
+  // What will not be drawn (no such pack or list) first: it is never behind "and n more".
+  tokenLines.sort((one, other) => Number(!one.startsWith('No ')) - Number(!other.startsWith('No ')))
 
   // The grid: a heading where the pack or the category changes, then the cards of that group.
   const cells: React.ReactNode[] = []

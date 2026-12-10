@@ -206,5 +206,14 @@ test('Tokens: One of these per picture puts {sg:light} in, the line, Undo, an un
 
   await words(page).fill('a knight, {sg:lightin}')
   await expect(lines).toContainText('No pack has the category lightin: it is left out.')
+
+  // Variants and wildcard lists: what each draws, and where a missing list goes.
+  await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}')
+  await expect(lines).toContainText('{red|blue} one of 2 per picture.')
+  await expect(lines).toContainText('__pets__ one of 3 lines per picture.')
+  await expect(lines).toContainText('{2$$sword|shield|bow} 2 of 3, none twice, per picture.')
+  // A list no file has comes first, never behind "and n more".
+  await words(page).fill('a {red|blue} knight with a __pets__, {2$$sword|shield|bow}, __birds__')
+  await expect(lines.getByRole('listitem').first()).toContainText('No wildcard list birds: __birds__ stays as written. Put birds.txt into')
   await words(page).fill('')
 })
