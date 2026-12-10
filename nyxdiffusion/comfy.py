@@ -181,6 +181,11 @@ def part_named(files, words):
     return None
 
 
+# An Anima model follows a pose by the outline of the figure in the picture (_posed_anima).
+POSE_SET_ON_ANIMA = ("A pose set by hand has no outline for an Anima model to follow: use the picture it was set on, "
+                     "or a model of another family.")
+
+
 def seen_clearly(frames, points=6, sure=0.3):
     # type: (Any, int, float) -> bool
     """Is there a figure in what a pose estimator found? `frames` is what the DWPose node
@@ -2147,11 +2152,25 @@ class ComfyHost(Host):
 
     def _posed(self, positive, negative, vae, reference, width, height):
         """The conditioning made to follow the pose of a reference picture: its skeleton, read
-        by the DWPose node, handed to a ControlNet for poses."""
+        by the DWPose node, handed to a ControlNet for poses. A pose set by hand
+        (reference["pose"], nyxdiffusion.pose_edit) is drawn at the frame's size and read by
+        no node."""
         import nodes
 
-        node = (_node_mappings() or {}).get(POSE_NODE)
         name = self._pose_model()
+        if reference.get("pose") is not None:
+            if name is None:
+                raise RuntimeError("ComfyUI can follow no pose any more: it needs a ControlNet model with openpose in its name.")
+            import numpy as np
+            import torch
+
+            from . import pose_edit
+
+            drawn = np.asarray(pose_edit.draw(reference["pose"], width, height), dtype=np.float32) / 255.0
+            return nodes.ControlNetApplyAdvanced().apply_controlnet(
+                positive, negative, self._control(name, "skeleton"), torch.from_numpy(drawn)[None], float(reference["weight"]),
+                0.0, 1.0, vae=vae)[:2]
+        node = (_node_mappings() or {}).get(POSE_NODE)
         if node is None or name is None:
             raise RuntimeError("ComfyUI can follow no pose any more: it needs the DWPose node of comfyui_controlnet_aux "
                                "and a ControlNet model with openpose in its name.")
@@ -2174,6 +2193,8 @@ class ComfyHost(Host):
         import torch
         from comfy_extras.nodes_model_patch import AnimaLLLiteApply, ModelPatchLoader
 
+        if reference.get("pose") is not None:
+            raise RuntimeError(POSE_SET_ON_ANIMA)
         name = self._anima_control()
         if name is None:
             raise RuntimeError("An Anima model can follow no pose any more: it needs Anima's control patch "
