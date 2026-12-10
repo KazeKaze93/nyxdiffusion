@@ -45,10 +45,13 @@ MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color
 DEFAULTS = {
     "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
     "scheduler": "Automatic", "seed": -1, "count": 8, "model": "",
+    # The layer of the text encoder the words are taken from, counted from the last (A1111's
+    # "Clip skip"); 0: the model's own (SD 1.5: the last; SDXL and its line: the one before).
+    "clipSkip": 0,
 }
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
-    "count": (1, 64),
+    "count": (1, 64), "clipSkip": (0, 12),
 }
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
@@ -2161,7 +2164,7 @@ class Works(object):
                 take["prompt"] = found["words"][:MAX_TEXT]
             if found["negative"] is not None:
                 take["negative"] = found["negative"][:MAX_TEXT]
-        for key in ("width", "height", "steps", "cfg", "seed"):
+        for key in ("width", "height", "steps", "cfg", "seed", "clipSkip"):
             if isinstance(settings.get(key), (int, float)) and not isinstance(settings.get(key), bool):
                 take[key] = settings[key]
         if sampler is not None:

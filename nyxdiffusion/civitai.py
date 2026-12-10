@@ -278,7 +278,7 @@ def settings_of(meta):
         made["prompt"] = meta["prompt"]
     if isinstance(meta.get("negativePrompt"), str):
         made["negative"] = meta["negativePrompt"]
-    for key, name in (("steps", "steps"), ("cfgScale", "cfg"), ("seed", "seed")):
+    for key, name in (("steps", "steps"), ("cfgScale", "cfg"), ("seed", "seed"), ("clipSkip", "clipSkip")):
         value = meta.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             made[name] = value

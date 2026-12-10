@@ -37,6 +37,9 @@ FIELDS = {
     "scheduler": ("How the steps are spaced, from much noise to none.", ""),
     "steps": ("How many times the model goes over the picture.",
               "More is finer and slower; past about 30 most samplers stop gaining. Few-step models want 4 to 8."),
+    "clipSkip": ("Which layer of the text encoder the words are read from, counted from the last; 0 is the model's own.",
+                 "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last, "
+                 "so on NyxDiffusion's engine and ComfyUI it does nothing for them; the A1111 family passes it on as its own Clip skip."),
     "cfg": ("How closely the picture follows the words.",
             "Low (3 to 5) is softer and more natural; high (7 to 10) follows harder and burns colours. CFG++ samplers want about 1 to 2."),
     "size": ("The picture's size. Models draw best near the size they were trained at (SDXL: about one megapixel).",

@@ -157,6 +157,10 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     changes.cfg = settings.cfg
     said.push(`CFG ${settings.cfg}`)
   }
+  if (typeof settings.clipSkip === 'number' && settings.clipSkip >= 1 && settings.clipSkip <= 12) {
+    changes.clipSkip = Math.round(settings.clipSkip)
+    said.push(`clip skip ${changes.clipSkip}`)
+  }
   let sampler = settings.sampler ?? ''
   let scheduler = settings.scheduler ?? ''
   if (sampler && !scheduler) {
