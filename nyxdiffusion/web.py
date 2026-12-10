@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, wildcards
+from . import adjust, axes, canvas, captioner, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -496,14 +496,56 @@ class Works(object):
             kept = self._tagger_kept = tagger.Tagger(folder)
         return kept
 
-    def answer_tag_list(self):
-        """The booru tags offered while the words are typed (nyxdiffusion.tag_list): the
-        tagger's own list and the lists in the data folder's "tags" folder."""
+    def _tag_lists(self):
+        """(the tag lists, the tagger's list or None, the data folder's tags folder)."""
         found = self._tagger()
         listed = os.path.join(found.folder, "selected_tags.csv") if found is not None else None
         if not hasattr(self, "_tag_list"):
             self._tag_list = tag_list.TagList()
-        made = self._tag_list.get(listed, os.path.join(self.folder, "tags"))
+        return self._tag_list, listed, os.path.join(self.folder, "tags")
+
+    def _tipo(self):
+        """The TIPO models on disk (nyxdiffusion.tipo), the smallest first; each kept once found."""
+        try:
+            folders = tipo.find(tipo.folders_of(self.host.model_folders(), self.folder))
+        except Exception:
+            folders = []
+        kept = getattr(self, "_tipo_kept", {})
+        self._tipo_kept = dict((folder, kept.get(folder) or tipo.Tipo(folder)) for folder in folders)
+        return list(self._tipo_kept.values())
+
+    def answer_write_out(self, body):
+        """Short words written out by TIPO: body {"words", "width", "height", "seed"}. Answers
+        {"text": the words with TIPO's after them, "added", "model"}."""
+        body = body or {}
+        words = str(body.get("words") or "")
+        found = self._tipo()
+        if not found:
+            return 404, {"error": "No TIPO model is on disk: put TIPO-100M or TIPO-200M's folder (config.json, its "
+                                  ".safetensors and tokenizer.model) into a TIPO folder beside the models."}
+        if not words.strip():
+            return 400, {"error": "Write a few words first: TIPO writes them out."}
+        try:
+            width, height = int(body.get("width") or 1024), int(body.get("height") or 1024)
+            seed = int(body.get("seed") if body.get("seed") is not None else -1)
+        except (TypeError, ValueError):
+            return 400, {"error": "The size and the seed are whole numbers."}
+        if seed < 0:
+            seed = random.randrange(2 ** 31 - 1)
+        lists, listed, folder = self._tag_lists()
+        chosen = next((one for one in found if one.name == body.get("model")), found[0])
+        try:
+            made = chosen.expand(words, width, height, seed, lists.categories(listed, folder))
+        except Exception as error:
+            return 500, {"error": "%s could not write the words out: %s" % (chosen.name, str(error) or type(error).__name__)}
+        made["seed"] = seed
+        return 200, made
+
+    def answer_tag_list(self):
+        """The booru tags offered while the words are typed (nyxdiffusion.tag_list): the
+        tagger's own list and the lists in the data folder's "tags" folder."""
+        lists, listed, folder = self._tag_lists()
+        made = lists.get(listed, folder)
         made["folder"] = os.path.join(self.folder, "tags")
         return 200, made
 
@@ -1145,6 +1187,9 @@ class Works(object):
                      # The captioners that describe a picture in sentences (/describe), the first
                      # the one used unless another is asked for; [] where none is on disk.
                      "captioners": [one.name for one in self._captioners()],
+                     # The TIPO models that write short words out (/words/write-out), the smallest
+                     # first and used unless another is asked for; [] where none is on disk.
+                     "tipo": [one.name for one in self._tipo()],
                      # What each setting and each value of these lists means, in plain words.
                      "descriptions": describe.catalog(samplers, schedulers, upscalers,
                                                       [os.path.basename(step["model"]) for step in plan]),
@@ -3136,6 +3181,7 @@ def routes(works, tools):
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
+        ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),

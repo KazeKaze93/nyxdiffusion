@@ -143,6 +143,7 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 - 支持 Dynamic Prompts 写法的变体与通配符列表：`{red|blue|green}` 每张图取一个，`{2$$hat|scarf|gloves}` 取两个，`{0.2::rare|common}` 带权重。`__places__` 从 NyxDiffusion 数据目录下 `wildcards` 文件夹里的 `places.txt` 取一行（也支持子文件夹：`__places/indoor__`、`__places/*__`）；附加组件也可以带来列表。Compose 会在词的下方说明每一项会抽出什么。
 - 磁盘上有打标器时，把图片拖到你的词上会出现 `Take its tags into the words`：读取它的 booru 标签并追加到末尾。
 - 在词里输入标签时（分区的词和负面词也一样）会给出候选：先是已选 LoRA 的触发词，然后是 booru 标签（最常用的在前），再是名称以此开头的卡片（选入请求，而不是写进词里）。上下键移动，Enter 或 Tab 选取，Escape 关闭。标签来自磁盘上打标器自带的列表，以及放在数据文件夹 `tags` 文件夹里的 a1111-sd-webui-tagcomplete 格式列表（`danbooru.csv`、`e621.csv`：名称、类别、次数、别名）。写成句子的词不受打扰；Ctrl+Space 可为正在输入的词请求标签。
+- 磁盘上有 TIPO 模型时，词下方的 `Write it out` 会把简短的词扩写：标签后补更多标签，句子后续写句子。你的词保持原样，Undo 可撤销，每按一次重新扩写。支持 TIPO 第一代（KBlueLeaf 的 TIPO-100M、TIPO-200M、TIPO-500M 及其微调版，来自 Hugging Face：`config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`），放在模型文件夹旁边的 `TIPO` 或 `PromptExpansion` 文件夹里；在 CPU 上几秒即可完成。请留意各模型的许可：TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
 - 图片在 PNG 文本里带着完整的提示词，所以在哪里都能打开。另一段 NyxDiffusion 自己的文本 `nyxdiffusion` 单独保存你的词和所用的卡片，这样另一个宿主上的 NyxDiffusion 也能认出它们。
 
 卡包从哪里查找：

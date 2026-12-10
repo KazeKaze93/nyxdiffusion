@@ -221,6 +221,8 @@ name`. */
   /** Read a picture's booru tags and put those the words lack at the end of them, with Undo; a
    * picture of the library opens Compose too. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
+  /** Compose's own words written out by TIPO, with Undo. */
+  writeOut: () => Promise<void>
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
   putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
@@ -1216,6 +1218,27 @@ ${one.name}`, one])) } }))
           notice,
           noticeUndo: added ? { notice, run } : null,
         })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    writeOut: async () => {
+      const request = get().request
+      if (!request?.prompt.trim()) return
+      try {
+        set({ error: '', notice: 'Writing your words out…', noticeUndo: null })
+        const made = await api.writeOut({ words: request.prompt, width: request.width, height: request.height, seed: -1 })
+        const now = get().request
+        if (!now) return
+        if (!made.added) return set({ notice: `${made.model} had nothing to add.` })
+        const was = now.prompt
+        const notice = `${made.model} wrote your words out.`
+        const run = () => {
+          const back = get().request
+          if (back) set({ request: { ...back, prompt: was }, notice: '', noticeUndo: null })
+        }
+        set({ request: { ...now, prompt: made.text }, notice, noticeUndo: { notice, run } })
       } catch (error) {
         fail(error)
       }
