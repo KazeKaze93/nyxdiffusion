@@ -261,6 +261,15 @@ export interface RefPick {
 }
 
 /** A picture kept to be followed. */
+/** A template of mock-ups: `from` is the add-on it comes from, '' for the app's own. */
+export interface MockupTemplate {
+  id: string
+  name: string
+  width: number
+  height: number
+  from: string
+}
+
 export interface ReferenceCard {
   id: string
   name: string
@@ -842,7 +851,7 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number }
   /** It runs code of its own in the engine (its sampling options). */
   code: boolean
   /** Its code, as it is now, was trusted. */

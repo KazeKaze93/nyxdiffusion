@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, edits, fill, segment, luts, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_regions, recipes, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -297,6 +297,7 @@ class Works(object):
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, looks, recipes) switched on (addons.py).
         self.addons = Addons(os.path.join(self.folder, "addons"))
+        self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
         self.library = Library(self.folder)
@@ -737,6 +738,39 @@ class Works(object):
                                   "from Comfy-Org/BiRefNet) into the background_removal folder of the models."}
         made = image.convert("RGB")
         made.putalpha(mask.resize(made.size))
+        buffer = io.BytesIO()
+        made.save(buffer, "PNG")
+        return 200, buffer.getvalue(), "image/png"
+
+    def answer_mockups(self, query=None):
+        """The templates of mock-ups: the app's own and those of the add-ons that are on."""
+        return 200, {"templates": self.templates.list()}
+
+    def mockup_thumb(self, query):
+        """A small picture of a template (query "id"), or None."""
+        found = self.templates.get(str((query or {}).get("id") or ""))
+        if found is None:
+            return None
+        buffer = io.BytesIO()
+        mockups.thumb(found[0]).save(buffer, "JPEG", quality=85)
+        return "template.jpg", buffer.getvalue(), "image/jpeg"
+
+    def answer_mockup(self, body):
+        """The newest version of a picture put on a template (body["id"], body["template"]): a
+        PNG as large as the template, the picture in its place with its perspective and light."""
+        body = body or {}
+        source = self.library.latest(str(body.get("id") or ""))
+        image = self.library.open(source) if source else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        found = self.templates.get(str(body.get("template") or ""))
+        if found is None:
+            return 404, {"error": "That template is not here: its add-on may be off."}
+        template, corners, light, mask = found
+        try:
+            made = mockups.place(image, template, corners, light, mask)
+        except mockups.Refused as error:
+            return 400, {"error": str(error)}
         buffer = io.BytesIO()
         made.save(buffer, "PNG")
         return 200, buffer.getvalue(), "image/png"
@@ -3447,6 +3481,8 @@ def routes(works, tools):
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
+        ("GET", "/mockups", "json", works.answer_mockups),
+        ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
         ("GET", "/civitai/key", "json", works.answer_civitai_key),
         ("GET", "/civitai/search", "json", works.answer_civitai_search),
         ("GET", "/civitai/model", "json", works.answer_civitai_model),
@@ -3489,7 +3525,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install),
                            ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
