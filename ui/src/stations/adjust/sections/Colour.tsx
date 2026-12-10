@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Lut } from '@/types'
+import type { ColourStats, Lut } from '@/types'
 
 import { LINK, Muted, Segmented, StepSlider, Sub, useBound, useWords } from '../controls'
 import { RANGE_DOTS, Slider, hueColour } from '../Slider'
@@ -192,6 +192,83 @@ function LutGroup() {
   )
 }
 
+/** Colours like another picture: its colours (mean and spread in Lab) carried over, from a picture
+ *  in work or a file; how much of its colour, and of its light. */
+function MatchGroup() {
+  const tray = useStore((state) => state.tray)
+  const fixing = useStore((state) => state.fixing)
+  const step = useAdjust((state) => stepOf(state.stack, 'colour_match'))
+  const pick = useWords('colour_match', 'pick')
+  const file = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const others = tray.filter((picture) => picture.id !== fixing)
+
+  const take = async (made: Promise<ColourStats>) => {
+    setBusy(true)
+    try {
+      const { name, mean, spread } = await made
+      const state = useAdjust.getState()
+      const amount = (stepOf(state.stack, 'colour_match')?.amount as number | undefined) ?? 100
+      state.apply(withStep(state.stack, 'colour_match', { name, mean, spread, amount }))
+    } catch (error) {
+      useStore.setState({ error: said(error) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Sub
+        aside={
+          <button type="button" className={LINK} disabled={busy} title={pick?.summary} onClick={() => file.current?.click()}>
+            {busy ? 'Reading…' : 'From a file…'}
+          </button>
+        }
+      >
+        Colours like a picture
+      </Sub>
+      <input
+        ref={file}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(event) => {
+          const picked = event.target.files?.[0]
+          event.target.value = ''
+          if (picked) void take(api.coloursOfFile(picked, picked.name.replace(/\.[^.]+$/, '')))
+        }}
+      />
+      <select
+        aria-label="Colours like a picture"
+        title={pick ? [pick.summary, pick.use].filter(Boolean).join(' ') : undefined}
+        className={FIELD}
+        disabled={busy}
+        value=""
+        onChange={(event) => event.target.value && void take(api.colours(event.target.value))}
+      >
+        <option value="">{step ? `Like ${String(step.name || 'a picture')}` : 'A picture in work…'}</option>
+        {others.map((picture) => (
+          <option key={picture.id} value={picture.id}>
+            Seed {String(picture.params.seed ?? '')}
+          </option>
+        ))}
+      </select>
+      {step && (
+        <>
+          <StepSlider op="colour_match" field="amount" label="Its colour" min={0} max={100} />
+          <StepSlider op="colour_match" field="tone" label="Its light" min={0} max={100} />
+          <Muted>
+            <button type="button" className={LINK} onClick={() => useAdjust.getState().apply(withoutSteps(useAdjust.getState().stack, ['colour_match']))}>
+              Take these colours off
+            </button>
+          </Muted>
+        </>
+      )}
+    </>
+  )
+}
+
 /** Colour: white balance, saturation and vibrance, the colour ranges, split toning, a LUT. */
 export function Colour() {
   const field = useAdjust((state) => state.hslField)
@@ -236,6 +313,7 @@ export function Colour() {
       <ToneSliders which="highlights" title="Highlights" />
       <StepSlider op="split_toning" field="balance" label="Balance" min={-100} max={100} />
       <LutGroup />
+      <MatchGroup />
     </>
   )
 }

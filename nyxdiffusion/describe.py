@@ -280,6 +280,11 @@ TOOLS["adjust"] = {
         "pick": ("A colour look from a .cube file, as made in Resolve, Premiere or Photoshop.",
                  "LUTs for ordinary pictures (Rec.709 / sRGB). A log or camera LUT makes the picture look washed out or too strong."),
     },
+    "colour_match": {
+        "amount": ("How much of the other picture's colours the picture takes: 100 is all of them.", "Lower for a hint of its palette."),
+        "tone": ("How much of the other picture's light the picture takes too: its brightness and contrast.", "0 keeps this picture's own light."),
+        "pick": ("A picture whose colours this one takes: one in work, a reference card or a file.", "A frame of a film, a painting, an earlier picture of a series."),
+    },
     "clarity": {
         "amount": ("Contrast between nearby areas in the midtones: crisper to the right, softer to the left.", "Texture and depth; less for skin."),
     },
