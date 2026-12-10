@@ -738,7 +738,7 @@ class Works(object):
             request = self.clean(given)
             composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
             request["prompt"], request["negative"] = composed["prompt"], composed["negative"]
-            for key in ("regions", "controls", "references", "mix", "switch"):
+            for key in ("regions", "controls", "references", "refs", "mix", "switch"):
                 if given.get(key):
                     request[key] = given[key]
             try:
@@ -923,6 +923,17 @@ class Works(object):
 
     def _run_finish(self, job):
         # type: (Job) -> None
+        finished = []  # type: List[Dict[str, Any]]
+        try:
+            self._finish_each(job, finished)
+        finally:
+            # The engine of the pictures' sheet (it takes their finish too), built behind
+            # whatever is asked for meanwhile.
+            if finished:
+                self._turbo_later(finished[0])
+
+    def _finish_each(self, job, finished):
+        # type: (Job, List[Dict[str, Any]]) -> None
         asked = job.request["how"]
         for picture_id in job.request["ids"]:
             if job.stop or not self._carry_on(picture_id, lambda: job.stop):
@@ -955,7 +966,10 @@ class Works(object):
                         reasons = job.notes.setdefault("why", [])
                         if why not in reasons:
                             reasons.append(why)
+                given = dict(given, turbo=True) if job.request.get("turbo") else dict((key, value) for key, value in given.items() if key != "turbo")
                 out, infotext = self.host.finish(image, given, how)
+                if job.request.get("turbo") and not how.get("tiles"):
+                    finished.append(dict((key, value) for key, value in given.items() if not key.startswith("_")))
             if job.stop:
                 return  # given up half-way: not kept
             params = dict(record["params"], finish=how)
@@ -1946,7 +1960,11 @@ class Works(object):
             return 400, {"error": "Pick the pictures to finish first."}
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
-        return 200, {"job": self.queue.submit("finish", {"ids": ids[:MAX_FINISH], "how": how}, len(ids[:MAX_FINISH]))}
+        asked = {"ids": ids[:MAX_FINISH], "how": how}  # type: Dict[str, Any]
+        # Turbo (nyxdiffusion.turbo) for the finish's size: used when built, built after it when not.
+        if body.get("turbo") is True and self.host.can_turbo():
+            asked["turbo"] = True
+        return 200, {"job": self.queue.submit("finish", asked, len(ids[:MAX_FINISH]))}
 
     def answer_finish_settings(self, body):
         """Keep how pictures are finished, as the finishing panel has it now: body["how"],
