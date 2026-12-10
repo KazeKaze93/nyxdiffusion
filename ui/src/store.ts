@@ -194,6 +194,8 @@ name`. */
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   toggleCard: (card: CardRef) => void
   start: () => Promise<void>
+  /** Read the options anew (an add-on was switched: its sampling options came or went). */
+  reloadOptions: () => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
   setLikeness: (value: number) => void
@@ -1073,6 +1075,15 @@ ${one.name}`, one])) } }))
           kept: get().kept + 1,
           notice: `Kept: the ${lettered ? 'lettered' : 'fixed'} picture stands in the tray in place of the one it was made from.`,
         })
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    reloadOptions: async () => {
+      try {
+        const options = await api.options()
+        set({ options: { ...options, model: get().options?.model ?? options.model } })
       } catch (error) {
         fail(error)
       }

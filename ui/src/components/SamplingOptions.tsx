@@ -168,9 +168,17 @@ export function SamplingOptions() {
       {locked && <p className="text-[11px] leading-[1.35] text-muted-foreground">{GOING_ON}</p>}
       {open && (
         <div role="group" aria-label="Sampling options" className="flex flex-col px-0.5">
-          {listed.map((option) => (
-            <OptionRow key={option.name} option={option} shown={showing === option.name} onShow={() => setShown(option.name)} locked={locked} />
-          ))}
+          {listed
+            .filter((option) => !option.addon)
+            .map((option) => (
+              <OptionRow key={option.name} option={option} shown={showing === option.name} onShow={() => setShown(option.name)} locked={locked} />
+            ))}
+          {listed.some((option) => option.addon) && <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">From add-ons</p>}
+          {listed
+            .filter((option) => option.addon)
+            .map((option) => (
+              <OptionRow key={option.name} option={option} shown={showing === option.name} onShow={() => setShown(option.name)} locked={locked} />
+            ))}
         </div>
       )}
     </div>

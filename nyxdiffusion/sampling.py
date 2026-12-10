@@ -32,6 +32,11 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
 its nodes.
+
+Add-ons add options of their own (register(), from nyxdiffusion.addons): named
+"<add-on id>:<name>", so never one of these, each a node of ComfyUI's core or a patch() of the
+add-on's code, put on after the options that change the model's insides ("model") or after
+the guidance ones ("guidance"). They run on ComfyUI's sampling only.
 """
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -107,6 +112,47 @@ COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache")
 SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}
 
 
+# Options added by add-ons, by name: {"label", "module", "kind" (a core node) or "patch"
+# (patch(model, settings, ctx) -> model), "settings": {setting: (default, lowest, highest)},
+# "labels": {setting: label}, "models": "unet" | "dit" | "any", "place": "model" | "guidance",
+# "addon": the add-on's name}. Set as a whole by set_added().
+ADDED = {}  # type: Dict[str, Dict[str, Any]]
+# Where the added options go in ORDER: before the first of these.
+PLACES = {"model": "sag", "guidance": "perpneg"}
+
+
+def set_added(options):
+    # type: (Dict[str, Dict[str, Any]]) -> None
+    """The options of the add-ons that are on, all of them, in place of those there were."""
+    ADDED.clear()
+    ADDED.update(options)
+
+
+def order():
+    # type: () -> List[str]
+    """ORDER with the added options in their places, each place's in the order of their names."""
+    found = []  # type: List[str]
+    for name in ORDER:
+        for place, before in PLACES.items():
+            if name == before:
+                found.extend(sorted(key for key, entry in ADDED.items() if entry["place"] == place))
+        found.append(name)
+    return found
+
+
+def settings_of(name):
+    # type: (str) -> Dict[str, Tuple[Any, Any, Any]]
+    """{setting: (default, lowest, highest)} of an option, built in or added."""
+    if name in OPTIONS:
+        return OPTIONS[name][2]
+    return ADDED[name]["settings"] if name in ADDED else {}
+
+
+def known(name):
+    # type: (str) -> bool
+    return name in OPTIONS or name in ADDED
+
+
 def _setting(value, default, low, high):
     if isinstance(default, bool):
         return value if isinstance(value, bool) else default
@@ -125,25 +171,27 @@ def clean(given):
     if not isinstance(given, dict):
         return None
     found = {}  # type: Dict[str, Any]
-    for name in ORDER:
+    for name in order():
         value = given.get(name)
         if value is not True and not isinstance(value, dict):
             continue
         settings = value if isinstance(value, dict) else {}
-        found[name] = dict((key, _setting(settings.get(key), *limits)) for key, limits in OPTIONS[name][2].items())
+        found[name] = dict((key, _setting(settings.get(key), *limits)) for key, limits in settings_of(name).items())
     return found or None
 
 
 def unet_only(options):
     # type: (Optional[Dict[str, Any]]) -> List[str]
     """The options that are on and work on a UNet only, not on a diffusion transformer."""
-    return [name for name in ORDER if name in (options or {}) and OPTIONS[name][3]]
+    return [name for name in order() if name in (options or {})
+            and (OPTIONS[name][3] if name in OPTIONS else ADDED.get(name, {}).get("models") == "unet")]
 
 
 def dit_only(options):
     # type: (Optional[Dict[str, Any]]) -> List[str]
     """The options that are on and work on a diffusion transformer only."""
-    return [name for name in ORDER if name in (options or {}) and name in DIT_ONLY]
+    return [name for name in order() if name in (options or {})
+            and (name in DIT_ONLY or ADDED.get(name, {}).get("models") == "dit")]
 
 
 def conflict(request):
@@ -177,7 +225,7 @@ LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag":
 
 
 def _label(name):
-    return LABELS.get(name, name)
+    return LABELS.get(name) or ADDED.get(name, {}).get("label") or name
 
 
 def perp_neg(x, positive, negative, empty, neg_scale, cond_scale):
@@ -354,8 +402,17 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None):
     helpers (perp_neg_patch); for skip-layer guidance, family is the model's family
     (slg_patch)."""
     options = options or {}
-    for name in ORDER:
+    gone = [name for name in options if not known(name)]
+    if gone:
+        # A picture made with an add-on's option, finished when that add-on is off: said, not
+        # left out, or the finish would not be of the picture as it was made.
+        raise RuntimeError("The sampling option %s is of an add-on that is not on here: switch it on, or turn the option off."
+                           % gone[0])
+    for name in order():
         if name not in options:
+            continue
+        if name not in OPTIONS:
+            model = _apply_added(name, model, options[name], node, helpers, family)
             continue
         module, kind, _, _ = OPTIONS[name]
         if name in COMFY_ONLY and (helpers is None or "patch_replace" not in helpers):
@@ -473,4 +530,27 @@ def deep_cache_patch(model, every, depth, helpers):
 def applied(options):
     # type: (Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]
     """The options that are on as (label, settings), in the order they go on."""
-    return [(_label(name), options[name]) for name in ORDER if name in (options or {})]
+    return [(_label(name), options[name]) for name in order() if name in (options or {})]
+
+
+def _apply_added(name, model, settings, node, helpers, family):
+    # type: (str, Any, Dict[str, Any], Any, Any, Optional[str]) -> Any
+    """An add-on's option on the model: its core node through the host, or its patch()."""
+    entry = ADDED.get(name)
+    if entry is None:
+        raise RuntimeError("The sampling option %s is of an add-on that is not on." % name)
+    if helpers is None or "patch_replace" not in helpers:
+        raise RuntimeError("%s (from the add-on “%s”) works on ComfyUI and NyxDiffusion's own engine only."
+                           % (entry["label"], entry["addon"]))
+    try:
+        if entry.get("patch") is not None:
+            patched = entry["patch"](model, dict(settings), {"node": node, "helpers": helpers, "family": family})
+        else:
+            if node is None:
+                raise RuntimeError("this host cannot run ComfyUI's nodes")
+            patched = node(entry["module"], entry["kind"], model, dict(settings))
+    except Exception as error:
+        raise RuntimeError("The sampling option %s from the add-on “%s” failed: %s" % (entry["label"], entry["addon"], error))
+    if patched is None:
+        raise RuntimeError("The sampling option %s from the add-on “%s” gave no model back." % (entry["label"], entry["addon"]))
+    return patched

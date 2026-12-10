@@ -698,6 +698,15 @@ def _table(table):
     return dict((key, _entry(*value)) for key, value in table.items())
 
 
+def _added_sampling():
+    # type: () -> Dict[str, Entry]
+    """The words of the add-ons' sampling options, as their add-ons give them."""
+    from . import sampling
+
+    return dict((name, _entry(entry.get("description") or "From the add-on “%s”." % entry["addon"], entry.get("use") or "", "addon"))
+                for name, entry in sampling.ADDED.items())
+
+
 def catalog(samplers=(), schedulers=(), upscalers=(), detectors=()):
     # type: (Iterable[str], Iterable[str], Iterable[str], Iterable[str]) -> Dict[str, Any]
     """Everything the page may describe, for this host's own lists: each list value under
@@ -705,7 +714,7 @@ def catalog(samplers=(), schedulers=(), upscalers=(), detectors=()):
     return {
         "fields": _table(FIELDS),
         "references": _table(REFERENCES),
-        "sampling": _table(SAMPLING),
+        "sampling": dict(_table(SAMPLING), **_added_sampling()),
         "axes": _table(AXES),
         "samplers": dict((name, sampler(name)) for name in samplers),
         "schedulers": dict((name, scheduler(name)) for name in schedulers),

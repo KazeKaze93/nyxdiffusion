@@ -7,6 +7,8 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     fonts/    .ttf, .otf, .ttc for Letter and the text tool
     looks/    .json, looks for Adjust as looks.json keeps them ({"looks": [...]})
     recipes/  .json, recipes as the Recipes view hands them out
+    sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
+              whose manifest has "permissions": ["code"]
 
 and beside the manifest a cover picture, a readme and a licence. Nothing else is taken: a
 file of any other kind anywhere in it, or a link, and the add-on is refused. So "no code" is
@@ -16,7 +18,13 @@ The add-ons are kept in <data>/addons/<id>/. Which are on is in <data>/addons.js
 in as a .zip: unpacked into <data>/addons/.incoming, checked there, and moved in only when the
 page says so (it may replace the one of that id). A folder put in by hand is listed too, off
 until it is switched on, and it is checked when it is.
+
+An add-on with code runs it in the engine, as the app's own: that cannot be fenced in. So its
+code is loaded only once the user has trusted it, and the trust is kept as a hash of its code
+files: code changed in any way (an update, an edit by hand) is not loaded until it is trusted
+again.
 """
+import hashlib
 import io
 import json
 import os
@@ -36,7 +44,14 @@ KINDS = {
     "fonts": (".ttf", ".otf", ".ttc"),
     "looks": (".json",),
     "recipes": (".json",),
+    "sampling": (".json", ".py"),
 }
+CODE = ".py"
+MAX_SETTINGS = 16
+OPTION = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+SETTING = re.compile(r"^[a-z_][a-z0-9_]{0,40}$")
+CORE_MODULE = re.compile(r"^nodes_[a-z0-9_]+$")
+CORE_CLASS = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,80}$")
 BESIDE = (".png", ".jpg", ".jpeg", ".webp", ".md", ".txt")  # cover, readme, licence
 BESIDE_NAMES = ("license", "licence", "copying")             # a licence without an extension
 COVERS = ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp")
@@ -48,10 +63,16 @@ INCOMING = ".incoming"
 STATE = "addons.json"
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 REPARSE = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: a junction or a link on Windows
+TRUST = ("“%s” runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your "
+         "files. Switch it on only if you trust whoever made it.")
 
 
 class Refused(ValueError):
     """What the page is told, as it is."""
+
+
+class NeedsTrust(Refused):
+    """An add-on with code, not trusted yet: the page asks the user and comes again with trust."""
 
 
 def _text(value, limit=FIELD):
@@ -84,10 +105,14 @@ def read_manifest(folder):
     name = _text(given.get("name"), 80)
     if not name:
         raise Refused("Its manifest has no name.")
+    permissions = given.get("permissions") if isinstance(given.get("permissions"), list) else []
+    unknown = [one for one in permissions if one != "code"]
+    if unknown:
+        raise Refused("Its manifest asks for a permission this NyxDiffusion does not know: %s." % _text(str(unknown[0]), 40))
     return {"id": addon_id, "name": name, "version": _text(given.get("version"), 40) or "0",
             "author": _text(given.get("author"), 80), "url": _text(given.get("url"), 300),
             "license": _text(given.get("license"), 80), "description": _text(given.get("description"), 600),
-            "api": api}
+            "api": api, "code": "code" in permissions}
 
 
 def _linked(path):
@@ -153,6 +178,158 @@ def looks_in(path):
     return [given] if isinstance(given, dict) and "stack" in given else []
 
 
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def read_option(path, folder):
+    # type: (str, str) -> Dict[str, Any]
+    """A sampling option of an add-on, from its .json in sampling/:
+
+        {"name": "cfg-zero", "label": "CFG-Zero*", "node": "nodes_cfg.CFGZeroStar",
+         "models": "any", "place": "guidance",
+         "description": "what it does, one line", "use": "when to use it, one line",
+         "settings": {"scale": {"default": 1.0, "min": 0.0, "max": 2.0, "label": "Scale"},
+                      "fast": {"default": false}, "mode": {"default": "a", "choices": ["a", "b"]}}}
+
+    "node" names a node of ComfyUI's core (comfy_extras), whose settings these are; or "code"
+    names a .py beside it with patch(model, settings, ctx) -> model. Returns {"name", "label",
+    "node" or "code" (the .py's path), "models", "place", "settings": {key: (default, lowest,
+    highest)}, "labels"}. Raises Refused."""
+    where = "sampling/" + os.path.basename(path)
+    try:
+        with io.open(path, encoding="utf-8-sig") as handle:
+            given = json.load(handle)
+    except (IOError, OSError, ValueError):
+        raise Refused("%s is not JSON that can be read." % where)
+    if not isinstance(given, dict):
+        raise Refused("%s is not a JSON object." % where)
+    name = given.get("name")
+    if not isinstance(name, str) or not OPTION.match(name):
+        raise Refused("%s: its name must be 1 to 40 small Latin letters, digits and dashes." % where)
+    label = _text(given.get("label"), 40) or name
+    models = given.get("models", "any")
+    place = given.get("place", "guidance")
+    if models not in ("unet", "dit", "any"):
+        raise Refused("%s: \"models\" is unet, dit or any." % where)
+    if place not in ("model", "guidance"):
+        raise Refused("%s: \"place\" is model or guidance." % where)
+    option = {"name": name, "label": label, "models": models, "place": place,
+              "description": _text(given.get("description"), 200), "use": _text(given.get("use"), 200)}  # type: Dict[str, Any]
+    node, code = given.get("node"), given.get("code")
+    if (node is None) == (code is None):
+        raise Refused("%s names either a \"node\" of ComfyUI's core or its \"code\", one of them." % where)
+    if node is not None:
+        parts = node.split(".") if isinstance(node, str) else []
+        if len(parts) != 2 or not CORE_MODULE.match(parts[0]) or not CORE_CLASS.match(parts[1]):
+            raise Refused("%s: \"node\" is a node of ComfyUI's core as module.Class, as nodes_cfg.CFGZeroStar." % where)
+        option["node"] = (parts[0], parts[1])
+    else:
+        if not isinstance(code, str) or os.path.basename(code) != code or not code.endswith(CODE):
+            raise Refused("%s: \"code\" is the name of a .py beside it." % where)
+        if not os.path.isfile(os.path.join(folder, "sampling", code)):
+            raise Refused("%s: its code %s is not there." % (where, code))
+        option["code"] = os.path.join(folder, "sampling", code)
+    settings = given.get("settings", {})
+    if not isinstance(settings, dict) or len(settings) > MAX_SETTINGS:
+        raise Refused("%s: \"settings\" is an object of at most %d settings." % (where, MAX_SETTINGS))
+    option["settings"], option["labels"] = {}, {}
+    for key, spec in settings.items():
+        if not SETTING.match(key) or not isinstance(spec, dict) or "default" not in spec:
+            raise Refused("%s: the setting %s needs a name of small letters, digits and _, and a default." % (where, _text(key, 40)))
+        default = spec["default"]
+        if isinstance(default, bool):
+            limits = (default, None, None)
+        elif isinstance(default, str):
+            choices = spec.get("choices")
+            if not isinstance(choices, list) or not choices or len(choices) > 40 \
+                    or not all(isinstance(one, str) and len(one) <= 60 for one in choices) or default not in choices:
+                raise Refused("%s: the setting %s is a choice: its choices must hold its default." % (where, key))
+            limits = (default, list(choices), None)
+        elif _number(default) and _number(spec.get("min")) and _number(spec.get("max")) and spec["min"] <= default <= spec["max"]:
+            whole = all(isinstance(spec[one], int) for one in ("default", "min", "max"))
+            limits = (default, spec["min"], spec["max"]) if whole else (float(default), float(spec["min"]), float(spec["max"]))
+        else:
+            raise Refused("%s: the setting %s is a number with min <= default <= max, a true or false, or a choice." % (where, key))
+        option["settings"][key] = limits
+        option["labels"][key] = _text(spec.get("label"), 40) or key.replace("_", " ").capitalize()
+    return option
+
+
+def code_hash(folder):
+    # type: (str) -> str
+    """A hash of an add-on's code files, names and contents: what trusting it trusts."""
+    digest = hashlib.sha256()
+    place = os.path.join(folder, "sampling")
+    for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
+        if name.lower().endswith(CODE):
+            digest.update(name.encode("utf-8") + b"\0")
+            with open(os.path.join(place, name), "rb") as handle:
+                digest.update(handle.read())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def node_fits(option, inputs):
+    # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> Optional[str]
+    """Why a sampling option that names a core node cannot run it, or None: the node must take
+    a model and give one back, and its settings must be the node's inputs, of their kinds, in
+    the node's limits. inputs: as Host.node_inputs gives them."""
+    module, kind = option["node"]
+    named = "%s.%s" % (module, kind)
+    if inputs is None:
+        return "The node %s is not in this ComfyUI." % named
+    required, optional = inputs.get("required") or {}, inputs.get("optional") or {}
+    model = required.get("model")
+    if not (isinstance(model, (list, tuple)) and model and model[0] == "MODEL") or list(inputs.get("outputs") or []) != ["MODEL"]:
+        return "The node %s does not take a model and give one back." % named
+    wanted = set(key for key in required if key != "model")
+    given = set(option["settings"])
+    if wanted - given:
+        return "The node %s needs the settings %s." % (named, ", ".join(sorted(wanted - given)))
+    for key, (default, low, high) in option["settings"].items():
+        spec = required.get(key) or optional.get(key)
+        if not isinstance(spec, (list, tuple)) or not spec:
+            return "The node %s has no setting %s." % (named, key)
+        kind_of, more = spec[0], (spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {})
+        if isinstance(default, bool):
+            fits = kind_of == "BOOLEAN"
+        elif isinstance(default, str):
+            fits = isinstance(kind_of, (list, tuple)) and all(choice in kind_of for choice in low)
+        else:
+            fits = kind_of in ("INT", "FLOAT") and (kind_of == "FLOAT" or isinstance(default, int)) \
+                and ("min" not in more or low >= more["min"]) and ("max" not in more or high <= more["max"])
+        if not fits:
+            return "The setting %s does not fit the node %s's own (its kind or its limits)." % (key, named)
+    return None
+
+
+_CODE = {}  # type: Dict[str, Tuple[str, Any]]
+
+
+def load_code(path, addon_id):
+    # type: (str, str) -> Callable[..., Any]
+    """The patch() of an add-on's .py, the file run once while it stays the same. The caller has
+    made sure it is trusted. Raises what the code raises, or Refused when there is no patch()."""
+    import importlib.util
+
+    with open(path, "rb") as handle:
+        digest = hashlib.sha256(handle.read()).hexdigest()
+    cached = _CODE.get(path)
+    if cached is None or cached[0] != digest:
+        stem = re.sub(r"[^a-z0-9_]", "_", os.path.splitext(os.path.basename(path))[0].lower())
+        name = "nyxaddon_%s_%s" % (addon_id.replace("-", "_"), stem)
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)  # type: ignore[union-attr]
+        cached = (digest, module)
+        _CODE[path] = cached
+    patch = getattr(cached[1], "patch", None)
+    if not callable(patch):
+        raise Refused("sampling/%s has no patch(model, settings, ctx)." % os.path.basename(path))
+    return patch
+
+
 def check(folder):
     # type: (str) -> Dict[str, Any]
     """Read all of an add-on the way the app will, and say what is in it. Raises Refused with
@@ -196,8 +373,17 @@ def check(folder):
     for path in found["recipes"]:
         if read_recipe(path) is None:
             raise Refused("recipes/%s is not a recipe." % os.path.basename(path))
+    code = [path for path in found["sampling"] if path.lower().endswith(CODE)]
+    if code and not manifest["code"]:
+        raise Refused("It has code (sampling/%s), but its manifest does not say so (\"permissions\": [\"code\"])."
+                      % os.path.basename(code[0]))
+    options = [read_option(path, folder) for path in found["sampling"] if not path.lower().endswith(CODE)]
+    names = [option["name"] for option in options]
+    if len(set(names)) != len(names):
+        raise Refused("Two of its sampling options have one name.")
     return dict(manifest, contents={"packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
-                                    "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"])})
+                                    "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
+                                    "sampling": len(options)})
 
 
 def read_recipe(path):
@@ -269,6 +455,9 @@ class Addons(object):
         self._staged = {}  # type: Dict[str, Tuple[str, Dict[str, Any]]]
         self._seen = {}  # type: Dict[str, Any]
         self.changed = []  # type: List[Callable[[], None]]
+        # Why an add-on that is on could not be loaded (its code, a node this ComfyUI has not):
+        # set by whoever loads it (Works), shown on the page.
+        self.failed = {}  # type: Dict[str, str]
         shutil.rmtree(os.path.join(folder, INCOMING), ignore_errors=True)
         state = self._state()
         for addon_id in state.get("remove", []):
@@ -290,8 +479,10 @@ class Addons(object):
         given = given if isinstance(given, dict) else {}
         on = given.get("on") if isinstance(given.get("on"), list) else []
         remove = given.get("remove") if isinstance(given.get("remove"), list) else []
+        trusted = given.get("trusted") if isinstance(given.get("trusted"), dict) else {}
         return {"version": 1, "on": [item for item in on if isinstance(item, str)],
-                "remove": [item for item in remove if isinstance(item, str)]}
+                "remove": [item for item in remove if isinstance(item, str)],
+                "trusted": dict((key, value) for key, value in trusted.items() if isinstance(key, str) and isinstance(value, str))}
 
     def _save(self, state):
         # type: (Dict[str, Any]) -> None
@@ -345,6 +536,33 @@ class Addons(object):
         <add-on id>/<file name>, so it never meets a pack of the same file name elsewhere."""
         return [(path, addon_id + "/" + os.path.basename(path)) for path, addon_id, _ in self.files("cards")]
 
+    def trusted(self, addon_id):
+        # type: (str) -> bool
+        """Whether an add-on's code, as it is now, was trusted."""
+        return self._state()["trusted"].get(addon_id) == code_hash(os.path.join(self.folder, addon_id))
+
+    def sampling(self):
+        # type: () -> List[Dict[str, Any]]
+        """The sampling options of the add-ons that are on: {"addon" (id), "label" (its name),
+        "options" (read_option each), "trusted"} per add-on; one whose options cannot be read
+        has "error" instead."""
+        found = []
+        for addon_id in self.on():
+            folder = os.path.join(self.folder, addon_id)
+            place = os.path.join(folder, "sampling")
+            if not os.path.isdir(place) or _linked(place):
+                continue
+            entry = {"addon": addon_id, "label": self._name(addon_id), "options": [], "trusted": False}  # type: Dict[str, Any]
+            try:
+                entry["code"] = read_manifest(folder)["code"]
+                entry["options"] = [read_option(os.path.join(place, name), folder) for name in sorted(os.listdir(place))
+                                    if name.lower().endswith(".json") and not _linked(os.path.join(place, name))]
+                entry["trusted"] = entry["code"] and self.trusted(addon_id)
+            except Refused as error:
+                entry["error"] = str(error)
+            found.append(entry)
+        return found
+
     def font_folders(self):
         # type: () -> List[str]
         return [os.path.join(self.folder, addon_id, "fonts") for addon_id in self.on()
@@ -381,7 +599,9 @@ class Addons(object):
                 seen = (stamp, about)
                 self._seen[addon_id] = seen
             cover = next((name for name in COVERS if os.path.isfile(os.path.join(folder, name))), "")
-            listing.append(dict(seen[1], on=addon_id in on, cover=bool(cover)))
+            code = bool(seen[1].get("code"))
+            listing.append(dict(seen[1], on=addon_id in on, cover=bool(cover), code=code,
+                                trusted=code and self.trusted(addon_id), failed=self.failed.get(addon_id, "") if addon_id in on else ""))
         return listing
 
     @staticmethod
@@ -404,17 +624,23 @@ class Addons(object):
         folder = os.path.join(self.folder, addon_id)
         return next((os.path.join(folder, name) for name in COVERS if os.path.isfile(os.path.join(folder, name))), None)
 
-    def switch(self, addon_id, on):
-        # type: (str, bool) -> None
-        """Switch an add-on on (checked first) or off."""
+    def switch(self, addon_id, on, trust=False):
+        # type: (str, bool, bool) -> None
+        """Switch an add-on on (checked first) or off. One with code not trusted as it is now
+        is switched on only with trust: else NeedsTrust."""
         if addon_id not in self._folders():
             raise Refused("There is no such add-on.")
         with self._lock:
+            state = self._state()
             if on:
-                about = check(os.path.join(self.folder, addon_id))
+                folder = os.path.join(self.folder, addon_id)
+                about = check(folder)
                 if about["id"] != addon_id:
                     raise Refused("Its folder is %s, but its manifest says its id is %s." % (addon_id, about["id"]))
-            state = self._state()
+                if about["code"] and state["trusted"].get(addon_id) != code_hash(folder):
+                    if not trust:
+                        raise NeedsTrust(TRUST % about["name"])
+                    state["trusted"][addon_id] = code_hash(folder)
             state["on"] = [other for other in state["on"] if other != addon_id] + ([addon_id] if on else [])
             self._save(state)
         self._tell()
@@ -440,10 +666,14 @@ class Addons(object):
             self._staged[token] = (root, about)
         return {"token": token, "addon": about, "replaces": replaces}
 
-    def confirm(self, token):
-        # type: (str) -> Dict[str, Any]
-        """Move a staged add-on in, in place of the one of its id, and switch it on."""
+    def confirm(self, token, trust=False):
+        # type: (str, bool) -> Dict[str, Any]
+        """Move a staged add-on in, in place of the one of its id, and switch it on. One with
+        code comes in only with trust: else NeedsTrust, and it stays waiting."""
         with self._lock:
+            staged = self._staged.get(token or "")
+            if staged is not None and staged[1]["code"] and not trust:
+                raise NeedsTrust(TRUST % staged[1]["name"])
             staged = self._staged.pop(token or "", None)
         if staged is None:
             raise Refused("That add-on is not waiting any more: add it again.")
@@ -463,6 +693,9 @@ class Addons(object):
                 state = self._state()
                 state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]
                 state["remove"] = [other for other in state["remove"] if other != about["id"]]
+                state["trusted"].pop(about["id"], None)
+                if about["code"]:
+                    state["trusted"][about["id"]] = code_hash(target)
                 self._save(state)
         finally:
             shutil.rmtree(place, ignore_errors=True)
@@ -487,6 +720,7 @@ class Addons(object):
         with self._lock:
             state = self._state()
             state["on"] = [other for other in state["on"] if other != addon_id]
+            state["trusted"].pop(addon_id, None)
             self._save(state)
         self._tell()
         shutil.rmtree(os.path.join(self.folder, addon_id), ignore_errors=True)

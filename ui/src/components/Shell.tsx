@@ -249,7 +249,7 @@ export function TopBar() {
     ['recipes', 'Recipes', 'The way of working kept as files: use again, hand to others'],
     ['stats', 'Statistics', 'Which cards and settings get picked, and which never do'],
     ['civitai', 'Civitai', 'Find models on Civitai, download them, post drafts'],
-    ['addons', 'Add-ons', 'Packs of cards, LUTs, fonts, looks and recipes made by others'],
+    ['addons', 'Add-ons', 'Packs of cards, LUTs, fonts, looks, recipes and sampling options made by others'],
   ]
   const tools: { id: FixTool; label: string; hint: string }[] = [
     { id: 'anatomy', label: 'Anatomy', hint: 'Fingers, limbs, eyes, teeth: mark the spot and pick the tool' },
