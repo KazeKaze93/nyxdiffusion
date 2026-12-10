@@ -440,6 +440,8 @@ Every picture of such a sheet has the same seed and the same settings, and diffe
 |---|---|
 | Text added to the prompt | One piece on each line. A line with only `-` adds nothing: the picture to compare the others with |
 | Chosen cards of a category | The cards of that category chosen on Compose, one at a time instead of all together. The cards of other categories are in every picture |
+| Each card left out in turn | The request with all its cards, then without each of them: what each card brings, and which does nothing |
+| Emotions of one character | One emotion on each line, a list of twelve to start with: each is put into the words with what draws it (`happy` brings `happy, smiling`), any other line goes in as written. On one seed, a sheet for a visual novel or stickers |
 | CFG, Steps, Sampler | One value on each line |
 | LoRA weight | A LoRA of the request at several weights, from −2 to 3 |
 | LoRA blocks | A LoRA on all of the model, without its style and with its style only, or other block weights |

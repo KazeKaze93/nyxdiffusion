@@ -18,6 +18,7 @@ const AREA =
 
 const HINTS: Record<string, string> = {
   text: 'Words for one column on each line. A line with only - adds nothing: the picture to compare the others with.',
+  emotions: 'One emotion on each line. Those it knows are put into the words with what draws them; any other line goes in as written. The seed, the words and the cards keep the character.',
   cfg: 'One CFG value on each line.',
   steps: 'One number of steps on each line.',
   sampler: 'One sampler on each line, by its name.',
@@ -27,6 +28,7 @@ const HINTS: Record<string, string> = {
 }
 const SAMPLES: Record<string, string> = {
   text: 'from above\nfrom below\nfrom side\n-',
+  emotions: 'happy\nsad\nangry\nsurprised',
   cfg: '3\n5\n7',
   steps: '15\n25\n40',
   lora: '0\n0.4\n0.8\n1.2',
@@ -40,6 +42,8 @@ const NO_OPTIONS: SamplingOption[] = []
 const KIND_LABELS: Record<string, string> = {
   none: 'None: one row',
   text: 'Words added',
+  without: 'Each card left out in turn',
+  emotions: 'Emotions of one character',
   cfg: 'CFG',
   steps: 'Steps',
   sampler: 'Sampler',
@@ -177,8 +181,9 @@ function WhichLora({ which }: { which: 'axisX' | 'axisY' }) {
 }
 
 /** How many values the form of an axis holds, as far as the page can tell. */
-function countOf(form: AxisForm, inCategory: (category: string) => number) {
+function countOf(form: AxisForm, inCategory: (category: string) => number, cards: number) {
   if (form.kind === 'none') return 0
+  if (form.kind === 'without') return cards > 1 ? cards + 1 : 0
   if (form.kind.startsWith('cards:')) return inCategory(form.kind.slice('cards:'.length))
   return new Set(form.values.split('\n').map((line) => line.trim().toLowerCase()).filter(Boolean)).size
 }
@@ -189,12 +194,15 @@ function AxisField({
   optional,
   categories,
   cardTitles,
+  allTitles,
 }: {
   which: 'axisX' | 'axisY'
   label: string
   optional?: boolean
   categories: { name: string; count: number }[]
   cardTitles: (category: string) => string[]
+  /** Every chosen card's title, in the request's order. */
+  allTitles: string[]
 }) {
   const form = useStore((state) => state[which])
   const samplers = useStore((state) => state.options?.samplers ?? [])
@@ -206,6 +214,7 @@ function AxisField({
   const base = category !== null ? 'cards' : form.kind
   const chosen = form.kind === 'sampling' && form.which !== 'several' ? axisChoice(listed, form.option, form.setting).option : undefined
   const blocksCan = useStore((state) => !!state.options?.loraBlocks?.can)
+  const emotions = useStore((state) => state.options?.axes.emotions ?? NO_NAMES)
   return (
     <Labeled
       label={label}
@@ -217,7 +226,7 @@ function AxisField({
     >
       {(id) => (
         <div className="flex flex-col gap-1.5">
-          <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: '' })}>
+          <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: event.target.value === 'emotions' ? emotions.join('\n') : '' })}>
             {optional && <option value="none">None: one row</option>}
             <option value="text">Words added</option>
             {categories.map((entry) => (
@@ -225,6 +234,8 @@ function AxisField({
                 Chosen cards: {entry.name} ({entry.count}), one at a time
               </option>
             ))}
+            {allTitles.length > 1 && <option value="without">Each card left out in turn ({allTitles.length + 1} pictures)</option>}
+            <option value="emotions">Emotions of one character</option>
             <option value="cfg">CFG</option>
             <option value="steps">Steps</option>
             <option value="sampler">Sampler</option>
@@ -235,6 +246,12 @@ function AxisField({
           {(form.kind === 'lora' || form.kind === 'lora_blocks') && <WhichLora which={which} />}
           {form.kind === 'sampling' ? (
             <SamplingAxis which={which} label={label} />
+          ) : form.kind === 'without' ? (
+            <p className="text-xs leading-snug text-muted-foreground">
+              {allTitles.length > 1
+                ? `All cards, then without ${allTitles.join(', without ')}.`
+                : 'Choose two cards or more on Compose: each is left out in turn.'}
+            </p>
           ) : category !== null ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {cardTitles(category).join(' · ') || 'No chosen card is of this category any more.'}
@@ -485,8 +502,9 @@ export function CompareStation() {
   }))
   const cardTitles = (category: string) => used.filter((card) => card.category === category).map((card) => card.title)
   const inCategory = (category: string) => cardTitles(category).length
-  const across = countOf(axisX, inCategory)
-  const down = countOf(axisY, inCategory)
+  const allTitles = used.map((card) => card.title)
+  const across = countOf(axisX, inCategory, used.length)
+  const down = countOf(axisY, inCategory, used.length)
   const total = across * (axisY.kind === 'none' ? 1 : down)
   const same =
     axisX.kind === axisY.kind &&
@@ -533,6 +551,7 @@ export function CompareStation() {
         const category = form.kind.slice('cards:'.length)
         return { name: category, values: cardTitles(category) }
       }
+      if (form.kind === 'without') return { name: 'Cards left out', values: ['All cards', ...allTitles.map((title) => `Without ${title}`)] }
       const seen = new Set<string>()
       const values = form.values
         .split('\n')
@@ -547,7 +566,7 @@ export function CompareStation() {
             ? `Blocks of ${form.lora ?? ''}`
           : form.kind === 'sampling'
             ? samplingAxisName(form, listed)
-            : ({ text: 'Text', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
+            : ({ text: 'Text', emotions: 'Emotion', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler' }[form.kind] ?? '')
       return { name, values }
     }
     const x = of(axisX)
@@ -625,8 +644,8 @@ export function CompareStation() {
             {composed?.prompt || <span className="text-muted-foreground">Nothing yet.</span>}
           </p>
         </div>
-        <AxisField which="axisX" label="Across" categories={categories} cardTitles={cardTitles} />
-        <AxisField which="axisY" label="Down" optional categories={categories} cardTitles={cardTitles} />
+        <AxisField which="axisX" label="Across" categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
+        <AxisField which="axisY" label="Down" optional categories={categories} cardTitles={cardTitles} allTitles={allTitles} />
         {/* A sheet can be asked for while a job runs: it waits its turn. */}
         <Button
           className={cn('shrink-0', DISABLED)}

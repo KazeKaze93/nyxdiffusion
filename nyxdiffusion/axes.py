@@ -14,8 +14,25 @@ MAX_VALUES = 12   # on one axis
 MAX_CELLS = 36    # pictures of one sheet
 MAX_FRAGMENT = 600
 NOTHING = "-"     # a text value that adds nothing: the picture to compare the others with
-KINDS = ("text", "cards", "cfg", "steps", "sampler", "lora", "lora_blocks", "sampling")
-NAMES = {"text": "Text", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler"}
+KINDS = ("text", "cards", "without", "emotions", "cfg", "steps", "sampler", "lora", "lora_blocks", "sampling")
+NAMES = {"text": "Text", "emotions": "Emotion", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler"}
+# The emotions of one character, a column each: a sheet for a visual novel or stickers. Each
+# name is put into the words with what draws it, in words that tag-trained and sentence-trained
+# models both read; a line that is no name here goes in as it is written.
+EMOTIONS = (
+    ("neutral", "neutral expression, closed mouth"),
+    ("happy", "happy, smiling"),
+    ("laughing", "laughing, open mouth, closed eyes"),
+    ("sad", "sad, frowning, looking down"),
+    ("crying", "crying, tears"),
+    ("angry", "angry, furrowed brows, clenched teeth"),
+    ("surprised", "surprised, wide eyes, open mouth"),
+    ("scared", "scared, wide eyes, trembling"),
+    ("embarrassed", "embarrassed, blushing, looking away"),
+    ("smug", "smug, smirk, half-closed eyes"),
+    ("thinking", "thinking, hand on own chin, looking up"),
+    ("sleepy", "sleepy, half-closed eyes, yawning"),
+)
 LORA_WEIGHTS = (-2.0, 3.0)   # the weights a LoRA axis may try
 OFF, ON = "off", "on"         # values of a sampling option's axis that turn it off, or on as it is
 
@@ -144,7 +161,10 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
 
     given["kind"] is one of KINDS. "text": given["values"] are pieces added to the prompt, and
     "-" is a piece that adds nothing. "cards": given["category"] names a category, and the
-    values are the cards of the request in it, one at a time instead of all together. "cfg",
+    values are the cards of the request in it, one at a time instead of all together.
+    "without": the request whole, then each of its cards left out in turn (as many as fit).
+    "emotions": given["values"] name emotions (EMOTIONS, else words as written), each put into
+    the words with what draws it. "cfg",
     "steps", "sampler": given["values"] are the settings to try. "lora": given["lora"] names
     one of the host's `loras`, and given["values"] are its weights to try. "lora_blocks": the
     same LoRA on some blocks only, given["values"] the presets or lists of weights to try
@@ -193,7 +213,14 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
             seen.add(key)
             values.append(value)
 
-    if kind == "cards":
+    if kind == "without":
+        add(None, {"label": "All cards"})
+        for pick in request.get("cards") or []:
+            card = card_of(pick)
+            if card is not None:
+                add((pick["source"], pick["name"]), {"label": "Without " + card["title"], "without": dict(pick)})
+        name = "Cards left out" if len(values) > 2 else ""  # one card leaves nothing to compare
+    elif kind == "cards":
         category = str(given.get("category") or "")
         for pick in request.get("cards") or []:
             card = card_of(pick)
@@ -209,6 +236,11 @@ def clean_axis(given, request, card_of, limits, samplers, loras=()):
                     add("", {"label": "—", "text": ""})
                 elif piece:
                     add(piece.lower(), {"label": piece, "text": piece})
+            elif kind == "emotions":
+                piece = str(raw).strip()[:MAX_FRAGMENT] if isinstance(raw, str) else ""
+                if piece:
+                    words = dict(EMOTIONS).get(piece.lower(), piece)
+                    add(piece.lower(), {"label": piece, "text": words})
             elif kind == "sampler":
                 if isinstance(raw, str) and raw.strip() in samplers:
                     add(raw.strip(), {"label": raw.strip(), "sampler": raw.strip()})
@@ -245,10 +277,11 @@ def cells(request, x, y, card_of, compose):
             text = request["prompt"]
             here = [value for value in (x_value, y_value) if value is not None]
             turn = [value["card"] for value in here if "card" in value]
+            out = [value["without"] for value in here if "without" in value]
             picks = []
             for pick in request.get("cards") or []:
                 card = card_of(pick)
-                if card is None:
+                if card is None or pick in out:
                     continue
                 if card["category"] not in apart or pick in turn:
                     picks.append(pick)
@@ -283,8 +316,9 @@ def cells(request, x, y, card_of, compose):
             # A card axis names its cards too, for the page to show their pictures in the headings
             # (None for the value that adds nothing). Sheets made before this have none.
             for which, axis in (("xcards", x), ("ycards", y)):
-                if axis is not None and axis["kind"] == "cards":
-                    cell["matrix"][which] = [{"source": value["card"]["source"], "name": value["card"]["name"]}
-                                             if "card" in value else None for value in axis["values"]]
+                if axis is not None and axis["kind"] in ("cards", "without"):
+                    key = "card" if axis["kind"] == "cards" else "without"
+                    cell["matrix"][which] = [{"source": value[key]["source"], "name": value[key]["name"]}
+                                             if key in value else None for value in axis["values"]]
             made.append(cell)
     return made
