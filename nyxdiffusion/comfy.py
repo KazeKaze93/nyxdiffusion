@@ -1041,8 +1041,6 @@ class ComfyHost(Host):
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
         the model as a wrapper that adds it at each step's weight."""
-        import nodes
-
         from . import lora_steps
 
         model, clip, vae = self._models(self._checkpoint_for(request_model))
@@ -1052,8 +1050,11 @@ class ComfyHost(Host):
         model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later])
         if over:
             model, clip = self._over_steps(model, clip, over)
-        encode = nodes.CLIPTextEncode().encode
-        return model, vae, encode(clip, text)[0], encode(clip, split_loras(lora_steps.flat(negative, int(steps or 25)))[0])[0]
+        from . import prompt_syntax
+
+        steps = int(steps or 25)
+        negative = split_loras(lora_steps.flat(negative, steps))[0]
+        return model, vae, prompt_syntax.encode(clip, text, steps), prompt_syntax.encode(clip, negative, steps)
 
     @staticmethod
     def _over_steps(model, clip, over):
@@ -1097,7 +1098,6 @@ class ComfyHost(Host):
         given = request.get("regions")
         if not given:
             return model, positive, negative
-        import nodes
 
         from . import regions
 
@@ -1107,11 +1107,12 @@ class ComfyHost(Host):
 
         # A LoRA over the steps is on the text encoder at its highest weight, as for the base.
         _, clip = self._with_loras(model, clip, split_loras(lora_steps.flat(str(request.get("prompt") or ""), int(request.get("steps") or 25)))[1])
-        encode = nodes.CLIPTextEncode().encode
+        from . import prompt_syntax
 
         def conditioning(text):
+            # A region takes one text: editing over the steps is read at its last step.
             text = split_loras(text)[0]
-            return encode(clip, text)[0] if text.strip() else None
+            return prompt_syntax.encode(clip, text, 1) if text.strip() else None
 
         from . import masked_lora
 
@@ -1265,7 +1266,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None):
+                early=None, resume=None, last_text=False):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -1273,12 +1274,18 @@ class ComfyHost(Host):
         early (a share of the steps): stop there, with a sampler of EARLY_SAMPLERS; what comes
         back is the guess of the clean picture at that step, and self._kept what going on needs
         (None when it ran to the end: another sampler, a second checkpoint or a mask). resume
-        (such a self._kept): go on from where that stopped, to the picture one run would give."""
+        (such a self._kept): go on from where that stopped, to the picture one run would give.
+        last_text: a finish, which runs on the last text of each prompt's editing over the steps
+        (nyxdiffusion.prompt_syntax), as the A1111 family's hires pass does."""
         import comfy.sample
         import comfy.utils
         import latent_preview
 
         import torch
+
+        from . import prompt_syntax
+
+        model = prompt_syntax.with_steps(model, positive, negative, last=last_text)
 
         # An empty latent is made as SD has it (4 channels, an eighth of the picture); ComfyUI
         # turns it into what the model has, as it does for its own empty-latent nodes.
@@ -1394,6 +1401,10 @@ class ComfyHost(Host):
             sigmas = dropped(comfy.samplers.KSampler(model, steps=steps + more, device=model.load_device, sampler=request["sampler"],
                                                      scheduler=request["scheduler"], denoise=float(denoise), model_options=model.model_options).sigmas)
             cut = max(1, min(len(sigmas) - 2, int(round((len(sigmas) - 1) * float(switch["at"])))))
+            # Each part places the words' steps on the whole schedule, not on its own share.
+            if prompt_syntax.has_steps(positive) or prompt_syntax.has_steps(negative):
+                model.model_options["transformer_options"][prompt_syntax.FULL_SIGMAS_KEY] = [float(one) for one in sigmas]
+            switch = dict(switch, model=prompt_syntax.with_steps(switch["model"], switch["positive"], switch["negative"], full_sigmas=sigmas))
             sampler = comfy.samplers.sampler_object(request["sampler"])
             begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
                                                latent_image, noise_mask=latent.get("noise_mask"), callback=callback,
@@ -1890,7 +1901,7 @@ class ComfyHost(Host):
                 positive, negative, net, hint, float(unit["weight"]), float(unit["start"]), float(unit["end"]), vae=vae)[:2]
         return positive, negative
 
-    def _switched(self, switch, prompt, negative):
+    def _switched(self, switch, prompt, negative, steps=25):
         """What the second stage of a pass needs (request["switch"]): the second checkpoint's
         model, and the words encoded by its own text encoder with the prompt's LoRAs on both,
         as the A1111 family's refiner has them. Loaded on its own and kept for the next pass."""
@@ -1898,7 +1909,6 @@ class ComfyHost(Host):
             return None
         import comfy.sd
         import folder_paths
-        import nodes
 
         name = switch["model"]
         if self.family(name):
@@ -1914,9 +1924,11 @@ class ComfyHost(Host):
             self._switch_to = kept
         text, tags = split_loras(prompt)
         model, clip = self._with_loras(kept[1], kept[2], tags)
-        encode = nodes.CLIPTextEncode().encode
-        return {"model": model, "at": float(switch["at"]), "positive": encode(clip, text)[0],
-                "negative": encode(clip, split_loras(negative)[0])[0]}
+        from . import prompt_syntax
+
+        steps = int(steps or 25)
+        return {"model": model, "at": float(switch["at"]), "positive": prompt_syntax.encode(clip, text, steps),
+                "negative": prompt_syntax.encode(clip, split_loras(negative)[0], steps)}
 
     def _check_mix(self, model, mix):
         """Refuse a mix of two models of different kinds (nyxdiffusion.mixing), before the second
@@ -2056,7 +2068,7 @@ class ComfyHost(Host):
         try:
             samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                    subseed=params.get("subseed"), strength=float(variation or 0.0),
-                                   switch=self._switched(request.get("switch"), request["prompt"], request["negative"]),
+                                   switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
                                    early=early, resume=resume)
         finally:
             if looks and family == "anima":
@@ -2297,7 +2309,7 @@ class ComfyHost(Host):
             latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
             samples = self._sample(model, positive, negative, latent, request,
                                    seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
-                                   denoise=float(how["denoise"]))
+                                   denoise=float(how["denoise"]), last_text=True)
             if tiles is not None and not tiles.seen:
                 raise RuntimeError("The tiled finish did not take part in the pass.")
             return self._picture(vae, samples)
