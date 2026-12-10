@@ -3,6 +3,7 @@ that builds an engine after a sheet. Plain Python, no host program needed.
 
     python -m unittest discover tests
 """
+import json
 import os
 import shutil
 import sys
@@ -47,6 +48,9 @@ class Fast(FakeHost):
 
     def build_turbo(self, request, stopped):
         self.built.append(request)
+
+    def want_turbo(self, on):
+        self.wanted = on
 
     def generate(self, request, count, on_image, stopped):
         self.asked.append(request.get("turbo"))
@@ -94,6 +98,21 @@ class KeyTest(unittest.TestCase):
         with open(self.file, "wb") as file:
             file.write(b"0" * 11)
         self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.8)], 896, 1152))
+
+    def test_a_tool_finds_the_built_engine_of_its_checkpoint_and_loras_that_takes_its_square(self):
+        made = turbo.Turbo(os.path.join(self.folder, "turbo"))
+        os.makedirs(made.engines())
+        for width, height, loras in ((896, 1152, [("ink", 0.8)]), (640, 640, [])):
+            name = turbo.key(self.file, loras, width, height)
+            open(os.path.join(made.engines(), name + ".trt"), "wb").close()
+            with open(os.path.join(made.engines(), name + ".json"), "w") as file:
+                json.dump({"width": width, "height": height}, file)
+        found = made.covering(self.file, [("ink", 0.8)], (128, 128))
+        self.assertEqual(found, {"key": turbo.key(self.file, [("ink", 0.8)], 896, 1152), "width": 896, "height": 1152})
+        self.assertIsNone(made.covering(self.file, [("ink", 0.7)], (128, 128)))  # other LoRAs
+        self.assertIsNone(made.covering(self.file, [("ink", 0.8)], (64, 64)))  # a square too small for it
+        self.assertIsNone(made.covering(self.file, [("ink", 0.8)], (126, 126)))  # not in steps of 4
+        self.assertEqual(made.covering(self.file, [], (128, 128))["width"], 640)  # 80 to 160: no LoRAs
 
 
 class Shape(object):
@@ -174,8 +193,12 @@ class SheetTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual(len(host.built), 1)  # built: not again
         self.assertEqual(host.asked, [True, True])
+        self.assertTrue(host.wanted)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertFalse(host.wanted)  # the switch as the last request sent it, for the anatomy tool
         kinds = [job["kind"] for job in works.answer_jobs()[1]["jobs"]]
-        self.assertEqual(kinds, ["sheet", "turbo", "sheet"])
+        self.assertEqual(kinds, ["sheet", "turbo", "sheet", "sheet"])
 
     def test_without_asking_nothing_is_built(self):
         host = Fast()

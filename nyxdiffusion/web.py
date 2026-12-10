@@ -1102,6 +1102,7 @@ class Works(object):
             request["early"] = True
         # Turbo (nyxdiffusion.turbo): its engine when this set has one; after the sheet it is
         # built when it has none.
+        self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
         request["sheet"] = uuid.uuid4().hex
@@ -1978,6 +1979,7 @@ class Works(object):
         self._remember(finish=how)
         asked = {"ids": ids[:MAX_FINISH], "how": how}  # type: Dict[str, Any]
         # Turbo (nyxdiffusion.turbo) for the finish's size: used when built, built after it when not.
+        self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             asked["turbo"] = True
         return 200, {"job": self.queue.submit("finish", asked, len(ids[:MAX_FINISH]))}
@@ -2287,6 +2289,7 @@ class Works(object):
                    # is drawn to fit what is around it. Off unless asked for.
                    "inpaint": body.get("inpaint") is True}
         # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
+        self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():
@@ -2439,6 +2442,7 @@ class Works(object):
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    "inpaint": body.get("inpaint") is True}
         # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
+        self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
         if request["inpaint"] and not self._inpaint_model():

@@ -198,6 +198,22 @@ class Turbo(object):
     def _file(self, made_for):
         return os.path.join(self.engines(), made_for + ".trt")
 
+    def covering(self, checkpoint_file, loras, latent):
+        # type: (str, List[Any], Any) -> Optional[Dict[str, Any]]
+        """A built engine for this checkpoint and these LoRAs that takes this latent, as
+        {"key", "width", "height"} (the size of its sheet), or None."""
+        rows, columns = int(latent[-2]), int(latent[-1])
+        if rows % 4 or columns % 4:
+            return None
+        for one in self.kept():
+            width, height = int(one.get("width") or 0), int(one.get("height") or 0)
+            if not width or key(checkpoint_file, loras, width, height) != one["key"]:
+                continue
+            near, far = low((height // 8, width // 8)), reach((height // 8, width // 8))
+            if near[0] <= rows <= far[0] and near[1] <= columns <= far[1]:
+                return {"key": one["key"], "width": width, "height": height}
+        return None
+
     def ready(self, made_for):
         # type: (str) -> bool
         return os.path.isfile(self._file(made_for))

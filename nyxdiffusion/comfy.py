@@ -528,7 +528,8 @@ class ComfyHost(Host):
         # direct: NyxDiffusion's own engine (nyxdiffusion/engine.py), which has ComfyUI's core
         # but not its server or queue: a pass runs at once, one at a time (_here).
         self._direct = bool(direct)
-        self._turbo = None  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
+        self._turbo = None
+        self._turbo_wanted = False  # the switch as the last request sent it (want_turbo)  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
         self._turn = threading.RLock()  # what keeps passes one at a time when direct
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
@@ -2042,6 +2043,32 @@ class ComfyHost(Host):
         path = folder_paths.get_full_path("checkpoints", name) or name
         return turbo.key(path, split_loras(prompt)[1], request["width"], request["height"]), None
 
+    def want_turbo(self, on):
+        self._turbo_wanted = bool(on)
+
+    def _turbo_sheet_for(self, prompt, side, steps):
+        """For a tool's masked pass in a square of this side with these words: the request of a
+        sheet whose built engine takes it (its checkpoint the last one used, its LoRAs those of
+        the words), when the switch is on; else None. Nothing is built for a tool."""
+        from . import lora_steps, turbo
+
+        if not self._turbo_wanted or not self.can_turbo() or not self._turbo.installed():
+            return None
+        name = self._checkpoint_for(None)
+        if not name or self.family(name):
+            return None
+        words, over = lora_steps.split(str(prompt or ""), int(steps or 25))
+        if over:
+            return None
+        import folder_paths
+
+        path = folder_paths.get_full_path("checkpoints", name) or name
+        found = self._turbo.covering(path, split_loras(words)[1], (int(side) // 8, int(side) // 8))
+        if found is None:
+            return None
+        return {"model": None, "prompt": str(prompt or ""), "steps": int(steps or 25), "width": found["width"],
+                "height": found["height"], "turbo": True}
+
     def turbo_for(self, request):
         made_for, why = self._turbo_key(request)
         if made_for is None:
@@ -2258,9 +2285,11 @@ class ComfyHost(Host):
                               "image": guide.image}
 
                 def work():
+                    # Turbo: a built engine of a sheet with these words takes the pass when it fits.
+                    sheet = host._turbo_sheet_for(prompt, int(model["resolution"]), settings.get("steps"))
                     return host._masked(image, area, prompt, negative, float(strength), int(seed), settings,
                                         int(model["resolution"]), int(model["padding"]), float(model["blur"]),
-                                        levels=model.get("levels"), guide=follow)
+                                        levels=model.get("levels"), guide=follow, turbo=sheet)
 
                 return host._run(work)
 
