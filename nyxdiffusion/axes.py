@@ -8,6 +8,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from . import sampling
+from .words import join as join_words
 
 MAX_VALUES = 12   # on one axis
 MAX_CELLS = 36    # pictures of one sheet
@@ -108,7 +109,7 @@ def with_lora_weight(text, name, weight):
     tag = "<lora:%s:%g>" % (name, weight)
     if pattern.search(text or ""):
         return pattern.sub(lambda match: tag, text, count=1)
-    return ", ".join(part for part in ((text or "").strip().strip(",").strip(), tag) if part)
+    return join_words([text or "", tag])
 
 
 def _values(given):
@@ -234,7 +235,7 @@ def cells(request, x, y, card_of, compose):
                     picks.append(pick)
             for value in here:
                 if value.get("text"):
-                    text = ", ".join(part for part in (text.strip().strip(",").strip(), value["text"]) if part)
+                    text = join_words([text, value["text"]])
                 for key in ("cfg", "steps", "sampler"):
                     if key in value:
                         cell[key] = value[key]

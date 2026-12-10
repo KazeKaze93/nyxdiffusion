@@ -204,7 +204,7 @@ export function FileReading() {
   const reading = useStore((state) => state.reading)
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
-  const { readAt, closeReading, takeRead, addReadToLibrary, addReference, putTags } = useStore.getState()
+  const { readAt, closeReading, takeRead, addReadToLibrary, addReference, putTags, putDescription } = useStore.getState()
   const file = reading?.files[reading.at]
   const read = reading?.reads[reading.at]
   const url = useMemo(() => (file ? URL.createObjectURL(file) : ''), [file])
@@ -329,6 +329,11 @@ export function FileReading() {
             {options?.tagger && (
               <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, 'Took its tags into your own words.')}>
                 Take its tags
+              </Button>
+            )}
+            {!!options?.captioners?.length && (
+              <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putDescription(file)}>
+                Take its description
               </Button>
             )}
           </div>

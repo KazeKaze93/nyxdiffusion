@@ -58,6 +58,21 @@ class Host(object):
         {"checkpoints": [folder, ...], "loras": [...], "embeddings": [...]}."""
         return {}
 
+    def make_room(self, size):
+        # type: (int) -> None
+        """Free this many bytes on the graphics card for a model of NyxDiffusion's own (the
+        captioner), the host's models let go as its memory management does. ComfyUI and
+        reForge (which took in ComfyUI's comfy package) share it; elsewhere nothing is done."""
+        try:
+            import comfy.model_management as memory
+        except Exception:
+            return
+        try:
+            memory.free_memory(int(size), memory.get_torch_device())
+            memory.soft_empty_cache()
+        except Exception:
+            pass
+
     def samplers(self):
         # type: () -> List[str]
         return []

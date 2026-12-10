@@ -466,6 +466,7 @@ export function Viewer() {
   const sheets = useStore((state) => state.sheets)
   const tray = useStore((state) => state.tray)
   const tagger = useStore((state) => !!state.options?.tagger)
+  const captioner = useStore((state) => !!state.options?.captioners?.length)
   const [lens, setLens] = useState<Lens>(START)
   const [box, setBox] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [loaded, setLoaded] = useState<{ id: string; width: number; height: number } | null>(null)
@@ -572,7 +573,7 @@ export function Viewer() {
   }, [viewing !== null])
 
   if (!viewing || !id) return null
-  const { view, mark, moreLike, recipeFrom, referenceFrom, putTags } = useStore.getState()
+  const { view, mark, moreLike, recipeFrom, referenceFrom, putTags, putDescription } = useStore.getState()
   const find = (picture: string) => {
     for (const sheet of sheets) {
       const found = sheet.pictures.find((entry) => entry.id === picture)
@@ -789,6 +790,11 @@ export function Viewer() {
                     Take its tags
                   </button>
                 )}
+                {captioner && (
+                  <button type="button" onClick={() => void putDescription({ id })} title="Describe it in sentences and put them at the end of Compose's own words" className={ROW}>
+                    Take its description
+                  </button>
+                )}
               </>
             )}
             <hr className="my-2 border-border" />
@@ -919,6 +925,19 @@ export function Viewer() {
                       }}
                     >
                       Take its tags
+                    </button>
+                  )}
+                  {captioner && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ROW}
+                      onClick={() => {
+                        setMenu(false)
+                        void putDescription({ id })
+                      }}
+                    >
+                      Take its description
                     </button>
                   )}
                 </>
