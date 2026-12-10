@@ -40,6 +40,8 @@ the guidance ones ("guidance"). They run on ComfyUI's sampling only.
 """
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import cfg_fixes
+
 # The ways the downscale node resizes, as both hosts' node lists them.
 RESIZE = ["bicubic", "nearest-exact", "bilinear", "area", "bislerp"]
 
@@ -91,6 +93,20 @@ OPTIONS = {
                                       "bias": (0.5, 0.0, 1.0), "exponent": (1.0, 0.0, 10.0), "start_offset": (0.0, -1.0, 1.0),
                                       "end_offset": (0.0, -1.0, 1.0), "fade": (0.0, 0.0, 1.0), "smooth": (True, None, None),
                                       "cfg_scale_override": (0.0, 0.0, 100.0)}, False),
+    # Against a high CFG burning the picture, for v-pred models first (nyxdiffusion/cfg_fixes.py,
+    # each with the settings, defaults and limits of the node it is taken from).
+    "rescalecfg": (None, "RescaleCFG", {"multiplier": (0.7, 0.0, 1.0)}, False),
+    "dynthres": (None, "DynamicThresholding", {
+        "mimic_scale": (7.0, 0.0, 100.0), "threshold_percentile": (1.0, 0.0, 1.0),
+        "mimic_mode": ("Constant", cfg_fixes.DYN_MODES, None), "mimic_scale_min": (0.0, 0.0, 100.0),
+        "cfg_mode": ("Constant", cfg_fixes.DYN_MODES, None), "cfg_scale_min": (0.0, 0.0, 100.0), "sched_val": (1.0, 0.0, 100.0),
+        "separate_feature_channels": (True, None, None), "scaling_startpoint": ("MEAN", cfg_fixes.DYN_STARTPOINTS, None),
+        "variability_measure": ("AD", cfg_fixes.DYN_VARIABILITIES, None), "interpolate_phi": (1.0, 0.0, 1.0)}, False),
+    # reference 0: the CFG of the pass.
+    "autocfg": (None, "AutomaticCFG", {"hard": (True, None, None), "top_k": (0.25, 0.0, 0.5), "reference": (8.0, 0.0, 100.0)}, False),
+    "skimmed": (None, "SkimmedCFG", {"skimming_cfg": (7.0, 0.0, 10.0), "full_skim_negative": (False, None, None),
+                                     "flipping_off": (False, None, None), "start_percent": (0.0, 0.0, 1.0),
+                                     "end_percent": (1.0, 0.0, 1.0), "flip_percent": (0.0, 0.0, 1.0)}, False),
     # NyxDiffusion's own (nag_patch below): normalized attention guidance (arXiv 2505.21179) as
     # ComfyUI's NAGuidance node has it, with the window over the steps that node leaves out and
     # reForge has. Scale, alpha and tau are the node's defaults.
@@ -106,7 +122,7 @@ OPTIONS = {
 # Perp-Neg last, as it replaces how the guidance is put together.
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
-ORDER = ["deepcache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "perpneg", "skipcfg", "latecfg",
+ORDER = ["deepcache", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
          "discardsigma"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
@@ -224,6 +240,9 @@ def conflict(request):
     if named and given.get("bound", 0) > 0:
         # Bounded regions replace self-attention themselves.
         return "%s cannot go together with bounded regions: turn one of them off." % _label(named[0])
+    own = [name for name in OWN_CFG if name in options]
+    if len(own) > 1:
+        return "%s and %s each put the CFG together their own way: turn one of them off." % (_label(own[0]), _label(own[1]))
     if "perpneg" in options and given:
         # Regions put their negatives into every pass without the words, Perp-Neg's empty one
         # too, which is meant to have no words at all.
@@ -241,7 +260,12 @@ def conflict(request):
 LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag": "SAG", "pag": "PAG", "apg": "APG", "tcfg": "TCFG",
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma", "nag": "NAG",
-          "detail": "Detail Daemon"}
+          "detail": "Detail Daemon", "rescalecfg": "CFG Rescale", "dynthres": "Dynamic Thresholding", "autocfg": "AutomaticCFG",
+          "skimmed": "Skimmed CFG"}
+
+# Options that put the CFG together in a way of their own (a sampler CFG function): one at a
+# time, as each replaces the others'.
+OWN_CFG = ("rescalecfg", "dynthres", "autocfg", "perpneg")
 
 
 def _label(name):
@@ -542,6 +566,10 @@ def detail_daemon_patch(model, settings, cfg):
     return patched
 
 
+CFG_FIXES = {"rescalecfg": cfg_fixes.rescale_cfg_patch, "dynthres": cfg_fixes.dyn_thresh_patch,
+             "autocfg": cfg_fixes.auto_cfg_patch, "skimmed": cfg_fixes.skimmed_patch}
+
+
 def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=None):
     # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str], Optional[float]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
@@ -575,6 +603,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if name == "deepcache":
             model = deep_cache_patch(model, options[name]["every"], options[name]["depth"], helpers)
+            continue
+        if name in CFG_FIXES:
+            model = CFG_FIXES[name](model, options[name])
             continue
         if name == "detail":
             model = detail_daemon_patch(model, options[name], cfg)
