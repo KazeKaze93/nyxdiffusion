@@ -83,6 +83,7 @@ SAMPLING_SETTING_LABELS = {
                    "downscale_after_skip": "Downscale after skip", "downscale_method": "Down method", "upscale_method": "Up method"},
     "perpneg": {"neg_scale": "Negative scale"},
     "slg": {"scale": "Scale", "block": "Block", "count": "Count", "start_percent": "Start", "end_percent": "End"},
+    "nag": {"nag_scale": "Scale", "nag_alpha": "Alpha", "nag_tau": "Tau", "start_percent": "Start", "end_percent": "End"},
     "skipcfg": {"share": "Share of the steps"},
     "latecfg": {"share": "Share of the steps"},
     "deepcache": {"every": "A whole pass every", "depth": "Blocks worked out"},
@@ -104,12 +105,14 @@ def sampling_table():
             settings, models, words = added["settings"], added["models"], added.get("labels") or {}
         else:
             _, _, settings, unet = sampling.OPTIONS[name]
-            models = "dit" if name in sampling.DIT_ONLY else ("unet" if unet else "any")
+            models = "dit" if name in sampling.DIT_ONLY or name in sampling.FAMILY_ONLY else ("unet" if unet else "any")
             words = SAMPLING_SETTING_LABELS.get(name, {})
         entry = {"name": name, "label": sampling._label(name), "models": models,
                  "hosts": "comfy" if added is not None or name in sampling.COMFY_ONLY else "both", "settings": []}  # type: Dict[str, Any]
         if added is not None:
             entry["addon"] = added["addon"]
+        if name in sampling.FAMILY_ONLY:
+            entry["families"] = list(sampling.FAMILY_ONLY[name])
         if name in sampling.SELF_ATTENTION:
             entry["clash"] = "bound"
         elif name == "perpneg":

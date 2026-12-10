@@ -907,7 +907,16 @@ class ComfyHost(Host):
 
                             comfy.model_prefetch.cleanup_prefetch_queues()
                             comfy.model_management.reset_cast_buffers()
+                            # Since ComfyUI 0.48 the executor, not reset_cast_buffers, marks
+                            # dynamic models as no longer in use; marked in use, they would
+                            # never be let go of when another model needs the memory.
+                            for loaded in comfy.model_management.loaded_models():
+                                pins = getattr(getattr(loaded, "model", None), "dynamic_pins", None)
+                                if loaded is not None and loaded.is_dynamic() and pins and loaded.load_device in pins:
+                                    pins[loaded.load_device]["active"] = False
                             comfy_aimdo.model_vbar.vbars_reset_watermark_limits()
+                        if hasattr(comfy.model_management, "cleanup_ephemeral_models"):
+                            comfy.model_management.cleanup_ephemeral_models()
             except BaseException as error:  # also ComfyUI's own "stop": it is no Exception
                 if type(error).__name__ == "InterruptProcessingException":
                     return None
@@ -1747,6 +1756,9 @@ class ComfyHost(Host):
         if unet and self.family(name):
             raise RuntimeError("%s works on UNet models (SD 1.5, SDXL); %s is a diffusion transformer: turn it off."
                                % (sampling._label(unet[0]), name))
+        for option, families in sampling.FAMILY_ONLY.items():
+            if option in request["sampling"] and self.family(name) not in families:
+                raise RuntimeError("%s works on FLUX.2 Klein here; %s is not one: turn it off." % (sampling._label(option), name))
         dit = sampling.dit_only(request["sampling"])
         if dit and not self.family(name):
             raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
@@ -1946,9 +1958,15 @@ class ComfyHost(Host):
 
     @staticmethod
     def _node(module, kind, model, settings):
-        """One of ComfyUI's own nodes (comfy_extras), run on the model."""
+        """One of ComfyUI's own nodes (comfy_extras), run on the model. APG is NyxDiffusion's copy
+        (guidance.APG): ComfyUI's norms a latent of five dimensions (Anima, video) over its
+        last three alone, leaving the channels out."""
         import importlib
 
+        if module == "nodes_apg":
+            from nyxdiffusion import guidance
+
+            return guidance.APG().patch(model, **settings)[0]
         made = getattr(importlib.import_module("comfy_extras." + module), kind).execute(model, **settings)
         result = getattr(made, "result", made)
         return result[0]
