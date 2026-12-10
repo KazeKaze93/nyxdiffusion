@@ -139,6 +139,7 @@ export const api = {
     count: number
     soft?: boolean
     inpaint?: boolean
+    turbo?: boolean
   }) => post<{ job: Job }>('/fix/repaint', body),
   /** Variants of a picked picture on a larger canvas, the new margins drawn by the model. */
   extend: (body: {

@@ -1437,7 +1437,7 @@ class ComfyHost(Host):
         return told
 
     def _masked(self, image, area, prompt, negative, strength, seed, settings, resolution, padding, blur=6.0,
-                levels=None, guide=None, checkpoint=None):
+                levels=None, guide=None, checkpoint=None, turbo=None):
         """One masked pass, done as the A1111 family's "only masked" does it: a square around
         the area, enlarged to `resolution`, repainted from what is there, and pasted back
         through the area's soft edge, so nothing outside it changes. Adapted from the Pass of
@@ -1447,6 +1447,8 @@ class ComfyHost(Host):
         levels   the anatomy tool's strength map, or None. With it the model runs through
                  ComfyUI's Differential Diffusion and each pixel is repainted as strongly as
                  the map says
+        turbo    None, or the request of the picture's sheet (its words those of the pass): its
+                 engine runs the pass when built (nyxdiffusion.turbo)
         guide    None, or {"model", "kind", "weight", "end", "image"}: a ControlNet to follow.
                  "image" is the guide, the size of the picture; None: the edges (canny) of the
                  square as it is, which keeps the shapes of what is drawn there
@@ -1469,6 +1471,8 @@ class ComfyHost(Host):
                 model = wrapped
                 given = P.soft_mask(area, levels, strength, float(blur))[y0:y0 + size, x0:x0 + size]
                 mask = (np.clip(cv2.resize(given, (side, side), interpolation=cv2.INTER_LINEAR), 0, 1) * 255).astype(np.uint8)
+        if turbo is not None and guide is None:
+            model = self._turbo_on(model, turbo, int(turbo.get("width") or 0), int(turbo.get("height") or 0), keep=True)
         pixels = torch.from_numpy(piece.astype(np.float32) / 255.0)[None]
         noise_mask = torch.from_numpy(mask.astype(np.float32) / 255.0).reshape(1, 1, *mask.shape)
         latent = {"samples": vae.encode(pixels[:, :, :, :3]), "noise_mask": noise_mask}
@@ -2076,11 +2080,14 @@ class ComfyHost(Host):
 
         self._on_queue(work, stopped)
 
-    def _turbo_on(self, model, request, width, height):
+    def _turbo_on(self, model, request, width, height, keep=False):
         """The model with its engine in place of the UNet, when turbo was asked for and the engine
-        for this request is built; as it was otherwise."""
+        for this request is built; as it was otherwise. keep: a pass without it keeps the loaded
+        engine (a repaint between the finishes of a run)."""
         made_for = self._turbo_key(request)[0] if request.get("turbo") and self.can_turbo() else None
         if made_for is None or not self._turbo.ready(made_for):
+            if keep:
+                return model
             # An engine holds the UNet's weights on the graphics card: a pass without it lets it go.
             if self._turbo is not None and self._turbo.let_go():
                 import comfy.model_management
@@ -2204,11 +2211,13 @@ class ComfyHost(Host):
         levels = np.full(area.shape, float(how["strength"]), np.float32) if soft else None
         # An inpainting ControlNet (how["inpaint"], its file): a union model told "repaint".
         guide = {"model": str(how["inpaint"]), "kind": "repaint", "weight": 1.0, "end": 1.0} if how.get("inpaint") else None
+        # Turbo: the engine of the picture's sheet, when the words of the pass load the same LoRAs.
+        sheet = dict(params, prompt=how["prompt"]) if params.get("turbo") else None
 
         def work():
             return self._masked(rgb, area, how["prompt"], str(how.get("negative") or params.get("negative") or ""), float(how["strength"]),
                                 int(how["seed"]), settings, 1024, 64, float(how.get("blur", 24)) if soft else 8.0,
-                                levels=levels, guide=guide, checkpoint=params.get("model"))
+                                levels=levels, guide=guide, checkpoint=params.get("model"), turbo=sheet)
 
         return Image.fromarray(self._run(work)), ""
 
