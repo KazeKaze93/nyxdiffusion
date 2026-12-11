@@ -6,17 +6,13 @@
 
 Make a sheet of cheap drafts, pick the best, and spend the expensive passes only on those: enlarge them, go over faces and hands, fix what the model got wrong, grade them, letter them. The whole way of working can be kept as a recipe and handed to someone else.
 
-It runs three ways, with the same stations in each:
-
-- **A desktop app** for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs. This is where NyxDiffusion is going: new features come here first, and some (Turbo, the finish made ready in advance) are only here.
-- **A page of its own inside ComfyUI**, beside the graph.
-- **An extension for AUTOMATIC1111 / Forge / reForge.** It is kept working and gets fixes, but new features are made for the app and ComfyUI; what it lacks is said where it matters.
+It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
 It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image and FLUX.2 klein today.
 
 ![A sheet of eight drafts with three picked, one of them finished and fixed, another lettered](docs/images/hero.jpg)
 
-> **Status: in development.** Every station works in the app and in ComfyUI, and on the A1111 family as far as said, and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
+> **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits).
 
 ## Contents
 
@@ -46,8 +42,6 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Themes](#themes)
 - [Languages](#languages)
 - [Add-ons](#add-ons)
-- [ComfyUI](#comfyui)
-- [Both hosts on one library](#both-hosts-on-one-library)
 - [Where things are kept](#where-things-are-kept)
 - [Limits](#limits)
 - [Troubleshooting](#troubleshooting)
@@ -64,7 +58,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Words** | Tags or sentences: booru tags offered while typing, a picture's tags or a description of it in sentences read off it, a short prompt written out into a whole one by TIPO, the A1111 family's prompt syntax and Dynamic Prompts' variants and wildcards. |
 | **Models** | Checkpoints, LoRAs and embeddings as a shelf on Compose: previews, trigger words, notes, favourites, a checkpoint's own settings, and how often each was used and picked. |
 | **Sampling options and a second model** | Deep Shrink, HyperTile, FreeU, SAG, PAG, NAG, Detail Daemon, CFG Rescale, step caches and the rest in the request form; a second checkpoint mixed in, or taking over the last steps. |
-| **Speed** | A sheet shown at half of its steps and carried on in the background; on the app's engine also Turbo (TensorRT) for a series with one checkpoint and size, and the finish made ready while you look at the sheet. |
+| **Speed** | A sheet shown at half of its steps and carried on in the background; also Turbo (TensorRT) for a series with one checkpoint and size, and the finish made ready while you look at the sheet. |
 | **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
 | **Guides** | Up to four ControlNet units built from reference pictures: lines, edges, depth, pose, tile and the rest, each with what the model sees shown beside the picture. |
 | **Regions** | Two to four characters with words of their own: bands, a 2 × 2 grid, painted parts, or one part per figure of a pose. |
@@ -79,71 +73,48 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
-| **Civitai** | Search, a model's page, downloads into the host's folders, updates of installed models, and drafts posted from the tray. |
+| **Civitai** | Search, a model's page, downloads into the models folder, updates of installed models, and drafts posted from the tray. |
 | **Merge** | Checkpoints mixed into one by a share for each block, LoRAs baked in, a LoRA taken out of two checkpoints; tried on a sheet before it is saved. |
 | **Add-ons** | Packs of cards, LUTs, fonts, looks, recipes and sampling options from other people, added from a `.zip` and switched on and off without a restart. |
-| **One library** | Every picture is a PNG with its generation parameters; picks survive a restart; both hosts can share one library. |
+| **One library** | Every picture is a PNG with its generation parameters; picks survive a restart. |
 
 ## Requirements
 
 | | |
 |---|---|
-| Host | The desktop app on Windows 10 or 11 with an NVIDIA graphics card (on Linux it can be built, untried; there is no macOS app); or ComfyUI; or AUTOMATIC1111, Forge or reForge |
-| Models | SD 1.5 and SDXL checkpoints everywhere. On the app's engine and in ComfyUI also Anima, Z-Image and FLUX.2 klein 4B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [ComfyUI](#comfyui) |
-| Python packages | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 or newer. Both hosts already ship them |
+| System | Windows 10 or 11 with an NVIDIA graphics card. On Linux the app can be built, untried; there is no macOS app |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image and FLUX.2 klein 4B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
-| Optional | `ultralytics` and detector models, for going over details after finishing: it comes with ADetailer on the A1111 family and with the Impact Pack in ComfyUI. `onnxruntime` for the text tool's detector, which works without it by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
+| Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for going over details after finishing. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
 
 ## Install
 
-There are three ways in; the desktop app is described first, as the one NyxDiffusion is going to. The two extensions come after it.
+NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.48.1) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`).
 
-**The desktop app.** NyxDiffusion as a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.48.1) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`). On the first start it asks a few things, each filled in with what it finds on the machine. First, which Python runs the engine: NyxDiffusion's own, installed once beside the program with every package at a tested version (about 3–4 GB downloaded; NVIDIA graphics cards only for now), or the Python of a ComfyUI. Then which ComfyUI's models, Style Grid packs and preprocessor models it uses (with its own Python a ComfyUI is optional; that ComfyUI's own settings, node packs and outputs stay as they are), whether to add or use a folder of models laid out as Stability Matrix's, and whether to copy the pictures, recipes and notes of an earlier install. A stopped install goes on from where it was at the next start. Everything it keeps is beside the program: `Library` (pictures, recipes, notes), `Engine`, `Logs` and `settings.toml`; uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log. With `[engine] kind = "comfyui"` in `settings.toml` it runs ComfyUI itself as the engine instead, as earlier versions did. On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not yet tried on a real machine; there it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written.
+On the first start it asks a few things, each filled in with what it finds on the machine:
 
-**AUTOMATIC1111 / Forge / reForge.** Open `Extensions` → `Install from URL`, paste the address below and press `Install`. Then restart the web UI.
+1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) or as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...): the layout is told from the folder.
+2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). NyxDiffusion then does not need that ComfyUI again.
+3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
-```
-https://github.com/KazeKaze93/nyxdiffusion
-```
+Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded; NVIDIA graphics cards only for now. A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
 
-Or from a terminal:
+Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 
-```
-cd extensions
-git clone https://github.com/KazeKaze93/nyxdiffusion.git
-```
+On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not yet tried on a real machine; there it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written. There is no macOS app.
 
-**ComfyUI.**
-
-```
-cd ComfyUI/custom_nodes
-git clone https://github.com/KazeKaze93/nyxdiffusion.git
-```
-
-Restart ComfyUI. NyxDiffusion adds no nodes: it is a page of its own beside the graph.
-
-**On its own without the app.** The same start without a window of its own: ComfyUI does the work, its address opens NyxDiffusion, there is no node graph. NyxDiffusion needs no install into ComfyUI for this; the folder can be anywhere, also inside a web UI's `extensions`. Any Python 3.9 or newer runs it:
-
-```
-python nyxdiffusion/standalone.py --comfyui D:\ComfyUI
-```
-
-On Linux or macOS `./nyxdiffusion.sh` does the same. The page opens at `http://127.0.0.1:8190/`. ComfyUI runs with its own Python and its own models; of its node packs only those NyxDiffusion uses are loaded (`comfyui_controlnet_aux`, the Impact Pack), others with `--nodes NAME`. Its folder is kept after the first start, so `--comfyui` can be left out next time; without it NyxDiffusion also looks for a `ComfyUI` folder near its own. `--port`, `--listen 0.0.0.0` (for the network) and `--no-browser` change the rest; anything after `--` goes to ComfyUI as it is. Ctrl+C in that window stops both. The pictures are the same as inside ComfyUI: one library.
-
-**Update** either one with `git pull` in the `nyxdiffusion` folder, then restart the host and refresh the browser page.
+**Update** by installing the new version over the old one: `Library`, `Engine`, `Logs` and `settings.toml` are kept. The app does not update itself yet.
 
 ## Quick start
 
-1. Open the page.
-   - The desktop app: start it from the Start menu. It opens on NyxDiffusion once its engine is up.
-   - A1111 family: press `NyxDiffusion` at the end of the host's row of tabs. NyxDiffusion covers the host page in the same browser tab; the button at its far left hides it again, and the host page under it is as you left it. Or open `/nyxdiffusion/ui` on the host's address as a page of its own; that is also there when the host runs with `--nowebui`.
-   - ComfyUI: run the command `Open NyxDiffusion` (in the `Extensions` menu and in the command search): NyxDiffusion covers the graph the same way. Or open `/nyxdiffusion/ui` on its address.
+1. Start NyxDiffusion from the Start menu. It opens its window once its engine is up.
 2. On **Pick**, press the request at the left of the line under the top bar: the form opens. Write a prompt there, close it, and press `Make a sheet` (`Ctrl+Enter` in the prompt does the same).
 3. Click the drafts worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, **Video** too when a video model is on disk, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, **Video** too when a video model is on disk, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
@@ -167,20 +138,15 @@ A card is one style of a pack; a pack is a styles CSV file of the A1111 family (
 - A picture dropped on your own words, with a tagger on disk, offers `Take its tags into the words`: its booru tags are read and put at the end.
 - While a tag is typed in the words (also a part's words and the negatives), tags are offered: the trigger words of the LoRAs chosen first, then booru tags, the most used first, then cards whose name starts so (chosen into the request, not written). Up and Down move, Enter or Tab takes one, Escape closes. The tags come from the tagger's own list when a tagger is on disk, and from tag lists put into the data folder's `tags` folder in a1111-sd-webui-tagcomplete's format (`danbooru.csv`, `e621.csv`: name, category, count, aliases). Words written as sentences are left alone; Ctrl+Space asks for tags for the word being typed.
 - With a TIPO model on disk, `Write it out` under the words has it write short words out: more tags after tags, the sentences carried on after sentences. Your words stay as they are, Undo takes it back, and each press writes them anew. TIPO's first family is taken (KBlueLeaf's TIPO-100M, TIPO-200M, TIPO-500M and their fine-tunes, from Hugging Face: `config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json`), put into a `TIPO` or `PromptExpansion` folder beside the model folders; it runs on the CPU in a few seconds. Mind each model's license: TIPO-100M is Apache-2.0, the others are under the Kohaku License.
-- A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxdiffusion`, keeps your own words and the cards it was made with apart, so NyxDiffusion on another host names them.
+- A picture carries the whole prompt in its PNG text, so it can be opened anywhere. A second text of its own, `nyxdiffusion`, keeps your own words and the cards it was made with apart, so another NyxDiffusion names them.
 
-Where packs are found:
-
-| Host | Packs |
-|---|---|
-| A1111 family | The host's styles files and every CSV beside them in the host's folder, where Style Grid finds them; then `styles/` of NyxDiffusion |
-| ComfyUI | `style_grid` in ComfyUI's user folder, where the ComfyUI Style Grid keeps them; then `styles/` of NyxDiffusion |
+Where packs are found: `Library/style_grid`, the copy of the ComfyUI Style Grid's packs and thumbnails made on the first start; then `Library/styles`, for packs put in by hand.
 
 Packs are only read. The pack in the screenshots is a small demonstration pack, not one that comes with NyxDiffusion.
 
 ## Models
 
-`Checkpoints`, `LoRAs` and `Embeddings` at the top of Compose's list open the models the host has, as tiles by folder, with a column for the one chosen.
+`Checkpoints`, `LoRAs` and `Embeddings` at the top of Compose's list open the models of the folder of models, as tiles by folder, with a column for the one chosen.
 
 - A search over names, trigger words and tags, and a sort: by folder, newest files, last used, most used, most picked. `Favourites` on each kind, starred as cards are.
 - Each tile shows the model's preview where there is one, and how often it was used and picked (`used 12 · picked 4`).
@@ -188,6 +154,26 @@ Packs are only read. The pack in the screenshots is a small demonstration pack, 
 - A LoRA made for another base than the checkpoint's is put away under `For other bases (N)`, folded. NoobAI and Illustrious count as one line.
 - A checkpoint can have settings of its own: picking it then takes them over the form's. `Keep the form's settings as X's own…`, in the request form, saves them.
 - A LoRA in the request is a chip with its weight, under `LoRAs` in the request panel; `Browse` opens the shelf. A LoRA's weight can change over the steps: `<lora:name:0@0,1@0.5>` is off at first and at full weight from half of the steps. `Where it works` in the chip puts a LoRA on some blocks of the model only, on SD 1.5 and SDXL: `Without its style` keeps what it draws and not how it draws it, `Its style only` the other way round. The tag is the one of the sd-webui-lora-block-weight extension, `<lora:name:1:lbw=STYLE>`, and a list of block weights in its order works too.
+
+The folders are named here as in ComfyUI's `models`; in Stability Matrix's layout they have its own names (`StableDiffusion` for `checkpoints`, `Lora`, `DiffusionModels`, `TextEncoders`, `VAE` and the rest).
+
+- **Checkpoints** of `checkpoints`: SD 1.5 and SDXL, loaded whole.
+- **Models loaded in parts**, of the families NyxDiffusion knows how to put together. Such a model is a file of `diffusion_models`; its family is told by the header of the file, not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
+
+  | Family | Text encoder (`text_encoders`) | VAE (`vae`) | The form starts with |
+  |---|---|---|---|
+  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 steps, CFG 4.5, `euler`, `simple` |
+  | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
+  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+
+  All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
+- **GGUF models.** A model of these families may also be a quantized `.gguf` file in `diffusion_models` (Q8_0, Q4_K and the like), told by its header the same way, with the same text encoder and VAE. It is loaded by city96's ComfyUI-GGUF: the form offers to install that loader (about 1 MB, into `Engine/gguf`), and the GGUF models join the list once it is there. A GGUF model is smaller on disk and in memory, not faster.
+
+Where a pass differs from ComfyUI's own nodes:
+
+- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded.
+- A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
+- The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
 ## Reference pictures
 
@@ -201,29 +187,25 @@ A reference card is a picture the model is asked to follow. `Reference pictures`
 | Character | Who is in the picture: the hair, the face, how they are drawn. The words set the scene |
 | Style | The palette and the light |
 
-What a host and a model can follow, and with what:
+What a model can follow, and with what:
 
 | | Pose | Character | Style |
 |---|---|---|---|
-| Forge / reForge, SD and SDXL | The host's ControlNet with an `openpose` model | `reference_only`, needs no model | An IP-Adapter on the style layers; without one, `reference_only` at full fidelity |
-| ComfyUI, SD and SDXL | DWPose (`comfyui_controlnet_aux`) with an `openpose` ControlNet | The model's own attention, needs no model | Not offered |
-| ComfyUI, Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered |
-| ComfyUI, Z-Image and FLUX.2 | Not offered | Not offered | Not offered |
+| SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered |
+| Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered |
+| Z-Image and FLUX.2 | Not offered | Not offered | Not offered |
 
-What the host cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
+What the model cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
 A recipe holds no pictures: it names the reference cards it follows, and on another NyxDiffusion they are followed only where the same cards are there.
 
 ### Guides
 
-`Add a guide` in Compose's request panel (`Guides N of 4`) turns a reference card into a ControlNet unit: the model follows the card's lines, edges, soft edges, scribble, depth, normals, segmentation, pose, tile, colours or what is around a spot. A guide opens over the card grid with the card and what the model sees from it side by side, and beside them its settings: the kind, the reader (the host's preprocessor) and its own settings, the model, the weight, the steps it acts in, who leads (where the host has more than balanced), and a mask card that keeps the guide to a part of the frame. The preview is asked for when a setting is let go.
+`Add a guide` in Compose's request panel (`Guides N of 4`) turns a reference card into a ControlNet unit: the model follows the card's lines, edges, soft edges, scribble, depth, normals, segmentation, pose, tile, colours or what is around a spot. A guide opens over the card grid with the card and what the model sees from it side by side, and beside them its settings: the kind, the reader (a preprocessor) and its own settings, the model, the weight, the steps it acts in, and a mask card that keeps the guide to a part of the frame. The preview is asked for when a setting is let go.
 
-| Host | What runs the guides |
-|---|---|
-| A1111 family | The host's own ControlNet and its preprocessors |
-| ComfyUI | ControlNet nodes with the preprocessors of `comfyui_controlnet_aux`; every guide is balanced there |
+The guides run as the core's ControlNet nodes, every guide balanced. The readers are NyxDiffusion's copies of those of `comfyui_controlnet_aux` (DWPose, Lineart standard, Anime lineart, Depth Anything V2, Tile) and the core's own Canny. A reader is offered only when its model files are in `Engine/preprocessors`, where the first start copies them from a ComfyUI that has them; nothing is downloaded.
 
-A union model (ProMax and the like) is offered for every type it knows. Diffusion transformers (Anima, Z-Image, FLUX.2) take no guides. The readers fetch their own model files the first time they are used, as on the host's own page.
+A union model (ProMax and the like) is offered for every type it knows. Diffusion transformers (Anima, Z-Image, FLUX.2) take no guides.
 
 ### Regions
 
@@ -234,13 +216,13 @@ A union model (ProMax and the like) is offered for every type it knows. Diffusio
 | Bands | Side by side or one above the other, with a line to drag between two parts |
 | Grid 2 × 2 | Four parts; the cross of the grid is dragged |
 | Paint | Painted by hand where each one is (keys `1`–`4` a part, `E` erase, `[` `]` brush size). Ground no part covers has the whole frame's words only |
-| From the pose | One part for each figure of the Pose reference, read by the host's pose estimator; `Show the pose` draws the bones under the parts |
+| From the pose | One part for each figure of the Pose reference, read by the pose reader (DWPose); `Show the pose` draws the bones under the parts |
 
 While there are regions, `Cards go to` above the grid says which part's words a clicked card goes into. `How firmly each part holds` and `Keep the parts apart` are there too; diffusion transformers do without the second. A `<lora:…>` in a part's words acts in that part only, on SDXL models; a LoRA with a weight over the steps belongs in the base words. Regions go with a Pose reference, not with a Character or Style one.
 
 Where a tagger is on disk, each picture made with regions is checked: the tagger reads each part and looks for that part's own words, and for the other parts' words. The tile on Pick carries the result (`2 of 2`, or what went wrong, such as `Part 2 took part 1's look`), and the large view says per part what was seen and what came from another part.
 
-**A pose set by hand.** A Pose reference in the request has `Set the pose by hand`: its skeleton, as the host's pose reader finds it in the picture fitted to the frame, lies over the picture, and each joint can be dragged. A bone moves the whole figure, a wrist takes its hand along and the nose its face; a double-click hides a joint (out of the frame, behind the body), `Mirror` turns a figure the other way round, `Add a figure` puts a standing one beside, four at most, and Ctrl+Z goes back a step. `Keep this pose` keeps it as a reference card of its own in the old one's place; the old card stays. Its picture is the skeleton drawn as an OpenPose preprocessor draws it, and the host follows it as it is, with no pose read: on ComfyUI it needs only the `openpose` ControlNet, on Forge and reForge the unit has no preprocessor. Regions `From the pose` take its figures as they are set. An Anima model follows a pose by the outline of the picture, which a pose set by hand has none of, so there it is not offered.
+**A pose set by hand.** A Pose reference in the request has `Set the pose by hand`: its skeleton, as the pose reader finds it in the picture fitted to the frame, lies over the picture, and each joint can be dragged. A bone moves the whole figure, a wrist takes its hand along and the nose its face; a double-click hides a joint (out of the frame, behind the body), `Mirror` turns a figure the other way round, `Add a figure` puts a standing one beside, four at most, and Ctrl+Z goes back a step. `Keep this pose` keeps it as a reference card of its own in the old one's place; the old card stays. Its picture is the skeleton drawn as an OpenPose preprocessor draws it, and it is followed as it is, with no pose read: it needs only the `openpose` ControlNet. Regions `From the pose` take its figures as they are set. An Anima model follows a pose by the outline of the picture, which a pose set by hand has none of, so there it is not offered.
 
 ## Pick: sheets and choosing
 
@@ -253,29 +235,29 @@ Where a tagger is on disk, each picture made with regions is checked: the tagger
 | **Tiles** | Three sizes, `S` `M` `L`. A sheet's heading says its time, your own words and how many were picked and rejected. |
 | **More like this** | `M` on a picture makes a sheet of pictures like it: the same seed with a variation seed for each. A slider says how different they may be. |
 | **Looking closely** | `V` or a double click opens a picture large: see [The tray and the large view](#the-tray-and-the-large-view). |
-| **Reading a picture file** | A picture dropped on the page opens `What this file says`: its words and settings against your request and this host, read from the A1111 family's text (PNG, JPEG, WebP), a ComfyUI graph (from the sampler that starts from an empty picture) or NyxDiffusion's own text. Nothing is written until you choose: `Use its settings` (with Undo), `Take` on one line, `Add it to the library`, `Use as a reference`, `Take its tags` or `Take its description`. Several files are read one at a time and can go in as one sheet. |
+| **Reading a picture file** | A picture dropped on the page opens `What this file says`: its words and settings against your request, read from the A1111 family's text (PNG, JPEG, WebP), a ComfyUI graph (from the sampler that starts from an empty picture) or NyxDiffusion's own text. Nothing is written until you choose: `Use its settings` (with Undo), `Take` on one line, `Add it to the library`, `Use as a reference`, `Take its tags` or `Take its description`. Several files are read one at a time and can go in as one sheet. |
 | **The queue** | One job at a time, the rest wait their turn. A sheet that was asked for stands on the page at once, with a dashed tile for every picture to come, so nothing moves when they arrive. A cancelled job ends after the picture being made. |
 
-Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them. Changing the checkpoint changes it for the host too, as picking it on the host page would.
+Every picture is kept as a PNG with its generation parameters, in the form the A1111 family writes them.
 
 ## The request form
 
 The form that opens from the request's line, on Pick and on Compose, holds the prompt and the negative, the size, steps, CFG, sampler, schedule, seed and how many pictures, and `More settings` for the rest.
 
-- **Model**: the loaded checkpoint or another of the host's, with its own settings under it (see [Models](#models)).
-- **A second model**: `None`; `Mix in` another checkpoint for this sheet, with `Its share`; or `Go on with` another one `From this share of the steps`, as a refiner would. Offered where the host has another checkpoint of the same kind.
+- **Model**: the loaded checkpoint or another of the folder of models, with its own settings under it (see [Models](#models)).
+- **A second model**: `None`; `Mix in` another checkpoint for this sheet, with `Its share`; or `Go on with` another one `From this share of the steps`, as a refiner would. Offered where there is another checkpoint of the same kind.
 - **Sampling options**, each a switch with its own settings, all off unless turned on, in a sheet's pass and in finishing:
   - guidance: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon; NAG for FLUX.2 klein at CFG 1; skip-layer guidance for Anima, Z-Image and FLUX.2 klein;
   - for v-pred models and a high CFG: CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG (one at a time);
   - the UNet: Deep Shrink, HyperTile, FreeU;
   - words: Cutoff (colours kept on what they are written for) on SD 1.5 and SDXL;
-  - speed: Skip late CFG; DeepCache, EasyCache and LazyCache on the app's engine and ComfyUI.
+  - speed: Skip late CFG; DeepCache, EasyCache and LazyCache.
 
   What the model or the request cannot take (FreeU, SAG and PAG on a diffusion transformer, SAG and PAG with regions) is not offered. An add-on can bring more.
 - **Clip skip** and a **VAE** in place of the checkpoint's own, both kept in the picture's text.
-- **The prompt**: the A1111 family's syntax works on the app's engine and in ComfyUI too: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
-- **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. On the app's engine `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
-- **Pictures at once**, in the sheet's form on the app's engine and in ComfyUI: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo and transparent pictures go one picture at a time, and the form says why. A batch shown half-way is carried on one picture at a time, each to the picture its seed gives alone. A pass the card has no memory for is made again with half as many.
+- **The prompt**: the A1111 family's syntax works: `[a:b:when]`, `[a|b]`, weights, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)`, which takes the thing away (NegPiP).
+- **Show the sheet half-way**, on Pick (on by default): each picture shown at half of its steps, then carried on in the background, for the samplers that allow it. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
+- **Pictures at once**, in the sheet's form: several pictures of the sheet made in one pass of the model, each the picture its seed gives alone. Words drawn for each picture, references, guides, regions, Turbo and transparent pictures go one picture at a time, and the form says why. A batch shown half-way is carried on one picture at a time, each to the picture its seed gives alone. A pass the card has no memory for is made again with half as many.
 
 ## The tray and the large view
 
@@ -301,7 +283,7 @@ A picture opens large with `V`, a double click, or a click in the tray. The whee
 | `←` `→` | Step through the sheet |
 | `Esc` | Close |
 
-For a picture of a sheet there are also `Save as a recipe`, `Use as a reference` and, with a tagger on disk, `Take its tags`. With a captioner on disk there is `Take its description`: the picture described in sentences, for models that read sentences. A captioner is a Florence-2, Qwen2.5-VL, Qwen3-VL or JoyCaption model folder in the transformers format (`config.json` and its `.safetensors`), put into a `Captioners` folder beside the model folders; nothing is downloaded. JoyCaption (`fancyfeast/llama-joycaption-beta-one-hf-llava`) also describes in sentences what the others leave out, adult pictures included, but it is 17 GB. A captioner runs on the graphics card while nothing is being made and it fits the card, after asking the host to make room, and goes back to the computer's memory after each picture; one larger than the card runs on the processor, which for JoyCaption takes about two minutes a picture. When the words are sentences, `Take its tags` leaves out the tags they already say.
+For a picture of a sheet there are also `Save as a recipe`, `Use as a reference` and, with a tagger on disk, `Take its tags`. With a captioner on disk there is `Take its description`: the picture described in sentences, for models that read sentences. A captioner is a Florence-2, Qwen2.5-VL, Qwen3-VL or JoyCaption model folder in the transformers format (`config.json` and its `.safetensors`), put into a `Captioners` folder beside the model folders; nothing is downloaded. JoyCaption (`fancyfeast/llama-joycaption-beta-one-hf-llava`) also describes in sentences what the others leave out, adult pictures included, but it is 17 GB. A captioner runs on the graphics card while nothing is being made and it fits the card, after asking the engine to make room, and goes back to the computer's memory after each picture; one larger than the card runs on the processor, which for JoyCaption takes about two minutes a picture. When the words are sentences, `Take its tags` leaves out the tags they already say.
 
 A picked picture can be edited in another program: `Edit in Photoshop` (the editor chosen last; `Another program…` lists the others found: Photoshop, Krita, GIMP, Paint.NET, Clip Studio Paint, also bought on Steam, and the program PNG files open with). The version on show is saved into the data folder's `edits` folder and opened there; each time it is saved, it comes back as the picture's newest version, the one before it kept. A picture file dropped on the large picture does the same, which is the way from another machine: `Download it to edit`, then drop the saved file back.
 
@@ -319,7 +301,7 @@ A picture opened from the tray opens beside the version it was made from: its dr
 
 ## Finishing and details
 
-The picked pictures are enlarged with an upscaler of the host and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft, and opens beside it.
+The picked pictures are enlarged with an upscaler and gone over by the model, from the picture itself. A finished picture stands in the tray in place of its draft, and opens beside it.
 
 ![A finished picture beside its draft, and the newest version on the right](docs/images/finished-compare.jpg)
 
@@ -327,12 +309,12 @@ How pictures are finished is said in one line beside `Finish`; pressing it opens
 
 - `Enlarge only` runs the upscaler alone, with no pass of the model: seconds, and nothing of the picture changes. Details still run.
 - `Go over it in tiles` has the model go over the picture one 1024 px piece at a time, for a card that runs out of memory at 2× and more. It makes nothing better, and where two pieces disagree a figure can come out half seen. A picture with regions, a LoRA in a region, HyperTile or a pose kept is finished the plain way, and the page says which ones and why. It is off by default.
-- `Keep the pose`, where the host has pose, has the finishing pass follow the request's pose references and pose guides again, each with its own settings and mask (`· pose kept` in the line). Guides of other kinds and the character and style references are not used again: they are in the picture already. It is off by default; the pass is slower with it.
-- `Finish a folder…` finishes every picture of a folder on the host's machine with these settings; the pictures come in as one new sheet on Pick. The files in the folder are only read.
+- `Keep the pose`, where poses can be followed, has the finishing pass follow the request's pose references and pose guides again, each with its own settings and mask (`· pose kept` in the line). Guides of other kinds and the character and style references are not used again: they are in the picture already. It is off by default; the pass is slower with it.
+- `Finish a folder…` finishes every picture of a folder on the machine the engine runs on with these settings; the pictures come in as one new sheet on Pick. The files in the folder are only read.
 
-On the A1111 family finishing starts from what you have set up there yourself, as saved in the host's `ui-config.json` (Settings → Defaults → Apply, or the host's own saving of its page): the hires fix of txt2img gives the upscaler, how much larger, the strength, the hires steps (run as given, whatever the strength), the hires CFG and, when not "Use same", the hires sampler and schedule; the tabs of ADetailer give the steps of `Details`, in their order, each with its detector, how sure, top k (by confidence or by area), dilation, mask blur, strength, padding, size, its own steps, CFG, sampler and schedule when the tab sets them, and its own prompt and negative prompt (`[PROMPT]` stands for the picture's). What you change in the panel wins over that and is remembered; `As at first` goes back to the host's settings. ComfyUI has no such settings: there finishing starts from NyxDiffusion's own numbers below.
+Finishing starts from NyxDiffusion's own numbers below. What you change in the panel is remembered; `As at first` goes back to them.
 
-A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing, on every host, and needs no extension.
+A whole figure leaves a face or a hand a handful of pixels, and they come out vague. With `Details` on, each finished picture is gone over once more: detectors find those places, and each is repainted large with the words of the picture and put back. It is what the ADetailer extension does on the page of the A1111 family; here it is a part of finishing and needs no extension.
 
 ![How pictures are finished: the panel that opens from the tray](docs/images/details-steps.jpg)
 
@@ -342,12 +324,12 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 | face | `face` | 0.3 | 6 | 0.3 |
 | hands | `hand` | 0.5 | 2 | 0.4 |
 
-- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxDiffusion looks where the host keeps them: `models/adetailer` on the A1111 family, and the models ADetailer brings itself (`face_yolov8s.pt` and the like) where it has already fetched them into the Hugging Face cache; the `ultralytics` folders (`bbox`, `segm`) on ComfyUI, also those an `extra_model_paths.yaml` names. It downloads none. A step with no file is left out; with no files at all, or without `ultralytics`, there is no `Details` switch.
+- The detectors are YOLO models (`.pt`, `.onnx`) read through `ultralytics`. NyxDiffusion looks for them in the `ultralytics` folders of the models (`ultralytics`, `ultralytics/bbox`, `ultralytics/segm`; `Ultralytics` in Stability Matrix's layout). It downloads none. A step with no file is left out; with no files at all there is no `Details` switch.
 - A detector file runs code when it is loaded. Put only files you trust into those folders.
-- Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings back the host's settings, or the numbers of the table where the host has none. What is set is remembered and goes into a recipe.
+- Under `Details` in the panel are the steps: each can be turned off, and how sure its detector must be and how strongly a place is repainted can be set. `As at first` brings back the numbers of the table. What is set is remembered and goes into a recipe.
 - Each step looks at the picture as the steps before it left it. What was found and done is kept with the picture.
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
-- Tried on reForge and ComfyUI with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
+- Tried with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
 ## Fix: anatomy, text, any spot, a larger canvas, a new pass, colour
 
@@ -368,18 +350,18 @@ For Repaint, describe the spot, not the whole picture: `red balloon`, not `a gir
 
 `Take it away`, at the top of Repaint, removes what is painted over instead: paint over the thing and its shadow, a little beyond the edge. The spot is first filled from what is around it, with LaMa when `big-lama.pt` is in an `inpaint` folder beside the models (as comfyui-inpaint-nodes keeps it), else with OpenCV, and then the model goes over it lightly (strength 0.3) to take the seams away. Words are optional: what is behind the thing, such as `wooden floor`. At strength 0 the fill alone is kept, with no model. Tried on SDXL: an apple and its shadow taken off a table with the wood grain kept; on a v-pred checkpoint a strength over 0.2 drew a new round thing back into the spot.
 
-`Click a thing`, in the same tools, makes the spot without a brush: click on the thing and Segment Anything outlines it; click again to add a part, Alt+click or right-click marks what is not the thing. It needs a SAM or SAM 2 folder in transformers' layout (such as `facebook/sam2.1-hiera-small`, 176 MB) in a `sams` folder beside the models; nothing is downloaded. `Find: Faces / Hands / Bodies` makes the spot of everything the host's detectors find, the same ones detailing uses. Both work for repainting and for taking a thing away, and the brush can add to the spot they make.
+`Click a thing`, in the same tools, makes the spot without a brush: click on the thing and Segment Anything outlines it; click again to add a part, Alt+click or right-click marks what is not the thing. It needs a SAM or SAM 2 folder in transformers' layout (such as `facebook/sam2.1-hiera-small`, 176 MB) in a `sams` folder beside the models; nothing is downloaded. `Find: Faces / Hands / Bodies` makes the spot of everything the detectors find, the same ones detailing uses. Both work for repainting and for taking a thing away, and the brush can add to the spot they make.
 
-`Another face`, the third way of Repaint (SD 1.5 and SDXL checkpoints, on the engine and in ComfyUI), puts on the face of another picture: choose a reference card (`Use as a reference` in the viewer, or `Add…` for a file), mark the face to change (`Find › Faces`) and press `Put the face on`. The face on the card is found by the face detector and followed by the model inside the marked spot, in this picture's style and light; the words are optional (an expression), by default `1girl` and the like from the picture's own words. It carries the eyes and the look of the face more than its exact shape, so make a few variants: one of four may come with patches where a hand touches the face; a mask on the face alone does better.
+`Another face`, the third way of Repaint (SD 1.5 and SDXL checkpoints), puts on the face of another picture: choose a reference card (`Use as a reference` in the viewer, or `Add…` for a file), mark the face to change (`Find › Faces`) and press `Put the face on`. The face on the card is found by the face detector and followed by the model inside the marked spot, in this picture's style and light; the words are optional (an expression), by default `1girl` and the like from the picture's own words. It carries the eyes and the look of the face more than its exact shape, so make a few variants: one of four may come with patches where a hand touches the face; a mask on the face alone does better.
 
-`Save without background`, among the viewer's actions, saves a picked picture as a PNG with a transparent background. `Find: Figure / Background` in Repaint makes the spot of the figure or of everything else, and Adjust gets `Figure` and `Background` parts. All three need a BiRefNet file (such as `birefnet.safetensors` from Comfy-Org/BiRefNet, 424 MB) in the `background_removal` folder of the models, run by ComfyUI's own loader: in the app and in ComfyUI, not in the A1111 family. To put a new background behind a figure, write a scene with `no humans, scenery` first: tried on an anime checkpoint, `a sunny beach` alone drew new people beside her.
+`Save without background`, among the viewer's actions, saves a picked picture as a PNG with a transparent background. `Find: Figure / Background` in Repaint makes the spot of the figure or of everything else, and Adjust gets `Figure` and `Background` parts. All three need a BiRefNet file (such as `birefnet.safetensors` from Comfy-Org/BiRefNet, 424 MB) in the `background_removal` folder of the models, run by the core's own loader. To put a new background behind a figure, write a scene with `no humans, scenery` first: tried on an anime checkpoint, `a sunny beach` alone drew new people beside her.
 
 `Put on a mock-up…`, beside it, shows the picture on a poster on a wall, in a frame, on a phone's screen or on a book's cover, with their perspective and light, and saves it as a PNG. The middle of the picture is cut to the shape of the place. The four templates are drawn by the app; more come in add-ons (see Add-ons).
 
 `Transparent background`, in the sheet's form, makes the pictures with no background from the start: LayerDiffuse, with SDXL checkpoints only. It needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` from LayerDiffusion/layerdiffusion-v1 (900 MB together) in a `layer_model` folder of the models; nothing is downloaded. The pictures are PNGs with alpha, and finishing keeps it; a fix gives an opaque version. Leave the background out of the words: with `simple background` one of two pictures came with a pink haze around the figure.
 
 - `Colour`, the second brush, lays a colour on the picture before the pass: a red stroke with `a bush of red roses` turns into roses at a high strength and stays a flat blob at a low one. Six recent colours are kept, and an eyedropper takes one from the picture.
-- `Fit what is around` follows the host's inpainting ControlNet, where the host has one, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.
+- `Fit what is around` follows an inpainting ControlNet, where one is on disk, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.
 
 For Extend, drag the edges of the frame or set each side in steps of 8, or pick a shape (1:1 to 9:16) that puts the picture in the middle. The words are for the whole larger frame; left empty, the picture's own are used. Each side grows by up to 1024 pixels and half the picture's shorter side, and the result by 4096 at most; a shape those limits do not allow is greyed with the reason. The variants are larger than the picture; after `Keep` the sides go back to 0. `Fit what is around` is the same switch as Repaint's.
 
@@ -393,7 +375,7 @@ The repositories of the first two explain them in full.
 
 `Keep` puts the result into the tray in place of the picture it was made from; the picture on the sheet stays as it was. Each kept version records the version it was made from, which is what the large view shows as before. `Esc` goes back to Pick, except in Adjust, where it only puts a picker away.
 
-NyxDiffusion carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are shared with an installed sd-text-fix, so they are downloaded once.
+NyxDiffusion carries its own copies of the tools under its own address. The installed originals are not needed and are not disturbed: each keeps its own settings. The text tool's detector models are kept in `Engine/textfix`: the first start can copy them from a ComfyUI that has sd-text-fix, or the tool's own button downloads them.
 
 ## Adjust
 
@@ -412,7 +394,7 @@ Adjust grades a picture with no model: the preview is worked out on a smaller co
 Every section can be hidden for a moment with its eye, and reset. Every `Keep` is dithered to 8 bits, so smooth skies do not band.
 
 - **Parts.** `Add a part` keeps a change to a part of the picture: `Brush` (paint it, `B` brush, `E` erase, `[` `]` size, `M` shows the mask), `Gradient` (drag on the picture: the full change where the drag starts, none where it ends) or `By brightness`.
-- **Looks.** `Save as a look…` keeps the settings under a name; `Look` at the top of the panel puts one on. The menu of a look renames or deletes it (with Undo), and puts it `on every picture in work…` (each gets a new version, with Undo) or `on a folder…`: every picture of a folder on the host's machine is taken in as one new sheet on Pick and gets a new version with the look. Brush parts are never in a look: their mask is of one picture.
+- **Looks.** `Save as a look…` keeps the settings under a name; `Look` at the top of the panel puts one on. The menu of a look renames or deletes it (with Undo), and puts it `on every picture in work…` (each gets a new version, with Undo) or `on a folder…`: every picture of a folder on the machine the engine runs on is taken in as one new sheet on Pick and gets a new version with the look. Brush parts are never in a look: their mask is of one picture.
 - **Before and after.** `Whole` or `Split` under the picture (`S`): split shows the picture as it was on the left and your changes on the right, under one line, and the pickers and parts work on both sides of it. Hold `Hold to see the picture` or `\` to see it without the changes.
 
 ## Letter
@@ -434,16 +416,16 @@ A picked picture is sent to Letter from the tray (`Letter` in the panel above a 
 - `In work` under Images lists the pictures in the tray, each in its newest version with no lettering: click one to put it into a panel, or drag it onto one. `Add files…` takes pictures from the disk for this page only.
 - `Keep` puts the page into the tray as a new picture of its own, and writes it into `letter/comic-pages/<project>/page_NN.png` of the data folder, with what is needed to open it again; the pictures it was made of stay as they were. Project and number are under Page.
 - `Pages saved with Keep` lists those pages. A kept page in the tray has `Open the page` in its panel, which opens it on Letter again.
-- `Import spec` builds a page from a text spec in a folder, as sd-comic-lettering describes; only on the machine the host runs on.
+- `Import spec` builds a page from a text spec in a folder, as sd-comic-lettering describes; only on the machine the engine runs on.
 - The page is kept in the browser while you work and is there again after the page is loaded anew.
 
-Not taken from sd-comic-lettering: the automatic lettering of every new image, saving to the host's folders, and the ComfyUI node.
+Not taken from sd-comic-lettering: the automatic lettering of every new image, its saving to a web UI's output folders, and its ComfyUI node.
 
 Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxDiffusion; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
 ## Video
 
-The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is in the top bar when a video model is on disk, on ComfyUI and on the app's engine.
+The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is in the top bar when a video model is on disk.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -519,10 +501,10 @@ A recipe is a way of working kept as one file: your own words, the cards, the mo
 - **Save** the request the forms hold now, with a name and a note. Or open a picture of a sheet large and press `Save as a recipe`: that keeps how that picture was made, its seed included.
 - **Use** fills the forms and goes to Pick. It makes nothing by itself.
 - **Download** gives the recipe as a `.nyxd.json` file to hand to someone else. **Open a recipe file**, or drop one on the page, takes one in.
-- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. Guides and reference cards they do not have are left out, and the page names them. A sampler or a schedule that the other kind of host only calls by another name is kept, under the name of this host (`Euler a` and `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
+- The cards are written into the file whole, so a recipe works for someone who does not have your packs: a card they do not have, or have with other words, is written into the prompt instead. A model, a sampler or an upscaler they do not have is replaced by theirs. Guides and reference cards they do not have are left out, and the page names them. A sampler or a schedule named the A1111 family's way is taken under the engine's name (`Euler a` as `euler_ancestral`), for the pairs the table of names knows; see Statistics. The page says each time what was replaced or renamed.
 - A recipe file is plain JSON and is read as a description only: anything in it that a recipe does not have is dropped when it is taken in.
 
-On the same host a recipe with a seed gives the same picture again. (The very first picture after the host starts can differ by a hair from all later ones of the same request; that is the host warming up, with or without a recipe.)
+On the same machine a recipe with a seed gives the same picture again. (The very first picture after the engine starts can differ by a hair from all later ones of the same request; that is the engine warming up, with or without a recipe.)
 
 ## Statistics
 
@@ -530,7 +512,7 @@ On the same host a recipe with a seed gives the same picture again. (The very fi
 
 `Statistics` counts, over every picture on the sheets, how often each card and each value of a setting was used and how often the picture was then picked or rejected. Cards used four times or more and never picked are named at the top. Pictures taken in from outside are not counted, and finishing or fixing a picture is not a second choice. How often each model was used and picked is on its tile on the [Models](#models) shelf.
 
-The settings are the checkpoint, the sampler, the schedule, the steps, CFG and the size. A setting gets a table of its own, like Cards, when the sheets have more than one value of it; the ones with a single value are listed in a box. With both hosts on one library, a checkpoint is counted by its file, and a sampler or a schedule that ComfyUI calls by another name is counted under the name of the A1111 family (`euler_ancestral` with `Euler a`). Which names are the same is taken from the lists of the A1111-family host itself, so that works once such a host has run on the data folder; a name it does not know is counted as it is.
+The settings are the checkpoint, the sampler, the schedule, the steps, CFG and the size. A setting gets a table of its own, like Cards, when the sheets have more than one value of it; the ones with a single value are listed in a box. A checkpoint is counted by its file. A sampler or a schedule that ComfyUI and the A1111 family call by two names is counted under the A1111 family's name (`euler_ancestral` with `Euler a`) when the data folder has the table of names (`names.json`) that the earlier A1111-family extension wrote from its own lists; a name the table does not know is counted as it is.
 
 `On disk`, at the end, is described under [Where things are kept](#where-things-are-kept).
 
@@ -540,14 +522,14 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 - **Search**: words, or a pasted Civitai link; `Kind` (checkpoint, LoRA, embedding and the rest), `Made for` (the base), `Sort` and `Period`. Adult models, and example pictures Civitai marks as adult, are hidden unless `Adult models` is turned on.
 - **A model's page**: its versions, files, trigger words and example pictures. An example that says how it was made has `Use these settings`, which opens Compose with the request filled.
-- **Downloads** go into the host's own folders for checkpoints, LoRAs and embeddings, with a `Subfolder` if you want one: one at a time, in order, with their progress. A file Civitai's scan did not pass is marked.
+- **Downloads** go into the folders of the models for checkpoints, LoRAs and embeddings, with a `Subfolder` if you want one: one at a time, in order, with their progress. A file Civitai's scan did not pass is marked.
 - **Your models on Civitai**: `Look for newer versions…` sends the hashes of your model files to Civitai, only when you press it, and lists the models that have a newer version.
 - **Posting**: `Post a draft to Civitai…` beside the tray sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
-- **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` where the host runs, which wins over a kept key.
+- **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` in the environment the app starts in, which wins over a kept key.
 
 ## Merge
 
-`Merge`, at the right of the top bar, makes checkpoints into one; in the app and on the ComfyUI page (the A1111 family has mergers of its own).
+`Merge`, at the right of the top bar, makes checkpoints into one.
 
 - **Mix checkpoints**: `Weighted sum` (some of the first, some of the second) or `Add difference` (what the second learned beyond the third, added to the first), with a share. `By blocks` gives each part of the model a share of its own: `Base`, `In`, `Middle`, `Out`, or `Each block…` (IN00 to OUT11 on SD 1.5, IN00 to OUT08 on SDXL), with presets such as `The second's look, the first's composition`. `Share of the second's text encoder` mixes how the words are read; 0 keeps the first one's. `LoRAs baked in` puts LoRAs into the result for good; with no second checkpoint, only the LoRAs are baked into the first.
 - **Try on a sheet** makes a sheet of the request on Compose on the merge, nothing written; its pictures remember the merge, so finishing them uses it too.
@@ -560,7 +542,7 @@ Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before any
 
 The gear at the right end of the top bar opens `Settings` (inside Fix and Letter it is in `More`). `Stations` chooses which stations the top bar shows and in what order: Compose can be hidden, Pick and Fix always stay, and the path Compose › Pick › Fix keeps its order; the stations beside it and those at the right move each inside their own group. `Open on` chooses the station the page opens with, or the one it was left on. `Fix tools` does the same for the tools of Fix: a hidden tool is not offered, and Fix opens on the first one shown. `Request form` does it for the fields of the request form on Pick and Compose (the words always come first, the checkpoint always stays), and puts the numbers and lists in two columns or one. A hidden field keeps its value and the sheet is made with it: when one changes the pictures and Pick says it nowhere else (a negative, several pictures at once, the sheet half-way, Turbo, how different More like this is), the line of settings says `1 hidden setting in use`, which opens the form with them, and the form itself can show them again. `Compose panel` and `Fix panel` do the same for the blocks of the column at the right of Compose (the chosen cards always first) and the sections of the panel of Anatomy in Fix: a hidden one keeps what it holds, Compose says when a hidden block is in use, and each can show its hidden ones again. Every change is used at once.
 
-`Setups` keeps the layout under a name, to use again, and hands it out as a `.nyxd-setup.json` file; `Open a setup file`, or a setup file dropped anywhere on the page, takes one in, and an add-on can bring them in its `setups/` folder. `Back to the usual layout` puts everything where it always is. The layout in use is `setup.json` of the data folder, so the app, the ComfyUI page and the A1111-family extension on one data folder are laid out alike; with no such file the page is as it always was. A setup made by an older NyxDiffusion still works: what came after it is shown in its usual place, and what has been taken away since is left out.
+`Setups` keeps the layout under a name, to use again, and hands it out as a `.nyxd-setup.json` file; `Open a setup file`, or a setup file dropped anywhere on the page, takes one in, and an add-on can bring them in its `setups/` folder. `Back to the usual layout` puts everything where it always is. The layout in use is `setup.json` of the data folder; with no such file the page is as it always was. A setup made by an older NyxDiffusion still works: what came after it is shown in its usual place, and what has been taken away since is left out.
 
 ## Themes
 
@@ -576,48 +558,20 @@ A translation of your own is a `.json` file in `locales/` of the data folder (th
 
 ## Add-ons
 
-`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page ([Settings](#settings)), themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
-
-## ComfyUI
-
-The desktop app's engine is ComfyUI's core, so what is said here of models holds for the app too. In ComfyUI itself NyxDiffusion is a page beside the graph. A pass of NyxDiffusion waits its turn in ComfyUI's own queue, as one node, `NyxDiffusion (internal)`, which is not for workflows.
-
-What works there: everything on the page, with the host differences said where they matter (reference pictures and guides above, the sampling options in the request form).
-
-Models:
-
-- **Checkpoints** of ComfyUI's `checkpoints` folders: SD and SDXL, loaded whole.
-- **Models loaded in parts**, of the families NyxDiffusion knows how to put together. Such a model is a file of the `diffusion_models` folders; its family is told by the header of the file, not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
-
-  | Family | Text encoder (`text_encoders`) | VAE (`vae`) | The form starts with |
-  |---|---|---|---|
-  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 steps, CFG 4.5, `euler`, `simple` |
-  | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
-  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
-
-  All of them at 1024 by 1024.
-
-Things that differ from ComfyUI's own nodes:
-
-- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded, since ComfyUI does not read such tags.
-- A pass over an existing picture (finishing, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
-- The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
-
-What was tried with each family, the timings, and the rest of the details are in [docs/COMFYUI.md](docs/COMFYUI.md).
-
-## Both hosts on one library
-
-Give both hosts the same data folder: set the environment variable `NYXDIFFUSION_DATA` to it before each is started, or link the extension folder into both. They then keep one library and one set of reference cards, and both may run at once: each reads the index again when the other has changed it, and only one writes at a time.
-
-Tried with reForge and ComfyUI running together: a mark made in one showed in the other, and two sheets made at the same moment were both kept. The screenshots here were taken in ComfyUI, with reForge running on the same library.
+`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page ([Settings](#settings)), themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Pictures, their index, the last settings, recipes, reference cards, looks, the layout of the page and kept setups | `data/` inside the extension folder, or the folder `NYXDIFFUSION_DATA` names |
+| Pictures, their index, the last settings, recipes, reference cards, looks, the layout of the page and kept setups | `Library` beside the program, the data folder (on Linux in `~/.local/share/NyxDiffusion`) |
 | The cards' pictures, chosen or made | `card_pictures/` of the data folder |
-| Your own packs of cards | `styles/` of NyxDiffusion, beside the ones the host has |
+| Your own packs of cards | `Library/styles` |
+| The copy of the ComfyUI Style Grid's packs and thumbnails | `Library/style_grid` |
+| The engine: its Python, the core's files, the preprocessors' models, the text tool's models | `Engine`, with `Engine/preprocessors` and `Engine/textfix` |
+| Other folders of models, from the copied `extra_model_paths.yaml` of a ComfyUI | `Engine/extra_model_paths.yaml` |
+| The logs of the window and the engine | `Logs` |
+| The app's settings: the folder of models, the port | `settings.toml` |
 | Your own fonts | `fonts/` |
 | What was written on Letter for each picture | The browser, for the last 40 pictures |
 | Comic pages kept on Letter | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
@@ -625,36 +579,33 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 
-Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxDiffusion throws away the drafts of older sheets on its own, when the host starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the host runs on (not on the A1111 family started with `--hide-ui-dir-config`). Deleting the extension folder deletes `data/` with it: to keep the pictures apart from the extension, point `NYXDIFFUSION_DATA` at another folder.
+Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxDiffusion throws away the drafts of older sheets on its own, when the engine starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the engine runs on. Uninstalling leaves `Library` as it is.
 
 ## Limits
 
 - Compose has no editing of packs.
-- AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxDiffusion leaves those out.
-- Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- The A1111 family gets fixes only: Turbo, the finish made ready, the step caches, half-way sheets, pictures at once and the A1111 syntax on other models than its own are not there.
-- Not put together on the app's engine or in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image. They are not listed.
-- Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait. No video on the A1111 family.
+- Reference pictures: no style; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Not put together: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image. They are not listed.
+- Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The app is tried on Windows with an NVIDIA card only.
-- The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app. On both NyxDiffusion also runs as the page inside ComfyUI, as the A1111 extension or with `./nyxdiffusion.sh`; none of them was tried on those systems.
+- The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting
 
 | What you see | What to do |
 |---|---|
-| No `NyxDiffusion` button on the host page | Restart the web UI after installing, then hard-refresh the page (Ctrl+F5). The page itself is at `/nyxdiffusion/ui` |
 | The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
 | `Fix` and `Letter` at the top are grey | They work on a picked picture: pick one on a sheet first |
-| No `Details` beside `Finish` | `ultralytics` is not installed, or the host's detector folder has no file with `face`, `hand` or `ntd11` in its name |
-| The model list is empty on the A1111 family | The host found no checkpoint in its checkpoints folder. Check the folder, or the links to it, and restart the host |
+| No `Details` beside `Finish` | The `ultralytics` folders of the models have no file with `face`, `hand` or `ntd11` in its name |
+| The model list is empty | No checkpoint was found in the folder of models. Check the folder, or the links in it, in the settings from the tray icon, and restart the engine |
 | A LoRA is missing on the shelf | It is made for another base than the checkpoint: look under `For other bases`, or set the checkpoint's line |
-| A reference kind is not offered | The host or the model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
+| A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
 | `Split` is grey in the large view | The two versions have different shapes, as after Extend: they show side by side |
 | Civitai: a download or a draft post is refused | It needs an API key: paste one on the Civitai station |
-| ComfyUI: a job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [ComfyUI](#comfyui) |
+| A job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [Models](#models) |
 
 ## For developers
 
@@ -662,10 +613,9 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The layers, the repository layout, how a job travels from a click to a picture, the data folder |
 | [docs/API.md](docs/API.md) | The HTTP routes of the page |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page, the tests, conventions, running both hosts on scratch data |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Building the page and the app, the page without the app, the tests, conventions |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | Reference pictures in full: files, folders and what came of trying each way |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What is done and what comes next, item by item, with what was tried: regions, models, Civitai, guides, sampling options, picture tools, photo editing |
-| [docs/COMFYUI.md](docs/COMFYUI.md) | ComfyUI in full: model families, what was tried, how passes are run |
 | [SOURCES.md](SOURCES.md) | What was copied from which repository and commit |
 
 ## License
