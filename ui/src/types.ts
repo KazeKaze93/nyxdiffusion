@@ -755,8 +755,7 @@ export interface AudioOptions {
 
 export interface MeshOptions {
   models: { name: string; family: string }[]
-  families: Record<string, { defaults: { steps: number; detail: number; faces: number } }>
-  details: number[]
+  families: Record<string, { defaults: { steps: number; detail: number; faces: number }; details: number[]; texture: boolean }>
   mostFaces: number
   most: number
   /** The background of a picture can be cut away first (a background removal model is here). */
@@ -769,6 +768,7 @@ export interface MeshAsked {
   detail: number
   faces: number
   cut: boolean
+  texture: boolean
   count: number
   seed: number
 }

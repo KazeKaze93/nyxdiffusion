@@ -599,6 +599,7 @@
  "That template is not here: its add-on may be off.",
  "That variant is no longer there. Make the variants again.",
  "That version is not of this picture.",
+ "The 3D model {0} needs {1} named {2}, in the {3} folder.",
  "The add-on that is there now is in use: switch it off, restart the app and add it again.",
  "The area gets a frame: a border, a double border, darkened, or an x-ray window.",
  "The area is hidden: a bar, white, mosaic, blur or ghost copies.",

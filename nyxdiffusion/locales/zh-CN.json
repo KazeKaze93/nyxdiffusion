@@ -3351,6 +3351,9 @@
   "Turn": "旋转",
   "Up to {0}": "最多 {0}",
   "Wires": "线框",
-  "Works best with one object, seen whole, on a plain background.": "最适合：单个完整物体，纯色背景。"
+  "Works best with one object, seen whole, on a plain background.": "最适合：单个完整物体，纯色背景。",
+  "Colours from the picture": "使用图片的颜色",
+  "Painted on as textures; off: the shape alone, sooner.": "以贴图上色；关闭：只有形状，更快。",
+  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D 模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。"
  }
 }

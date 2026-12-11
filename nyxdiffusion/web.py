@@ -3133,7 +3133,7 @@ class Works(object):
         if image is None:
             raise RuntimeError("The picture to make a 3D model of is not in the library any more.")
         mask = self._figure(image)[0] if request.get("cut") else None
-        seen = mesh.prepare(image, mask)
+        seen = mesh.prepare(image, mask, family=request["family"])
         for number in range(job.total):
             if job.stop:
                 return

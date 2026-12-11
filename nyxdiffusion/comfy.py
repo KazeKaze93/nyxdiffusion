@@ -168,6 +168,14 @@ def made_for(name, family):
     return values
 
 
+def _v3(node, *inputs):
+    """What a node of ComfyUI's newer kind (comfy_api IO.ComfyNode) gives for these inputs, run
+    the way ComfyUI runs it: on a clone of its class with its hidden inputs (none outside a
+    graph, so no progress text on a node), its outputs as a tuple."""
+    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs)
+    return getattr(made, "result", made)
+
+
 def part_named(files, words):
     # type: (List[str], Tuple[str, ...]) -> Optional[str]
     """The file to load beside a model: the first whose name has one of the words, the words
@@ -1554,10 +1562,12 @@ class ComfyHost(Host):
                     found[name] = family
         return found
 
-    def _mesh_models(self, name):
-        """(model, image encoder, vae) of a 3D model, loaded as ComfyUI's own workflow loads it
-        (ImageOnlyCheckpointLoader). The one used last stays loaded; any other is let go of first."""
-        from comfy_extras import nodes_video_model
+    def _mesh_models(self, name, family):
+        """The parts of a 3D model, loaded as ComfyUI's own workflow for its family loads them:
+        {"model", "encoder", "vae"} for a checkpoint (ImageOnlyCheckpointLoader), {"model",
+        "encoder", "shape_vae", "texture_vae"} for a model in parts. The one used last stays
+        loaded; any other model is let go of first."""
+        import nodes
 
         with self._lock:
             loaded = self._mesh
@@ -1566,11 +1576,29 @@ class ComfyHost(Host):
             self._loaded = None
             self._video = None
             self._sound = None
-            model, encoder, vae = nodes_video_model.ImageOnlyCheckpointLoader().load_checkpoint(name)[:3]
-            loaded = (name, model, encoder, vae)
+            parts = mesh.FAMILIES[family]
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The 3D model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            if parts.get("checkpoint"):
+                from comfy_extras import nodes_video_model
+
+                model, encoder, vae = nodes_video_model.ImageOnlyCheckpointLoader().load_checkpoint(name)[:3]
+                held = {"model": model, "encoder": encoder, "vae": vae}
+            else:
+                encoder = nodes.CLIPVisionLoader().load_clip(beside("clip_vision", parts["encoder"], "an image encoder"))[0]
+                shape_vae = nodes.VAELoader().load_vae(beside("vae", parts["shape_vae"], "a VAE for its shape"))[0]
+                texture_vae = nodes.VAELoader().load_vae(beside("vae", parts["texture_vae"], "a VAE for its colours"))[0]
+                held = {"model": nodes.UNETLoader().load_unet(name, "default")[0], "encoder": encoder,
+                        "shape_vae": shape_vae, "texture_vae": texture_vae}
+            loaded = (name, held)
             with self._lock:
                 self._mesh = loaded
-        return loaded[1:]
+        return loaded[1]
 
     def make_mesh(self, request, image, path, stopped):
         # type: (Dict[str, Any], Image.Image, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
@@ -1588,55 +1616,96 @@ class ComfyHost(Host):
 
         import numpy as np
         import torch
-        import comfy.model_management
-        import nodes
-        from comfy_extras import nodes_hunyuan3d, nodes_mesh_postprocess, nodes_model_advanced, nodes_save_3d
+        from comfy_extras import nodes_mesh_postprocess as post, nodes_save_3d
         from PIL import Image
 
-        def out(made):
-            return getattr(made, "result", made)
-
-        parts = mesh.FAMILIES[request["family"]]
-        model, encoder, vae = self._mesh_models(request["model"])
-        model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, parts["shift"])[0]
+        held = self._mesh_models(request["model"], request["family"])
         pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
-        seen = nodes.CLIPVisionEncode().encode(encoder, pixels, "center")[0]
-        positive, negative = out(nodes_hunyuan3d.Hunyuan3Dv2Conditioning.execute(seen))[:2]
-        latent = out(nodes_hunyuan3d.EmptyLatentHunyuan3Dv2.execute(parts["latent"], 1))[0]
-        made = self._sampled(model, positive, negative, latent, parts, request["steps"], request["seed"])
-        voxels = out(nodes_hunyuan3d.VAEDecodeHunyuan3D.execute(vae, made, 8000, int(request["detail"])))[0]
-        shape = out(nodes_hunyuan3d.VoxelToMesh.execute(voxels, "surface net", 0.6))[0]
-        most = int(request.get("faces") or 0)
-        if most and int(shape.faces.shape[1]) > most:
-            # What DecimateMesh does with its "midpoint" placement (without the node's own
-            # progress text, which needs the id of a node in a graph).
-            device = comfy.model_management.get_torch_device()
-
-            def fewer(points, corners, colours):
-                if corners.shape[0] <= most:
-                    return points, corners, colours
-                was = points.device
-                points, corners, colours = nodes_mesh_postprocess.qem_simplify(
-                    points.to(device), corners.to(device), most, colors=colours.to(device) if colours is not None else None,
-                    config=nodes_mesh_postprocess.QEMConfig())
-                return points.to(was), corners.to(was), colours.to(was) if colours is not None else None
-
-            shape = out(nodes_mesh_postprocess._process_mesh_batch(shape, fewer))[0]
-        shape = out(nodes_mesh_postprocess.MeshSmoothNormals.execute(shape, 180.0))[0]
+        if mesh.FAMILIES[request["family"]]["graph"] == "trellis2":
+            shape = self._trellis2(request, held, pixels)
+        else:
+            shape = self._hunyuan3d(request, held, pixels)
         glb = nodes_save_3d.mesh_item_to_glb_bytes(shape, 0)
         if glb is None:
             raise RuntimeError("The model made no shape from this picture: try another seed, or a picture of one object on a plain background.")
         with open(path, "wb") as handle:
             handle.write(glb)
-        # Its picture: seen from three quarters and a little above, as one looks at an object.
+        # Its picture: seen from three quarters and a little above, as one looks at an object;
+        # with its texture when it has one.
         turn = torch.tensor(mesh.turned(-35.0, 20.0), dtype=shape.vertices.dtype, device=shape.vertices.device)
         shown = copy.copy(shape)
         shown.vertices = shape.vertices @ turn.T
         if getattr(shape, "normals", None) is not None:
             shown.normals = shape.normals @ turn.T.to(shape.normals.dtype)
-        seen_from = out(nodes_mesh_postprocess.RenderMesh.execute(shown, "solid", 768, 768, "#202024"))[0]
+        seen_from = _v3(post.RenderMesh, shown, "auto", 768, 768, "#202024")[0]
         cover = Image.fromarray((seen_from[0].float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8), "RGB")
         return {"cover": cover, "vertices": int(shape.vertices.shape[1]), "faces": int(shape.faces.shape[1])}
+
+    def _hunyuan3d(self, request, held, pixels):
+        """The mesh of ComfyUI's Hunyuan 3D 2.1 template, brought down to the faces asked and smoothed."""
+        import nodes
+        from comfy_extras import nodes_hunyuan3d, nodes_mesh_postprocess as post, nodes_model_advanced
+
+        parts = mesh.FAMILIES[request["family"]]
+        model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(held["model"], parts["shift"])[0]
+        seen = nodes.CLIPVisionEncode().encode(held["encoder"], pixels, "center")[0]
+        positive, negative = _v3(nodes_hunyuan3d.Hunyuan3Dv2Conditioning, seen)[:2]
+        latent = _v3(nodes_hunyuan3d.EmptyLatentHunyuan3Dv2, parts["latent"], 1)[0]
+        made = self._sampled(model, positive, negative, latent, parts, request["steps"], request["seed"])
+        voxels = _v3(nodes_hunyuan3d.VAEDecodeHunyuan3D, held["vae"], made, 8000, int(request["detail"]))[0]
+        shape = _v3(nodes_hunyuan3d.VoxelToMesh, voxels, "surface net", 0.6)[0]
+        if request.get("faces"):
+            shape = _v3(post.DecimateMesh, shape, int(request["faces"]), {"placement_mode": "midpoint"})[0]
+        return _v3(post.MeshSmoothNormals, shape, 180.0)[0]
+
+    def _trellis2(self, request, held, pixels):
+        """The textured mesh of ComfyUI's TRELLIS.2 template (3d_pixal3d_trellis2_image_to_model,
+        its TRELLIS.2 branch): structure, shape, the shape upsampled and its colours, each with
+        the template's sampler, steps and CFG; then remeshed, brought down to the faces asked,
+        unwrapped, and its colour, metal, roughness, normals and shading baked into textures."""
+        import nodes
+        from comfy_extras import nodes_custom_sampler, nodes_mesh_postprocess as post, nodes_model_advanced, nodes_trellis2 as trellis
+
+        seed = int(request["seed"])
+
+        def guided(cfg, scheduler):
+            return {"cfg": cfg, "sampler": "euler", "scheduler": scheduler}
+
+        def overridden(start, rescale):
+            model = _v3(nodes_custom_sampler.CFGOverride, held["model"], 1.0, start, 1.0)[0]
+            return nodes_model_advanced.RescaleCFG().patch(model, rescale)[0]
+
+        positive, negative = _v3(trellis.Trellis2Conditioning, held["encoder"], pixels)[:2]
+        structure_model = nodes_model_advanced.ModelSamplingSD3().patch(overridden(0.667, 0.7), 5.0)[0]
+        shape_model = overridden(0.769, 0.5)
+        empty = _v3(trellis.EmptyTrellis2LatentStructure, 1)[0]
+        structure = self._sampled(structure_model, positive, negative, empty, guided(7.5, "normal"), 12, seed)
+        voxels = _v3(trellis.VaeDecodeStructureTrellis2, structure, held["shape_vae"], "32")[0]
+        shape_positive, shape_negative, latent = _v3(trellis.Trellis2ShapeStage, positive, negative, voxels)[:3]
+        coarse = self._sampled(shape_model, shape_positive, shape_negative, latent, guided(7.5, "normal"), 20, seed)
+        fine_positive, fine_negative, latent = _v3(trellis.Trellis2UpsampleStage, shape_positive, shape_negative, coarse,
+                                                   held["shape_vae"], int(request["detail"]))[:3]
+        fine = self._sampled(shape_model, fine_positive, fine_negative, latent, guided(7.5, "simple"), 12, seed)
+        shape, subdivides = _v3(trellis.VaeDecodeShapeTrellis, fine, held["shape_vae"])[:2]
+        colours = None
+        if request.get("texture"):
+            texture_positive, texture_negative, latent = _v3(trellis.Trellis2TextureStage, fine_positive, fine_negative, fine)[:3]
+            painted = self._sampled(held["model"], texture_positive, texture_negative, latent, guided(1.0, "normal"), 12, seed)
+            colours = _v3(trellis.VaeDecodeTextureTrellis, painted, held["texture_vae"], subdivides)[0]
+        whole = _v3(post.RemeshMesh, shape, 768, {"sign_mode": "solid", "fill": 20.0, "qef": False}, 1, 0, False, 20, 0.01, 20000000)[0]
+        made = whole
+        if request.get("faces"):
+            made = _v3(post.DecimateMesh, made, int(request["faces"]), {"placement_mode": "midpoint"})[0]
+        made = _v3(post.MeshSmoothNormals, made, 180.0)[0]
+        if colours is None:
+            return made
+        side = mesh.TEXTURE
+        made = _v3(post.UnwrapMesh, made, "pec", side, 1, 0.0002)[0]
+        colour, metal, rough = _v3(post.BakeTextureFromVoxel, made, colours, side, shape)[:3]
+        normals = _v3(post.BakeNormalMapFromMesh, made, whole, side, 0.05, True)[0]
+        shading = _v3(post.BakeAmbientOcclusion, made, whole, side // 2, 64, 0.71, 1.0, 0.01)[0]
+        made = _v3(post.ApplyTextureToMesh, made, colour, metal, rough, shading, normals)[0]
+        return _v3(post.MeshSmoothNormals, made, 180.0)[0]
 
     # ------------------------------------------------------------ the Merge station
 

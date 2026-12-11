@@ -22,6 +22,7 @@ interface Form {
   detail: number
   faces: number
   cut: boolean
+  texture: boolean
   count: number
   seed: number
 }
@@ -29,7 +30,7 @@ interface Form {
 function startForm(shapes: MeshOptions): Form {
   const model = shapes.models[0]
   const defaults = shapes.families[model.family].defaults
-  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, count: 1, seed: -1 }
+  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, texture: true, count: 1, seed: -1 }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     const merged = { ...usual, ...(kept ?? {}) }
@@ -40,8 +41,11 @@ function startForm(shapes: MeshOptions): Form {
   }
 }
 
-const detailWord = (detail: number) =>
-  detail <= 192 ? t('Rough') : detail <= 256 ? t('Normal') : detail <= 384 ? t('Fine') : t('Finest')
+/** A detail of a family in words, by where it stands from the family's usual one. */
+function detailWord(details: number[], usual: number, detail: number) {
+  const step = details.indexOf(detail) - details.indexOf(usual)
+  return step < 0 ? t('Rough') : step === 0 ? t('Normal') : step === 1 ? t('Fine') : t('Finest')
+}
 const facesWord = (faces: number) => (faces ? t('Up to {0}', faces.toLocaleString()) : t('All of them'))
 
 /** A 3D model of a sheet: the picture of it; opened, the model itself. */
@@ -138,6 +142,8 @@ export function MeshStation() {
     )
   }
   const model = shapes.models.find((one) => one.name === form.model) ?? shapes.models[0]
+  const family = shapes.families[model.family]
+  const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
   const picture = tray.find((one) => one.id === chosen) ?? null
   const shapeJobs = jobs.filter((job) => job.kind === 'mesh' && (job.state === 'waiting' || job.state === 'running'))
   const now = shapeJobs.find((job) => job.state === 'running') ?? shapeJobs[0]
@@ -145,8 +151,8 @@ export function MeshStation() {
     if (!picture) return
     setError('')
     try {
-      await api.makeMesh({ model: model.name, image: picture.id, detail: form.detail, faces: form.faces, cut: form.cut && shapes.cut,
-        count: form.count, seed: form.seed })
+      await api.makeMesh({ model: model.name, image: picture.id, detail, faces: form.faces, cut: form.cut && shapes.cut,
+        texture: family.texture && form.texture, count: form.count, seed: form.seed })
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -186,8 +192,13 @@ export function MeshStation() {
         {shapes.cut && (
           <SwitchField label={t('Cut out the background first')} checked={form.cut} onChange={(cut) => setForm({ cut })} />
         )}
+        {family.texture && (
+          <SwitchField label={t('Colours from the picture')} hint={t('Painted on as textures; off: the shape alone, sooner.')}
+            checked={form.texture} onChange={(texture) => setForm({ texture })} />
+        )}
         <Field label={t('Detail')} hint={t('Finer shows smaller parts and takes longer.')}>
-          <Select label={t('Detail')} value={String(form.detail)} options={shapes.details.map(String)} renderOption={(one) => detailWord(Number(one))}
+          <Select label={t('Detail')} value={String(detail)} options={family.details.map(String)}
+            renderOption={(one) => detailWord(family.details, family.defaults.detail, Number(one))}
             onValueChange={(one) => setForm({ detail: Number(one) })} />
         </Field>
         <Field label={t('Faces')} hint={t('Fewer: a lighter file for games and the web; all: every detail read.')}>
