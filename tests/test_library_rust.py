@@ -296,7 +296,17 @@ class FilesTest(Both):
             urllib.request.urlopen(request)
         self.assertEqual(caught.exception.code, 416)
         # The record is there, its file is not.
-        os.remove(os.path.join(self.server_folder, "images", film + ".mp4"))
+        # The server lets go of a file a moment after its answer is sent: Windows refuses to
+        # delete a file that is still open.
+        end = time.time() + 5
+        while True:
+            try:
+                os.remove(os.path.join(self.server_folder, "images", film + ".mp4"))
+                break
+            except PermissionError:
+                if time.time() > end:
+                    raise
+                time.sleep(0.05)
         self.assertEqual(self.ask("GET", "/library/%s/video" % film)[0], 404)
 
 
