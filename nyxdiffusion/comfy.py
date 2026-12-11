@@ -27,7 +27,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import batching, lora_blocks, merging, mixing, sampling, tiled, video
+from . import audio, batching, lora_blocks, merging, mixing, sampling, tiled, video
 from .host import Host
 from .shared import tensors_of
 
@@ -648,6 +648,7 @@ class ComfyHost(Host):
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
         self._part = 0.0            # how far the picture being made has got
         self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
+        self._sound = None          # type: Any  # (name, model, clip, vae) of the audio model used last
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ what ComfyUI has
@@ -1164,6 +1165,7 @@ class ComfyHost(Host):
         if loaded is None or loaded[0] != name:
             self._loaded = None  # let go of the other one before this one is loaded
             self._video = None   # and of a video model: the two seldom fit on the card together
+            self._sound = None
             family = self.family(name)
             if family:
                 model, clip, vae = self._assembled(name, FAMILIES[family], self.gguf())
@@ -1230,6 +1232,7 @@ class ComfyHost(Host):
         if loaded is None or loaded[0] != name:
             self._video = None
             self._loaded = None
+            self._sound = None
             parts = video.FAMILIES[family]
 
             def beside(kind, words, what):
@@ -1372,6 +1375,130 @@ class ComfyHost(Host):
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+
+    # ------------------------------------------------------------ the Audio station
+
+    def audio_models(self):
+        # type: () -> Dict[str, str]
+        """The models of an audio family (nyxdiffusion.audio), as {name: family}, by the header of
+        each file: the diffusion models, and the checkpoints of the families made from one."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for kind in ("diffusion_models", "checkpoints"):
+            for name in _files(kind):
+                try:
+                    header = tensors_of(folder_paths.get_full_path(kind, name) or "")
+                except Exception:  # not a .safetensors file, or not one whose header can be read
+                    continue
+                family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
+                if family and name not in found:
+                    found[name] = family
+        return found
+
+    def _audio_models(self, name, family):
+        """(model, text encoder, vae) of an audio model, loaded as ComfyUI's own workflow loads
+        it. The one used last stays loaded; a picture or video model is let go of first."""
+        import nodes
+
+        with self._lock:
+            loaded = self._sound
+        if loaded is None or loaded[0] != name:
+            self._sound = None
+            self._loaded = None
+            self._video = None
+            parts = audio.FAMILIES[family]
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The audio model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            encoders = [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
+            if parts.get("checkpoint"):
+                model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            else:
+                vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+                model = nodes.UNETLoader().load_unet(name, "default")[0]
+            if len(encoders) == 2:
+                clip = nodes.DualCLIPLoader().load_clip(encoders[0], encoders[1], parts["clip_type"], "default")[0]
+            else:
+                clip = nodes.CLIPLoader().load_clip(encoders[0], parts["clip_type"], "default")[0]
+            loaded = (name, model, clip, vae)
+            with self._lock:
+                self._sound = loaded
+        return loaded[1:]
+
+    def make_sound(self, request, path, stopped):
+        # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One sound of a request (nyxdiffusion.audio.clean), written to `path` as a .flac: what
+        ComfyUI's own workflow for the family does. Gives {"cover": its waveform (PIL), "seconds",
+        "rate", "channels"}; None when it was stopped."""
+        def work():
+            return self._made_sound(request, path)
+
+        return self._on_queue(work, stopped)
+
+    def _made_sound(self, request, path):
+        import comfy.model_management
+        import comfy.sample
+        import comfy.samplers
+        import nodes
+        from comfy_extras import nodes_audio, nodes_custom_sampler
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = audio.FAMILIES[family]
+        model, clip, vae = self._audio_models(request["model"], family)
+        seconds = float(request["seconds"])
+        if parts["graph"] == "stable_audio":
+            encode = nodes.CLIPTextEncode()
+            positive = encode.encode(clip, request["prompt"])[0]
+            negative = encode.encode(clip, "")[0]
+            # The length the model is told is the length asked, as Stable Audio was trained.
+            positive, negative = out(nodes_audio.ConditioningStableAudio.execute(positive, negative, 0.0, seconds))[:2]
+            latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
+        else:  # ace_step15
+            from comfy_extras import nodes_ace, nodes_model_advanced
+
+            if parts.get("shift"):
+                model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, parts["shift"])[0]
+            positive = out(nodes_ace.TextEncodeAceStepAudio15.execute(
+                clip, request["prompt"], request["lyrics"], int(request["seed"]), int(request["bpm"]), seconds, request["meter"],
+                request["language"], request["key"], True, 2.0, 0.85, 0.9, 0, 0.0))[0]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_ace.EmptyAceStep15LatentAudio.execute(seconds, 1))[0]
+        guider = comfy.samplers.CFGGuider(model)
+        guider.set_conds(positive, negative)
+        guider.set_cfg(parts["cfg"])
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"]).generate_noise({"samples": samples})
+        total = max(1, sigmas.shape[-1] - 1)
+
+        def step(at, *_):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            self._part = min(1.0, (at + 1) / float(total))
+
+        self._part = 0.0
+        try:
+            made = guider.sample(noise, samples, sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step,
+                                 disable_pbar=True, seed=request["seed"])
+        finally:
+            self._part = 0.0
+        made = dict(latent, samples=made.to(comfy.model_management.intermediate_device()))
+        made.pop("noise_mask", None)
+        sound = out(nodes_audio.VAEDecodeAudio.execute(vae, made))[0]
+        wave = sound["waveform"][0].float().cpu().numpy()
+        audio.write_sound(wave, int(sound["sample_rate"]), path)
+        return {"cover": audio.waveform(wave), "seconds": round(wave.shape[-1] / float(sound["sample_rate"]), 2),
+                "rate": int(sound["sample_rate"]), "channels": int(wave.shape[0])}
 
     # ------------------------------------------------------------ the Merge station
 

@@ -1,0 +1,178 @@
+"""Audio: a request of the Audio station, made into a sound by an audio model of ComfyUI's core,
+the same way as ComfyUI's own workflow for that model makes it.
+
+What is here does not need ComfyUI: the families of audio models and how each is told, the
+request as the page sends it and as it is kept, the picture of a sound's waveform that stands
+for it in the library, and the .flac it is written as. The pass itself is ComfyHost.make_sound
+(comfy.py); the sound is kept in the library beside its waveform (Library.add_sound).
+
+A family:
+  graph      which of ComfyUI's workflows it is made by (ComfyHost._made_sound)
+  tell       tensors whose presence tells the family, by the header of the file alone
+             (ComfyUI's model detection looks at the same ones)
+  checkpoint the model is a checkpoint (in the checkpoints folder, its VAE inside)
+  encoders   for each text encoder it loads, parts of the names of its file, the likeliest first
+  clip_type  what ComfyUI's CLIP loader is told for them
+  vae        parts of the names of its VAE file, when it is not inside the checkpoint
+  lyrics     it sings words given apart from the description (a song)
+  seconds    the shortest and longest sound it makes
+  sampler, scheduler, cfg, shift
+             of ComfyUI's workflow; shift is ModelSamplingAuraFlow's
+  defaults   the request's values for it
+"""
+import random
+from typing import Any, Dict, List, Optional
+
+FAMILIES = {
+    # Stable Audio Open 1.0: sounds, ambience and short music from a description, up to 47 s.
+    "stable_audio": {"graph": "stable_audio", "tell": [("transformer.rotary_pos_emb.inv_freq", "to_global_embed.0.weight")],
+                     "checkpoint": True, "encoders": [("t5-base", "t5_base")], "clip_type": "stable_audio",
+                     "lyrics": False, "seconds": (1.0, 47.0), "sampler": "dpmpp_3m_sde_gpu", "scheduler": "exponential", "cfg": 4.98,
+                     "defaults": {"steps": 50, "seconds": 10.0}},
+    # ACE-Step 1.5 (turbo, XL turbo): songs with their words, or instrumentals, up to minutes.
+    "ace_step15": {"graph": "ace_step15", "tell": [("encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight")],
+                   "encoders": [("qwen_0.6b_ace15",), ("qwen_1.7b_ace15", "qwen_4b_ace15")], "clip_type": "ace", "vae": ("ace_1.5_vae", "ace15_vae"),
+                   "lyrics": True, "seconds": (10.0, 240.0), "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 3.0,
+                   "defaults": {"steps": 8, "seconds": 60.0, "bpm": 120, "key": "C major", "language": "en", "meter": "4"}},
+}  # type: Dict[str, Dict[str, Any]]
+
+MAX_COUNT = 8            # sounds of one sheet
+MAX_TEXT = 4000
+# What ACE-Step's text encoder takes besides the words (TextEncodeAceStepAudio1.5).
+KEYS = ["%s %s" % (root, quality) for quality in ("major", "minor")
+        for root in ("C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B")]
+METERS = ["2", "3", "4", "6"]
+LANGUAGES = ["ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "he", "hi", "hr", "ht", "hu", "id", "is",
+             "it", "ja", "ko", "la", "lt", "ms", "ne", "nl", "no", "pa", "pl", "pt", "ro", "ru", "sa", "sk", "sr", "sv", "sw", "ta", "te",
+             "th", "tl", "tr", "uk", "ur", "vi", "yue", "zh", "unknown"]
+INSTRUMENTAL = "[Instrumental]"
+
+
+def family_of_names(names, checkpoint=False):
+    # type: (Any, bool) -> Optional[str]
+    """The audio family of a model by the names of its tensors (the header of its file), or None.
+    With checkpoint, only the families whose models are checkpoints; else only the others."""
+    present = set(names)
+    for family, parts in FAMILIES.items():
+        if bool(parts.get("checkpoint")) != checkpoint:
+            continue
+        for needed in parts["tell"]:
+            if all(any(name == one or name.endswith("." + one) for name in present) for one in needed):
+                return family
+    return None
+
+
+def clean(body, family, seed=None):
+    # type: (Any, str, Optional[int]) -> Dict[str, Any]
+    """The request of a sheet of sounds as it is made and kept, from what the page sent; each
+    value is checked and brought into its range, a missing one taken from the family's defaults."""
+    body = body if isinstance(body, dict) else {}
+    parts = FAMILIES[family]
+    defaults = parts["defaults"]
+
+    def number(key, low, high, usual, kind=float):
+        value = body.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            value = usual
+        return kind(max(low, min(high, value)))
+
+    def choice(key, options, usual):
+        value = str(body.get(key) or "")
+        return value if value in options else usual
+
+    given_seed = body.get("seed")
+    if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
+        given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
+    low, high = parts["seconds"]
+    request = {
+        "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
+        "model": str(body.get("model") or ""),
+        "family": family,
+        "seconds": round(number("seconds", low, high, defaults["seconds"]), 1),
+        "steps": number("steps", 1, 200, defaults["steps"], int),
+        "seed": int(given_seed),
+        "count": number("count", 1, MAX_COUNT, 1, int),
+    }
+    if parts["lyrics"]:
+        lyrics = str(body.get("lyrics") or "")[:MAX_TEXT]
+        request.update({"lyrics": lyrics if lyrics.strip() else INSTRUMENTAL,
+                        "bpm": number("bpm", 40, 240, defaults["bpm"], int),
+                        "key": choice("key", KEYS, defaults["key"]),
+                        "language": choice("language", LANGUAGES, defaults["language"]),
+                        "meter": choice("meter", METERS, defaults["meter"])})
+    return request
+
+
+def describe(request):
+    # type: (Dict[str, Any]) -> str
+    """How a sound was made, in the A1111 family's way of writing it: the description, the words
+    of a song after it, then a line of settings. Kept in the PNG of its waveform."""
+    settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")), ("Model", request.get("model")),
+                ("Seconds", request.get("seconds")), ("BPM", request.get("bpm")), ("Key", request.get("key")),
+                ("Language", request.get("language")), ("Meter", request.get("meter"))]
+    line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
+    words = str(request.get("prompt") or "")
+    if request.get("lyrics"):
+        words = "%s\n\n%s" % (words, request["lyrics"])
+    return "%s\n%s" % (words, line)
+
+
+def waveform(samples, width=1024, height=256):
+    # type: (Any, int, int) -> Any
+    """The picture of a sound that stands for it in the library: its loudness over time, the
+    channels mixed, a bar as high as the loudest value of each column, around the middle.
+    `samples` is an array [channels, samples] of values from -1 to 1."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    mixed = np.asarray(samples, dtype=np.float32)
+    mixed = mixed.mean(axis=0) if mixed.ndim > 1 else mixed
+    picture = Image.new("RGB", (width, height), (24, 24, 28))
+    draw = ImageDraw.Draw(picture)
+    middle = height / 2.0
+    draw.line([(0, middle), (width, middle)], fill=(60, 60, 68))
+    if mixed.size:
+        columns = np.array_split(mixed, width)
+        peak = max(1e-6, float(np.abs(mixed).max()))
+        for x, column in enumerate(columns):
+            if column.size == 0:
+                continue
+            reach = float(np.abs(column).max()) / peak * (middle - 8)
+            draw.line([(x, middle - reach), (x, middle + max(1.0, reach))], fill=(214, 214, 224))
+    return picture
+
+
+def write_sound(samples, rate, path):
+    # type: (Any, int, str) -> None
+    """An array [channels, samples] of values from -1 to 1 written as a .flac. Needs PyAV, which
+    ComfyUI's Python and the A1111 family's have."""
+    import av
+    import numpy as np
+
+    data = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
+    if data.ndim == 1:
+        data = data[None, :]
+    data = data[:2]  # more channels than two are not made by any family here
+    channels = int(data.shape[0])
+    pcm = (data.T * 32767.0).round().astype(np.int16).reshape(1, -1)
+    with av.open(path, "w", format="flac") as out:
+        stream = out.add_stream("flac", rate=int(rate))
+        stream.layout = "mono" if channels == 1 else "stereo"
+        frame = av.AudioFrame.from_ndarray(pcm, format="s16", layout=stream.layout.name)
+        frame.sample_rate = int(rate)
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+
+
+def options(models):
+    # type: (Dict[str, str]) -> Dict[str, Any]
+    """What the page needs for the Audio station: the audio models there are ({name: family})
+    and each family's settings."""
+    families = {}
+    for family in sorted(set(models.values())):
+        parts = FAMILIES[family]
+        families[family] = {"lyrics": bool(parts["lyrics"]), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+    return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
+            "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT}

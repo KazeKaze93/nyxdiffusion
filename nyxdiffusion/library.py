@@ -44,6 +44,16 @@ FIX_MARKS = frozenset(("repaint", "redraw", "extend"))  # params of a version a 
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
+# What a record is: a picture, a film (its .mp4 beside it) or a sound (its .flac). Each has
+# sheets of its own, kept and thrown away apart from the others.
+MEDIA = ("picture", "film", "sound")
+
+
+def medium_of(record):
+    # type: (Dict[str, Any]) -> str
+    return "film" if record.get("video") else "sound" if record.get("audio") else "picture"
+
+
 KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are thrown away
 
 
@@ -98,6 +108,14 @@ class Library(object):
     def _video_file(self, picture_id):
         return os.path.join(self.images, "%s.mp4" % picture_id)
 
+    def _sound_file(self, picture_id):
+        return os.path.join(self.images, "%s.flac" % picture_id)
+
+    def _files_of(self, picture_id):
+        """Every file a record may have: the picture, its thumbnail, its early picture, its film, its sound."""
+        return (self._file(picture_id, False), self._file(picture_id, True), self._early_file(picture_id),
+                self._video_file(picture_id), self._sound_file(picture_id))
+
     def _live(self, picture_id):
         """The record of a picture that is still there, or None; the caller holds the lock."""
         record = self._records.get(picture_id)
@@ -114,8 +132,8 @@ class Library(object):
         their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
         were thrown away; the caller holds the lock and saves the index."""
         drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
-        older = [pictures for films in (False, True)
-                 for _sheet, pictures in newest_first([one for one in drafts if bool(one.get("video")) == films])[KEEP_SHEETS:]]
+        older = [pictures for medium in MEDIA
+                 for _sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[KEEP_SHEETS:]]
         if not older:
             return 0
         parents = self._parents()
@@ -124,8 +142,7 @@ class Library(object):
             for record in pictures:
                 if survives_pruning(record, parents):
                     continue
-                for path in (self._file(record["id"], False), self._file(record["id"], True), self._early_file(record["id"]),
-                             self._video_file(record["id"])):
+                for path in self._files_of(record["id"]):
                     try:
                         os.remove(path)
                     except OSError:
@@ -169,14 +186,26 @@ class Library(object):
         # type: (str, Image.Image, Dict[str, Any], str, Dict[str, Any], str, str, Optional[str]) -> Dict[str, Any]
         """Keep a film just made: `film` is the .mp4 written (moved into the library), `cover` its
         first frame, `about` {"frames", "fps", "seconds", "sound"}. Otherwise as add()."""
+        return self._add_beside(film, self._video_file, "video", cover, params, sheet, infotext, kind, parent,
+                                {"frames": int(about.get("frames") or 0), "fps": float(about.get("fps") or 0),
+                                 "seconds": float(about.get("seconds") or 0), "sound": bool(about.get("sound"))})
+
+    def add_sound(self, sound, cover, params, sheet, about, infotext="", kind="draft", parent=None):
+        # type: (str, Image.Image, Dict[str, Any], str, Dict[str, Any], str, str, Optional[str]) -> Dict[str, Any]
+        """Keep a sound just made: `sound` is the .flac written (moved into the library), `cover`
+        a picture of its waveform, `about` {"seconds", "rate", "channels"}. Otherwise as add()."""
+        return self._add_beside(sound, self._sound_file, "audio", cover, params, sheet, infotext, kind, parent,
+                                {"seconds": float(about.get("seconds") or 0), "rate": int(about.get("rate") or 0),
+                                 "channels": int(about.get("channels") or 0)})
+
+    def _add_beside(self, made, where, key, cover, params, sheet, infotext, kind, parent, about):
+        """A record whose picture stands for a file kept beside it (a film, a sound)."""
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, cover, params, infotext)
-        os.replace(film, self._video_file(picture_id))
+        os.replace(made, where(picture_id))
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
                   "params": dict(params), "picked": False, "rejected": False, "station": "pick",
-                  "kind": kind if kind in KINDS else "draft", "parent": parent or "",
-                  "video": {"frames": int(about.get("frames") or 0), "fps": float(about.get("fps") or 0),
-                            "seconds": float(about.get("seconds") or 0), "sound": bool(about.get("sound"))}}
+                  "kind": kind if kind in KINDS else "draft", "parent": parent or "", key: about}
         with self._lock:
             if record["kind"] != "draft":
                 record["from"] = self._checked_from(parent, record["parent"])
@@ -195,6 +224,16 @@ class Library(object):
             if record is None or not record.get("video"):
                 return None
         path = self._video_file(picture_id)
+        return path if os.path.isfile(path) else None
+
+    def sound_path(self, picture_id):
+        # type: (str) -> Optional[str]
+        """The .flac of a sound in the library, or None for an id that is not a sound there."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None or not record.get("audio"):
+                return None
+        path = self._sound_file(picture_id)
         return path if os.path.isfile(path) else None
 
     def _write(self, picture_id, image, params, infotext=""):
@@ -426,21 +465,21 @@ class Library(object):
             self._save()
             return dict(record)
 
-    def sheets(self, limit=KEEP_SHEETS, films=False):
-        # type: (int, bool) -> List[Dict[str, Any]]
-        """The latest sheets, newest first, each with its pictures in the order they were made,
-        and in "deletable" how many of them the pruning would throw away once the sheet is no
-        longer among the newest KEEP_SHEETS (survives_pruning(), as the pruning itself). With
-        films, the sheets of films, each film with "finished": the id of its newest finished
-        version ("" for none)."""
+    def sheets(self, limit=KEEP_SHEETS, medium="picture"):
+        # type: (int, str) -> List[Dict[str, Any]]
+        """The latest sheets of one medium ("picture", "film", "sound"), newest first, each with
+        its pictures in the order they were made, and in "deletable" how many of them the pruning
+        would throw away once the sheet is no longer among the newest KEEP_SHEETS
+        (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
+        its newest finished version ("" for none)."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
-                       if record.get("kind", "draft") == "draft" and not record.get("gone") and bool(record.get("video")) == films]
+                       if record.get("kind", "draft") == "draft" and not record.get("gone") and medium_of(record) == medium]
             parents = self._parents()
-            if films:
+            if medium != "picture":
                 finished = {}  # type: Dict[str, str]
                 for record in self._records.values():
-                    if record.get("kind") == "final" and record.get("video") and record.get("parent") and not record.get("gone"):
+                    if record.get("kind") == "final" and medium_of(record) == medium and record.get("parent") and not record.get("gone"):
                         finished[record["parent"]] = record["id"]
                 for record in records:
                     record["finished"] = finished.get(record["id"], "")
@@ -505,7 +544,7 @@ class Library(object):
                          relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
                          **({"adjusted": graded[record["id"]]} if record["id"] in graded else {}))
                     for record in self._records.values()
-                    if record["picked"] and record.get("kind", "draft") == "draft" and not record.get("video")]
+                    if record["picked"] and record.get("kind", "draft") == "draft" and medium_of(record) == "picture"]
 
     def latest(self, picture_id):
         # type: (str) -> Optional[str]
@@ -568,8 +607,7 @@ class Library(object):
         """Take records and their files out; the caller holds the lock and saves the index."""
         for picture_id in ids:
             self._records.pop(picture_id, None)
-            for path in (self._file(picture_id, False), self._file(picture_id, True), self._early_file(picture_id),
-                         self._video_file(picture_id)):
+            for path in self._files_of(picture_id):
                 try:
                     os.remove(path)
                 except OSError:
