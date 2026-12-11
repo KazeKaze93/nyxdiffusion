@@ -1,0 +1,28 @@
+[package]
+name = "nyxd-server"
+version = "0.1.0"
+edition = "2021"
+description = "NyxDiffusion's own server: the page and what it asks, with the Python engine behind it for the rest"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+name = "nyxd_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nyxd-serve"
+path = "src/bin/nyxd-serve.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

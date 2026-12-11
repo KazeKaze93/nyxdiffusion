@@ -67,7 +67,7 @@ cargo test
 
 ### End-to-end
 
-`npx playwright test` (or `npm run e2e`) drives the built page (`ui/dist`) in a real browser against the fake host: no model and no GPU. `e2e/serve.mjs` starts `python -m nyxdiffusion` on port 7871 over a library and two small packs of cards made anew in `ui/e2e/.run` on every run. Set `NYXD_PYTHON` to a Python that has `aiohttp` and Pillow (the engine's own venv has them) when plain `python` does not. The browser is Edge on the machine (`channel: 'msedge'`); elsewhere set `NYXD_E2E_CHANNEL=chromium` after `npx playwright install chromium`.
+`npx playwright test` (or `npm run e2e`) drives the built page (`ui/dist`) in a real browser against the fake host: no model and no GPU. `e2e/serve.mjs` builds `nyxd-serve` (`app/server`, with cargo from `CARGO`, the PATH or `~/.cargo/bin`), starts `python -m nyxdiffusion` on port 7872 over a library and two small packs of cards made anew in `ui/e2e/.run` on every run, and `nyxd-serve` on port 7871 in front of it, as the app does. The first run builds the server and takes a few minutes. Set `NYXD_PYTHON` to a Python that has `aiohttp` and Pillow (the engine's own venv has them) when plain `python` does not. The browser is Edge on the machine (`channel: 'msedge'`); elsewhere set `NYXD_E2E_CHANNEL=chromium` after `npx playwright install chromium`.
 
 The files run in the order of their names on one library: `01-smoke` goes once through every station from an empty library, `02-packs` checks the pack list on Compose, `03-storage` fills the library past the 12 kept sheets and checks the warning, the deleting and `On disk`. A failure leaves a screenshot and a trace in `ui/test-results`: `npx playwright show-trace <trace.zip>`.
 

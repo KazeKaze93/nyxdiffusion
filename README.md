@@ -82,7 +82,12 @@ It is meant for any model family the engine can put together, not for one kind o
 
 | | |
 |---|---|
-| System | Windows 10 or 11 with an NVIDIA graphics card. On Linux the app can be built, untried; there is no macOS app |
+| System | Windows 10 or 11, 64-bit. On Linux the app can be built, untried; there is no macOS app |
+| Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD, Intel and the processor alone are not supported yet |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image and FLUX.2 klein, less with their `.gguf` files |
+| Driver | NVIDIA's 580 driver branch or newer |
+| Memory | 16 GB; 32 GB is better for the larger models |
+| Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
 | Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image and FLUX.2 klein 4B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
