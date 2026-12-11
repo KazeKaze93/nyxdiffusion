@@ -15,6 +15,8 @@ pub mod cards;
 pub mod library;
 pub mod locales;
 pub mod page;
+pub mod py;
+pub mod setups;
 pub mod themes;
 
 use std::path::PathBuf;
@@ -62,6 +64,15 @@ pub fn new_key() -> String {
 
 /// Whether a host (of Host, or of an Origin) is this machine by its own name, not by a DNS name
 /// that a page could point at 127.0.0.1.
+/// A new id as the engine makes them (`uuid.uuid4().hex`): 32 hex digits.
+pub fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the system gave no random bytes");
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn is_loopback(host: &str) -> bool {
     let name = if let Some(rest) = host.strip_prefix('[') {
         rest.split(']').next().unwrap_or("")
@@ -119,6 +130,7 @@ struct Shared {
     worker: Worker,
     client: Client<HttpConnector, Body>,
     library: Arc<library::Library>,
+    setups: Arc<setups::Setups>,
 }
 
 impl Shared {
@@ -135,7 +147,8 @@ impl Shared {
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
     let library = Arc::new(library::Library::new(config.data.clone()));
-    let shared = Shared { config: Arc::new(config), worker, client, library };
+    let setups = Arc::new(setups::Setups::new(config.data.clone()));
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -152,6 +165,14 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
+        .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
+        .route(&format!("{PREFIX}/setups"), get(setups_list))
+        .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
+        .route(&format!("{PREFIX}/setups/use"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_use)))
+        .route(&format!("{PREFIX}/setups/rename"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_rename)))
+        .route(&format!("{PREFIX}/setups/delete"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_delete)))
+        .route(&format!("{PREFIX}/setups/import"), axum::routing::post(setups_import))
+        .route(&format!("{PREFIX}/setups/{{id}}/file"), get(setups_file))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -265,6 +286,63 @@ async fn library_sheets(State(shared): State<Shared>) -> Response {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+// ------------------------------------------------------------------ setups
+
+/// Runs file work on a thread of its own.
+async fn on_files<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    tokio::task::spawn_blocking(work).await.expect("file work does not panic")
+}
+
+async fn setup_current(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.setups.answer_current()).await;
+    answered(status, answer)
+}
+
+async fn setup_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.setups.answer_set(&given)).await;
+    answered(status, answer)
+}
+
+async fn setups_list(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.setups.answer_list()).await;
+    answered(status, answer)
+}
+
+type SetupAnswer = fn(&setups::Setups, &serde_json::Map<String, Value>) -> (u16, Value);
+
+async fn setups_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: SetupAnswer) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || answer(&shared.setups, &given)).await;
+    answered(status, answer)
+}
+
+async fn setups_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = on_files(move || shared.setups.answer_import(&body)).await;
+    answered(status, answer)
+}
+
+async fn setups_file(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match on_files(move || shared.setups.file(&id)).await {
+        Some((name, bytes)) => download(&name, bytes),
+        None => not_here(),
+    }
+}
+
+/// A file to save, as the engine hands one out.
+fn download(name: &str, bytes: Vec<u8>) -> Response {
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).unwrap_or(HeaderValue::from_static("attachment"));
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("application/json")),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
