@@ -20,6 +20,7 @@ saved/
 # The desktop app: its build, and what it keeps beside it while developing (the repository is its root).
 app/node_modules/
 app/src-tauri/target/
+app/server/target/
 app/src-tauri/gen/
 /Library/
 /Engine/

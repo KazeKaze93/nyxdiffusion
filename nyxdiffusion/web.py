@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, themes, locales, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -37,10 +37,6 @@ PREFIX = "/nyxdiffusion"
 # given the same one keep one library, with no need to link the extension folder into both.
 DATA_DIR = os.environ.get("NYXDIFFUSION_DATA") or os.environ.get("NYXXWORKS_DATA") or os.path.join(BASE_DIR, "data")
 STYLES_DIR = os.path.join(BASE_DIR, "styles")   # packs of cards put here by hand
-
-MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color:#ddd;padding:2em'>"
-                "<h3>NyxDiffusion: the page is not built</h3><p>ui/dist/index.html is missing. Reinstall the "
-                "extension, or build the page with <code>npm run build</code> in the ui folder.</p></body></html>")
 
 DEFAULTS = {
     "prompt": "", "negative": "", "width": 896, "height": 1152, "steps": 25, "cfg": 5.0, "sampler": "Euler a",
@@ -1738,26 +1734,6 @@ class Works(object):
                      "sheet": request["sheet"]}
 
     # ------------------------------------------------------------ reference cards
-
-    def answer_themes(self, query=None):
-        """The themes made by others (nyxdiffusion.themes): those of <data>/themes, and of the
-        add-ons that are on; and that folder, for the page to say where a theme goes."""
-        folder = os.path.join(self.folder, "themes")
-        return 200, {"themes": themes.found(folder, self.addons.files("themes")), "folder": folder}
-
-    def answer_locales(self, query=None):
-        """The languages the page can be in besides English (nyxdiffusion.locales), and the
-        folder a translation of one's own goes into."""
-        folder = os.path.join(self.folder, "locales")
-        return 200, {"languages": locales.listed(folder, self.addons.files("locales")), "folder": folder}
-
-    def answer_locale(self, query=None):
-        """The texts of one language, query["code"]: {"code", "strings"}; 404 when there is none."""
-        code = str((query or {}).get("code") or "")
-        strings = locales.strings_of(code, os.path.join(self.folder, "locales"), self.addons.files("locales"))
-        if strings is None:
-            return 404, {"error": "There is no translation of that language."}
-        return 200, {"code": code, "strings": strings, "server": [one for one in locales.server_sentences() if one in strings]}
 
     def answer_references(self, query=None):
         """The reference cards, and the ways this host can follow one with the model
@@ -4019,20 +3995,6 @@ class Works(object):
         return path, "image/jpeg" if size == "thumb" else "image/png"
 
 
-def ui_html(base):
-    """The built page, with its relative asset addresses turned into addresses under `base`.
-    A fresh ?v= on each call keeps the browser from showing an old build."""
-    with io.open(os.path.join(BASE_DIR, "ui", "dist", "index.html"), encoding="utf-8") as handle:
-        html = handle.read()
-    stamp = str(int(time.time()))
-
-    def swap(match):
-        return "%s=%s%s/%s?v=%s%s" % (match.group("attr"), match.group("q"), base, match.group("path")[2:],
-                                       stamp, match.group("q"))
-
-    return re.sub(r'(?P<attr>\b(?:src|href))=(?P<q>["\'])(?P<path>\./[^"\']+)(?P=q)', swap, html)
-
-
 def sheet_of(value):
     # type: (str) -> Optional[str]
     """A sheet named by the page for a picture taken in (Add all to the library as one sheet): a
@@ -4078,9 +4040,6 @@ def routes(works, tools):
         ("GET", "/cards/made-with", "json", works.answer_card_made_with),
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
-        ("GET", "/themes", "json", works.answer_themes),
-        ("GET", "/locales", "json", works.answer_locales),
-        ("GET", "/locale", "json", works.answer_locale),
         ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/mockups", "json", works.answer_mockups),
@@ -4301,49 +4260,10 @@ def add_aiohttp(table, found):
         (table.get if method == "GET" else table.post)(PREFIX + path)(make(method, kind, handler))
 
 
-STATIC = PREFIX + "/static"
-
-
-def static_file(path):
-    # type: (str) -> Optional[Tuple[str, str]]
-    """(file, media type) of a file of the built page, or None for what is not one of them.
-
-    The page's files are served by NyxDiffusion itself on every host: not through the A1111
-    family's /file= route, which is not there when the host runs without its own page, and not
-    from the folder ComfyUI loads node scripts from, which would run the page's script on
-    ComfyUI's own page."""
-    import mimetypes
-
-    dist = os.path.realpath(os.path.join(BASE_DIR, "ui", "dist"))
-    full = os.path.realpath(os.path.join(dist, path))
-    if not full.startswith(dist + os.sep) or not os.path.isfile(full):
-        return None
-    kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
-    if full.endswith(".js"):
-        kind = "text/javascript"  # Windows sometimes has this as text/plain, and a module then will not load
-    return full, kind
-
-
 def register_aiohttp(table, host):
-    """Add the same routes to ComfyUI's PromptServer.instance.routes. Returns the Works."""
-    from aiohttp import web as aio
-
+    """Add NyxDiffusion's routes to an aiohttp route table. Returns the Works. The page, its
+    files, the themes and the translations are the app's server's (app/server)."""
     works = Works(host)
-
-    @table.get(PREFIX + "/ui")
-    async def page(request):
-        try:
-            return aio.Response(text=ui_html(STATIC), content_type="text/html", headers={"Cache-Control": "no-store"})
-        except (IOError, OSError):
-            return aio.Response(text=MISSING_PAGE, content_type="text/html", status=500)
-
-    @table.get(STATIC + "/{path:.*}")
-    async def files(request):
-        found = static_file(request.match_info["path"])
-        if found is None:
-            return aio.json_response({"error": "no such file"}, status=404)
-        with open(found[0], "rb") as handle:
-            return aio.Response(body=handle.read(), content_type=found[1], headers={"Cache-Control": "no-cache"})
 
     lettering = attach_lettering(works.folder)
     anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)

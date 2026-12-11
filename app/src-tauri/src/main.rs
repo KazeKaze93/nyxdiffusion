@@ -346,13 +346,27 @@ fn main() {
             places.make();
             let words = Words::new(
                 places.code.join("nyxdiffusion").join("locales"),
-                places.library.join("locales"),
+                places.library.clone(),
                 places.root.join("language.txt"),
             );
-            places.note(&format!("started; root {} code {}", places.root.display(), places.code.display()));
+            // The app's server: the page and what it asks, the engine behind it for the rest. It
+            // stays up while the engine is restarted; the page's port is kept from start to
+            // start, so the page keeps the settings it holds for its address.
+            let wanted = settings::load(&places.settings).unwrap_or_default().engine.port;
+            let listener = std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))?;
+            let page_port = listener.local_addr()?.port();
+            let worker = nyxd_server::Worker::default();
+            let config = nyxd_server::Config { code: places.code.clone(), data: places.library.clone() };
+            let served = worker.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = nyxd_server::serve_std(listener, config, served).await {
+                    eprintln!("the app's server stopped: {error}");
+                }
+            });
+            places.note(&format!("started; root {} code {}, the page on port {page_port}", places.root.display(), places.code.display()));
             app.manage(AppState {
                 places,
-                engine: Engine::new(),
+                engine: Engine::new(worker, page_port),
                 page: Mutex::new(PageState::default()),
                 splash: Mutex::new(None),
                 words,

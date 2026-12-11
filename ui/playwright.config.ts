@@ -27,7 +27,7 @@ export default defineConfig({
     command: 'node e2e/serve.mjs',
     url: `http://127.0.0.1:${port}/nyxdiffusion/options`,
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: 300_000,
     stdout: 'ignore',
     stderr: 'pipe',
   },

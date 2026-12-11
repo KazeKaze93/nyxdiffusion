@@ -12,8 +12,6 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nyxdiffusion import locales  # noqa: E402
-from nyxdiffusion.host import FakeHost  # noqa: E402
-from nyxdiffusion.web import Works  # noqa: E402
 
 
 def write(path, value):
@@ -59,19 +57,6 @@ class LocalesTest(unittest.TestCase):
             {"code": "fr", "name": "Français", "from": "Pack", "count": 1}])
         self.assertEqual(locales.strings_of("ru", self.own, files), {"Save": "Сохранить", "Close": "Закрой", "Keep": "Оставить"})
         self.assertIsNone(locales.strings_of("ja", self.own, files))
-
-    def test_the_routes(self):
-        write(os.path.join(self.built_in, "ru.json"), {"code": "ru", "name": "Русский", "strings": {
-            "Save": "Сохранить", "There is no such folder.": "Такой папки нет."}})
-        write(locales.SERVER, ["There is no such folder.", "The look {0} is not here."])
-        works = Works(FakeHost(), os.path.join(self.folder, "data"))
-        status, answer = works.answer_locales()
-        self.assertEqual(status, 200)
-        self.assertEqual(answer, {"languages": [{"code": "ru", "name": "Русский", "from": "", "count": 2}], "folder": self.own})
-        # The server's sentences it has, for the page to translate where they come in.
-        self.assertEqual(works.answer_locale({"code": "ru"}), (200, {"code": "ru", "strings": {
-            "Save": "Сохранить", "There is no such folder.": "Такой папки нет."}, "server": ["There is no such folder."]}))
-        self.assertEqual(works.answer_locale({"code": "ja"})[0], 404)
 
 
 class ServerSentencesTest(unittest.TestCase):

@@ -1,13 +1,14 @@
 # Architecture
 
-NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, the tray and the first start; it runs NyxDiffusion's engine, a Python process that loads a pinned copy of ComfyUI's core as a library and serves the page and its routes; the page is a React app shown in the shell's window.
+NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, the tray and the first start; its own server (Rust, axum) serves the page and passes every route it does not answer itself on to NyxDiffusion's engine, a Python process that loads a pinned copy of ComfyUI's core as a library; the page is a React app shown in the shell's window.
 
 ## Layers
 
 | Layer | Where | What it is |
 |---|---|---|
 | Shell | `app/src-tauri` | Rust, Tauri. The window, the tray, the first-start questions, the one-time copies from a ComfyUI, installing the own Python, starting and stopping the engine. Its first-start and error screens are plain HTML in `app/splash` |
-| Engine | `nyxdiffusion/engine.py` | A Python process of its own: imports ComfyUI's core from the pinned copy, loads only its built-in nodes and no node pack, and serves the page and NyxDiffusion's routes on an aiohttp server |
+| Server | `app/server` | Rust, axum, the crate `nyxd-server`, run inside the shell. Serves the page, its files, the themes and the translations; every other route goes on to the engine, and while no engine runs it answers 503. `nyxd-serve` runs it alone, in front of an engine started by hand (the e2e tests do) |
+| Engine | `nyxdiffusion/engine.py` | A Python process of its own: imports ComfyUI's core from the pinned copy, loads only its built-in nodes and no node pack, and answers NyxDiffusion's other routes on an aiohttp server at a private port |
 | Engine host | `nyxdiffusion/comfy.py` | `ComfyHost`: what the core of NyxDiffusion asks of the engine, answered with the same calls ComfyUI's own nodes make |
 | Core | `nyxdiffusion/` | The library of pictures, the job queue, cards, axes, recipes, reference cards, detailing, the routes. Python 3.12; imports nothing of ComfyUI at import time, so the tests and the fake host run without it |
 | Host interface | `nyxdiffusion/host.py` | `Host`: what the core asks of the program that makes the pictures. `FakeHost` draws pictures instead of generating them, for the tests and for working on the page |
@@ -15,7 +16,7 @@ NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, 
 | Preprocessors | `nyxdiffusion/preprocess/` | The ControlNet preprocessors the engine has, copied from `comfyui_controlnet_aux`, with their downloading turned off |
 | Page | `ui/` | React, Vite, TypeScript, Zustand, Tailwind. Built into `ui/dist`, which is committed |
 
-The page is served by the engine at `http://127.0.0.1:8190/` (the port is in `settings.toml`; a taken one is replaced by a free one for that run), and the shell shows that address in its window once `/nyxdiffusion/options` answers.
+The page is served by the shell's server at `http://127.0.0.1:8190/` (the port is in `settings.toml`; a taken one is replaced by a free one for that run). The engine listens on a free port of its own, known only to the server; the shell shows the page in its window once the engine's `/nyxdiffusion/options` answers.
 
 ## The shell
 
@@ -28,9 +29,9 @@ The page is served by the engine at `http://127.0.0.1:8190/` (the port is in `se
 | `python.rs` | NyxDiffusion's own Python in `Engine/python`, installed by uv from `app/python/python.lock` |
 | `engine.rs` | Starting the engine with that Python and its arguments, its log in `Logs/engine.log`, noticing when it stops |
 | `job.rs` | The engine's processes in one Windows job object, or in process groups elsewhere, so they end with the app |
-| `words.rs` | The tray's and the dialogs' texts in the chosen language |
+| `words.rs` | The tray's and the dialogs' texts in the chosen language, read with the server's `locales` module |
 
-The engine is started as `python nyxdiffusion/engine.py --core <core> --data Library --engine-dir Engine --models-root|--models-dir <models> --styles Library/styles --style-grid Library/style_grid --uv <uv> --port <port>`; the arguments are in the docstring at the top of `engine.py`.
+The engine is started as `python nyxdiffusion/engine.py --core <core> --data Library --engine-dir Engine --models-root|--models-dir <models> --styles Library/styles --style-grid Library/style_grid --uv <uv> --port <free port>`; the arguments are in the docstring at the top of `engine.py`. Variables of a Python or a uv installed elsewhere (`PYTHONPATH`, `PYTHONHOME`, `UV_*`, `VIRTUAL_ENV`, ...) are taken out of its environment and of uv's, so neither loads or installs anything from outside NyxDiffusion.
 
 ## The core
 
