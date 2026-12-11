@@ -23,6 +23,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Url, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
 use engine::{Engine, Phase, Status};
@@ -295,6 +296,13 @@ fn open_issue(app: AppHandle, title: String, body: String) -> Result<(), String>
     app.opener().open_url(report::issue_address(&title, &body), None::<&str>).map_err(|error| error.to_string())
 }
 
+/// Text put on the clipboard by the shell: the page's own copying needs the window focused and
+/// a click of the user's, which a log copied as the install runs may not have.
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|error| error.to_string())
+}
+
 /// Whether the report is longer than an issue's address takes, so the page puts it on the
 /// clipboard whole.
 #[tauri::command]
@@ -407,6 +415,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let places = Places::find(app.path().resource_dir().ok());
             places.make();
@@ -458,6 +467,7 @@ fn main() {
             save_report,
             open_issue,
             report_fits,
+            copy_text,
             page_state,
             set_language,
             words

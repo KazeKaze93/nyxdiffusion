@@ -226,21 +226,8 @@
         button.textContent = label
       }, 1500)
     }
-    var area = document.createElement('textarea')
-    area.value = text
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    document.body.appendChild(area)
-    area.select()
-    var ok = false
-    try {
-      ok = document.execCommand('copy')
-    } catch (error) {
-      ok = false
-    }
-    document.body.removeChild(area)
-    if (ok) done()
-    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(done)
+    // The shell copies: the page's own copying needs focus and a click, which may be missing.
+    return invoke('copy_text', { text: text }).then(done)
   }
 
   var watching = 0
@@ -305,8 +292,15 @@
     var title = $('report-title').value.trim() || T('A problem')
     var body = reportBody()
     invoke('report_fits', { body: body }).then(function (fits) {
-      if (!fits) copy(body, $('copy-report'))
-      invoke('open_issue', { title: title, body: body })
+      // The whole report is on the clipboard before the browser opens, when it does not fit.
+      return (fits ? Promise.resolve() : copy(body, $('copy-report')))
+        .then(function () {
+          return invoke('open_issue', { title: title, body: body })
+        })
+        .then(function () {
+          return fits
+        })
+    }).then(function (fits) {
       var done = $('report-done')
       done.textContent = fits
         ? T('The issue is open in the browser: check it and press Create there.')
