@@ -3246,7 +3246,6 @@
   "Frame ▶": "Кадр ▶",
   "Length": "Длина",
   "Made again with the same seed and the full steps of the model, without the fast LoRA": "Сделать заново с тем же сидом и полным числом шагов модели, без быстрой LoRA",
-  "Made here for now: MiniMax H3, with its sound.": "Пока здесь делается MiniMax H3, со звуком.",
   "Make {0} {0|film|films}": "Сделать {0} {0|ролик|ролика|роликов}",
   "No fast LoRA for this model is on disk.": "Быстрой LoRA для этой модели на диске нет.",
   "One frame back": "На кадр назад",
@@ -3280,6 +3279,8 @@
   "The video model {0} needs {1} named {2}, in the {3} folder.": "Видеомодели {0} нужен {1} с именем {2} в папке {3}.",
   "There is no video model here: put one in the diffusion_models folder.": "Здесь нет видеомодели: положи её в папку diffusion_models.",
   "There is no video model named {0} here.": "Видеомодели {0} здесь нет.",
-  "Write what the film should show.": "Напиши, что должно быть в ролике."
+  "Write what the film should show.": "Напиши, что должно быть в ролике.",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.": "Здесь делаются: MiniMax H3 со звуком, Wan 2.1, Wan 2.2 5B и LTX-Video.",
+  "This model makes a film from words alone.": "Эта модель делает ролик только из слов."
  }
 }
