@@ -56,19 +56,8 @@
     })
   }
 
-  var NONE = 'None: models from a Stability Matrix folder only'
-  var none = function () {
-    return T(NONE)
-  }
-
-  function fill(select, values, chosen, none) {
+  function fill(select, values, chosen) {
     select.innerHTML = ''
-    if (none) {
-      var empty = document.createElement('option')
-      empty.value = ''
-      empty.textContent = none()
-      select.appendChild(empty)
-    }
     values.forEach(function (value) {
       var option = document.createElement('option')
       option.value = value
@@ -82,41 +71,6 @@
       select.insertBefore(own, select.firstChild)
     }
     if (chosen) select.value = chosen
-    else if (none) select.value = ''
-  }
-
-  function checked(name) {
-    return document.querySelector('input[name=' + name + ']:checked').value
-  }
-
-  // The own Python can run without a ComfyUI (the models then come from a Stability Matrix
-  // folder); a ComfyUI's Python needs that ComfyUI.
-  function pythonChanged() {
-    var own = checked('python') === 'own'
-    var select = $('comfyui')
-    var hasNone = select.options.length && select.options[0].value === ''
-    if (own && !hasNone) {
-      var empty = document.createElement('option')
-      empty.value = ''
-      empty.textContent = none()
-      select.insertBefore(empty, select.firstChild)
-    } else if (!own && hasNone) {
-      select.removeChild(select.options[0])
-    }
-    $('comfyui-label').textContent = own ? T('ComfyUI (if you have one)') : 'ComfyUI'
-    comfyuiChanged()
-  }
-
-  function comfyuiChanged() {
-    var without = !$('comfyui').value
-    var first = document.querySelector('input[name=models][value=comfyui]')
-    first.disabled = without
-    $('models-comfyui').classList.toggle('off', without)
-    if (without) document.querySelector('input[name=models][value=stability-matrix]').checked = true
-    $('models-sm-text').textContent = without
-      ? T("A folder laid out as Stability Matrix's models")
-      : T("Also a folder laid out as Stability Matrix's models")
-    modelsChanged()
   }
 
   function pickInto(select) {
@@ -128,31 +82,22 @@
       var values = Array.prototype.map.call(select.options, function (option) {
         return option.value
       })
-      var none = values.indexOf('') >= 0
-      fill(select, values.filter(Boolean), folder, none)
-      if (select === $('comfyui')) comfyuiChanged()
+      fill(select, values.filter(Boolean), folder)
     })
-  }
-
-  function modelsChanged() {
-    var layout = document.querySelector('input[name=models]:checked').value
-    $('models-row').hidden = layout !== 'stability-matrix'
   }
 
   function setup(info) {
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
-    $('python-size').textContent = T('(downloads {0} once)').replace('{0}', info.python_size)
-    var python = info.nvidia && saved.engine.python !== 'comfyui' ? 'own' : 'comfyui'
-    document.querySelector('input[name=python][value=' + python + ']').checked = true
-    document.querySelector('input[name=python][value=own]').disabled = !info.nvidia
-    if (!info.nvidia) $('python-hint').textContent = T('Needs an NVIDIA graphics card, which this computer does not seem to have: the Python of a ComfyUI runs the engine instead.')
-    fill($('comfyui'), info.comfyui, saved.engine.comfyui, python === 'own' && info.configured)
+    $('python-hint').textContent = info.nvidia
+      ? T("NyxDiffusion's own Python is installed once beside the program: {0}.").replace('{0}', info.python_size)
+      : T('NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.')
     fill($('models-root'), info.models, saved.models.root)
-    var layout = saved.models.layout === 'stability-matrix' ? 'stability-matrix' : 'comfyui'
-    document.querySelector('input[name=models][value="' + layout + '"]').checked = true
-    pythonChanged()
+    if (info.comfyui.length) {
+      $('comfyui-field').hidden = false
+      fill($('comfyui'), info.comfyui)
+    }
     if (info.old_data.length && !info.library_has_data) {
       $('old-field').hidden = false
       fill($('old-data'), info.old_data)
@@ -164,14 +109,12 @@
     var error = $('setup-error')
     error.hidden = true
     button.disabled = true
-    var layout = checked('models')
     var copy = !$('old-field').hidden && $('copy-old').checked
+    var tools = !$('comfyui-field').hidden && $('copy-comfyui').checked
     invoke('save_setup', {
       setup: {
-        python: checked('python'),
-        comfyui: $('comfyui').value || '',
-        models_layout: layout,
-        models_root: layout === 'stability-matrix' ? $('models-root').value || '' : '',
+        models_root: $('models-root').value || '',
+        copy_tools_from: tools ? $('comfyui').value || '' : '',
         copy_from: copy ? $('old-data').value : '',
       },
     })
@@ -225,19 +168,9 @@
   })
 
   $('save').addEventListener('click', save)
-  $('pick-comfyui').addEventListener('click', function () {
-    pickInto($('comfyui'))
-  })
   $('pick-models').addEventListener('click', function () {
     pickInto($('models-root'))
   })
-  Array.prototype.forEach.call(document.querySelectorAll('input[name=models]'), function (input) {
-    input.addEventListener('change', modelsChanged)
-  })
-  Array.prototype.forEach.call(document.querySelectorAll('input[name=python]'), function (input) {
-    input.addEventListener('change', pythonChanged)
-  })
-  $('comfyui').addEventListener('change', comfyuiChanged)
   $('again').addEventListener('click', start)
   $('to-setup').addEventListener('click', function () {
     invoke('setup_info').then(setup)

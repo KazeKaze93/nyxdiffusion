@@ -21,30 +21,21 @@
         <p class="lead" data-t>NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
 
         <div class="field">
-          <span class="label">Python</span>
-          <label class="choice"><input type="radio" name="python" value="own" checked /> <span data-t>NyxDiffusion's own</span> <span class="quiet-text" id="python-size"></span></label>
-          <label class="choice"><input type="radio" name="python" value="comfyui" /> <span data-t>The Python of the ComfyUI below</span></label>
-          <p class="hint" id="python-hint" data-t>Installed once beside the program, with every package at a tested version, so a ComfyUI's node packs cannot change it. Needs an NVIDIA graphics card.</p>
-        </div>
-
-        <div class="field">
-          <label for="comfyui" id="comfyui-label">ComfyUI</label>
+          <label for="models-root" data-t>Models</label>
           <div class="row">
-            <select id="comfyui"></select>
-            <button type="button" class="quiet" id="pick-comfyui" data-t>Choose a folder…</button>
-          </div>
-          <p class="hint" id="comfyui-hint" data-t>Its models, Style Grid packs and preprocessor models are used; NyxDiffusion brings its own copy of ComfyUI's core. That ComfyUI's own settings, node packs and outputs stay as they are.</p>
-        </div>
-
-        <div class="field">
-          <span class="label" data-t>Models</span>
-          <label class="choice" id="models-comfyui"><input type="radio" name="models" value="comfyui" checked /> <span data-t>The models this ComfyUI already has</span></label>
-          <label class="choice"><input type="radio" name="models" value="stability-matrix" /> <span id="models-sm-text">Also a folder laid out as Stability Matrix's models</span></label>
-          <div class="row" id="models-row">
             <select id="models-root"></select>
             <button type="button" class="quiet" id="pick-models" data-t>Choose a folder…</button>
           </div>
+          <p class="hint" data-t>A folder laid out as Stability Matrix's shared models, or as ComfyUI's models folder. Nothing in it is changed.</p>
         </div>
+
+        <div class="field" id="comfyui-field" hidden>
+          <label class="choice"><input type="checkbox" id="copy-comfyui" checked /> <span data-t>Copy the Style Grid's packs and the tools' models from ComfyUI</span></label>
+          <div class="row"><select id="comfyui"></select></div>
+          <p class="hint" data-t>Once, so NyxDiffusion does not need that ComfyUI again: the preprocessors' models, the text tool's models, and the Style Grid's packs and pictures. That ComfyUI is not changed.</p>
+        </div>
+
+        <p class="hint" id="python-hint"></p>
 
         <div class="field" id="old-field" hidden>
           <label class="choice"><input type="checkbox" id="copy-old" checked /> <span data-t>Copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name</span></label>

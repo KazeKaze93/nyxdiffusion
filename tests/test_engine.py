@@ -15,7 +15,7 @@ class InterruptProcessingException(Exception):
 class EngineTest(unittest.TestCase):
     def test_arguments(self):
         args, more = engine.parse(["--core", "C:/core", "--port", "8191", "--", "--lowvram"])
-        self.assertEqual((args.core, args.port, args.listen, args.comfyui), ("C:/core", 8191, "127.0.0.1", ""))
+        self.assertEqual((args.core, args.port, args.listen, args.models_dir, args.styles, args.style_grid), ("C:/core", 8191, "127.0.0.1", "", "", ""))
         self.assertEqual(more, ["--lowvram"])
 
     def test_search_path(self):
@@ -26,7 +26,7 @@ class EngineTest(unittest.TestCase):
         made = engine.search_path([here, "C:/lib", repo, core], core, repo, here)
         self.assertEqual(made, [core, repo, "C:/lib"])
 
-    def test_models_moved_to_the_install(self):
+    def test_models_moved_to_another_folder(self):
         own, theirs = os.path.abspath("C:/core/models"), os.path.abspath("D:/ComfyUI/models")
         folders = {"checkpoints": ([os.path.join(own, "checkpoints"), os.path.abspath("E:/more")], {".safetensors"}),
                    "custom_nodes": ([os.path.abspath("C:/core/custom_nodes")], set())}

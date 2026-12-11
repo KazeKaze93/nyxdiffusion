@@ -62,7 +62,6 @@ export interface SamplingOption {
   label: string
   /** What models it works on: UNet ones, diffusion transformers, or any. */
   models: 'unet' | 'dit' | 'any'
-  hosts: 'both' | 'comfy'
   /** What it cannot go with: bounded regions, or any regions. */
   clash?: 'bound' | 'regions'
   /** It cannot go with a LoRA in a part's words. */

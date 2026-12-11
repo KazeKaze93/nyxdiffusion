@@ -514,7 +514,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
           >
             <ImageUp className="size-10" />
             <span className="text-base font-medium text-foreground">{t('Drop an image here')}</span>
-            <span>{t('or paste it, or click to open a file. From the WebUI, the editor opens with the image the gallery shows.')}</span>
+            <span>{t('or paste it, or click to open a file.')}</span>
           </button>
         )}
       </div>

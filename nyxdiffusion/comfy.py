@@ -575,26 +575,11 @@ def steps_for(steps, denoise):
     return steps if denoise >= 1.0 else max(1, int(round(steps * max(0.0, float(denoise)))))
 
 
-# The ComfyUI install the own engine takes its Python and models from (nyxdiffusion/engine.py
-# sets it): its user folder holds the Style Grid packs. Empty when running inside ComfyUI.
-INSTALL = ""
-
-
-def _style_grid_homes(folder_paths):
-    # type: (object) -> List[str]
-    """Where the ComfyUI Style Grid keeps its packs and thumbnails: style_grid in ComfyUI's user
-    folder. Run as NyxDiffusion's engine, ComfyUI is given a user folder of its own, so the
-    install's own user folder (beside its folder_paths.py) is looked at too, after it."""
-    homes = []
-    try:
-        homes.append(os.path.join(folder_paths.get_user_directory(), "style_grid"))
-    except Exception:
-        pass
-    # The own engine's core is a copy of its own: the install is the one INSTALL names.
-    install = os.path.join(INSTALL or os.path.dirname(os.path.abspath(folder_paths.__file__)), "user", "style_grid")
-    if all(os.path.normcase(os.path.abspath(install)) != os.path.normcase(os.path.abspath(home)) for home in homes):
-        homes.append(install)
-    return homes
+# The engine's own folder (nyxdiffusion/engine.py sets it): the text tool's models are in textfix.
+ENGINE_DIR = ""
+# A copy of the ComfyUI Style Grid's folder (engine.py sets it; the app copies it once from a
+# ComfyUI it finds): its packs (and imports/), its thumbnails, its samples/. "": none.
+STYLE_GRID = ""
 
 
 class ComfyHost(Host):
@@ -844,22 +829,11 @@ class ComfyHost(Host):
         return PIXEL_UPSCALERS + sorted(_files("upscale_models"), key=str.lower)
 
     def style_files(self):
-        """The packs of the ComfyUI Style Grid, when it is installed beside NyxDiffusion: its own
-        packs and the ones taken in, not its samples. It keeps them in ComfyUI's user folder,
-        under style_grid; before that it kept them in its own folder, and packs left there are
-        taken too. ComfyUI itself has no styles file."""
-        try:
-            import folder_paths
-            roots = folder_paths.get_folder_paths("custom_nodes")
-        except Exception:
+        """The packs of the copy of the ComfyUI Style Grid's folder (STYLE_GRID): its own packs and
+        the ones taken in, not its samples."""
+        if not STYLE_GRID or not os.path.isdir(STYLE_GRID):
             return []
-        if not any(os.path.isdir(os.path.join(root, "sd-comfyui-style-organizer")) for root in roots):
-            return []
-        folders = []
-        for kept in _style_grid_homes(folder_paths):
-            folders.extend([kept, os.path.join(kept, "imports")])
-        for root in roots:
-            folders.extend(os.path.join(root, "sd-comfyui-style-organizer", part) for part in ("data", "imports"))
+        folders = [STYLE_GRID, os.path.join(STYLE_GRID, "imports")]
         found, names = [], set()
         for folder in folders:
             if not os.path.isdir(folder):
@@ -872,21 +846,14 @@ class ComfyHost(Host):
         return found
 
     def stylegrid(self):
-        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them: in ComfyUI's
-        user folder under style_grid/thumbnails, a card's key naming its pack by the folder it
-        is in (data, imports or samples)."""
-        try:
-            import folder_paths
-            nodes = [os.path.join(root, "sd-comfyui-style-organizer") for root in folder_paths.get_folder_paths("custom_nodes")]
-            homes = _style_grid_homes(folder_paths)
-            data = next((home for home in homes if os.path.isdir(home)), homes[0])
-        except Exception:
+        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them, in the copy of
+        its folder (STYLE_GRID): thumbnails/, a card's key naming its pack by the folder it is in
+        (data, imports or samples)."""
+        if not STYLE_GRID or not os.path.isdir(STYLE_GRID):
             return {}
-        home = next((one for one in nodes if os.path.isdir(one)), None)
-        if not home:
-            return {}
+        data = STYLE_GRID
         imports = os.path.join(data, "imports")
-        samples = os.path.join(home, "samples")
+        samples = os.path.join(data, "samples")
         return {"folders": [os.path.join(data, "thumbnails")],
                 "roots": [["data", data], ["imports", imports], ["samples", samples]],
                 "bases": [data, imports, samples]}
@@ -3466,16 +3433,9 @@ class ComfyHost(Host):
                 return sorted(_files("controlnet"), key=str.lower)
 
             def model_dir(self):
-                # The detector's models are downloaded once for both, when the ComfyUI
-                # sd-text-fix is installed beside NyxDiffusion.
-                try:
-                    import folder_paths
-                    for root in folder_paths.get_folder_paths("custom_nodes"):
-                        shared = os.path.join(root, "sd-text-fix", "models")
-                        if os.path.isdir(shared):
-                            return shared
-                except Exception:
-                    pass
+                # The detector's models, in the engine folder.
+                if ENGINE_DIR:
+                    return os.path.join(ENGINE_DIR, "textfix")
                 return textfix.Host.model_dir(self)
 
             def blend(self, image, selection, model):
