@@ -51,7 +51,7 @@ import type {
   Viewing,
 } from './types'
 import { t } from '@/lib/i18n'
-import { named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
+import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 
 interface State {
   options: Options | null
@@ -138,6 +138,9 @@ interface State {
   setSampling: (name: string, value: true | Record<string, number | boolean | string> | null) => void
   /** Whether the request form's sampling options are open: for this page's life only. */
   samplingOpen: boolean
+  /** Whether the request form shows the fields the setup hides: for this page's life only. */
+  formAll: boolean
+  setFormAll: (all: boolean) => void
   setSamplingOpen: (open: boolean) => void
   recipes: Recipe[]
   loadRecipes: () => Promise<void>
@@ -315,6 +318,26 @@ export interface MatrixAsked {
   yname: string
   ys: string[]
 }
+/** The fields the setup hides in the request form whose value changes the pictures and is said
+ * nowhere else on Pick (the line of settings says the size, steps, sampler, seed and the rest;
+ * the Make button the count), joined by commas: one string, so that the page is drawn again
+ * only when it changes. */
+export const hiddenInUse = (state: State): string => {
+  const { request, options } = state
+  if (!request || !options) return ''
+  const inUse: Record<string, boolean> = {
+    negative: !!request.negative.trim(),
+    batch: !!options.batch?.can && (request.batch ?? 1) > 1,
+    early: state.early && !!options.early?.length,
+    turbo: state.turbo,
+    likeness: state.likeness !== options.variation.default,
+  }
+  return arranged('request', options.setup)
+    .filter((part) => part.hidden && inUse[part.id])
+    .map((part) => part.id)
+    .join(',')
+}
+
 const TILE_KEY = 'nyxdiffusion.tiles'
 const storedTiles = (): TileSize => {
   try {
@@ -1108,6 +1131,8 @@ ${one.name}`, one])) } }))
     },
 
     samplingOpen: false,
+    formAll: false,
+    setFormAll: (formAll) => set({ formAll }),
     setSamplingOpen: (samplingOpen) => set({ samplingOpen }),
 
     takeRegionsOff: () => {

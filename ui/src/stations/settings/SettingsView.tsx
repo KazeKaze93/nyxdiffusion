@@ -6,13 +6,13 @@ import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
-import { FIXED, STATION_GROUP, arranged, moved, pinned, usual, type Arranged, type Group, type PlaceName, type StationId } from '@/lib/layout'
+import { FIXED, STATION_GROUP, arranged, columnsOf, moved, pinned, usual, withColumns, type Arranged, type Group, type PlaceName, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { t } from '@/lib/i18n'
 
-type Section = 'stations' | 'fixTools' | 'setups'
+type Section = 'stations' | 'fixTools' | 'request' | 'setups'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -38,6 +38,26 @@ const names = (): Record<string, [string, string]> => ({
   extend: [t('Extend'), t('Grow the picture on any side: the model draws the new margins')],
   redraw: [t('Redraw'), t('The whole picture again, with new words: new light and colours, or a new scene')],
   adjust: [t('Adjust'), t('Tone, colour and sharpness, the way a photo editor does it: no model')],
+  words: [t('Words'), t('What the pictures should show')],
+  loras: [t('LoRAs'), t('The LoRAs of the request, with their weights')],
+  negative: [t('Negative'), t('What the pictures should not show')],
+  model: [t('Checkpoint'), t('The model the sheet is made with, and a second one for the last steps')],
+  vae: ['VAE', t('The VAE the pictures are decoded with')],
+  width: [t('Width'), ''],
+  height: [t('Height'), ''],
+  steps: [t('Steps'), ''],
+  cfg: ['CFG', ''],
+  sampler: [t('Sampler'), ''],
+  scheduler: [t('Schedule'), ''],
+  seed: [t('Seed (-1: new)'), ''],
+  clipSkip: [t('Clip skip (0: the model’s)'), ''],
+  count: [t('Pictures'), t('How many pictures a sheet has')],
+  batch: [t('Pictures at once'), t('Only where the host can make several in one pass')],
+  early: [t('Show the sheet half-way'), t('Only where the host can')],
+  turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
+  transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
+  likeness: [t('More like this: how different'), ''],
+  sampling: [t('Sampling options'), t('FreeU, PAG, DeepCache and the rest')],
 })
 
 /** The parts of one place: shown or hidden, one step up or down. */
@@ -142,6 +162,30 @@ function ToolsSection() {
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground">{t('The tools of Fix, as they stand after it in the top bar. A hidden tool is not offered; Fix opens on the first one shown.')}</p>
       <PartList place="fixTools" parts={arranged('fixTools', setup)} />
+    </div>
+  )
+}
+
+function RequestSection() {
+  const setup = useStore((state) => state.options?.setup)
+  const setSetup = useStore((state) => state.setSetup)
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        {t('The fields of the request form, on Pick and Compose. A hidden field keeps its value and the sheet is made with it; when one changes the pictures and Pick says it nowhere else, the line of settings says so.')}</p>
+      <Labeled label={t('Numbers and lists')} hint={t('Size, steps, CFG, sampler, seed and the rest: side by side, or one under another')}>
+        {(id) => (
+          <Select
+            id={id}
+            className="w-64"
+            value={String(columnsOf('request', setup))}
+            options={['2', '1']}
+            renderOption={(option) => (option === '2' ? t('Two columns') : t('One column'))}
+            onValueChange={(value) => void setSetup(withColumns(setup, 'request', value === '1' ? 1 : 2))}
+          />
+        )}
+      </Labeled>
+      <PartList place="request" parts={arranged('request', setup)} />
     </div>
   )
 }
@@ -262,6 +306,7 @@ export function SettingsView() {
   const sections: [Section, string][] = [
     ['stations', t('Stations')],
     ['fixTools', t('Fix tools')],
+    ['request', t('Request form')],
     ['setups', t('Setups')],
   ]
   return (
@@ -285,7 +330,7 @@ export function SettingsView() {
       </nav>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="max-w-2xl">
-          {section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : <SetupsSection />}
+          {section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? <RequestSection /> : <SetupsSection />}
         </div>
       </main>
     </div>

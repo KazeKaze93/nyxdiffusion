@@ -3188,6 +3188,25 @@
   "There is no such setup.": "Такой настройки вида нет.",
   "This setup comes with the add-on “{0}”: switch the add-on off to take it away.": "Эта настройка вида пришла с дополнением «{0}»: чтобы убрать её, выключите дополнение.",
   "Took in the setup “{0}”: use it from the list.": "Настройка вида «{0}» принята: примените её из списка.",
-  "What is kept": "Сохранённое"
+  "What is kept": "Сохранённое",
+  "{0} hidden {0|setting|settings} in use": "{0} {0|скрытая настройка используется|скрытые настройки используются|скрытых настроек используется}",
+  "FreeU, PAG, DeepCache and the rest": "FreeU, PAG, DeepCache и другие",
+  "Hide the fields hidden in Settings": "Скрыть поля, скрытые в Settings",
+  "How many pictures a sheet has": "Сколько картинок в листе",
+  "Numbers and lists": "Числа и списки",
+  "One column": "Одна колонка",
+  "Only where LayerDiffuse is on disk": "Только если LayerDiffuse есть на диске",
+  "Only where the engine has it": "Только если он есть в движке",
+  "Only where the host can": "Только если хост умеет",
+  "Only where the host can make several in one pass": "Только если хост умеет делать несколько за один проход",
+  "Request form": "Форма запроса",
+  "Set in fields hidden in Settings: {0}. Press to see them.": "Задано в полях, скрытых в Settings: {0}. Нажмите, чтобы их увидеть.",
+  "Show the {0} {0|field|fields} hidden in Settings": "Показать {0} {0|поле, скрытое|поля, скрытых|полей, скрытых} в Settings",
+  "Size, steps, CFG, sampler, seed and the rest: side by side, or one under another": "Размер, шаги, CFG, сэмплер, сид и остальное: рядом или друг под другом",
+  "The fields of the request form, on Pick and Compose. A hidden field keeps its value and the sheet is made with it; when one changes the pictures and Pick says it nowhere else, the line of settings says so.": "Поля формы запроса на Pick и Compose. Скрытое поле сохраняет своё значение, и лист делается с ним; если оно меняет картинки и Pick больше нигде его не показывает, об этом говорит строка настроек.",
+  "The LoRAs of the request, with their weights": "LoRA запроса с их весами",
+  "The model the sheet is made with, and a second one for the last steps": "Модель, которой делается лист, и вторая для последних шагов",
+  "The VAE the pictures are decoded with": "VAE, которым декодируются картинки",
+  "What the pictures should not show": "Чего не должно быть на картинках"
  }
 }
