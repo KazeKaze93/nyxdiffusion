@@ -110,8 +110,7 @@ SAMPLING_SETTING_LABELS = {
 def sampling_table():
     # type: () -> List[Dict[str, Any]]
     """The sampling options as the page lists them, in the order they go on the model: each
-    with its label, the models it works on ("unet", "dit" or "any"), the hosts ("both", or
-    "comfy" for the diffusion transformers' own), what it cannot go with ("bound": bounded
+    with its label, the models it works on ("unet", "dit" or "any"), what it cannot go with ("bound": bounded
     regions; "regions": any regions; regionLora: a LoRA in a region) and its settings with
     the defaults and limits sampling.clean() holds them to."""
     table = []  # type: List[Dict[str, Any]]
@@ -123,8 +122,7 @@ def sampling_table():
             _, _, settings, unet = sampling.OPTIONS[name]
             models = "dit" if name in sampling.DIT_ONLY or name in sampling.FAMILY_ONLY else ("unet" if unet else "any")
             words = SAMPLING_SETTING_LABELS.get(name, {})
-        entry = {"name": name, "label": sampling._label(name), "models": models,
-                 "hosts": "comfy" if added is not None or name in sampling.COMFY_ONLY else "both", "settings": []}  # type: Dict[str, Any]
+        entry = {"name": name, "label": sampling._label(name), "models": models, "settings": []}  # type: Dict[str, Any]
         if added is not None:
             entry["addon"] = added["addon"]
         if name in sampling.FAMILY_ONLY:

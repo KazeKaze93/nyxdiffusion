@@ -75,7 +75,6 @@ if (fs.existsSync(splash)) {
   for (const found of html.matchAll(/aria-label="([^"]+)" data-t-label/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
   const script = fs.readFileSync(path.join(splash, 'splash.js'), 'utf8')
   for (const found of script.matchAll(/\bT\((['"])((?:(?!\1)[^\\]|\\.)*)\1\)/g)) if (!texts.has(found[2])) texts.set(found[2], 'app')
-  for (const found of script.matchAll(/var NONE = '([^']+)'/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
 }
 
 const sorted = [...texts.keys()].sort((a, b) => a.localeCompare(b, 'en'))

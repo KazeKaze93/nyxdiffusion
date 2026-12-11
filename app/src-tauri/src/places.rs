@@ -85,8 +85,19 @@ impl Places {
         }
     }
 
-    pub fn standalone(&self) -> PathBuf {
-        self.code.join("nyxdiffusion").join("standalone.py")
+    /// Packs of cards put in by hand.
+    pub fn styles(&self) -> PathBuf {
+        self.library.join("styles")
+    }
+
+    /// Where the models of the tools and a copy of the Style Grid's folder are kept.
+    pub fn tool_folders(&self) -> crate::detect::ToolFolders {
+        crate::detect::ToolFolders {
+            preprocessors: self.engine.join("preprocessors"),
+            textfix: self.engine.join("textfix"),
+            style_grid: self.library.join("style_grid"),
+            model_paths: self.engine.join("extra_model_paths.yaml"),
+        }
     }
 
     pub fn own_engine(&self) -> PathBuf {

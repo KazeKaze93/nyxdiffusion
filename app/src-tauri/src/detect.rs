@@ -1,5 +1,6 @@
-//! What is already on this machine: ComfyUI installs, a Stability Matrix models folder, and the
-//! data of NyxDiffusion's earlier name (NyxxWorks) inside reForge or ComfyUI.
+//! What is already on this machine: folders of models, ComfyUI installs (whose Style Grid packs
+//! and tool models can be copied once), and the data of NyxDiffusion's earlier name (NyxxWorks)
+//! inside reForge or ComfyUI.
 
 use std::path::{Path, PathBuf};
 
@@ -7,17 +8,16 @@ pub fn is_comfyui(folder: &Path) -> bool {
     folder.join("main.py").is_file() && folder.join("comfy").is_dir()
 }
 
-/// ComfyUI's own Python: its venv, or the portable build's.
-pub fn find_python(comfyui: &Path) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    for venv in ["venv", ".venv"] {
-        candidates.push(comfyui.join(venv).join("Scripts").join("python.exe"));
-        candidates.push(comfyui.join(venv).join("bin").join("python"));
+/// How a folder of models is laid out: "stability-matrix" (StableDiffusion, Lora, ...) or
+/// "comfyui" (checkpoints, loras, diffusion_models, ...); None when it is neither.
+pub fn model_layout(folder: &Path) -> Option<&'static str> {
+    if ["StableDiffusion", "Lora", "DiffusionModels"].iter().any(|name| folder.join(name).is_dir()) {
+        Some("stability-matrix")
+    } else if ["checkpoints", "loras", "diffusion_models", "unet"].iter().any(|name| folder.join(name).is_dir()) {
+        Some("comfyui")
+    } else {
+        None
     }
-    if let Some(parent) = comfyui.parent() {
-        candidates.push(parent.join("python_embeded").join("python.exe"));
-    }
-    candidates.into_iter().find(|path| path.is_file())
 }
 
 /// Stability Matrix's data folder, from the pointer it keeps in the roaming app data.
@@ -78,12 +78,18 @@ pub fn comfyui_folders(code: &Path) -> Vec<String> {
     found
 }
 
-/// Folders of models laid out as Stability Matrix lays them out.
-pub fn model_folders() -> Vec<String> {
+/// Folders of models: Stability Matrix's shared one, then the models/ of each ComfyUI found.
+pub fn model_folders(comfyui: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     if let Some(library) = stability_matrix() {
         let models = library.join("Models");
-        if models.join("StableDiffusion").is_dir() || models.join("Lora").is_dir() {
+        if model_layout(&models).is_some() {
+            push(&mut found, models);
+        }
+    }
+    for folder in comfyui {
+        let models = PathBuf::from(folder).join("models");
+        if model_layout(&models).is_some() {
             push(&mut found, models);
         }
     }
@@ -110,7 +116,7 @@ pub fn old_data() -> Vec<String> {
 /// Copy a library folder into another, file by file. What the launcher wrote for itself there
 /// is left behind; nothing is moved or deleted. Returns how many files were copied.
 pub fn copy_library(from: &Path, to: &Path) -> Result<usize, String> {
-    const SKIP: [&str; 4] = ["standalone.json", "standalone_paths.yaml", "models_paths.yaml", "nodes"];
+    const SKIP: [&str; 4] = ["standalone.json", "standalone_paths.yaml", "models_paths.yaml", "nodes"];  // what an earlier launcher wrote
     let mut copied = 0;
     let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((source, target)) = stack.pop() {
@@ -134,7 +140,124 @@ pub fn copy_library(from: &Path, to: &Path) -> Result<usize, String> {
     Ok(copied)
 }
 
+/// Copy a folder into another, file by file, leaving every file the target has already.
+/// Returns how many files were copied; a source that is not there copies nothing.
+pub fn copy_missing(from: &Path, to: &Path) -> Result<usize, String> {
+    if !from.is_dir() {
+        return Ok(0);
+    }
+    let mut copied = 0;
+    let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
+    while let Some((source, target)) = stack.pop() {
+        std::fs::create_dir_all(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+        let entries = std::fs::read_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?;
+        for entry in entries.flatten() {
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            let into = target.join(entry.file_name());
+            if kind.is_dir() {
+                stack.push((entry.path(), into));
+            } else if kind.is_file() && !into.exists() {
+                std::fs::copy(entry.path(), &into).map_err(|error| format!("{}: {error}", entry.path().display()))?;
+                copied += 1;
+            }
+        }
+    }
+    Ok(copied)
+}
+
+/// Where NyxDiffusion keeps what it once took from a ComfyUI install.
+pub struct ToolFolders {
+    /// The ControlNet preprocessors' models (comfyui_controlnet_aux's ckpts).
+    pub preprocessors: PathBuf,
+    /// The text tool's detector models (sd-text-fix's models).
+    pub textfix: PathBuf,
+    /// A copy of the ComfyUI Style Grid's folder: packs, imports/, thumbnails/, samples/.
+    pub style_grid: PathBuf,
+    /// A copy of ComfyUI's extra_model_paths.yaml: the folders of models it lists besides its
+    /// own models/ (all of them, in a ComfyUI of Stability Matrix).
+    pub model_paths: PathBuf,
+}
+
+/// Copy from a ComfyUI install what NyxDiffusion used to read in it: its extra_model_paths.yaml,
+/// the preprocessors' models, the text tool's models, and the Style Grid's packs and thumbnails (from ComfyUI's user folder,
+/// and the packs an older Style Grid kept in its own folder). Nothing there is changed, and no
+/// file NyxDiffusion has already is replaced. Returns how many files were copied.
+pub fn copy_from_comfyui(comfyui: &Path, to: &ToolFolders) -> Result<usize, String> {
+    let nodes = comfyui.join("custom_nodes");
+    let grid = nodes.join("sd-comfyui-style-organizer");
+    let pairs = [
+        (nodes.join("comfyui_controlnet_aux").join("ckpts"), to.preprocessors.clone()),
+        (nodes.join("sd-text-fix").join("models"), to.textfix.clone()),
+        (comfyui.join("user").join("style_grid"), to.style_grid.clone()),
+        (grid.join("data"), to.style_grid.clone()),
+        (grid.join("imports"), to.style_grid.join("imports")),
+        (grid.join("samples"), to.style_grid.join("samples")),
+    ];
+    let mut copied = 0;
+    let listed = comfyui.join("extra_model_paths.yaml");
+    if listed.is_file() && !to.model_paths.exists() {
+        if let Some(parent) = to.model_paths.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+        }
+        std::fs::copy(&listed, &to.model_paths).map_err(|error| format!("{}: {error}", listed.display()))?;
+        copied += 1;
+    }
+    for (from, into) in pairs {
+        copied += copy_missing(&from, &into)?;
+    }
+    Ok(copied)
+}
+
 /// Whether a library folder already holds a library.
 pub fn has_library(folder: &Path) -> bool {
     folder.join("index.json").is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("nyxd-detect-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn layouts_are_told_by_their_folders() {
+        let root = scratch("layout");
+        assert_eq!(model_layout(&root), None);
+        std::fs::create_dir_all(root.join("loras")).unwrap();
+        assert_eq!(model_layout(&root), Some("comfyui"));
+        std::fs::create_dir_all(root.join("StableDiffusion")).unwrap();
+        assert_eq!(model_layout(&root), Some("stability-matrix"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_comfyui_had_is_copied_once_without_replacing() {
+        let root = scratch("copy");
+        let comfyui = root.join("ComfyUI");
+        let ckpts = comfyui.join("custom_nodes").join("comfyui_controlnet_aux").join("ckpts").join("yzd-v");
+        std::fs::create_dir_all(&ckpts).unwrap();
+        std::fs::write(ckpts.join("dw.onnx"), "model").unwrap();
+        let user = comfyui.join("user").join("style_grid");
+        std::fs::create_dir_all(user.join("thumbnails")).unwrap();
+        std::fs::write(user.join("pack.csv"), "theirs").unwrap();
+        std::fs::write(user.join("thumbnails").join("a.webp"), "picture").unwrap();
+        std::fs::write(comfyui.join("extra_model_paths.yaml"), "a: {}").unwrap();
+        let to = ToolFolders { preprocessors: root.join("Engine").join("preprocessors"), textfix: root.join("Engine").join("textfix"),
+                               style_grid: root.join("Library").join("style_grid"), model_paths: root.join("Engine").join("extra_model_paths.yaml") };
+        std::fs::create_dir_all(&to.style_grid).unwrap();
+        std::fs::write(to.style_grid.join("pack.csv"), "mine").unwrap();
+        assert_eq!(copy_from_comfyui(&comfyui, &to).unwrap(), 3);
+        assert!(to.model_paths.is_file(), "the folders of models it lists come along");
+        assert!(to.preprocessors.join("yzd-v").join("dw.onnx").is_file());
+        assert!(to.style_grid.join("thumbnails").join("a.webp").is_file());
+        assert_eq!(std::fs::read_to_string(to.style_grid.join("pack.csv")).unwrap(), "mine", "a file there already is kept");
+        assert_eq!(copy_from_comfyui(&comfyui, &to).unwrap(), 0, "a second time copies nothing");
+        assert!(user.join("pack.csv").is_file(), "nothing is taken from ComfyUI");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

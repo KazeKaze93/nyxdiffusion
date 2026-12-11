@@ -19,15 +19,14 @@ export const RARE: Record<string, string[]> = {
 /** Skip-layer guidance's block −1: the family's own first block. */
 export const OWN_BLOCK = t('The model’s own')
 
-/** The options this model and host can take, in the order they go on the model. A diffusion
- * transformer on ComfyUI takes the options for any model and its own; anything else takes the
- * options for any model and the UNet's. */
+/** The options this model can take, in the order they go on the model. A diffusion
+ * transformer takes the options for any model and its own; anything else takes the options for
+ * any model and the UNet's. */
 export function listedOptions(options: Options | null, family: string): SamplingOption[] {
   const all = options?.sampling ?? NO_OPTIONS
-  const dit = options?.host === 'comfyui' && DIT.has(family)
+  const dit = DIT.has(family)
   return all.filter((option) => {
-    if (option.hosts === 'comfy' && options?.host !== 'comfyui') return false
-    if (option.families) return options?.host === 'comfyui' && option.families.includes(family)
+    if (option.families) return option.families.includes(family)
     if (option.models === 'unet') return !dit
     if (option.models === 'dit') return dit
     return true

@@ -147,29 +147,23 @@ struct SetupInfo {
     nvidia: bool,
 }
 
-/// Whether settings are enough to start: a ComfyUI that is there, or with the own Python a
-/// Stability Matrix models folder instead.
+/// Whether settings are enough to start: a folder of models that is there (a settings file of a
+/// version that ran on a ComfyUI install counts with that install's models).
 fn is_configured(saved: &Settings) -> bool {
-    let comfyui = PathBuf::from(&saved.engine.comfyui);
-    if !saved.engine.comfyui.is_empty() && detect::is_comfyui(&comfyui) {
-        return saved.engine.own_python() || detect::find_python(&comfyui).is_some();
-    }
-    saved.engine.own_python()
-        && saved.engine.comfyui.is_empty()
-        && saved.models.layout == "stability-matrix"
-        && PathBuf::from(&saved.models.root).is_dir()
+    saved.clone().migrated().0.has_models()
 }
 
 #[tauri::command]
 fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
     let places = &state.places;
     let saved = settings::load(&places.settings);
+    let comfyui = detect::comfyui_folders(&places.code);
     SetupInfo {
         root: places.root.to_string_lossy().into_owned(),
         configured: saved.as_ref().is_some_and(is_configured),
-        settings: saved.unwrap_or_default(),
-        comfyui: detect::comfyui_folders(&places.code),
-        models: detect::model_folders(),
+        settings: saved.map(|saved| saved.migrated().0).unwrap_or_default(),
+        models: detect::model_folders(&comfyui),
+        comfyui,
         old_data: detect::old_data(),
         library_has_data: detect::has_library(&places.library),
         python_size: python::DOWNLOAD_SIZE.to_string(),
@@ -179,45 +173,29 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
 
 #[derive(Deserialize)]
 struct Setup {
-    python: String,
-    comfyui: String,
-    models_layout: String,
     models_root: String,
+    /// A ComfyUI install to copy the Style Grid's packs and the tools' models from, once; "": none.
+    copy_tools_from: String,
     copy_from: String,
 }
 
 #[tauri::command]
 async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
-    let own_python = setup.python != settings::COMFYUI;
-    let comfyui_text = setup.comfyui.trim().to_string();
-    let comfyui = PathBuf::from(&comfyui_text);
-    if own_python && !python::has_nvidia() {
-        return Err("NyxDiffusion's own Python needs an NVIDIA graphics card for now. Choose the Python of a ComfyUI instead.".into());
+    if !python::has_nvidia() {
+        return Err("NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.".into());
     }
-    if !comfyui_text.is_empty() && !detect::is_comfyui(&comfyui) {
+    let models_root = setup.models_root.trim().to_string();
+    let Some(layout) = detect::model_layout(&PathBuf::from(&models_root)) else {
+        return Err("Choose a folder of models: laid out as Stability Matrix's shared models, or as ComfyUI's models folder.".into());
+    };
+    let tools_from = setup.copy_tools_from.trim().to_string();
+    if !tools_from.is_empty() && !detect::is_comfyui(&PathBuf::from(&tools_from)) {
         return Err("That folder is not ComfyUI: it has no main.py and no comfy folder.".into());
     }
-    if !own_python && comfyui_text.is_empty() {
-        return Err("Choose the ComfyUI whose Python runs the engine.".into());
-    }
-    if !own_python && detect::find_python(&comfyui).is_none() {
-        return Err("That ComfyUI has no Python of its own (no venv and no python_embeded).".into());
-    }
-    let layout = if setup.models_layout == "stability-matrix" || comfyui_text.is_empty() { "stability-matrix" } else { "comfyui" };
-    let models_root = setup.models_root.trim().to_string();
-    if layout == "stability-matrix" && !PathBuf::from(&models_root).is_dir() {
-        return Err(if comfyui_text.is_empty() {
-            "Without a ComfyUI, choose a folder of models laid out as Stability Matrix's.".into()
-        } else {
-            "The models folder is not there.".into()
-        });
-    }
     let state = app.state::<AppState>();
-    let mut saved = settings::load(&state.places.settings).unwrap_or_default();
-    saved.engine.python = if own_python { settings::OWN } else { settings::COMFYUI }.into();
-    saved.engine.comfyui = if comfyui_text.is_empty() { String::new() } else { comfyui.to_string_lossy().into_owned() };
+    let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
     saved.models.layout = layout.into();
-    saved.models.root = if layout == "stability-matrix" { models_root } else { String::new() };
+    saved.models.root = models_root;
     settings::save(&state.places.settings, &saved)?;
 
     let mut said = String::new();
@@ -231,7 +209,15 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
         state.places.note(&format!("copied {copied} files of the library from {from}"));
         said = format!("{copied} files copied from {from}.");
     }
-    state.places.note(&format!("settings saved: python {}, comfyui {:?}", saved.engine.python, saved.engine.comfyui));
+    if !tools_from.is_empty() {
+        let folders = state.places.tool_folders();
+        let source = PathBuf::from(&tools_from);
+        let copied = tauri::async_runtime::spawn_blocking(move || detect::copy_from_comfyui(&source, &folders))
+            .await
+            .map_err(|error| error.to_string())??;
+        state.places.note(&format!("copied {copied} files of the Style Grid and the tools from {tools_from}"));
+    }
+    state.places.note(&format!("settings saved: models {} ({})", saved.models.root, saved.models.layout));
     Ok(said)
 }
 
