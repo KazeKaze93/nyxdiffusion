@@ -35,13 +35,30 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(moved["checkpoints"][1], {".safetensors"})
         self.assertEqual(moved["custom_nodes"][0], [os.path.abspath("C:/core/custom_nodes")], "outside models/: left")
 
+    def test_models_laid_out_as_stability_matrix(self):
+        import shutil
+        import tempfile
+
+        root = tempfile.mkdtemp()
+        try:
+            models = os.path.join(root, "Models")
+            for folder in ("StableDiffusion", "Lora", "LyCORIS", os.path.join("Ultralytics", "bbox")):
+                os.makedirs(os.path.join(models, folder))
+            with open(engine.models_file(os.path.join(root, "Engine"), models), encoding="utf-8") as text:
+                written = text.read()
+            self.assertEqual(written, "nyxdiffusion_models:\n  checkpoints: |-\n    {0}/StableDiffusion\n  loras: |-\n"
+                                      "    {0}/Lora\n    {0}/LyCORIS\n  ultralytics: |-\n    {0}/Ultralytics\n"
+                                      "  ultralytics_bbox: |-\n    {0}/Ultralytics/bbox\n".format(models.replace("\\", "/")))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
     def test_address(self):
         self.assertEqual(engine.address("0.0.0.0", 8190), "http://127.0.0.1:8190/")
         self.assertEqual(engine.address("::1", 8190), "http://[::1]:8190/")
 
 
 class DirectRunTest(unittest.TestCase):
-    """ComfyHost(direct=True): a pass runs at once, with the answers of ComfyUI's queue."""
+    """ComfyHost: a pass runs at once, one at a time."""
 
     def setUp(self):
         self.cleared = []
@@ -55,7 +72,7 @@ class DirectRunTest(unittest.TestCase):
         self.saved = {name: sys.modules.get(name) for name in ("comfy", "comfy.model_management", "comfy.memory_management")}
         sys.modules["comfy"], sys.modules["comfy.model_management"] = package, management
         sys.modules["comfy.memory_management"] = memory
-        self.host = comfy.ComfyHost(direct=True)
+        self.host = comfy.ComfyHost()
 
     def tearDown(self):
         for name, module in self.saved.items():

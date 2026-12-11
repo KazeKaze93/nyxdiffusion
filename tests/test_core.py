@@ -2095,17 +2095,6 @@ class ComfyPartsTest(Temp):
         self.assertEqual(finish_size(896, 1152, 1.5), (1344, 1728))
         self.assertEqual(finish_size(100, 100, 1.03), (104, 104))
 
-    def test_the_node_runs_what_waits_under_its_token_once(self):
-        from nyxdiffusion import comfy
-
-        ran = []
-        comfy.PENDING["abc"] = lambda: ran.append(1)
-        node = comfy.RunNode()
-        self.assertEqual((node.run("abc"), node.run("abc"), node.run("nope")), ({}, {}, {}))
-        self.assertEqual(ran, [1])
-        self.assertNotEqual(comfy.RunNode.IS_CHANGED("abc"), comfy.RunNode.IS_CHANGED("abc"))  # never cached
-        self.assertEqual(list(comfy.NODE_CLASS_MAPPINGS), ["NyxDiffusionRun"])
-
     def test_outside_comfyui_the_host_has_nothing_and_says_so(self):
         from nyxdiffusion.comfy import ComfyHost
 
