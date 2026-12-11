@@ -332,6 +332,7 @@ fn run_engine(app: AppHandle, run: u64) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    crate::job::own_group(&mut command);
 
     let kind = if own { "own" } else { "comfyui" };
     let with = comfyui.as_ref().map(|folder| folder.display().to_string()).unwrap_or_else(|| "no ComfyUI".into());

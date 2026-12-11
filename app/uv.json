@@ -1,7 +1,17 @@
 {
-  "about": "uv, which makes NyxDiffusion's own Python (Engine/python). Shipped in the installer; app/scripts/uv.mjs fetches this release and checks it.",
+  "about": "uv, which makes NyxDiffusion's own Python (Engine/python). Shipped in the installer; app/scripts/uv.mjs fetches this release for the system it runs on and checks it.",
   "version": "0.12.5",
-  "url": "https://github.com/astral-sh/uv/releases/download/0.12.5/uv-x86_64-pc-windows-msvc.zip",
-  "sha256": "4c4d49d8738847d9b71ba319e49a5688c93eac0fe6204b1df24e98528dddf39a",
+  "platforms": {
+    "win32": {
+      "url": "https://github.com/astral-sh/uv/releases/download/0.12.5/uv-x86_64-pc-windows-msvc.zip",
+      "sha256": "4c4d49d8738847d9b71ba319e49a5688c93eac0fe6204b1df24e98528dddf39a",
+      "file": "uv.exe"
+    },
+    "linux": {
+      "url": "https://github.com/astral-sh/uv/releases/download/0.12.5/uv-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2",
+      "file": "uv"
+    }
+  },
   "license": "MIT OR Apache-2.0"
 }

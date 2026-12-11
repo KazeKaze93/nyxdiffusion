@@ -64,6 +64,17 @@ pub fn comfyui_folders(code: &Path) -> Vec<String> {
             }
         }
     }
+    // On Linux ComfyUI is most often cloned into the home folder.
+    if !cfg!(windows) {
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            let home = PathBuf::from(home);
+            for candidate in [home.join("ComfyUI"), home.join("comfy").join("ComfyUI")] {
+                if is_comfyui(&candidate) {
+                    push(&mut found, candidate);
+                }
+            }
+        }
+    }
     found
 }
 
