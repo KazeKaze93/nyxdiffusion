@@ -17,51 +17,51 @@
       </header>
 
       <section id="setup" hidden>
-        <h2>Set up</h2>
-        <p class="lead">NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
+        <h2 data-t>Set up</h2>
+        <p class="lead" data-t>NyxDiffusion makes pictures with ComfyUI's core. These choices can be changed later from the tray icon, under Settings.</p>
 
         <div class="field">
           <span class="label">Python</span>
-          <label class="choice"><input type="radio" name="python" value="own" checked /> NyxDiffusion's own <span class="quiet-text" id="python-size"></span></label>
-          <label class="choice"><input type="radio" name="python" value="comfyui" /> The Python of the ComfyUI below</label>
-          <p class="hint" id="python-hint">Installed once beside the program, with every package at a tested version, so a ComfyUI's node packs cannot change it. Needs an NVIDIA graphics card.</p>
+          <label class="choice"><input type="radio" name="python" value="own" checked /> <span data-t>NyxDiffusion's own</span> <span class="quiet-text" id="python-size"></span></label>
+          <label class="choice"><input type="radio" name="python" value="comfyui" /> <span data-t>The Python of the ComfyUI below</span></label>
+          <p class="hint" id="python-hint" data-t>Installed once beside the program, with every package at a tested version, so a ComfyUI's node packs cannot change it. Needs an NVIDIA graphics card.</p>
         </div>
 
         <div class="field">
           <label for="comfyui" id="comfyui-label">ComfyUI</label>
           <div class="row">
             <select id="comfyui"></select>
-            <button type="button" class="quiet" id="pick-comfyui">Choose a folder…</button>
+            <button type="button" class="quiet" id="pick-comfyui" data-t>Choose a folder…</button>
           </div>
-          <p class="hint" id="comfyui-hint">Its models, Style Grid packs and preprocessor models are used; NyxDiffusion brings its own copy of ComfyUI's core. That ComfyUI's own settings, node packs and outputs stay as they are.</p>
+          <p class="hint" id="comfyui-hint" data-t>Its models, Style Grid packs and preprocessor models are used; NyxDiffusion brings its own copy of ComfyUI's core. That ComfyUI's own settings, node packs and outputs stay as they are.</p>
         </div>
 
         <div class="field">
-          <span class="label">Models</span>
-          <label class="choice" id="models-comfyui"><input type="radio" name="models" value="comfyui" checked /> The models this ComfyUI already has</label>
+          <span class="label" data-t>Models</span>
+          <label class="choice" id="models-comfyui"><input type="radio" name="models" value="comfyui" checked /> <span data-t>The models this ComfyUI already has</span></label>
           <label class="choice"><input type="radio" name="models" value="stability-matrix" /> <span id="models-sm-text">Also a folder laid out as Stability Matrix's models</span></label>
           <div class="row" id="models-row">
             <select id="models-root"></select>
-            <button type="button" class="quiet" id="pick-models">Choose a folder…</button>
+            <button type="button" class="quiet" id="pick-models" data-t>Choose a folder…</button>
           </div>
         </div>
 
         <div class="field" id="old-field" hidden>
-          <label class="choice"><input type="checkbox" id="copy-old" checked /> Copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name</label>
+          <label class="choice"><input type="checkbox" id="copy-old" checked /> <span data-t>Copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name</span></label>
           <div class="row"><select id="old-data"></select></div>
-          <p class="hint">A copy: the folder it comes from is not changed.</p>
+          <p class="hint" data-t>A copy: the folder it comes from is not changed.</p>
         </div>
 
         <p class="error" id="setup-error" hidden></p>
-        <div class="actions"><button type="button" class="primary" id="save">Start</button></div>
-        <p class="hint root">Everything NyxDiffusion keeps is in <span id="root"></span></p>
+        <div class="actions"><button type="button" class="primary" id="save" data-t>Start</button></div>
+        <p class="hint root"><span data-t>Everything NyxDiffusion keeps is in</span> <span id="root"></span></p>
       </section>
 
       <section id="start" hidden>
         <h2 id="start-title">Starting the engine</h2>
-        <div class="line" role="progressbar" aria-label="Starting"><span></span></div>
+        <div class="line" role="progressbar" aria-label="Starting" data-t-label><span></span></div>
         <p class="last" id="last-line">&nbsp;</p>
-        <div class="actions"><button type="button" class="quiet" data-open-log>Open the log</button></div>
+        <div class="actions"><button type="button" class="quiet" data-open-log data-t>Open the log</button></div>
       </section>
 
       <section id="failed" hidden>
@@ -69,9 +69,9 @@
         <p class="lead" id="failed-message"></p>
         <pre id="failed-lines"></pre>
         <div class="actions">
-          <button type="button" class="primary" id="again">Start again</button>
-          <button type="button" class="quiet" id="to-setup">Settings</button>
-          <button type="button" class="quiet" data-open-log>Open the log</button>
+          <button type="button" class="primary" id="again" data-t>Start again</button>
+          <button type="button" class="quiet" id="to-setup" data-t>Settings</button>
+          <button type="button" class="quiet" data-open-log data-t>Open the log</button>
         </div>
       </section>
     </main>

@@ -10,6 +10,7 @@
     "allow-save-setup",
     "allow-start-engine",
     "allow-engine-status",
-    "allow-open-log"
+    "allow-open-log",
+    "allow-words"
   ]
 }

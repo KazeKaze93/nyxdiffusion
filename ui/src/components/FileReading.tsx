@@ -92,7 +92,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
     }
     if (line.key === 'words' && read.format !== 'comfyui') {
       const gone = read.loras.filter((lora) => !lora.here)
-      return gone.length ? gone.map((lora) => <div key={lora.name}>{warn(`${shortModel(lora.name)} is not among your LoRAs: it stays in the words as written`)}</div>) : null
+      return gone.length ? gone.map((lora) => <div key={lora.name}>{warn(t('{0} is not among your LoRAs: it stays in the words as written', shortModel(lora.name)))}</div>) : null
     }
     if (line.key === 'cards') {
       const gone = read.cards.filter((card) => !card.here)
