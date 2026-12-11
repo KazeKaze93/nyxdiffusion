@@ -13,6 +13,7 @@ fn main() {
             "save_report",
             "open_issue",
             "report_fits",
+            "copy_text",
             "page_state",
             "set_language",
             "words",
