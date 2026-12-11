@@ -187,6 +187,22 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /adjust/colours` | `id` | The colours of the newest version of a picture as the `colour_match` step takes them: `{name, mean, spread}`, mean and spread of L, a, b |
 | `POST /adjust/colours/file?name=` | a picture file | The same of a file; nothing is kept |
 
+## Settings
+
+How the page is laid out (`nyxdiffusion/setups.py`, `ui/src/lib/layout.ts`). A setup is `{"kind": "nyxdiffusion-setup", "version": 1, "name", "note", "known": [every part the page had], "places": {place: {"order": [ids], "hidden": [ids], "columns"?: 1 | 2}}, "start"?: station}`. Places now: `stations`, `fixTools`. The page leaves out ids it does not have and shows ids not in `known` in their usual place. `GET /options` says the setup in use as `setup` (null: the usual layout).
+
+| Route | Body | What it does |
+|---|---|---|
+| `GET /setup` | | `setup`: the one in use, or null |
+| `POST /setup` | `setup` (null: the usual layout) | Use it; kept as `setup.json` of the data folder |
+| `GET /setups` | | `setups`: those kept, newest first, then those of add-ons (with `addon`) |
+| `POST /setups/save` | `setup` | Keep it under its name |
+| `POST /setups/use` | `id` | Use a kept one |
+| `POST /setups/rename` | `id`, `name`, `note` | |
+| `POST /setups/delete` | `id` | Not one of an add-on |
+| `GET /setups/{id}/file` | | The setup as a `.nyxd-setup.json` download |
+| `POST /setups/import` | a setup file (64 KB at most) | Keep it; it is not used until asked |
+
 ## Recipes and statistics
 
 | Route | Body | What it does |

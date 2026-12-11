@@ -26,6 +26,7 @@ function holds(contents: Addon['contents']) {
     count(contents.sampling, t('sampling option'), t('sampling options')),
     count(contents.mockups, t('mock-up template'), t('mock-up templates')),
     count(contents.themes, 'theme', 'themes'),
+    count(contents.setups, t('setup'), t('setups')),
     count(contents.locales, 'translation', 'translations'),
   ]
     .filter(Boolean)

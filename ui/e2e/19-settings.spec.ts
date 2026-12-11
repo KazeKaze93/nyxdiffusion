@@ -1,0 +1,99 @@
+import { readFileSync } from 'node:fs'
+
+import { expect, test, type Page } from '@playwright/test'
+
+import { current, open, settled, sheets } from './helpers'
+
+// The Settings page: which stations and tools of Fix are shown, in what order, and setups kept,
+// handed out as files and taken in again. Each test leaves the page as it always is.
+test.describe.configure({ mode: 'serial' })
+
+const bar = (page: Page) => page.locator('header nav[aria-label="Stations"]')
+const sides = (page: Page) => page.locator('header > span button[title]:not([aria-label])')
+const usualLayout = (page: Page) => page.request.post('/nyxdiffusion/setup', { data: { setup: null } })
+const openSettings = async (page: Page) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible()
+}
+const row = (page: Page, id: string) => page.locator(`li[data-part="${id}"]`)
+
+test.afterEach(async ({ page }) => {
+  await usualLayout(page)
+})
+
+test('the usual layout is as it always was, a station hidden and moved, kept after a reload', async ({ page }) => {
+  await usualLayout(page)
+  await open(page)
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter'])
+  const before = await sides(page).allTextContents()
+  expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Civitai'])
+  expect(before[before.length - 1]).toBe('Add-ons')
+
+  await openSettings(page)
+  await expect(current(page)).toHaveAttribute('aria-label', 'Settings')
+  // Pick and Fix are always shown; the path keeps its order.
+  await expect(row(page, 'pick').getByRole('switch')).toHaveCount(0)
+  await expect(row(page, 'compose').getByRole('button', { name: /^Move/ })).toHaveCount(0)
+  await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
+  await row(page, 'addons').getByRole('button', { name: 'Move Add-ons up' }).click()
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter'])
+  const after = await sides(page).allTextContents()
+  expect(after.indexOf('Add-ons')).toBe(after.length - 2)
+
+  await page.reload()
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter'])
+  expect(await sides(page).allTextContents()).toEqual(after)
+  const kept = (await (await page.request.get('/nyxdiffusion/setup')).json()).setup
+  expect(kept.places.stations.hidden).toEqual(['compare'])
+  expect(kept.known).toContain('adjust')
+})
+
+test('a tool of Fix hidden and moved: Fix opens on the first one shown', async ({ page, request }) => {
+  const answer = await request.post('/nyxdiffusion/sheet', {
+    data: { request: { ...(await (await request.get('/nyxdiffusion/options')).json()).settings, prompt: 'a kettle', count: 1, cards: [], refs: [] } },
+  })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await openSettings(page)
+  await page.getByRole('button', { name: 'Fix tools', exact: true }).click()
+  await row(page, 'anatomy').getByRole('switch', { name: 'Show Anatomy' }).click()
+  for (let step = 0; step < 4; step++) await row(page, 'adjust').getByRole('button', { name: 'Move Adjust up' }).click()
+  await page.locator('header nav').getByRole('button', { name: 'Fix', exact: true }).click()
+  const tools = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button')
+  await expect(tools).toHaveText(['Adjust', 'Text', 'Repaint', 'Extend', 'Redraw'])
+  await expect(tools.nth(0)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a setup kept, used, handed out as a file and taken in again', async ({ page }) => {
+  await usualLayout(page)
+  await open(page)
+  await openSettings(page)
+  await row(page, 'stats').getByRole('switch', { name: 'Show Statistics' }).click()
+  await page.getByRole('button', { name: 'Setups', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).first().fill('Quiet desk')
+  await page.getByRole('button', { name: 'Keep as a setup' }).click()
+  const card = page.locator('li[data-setup="Quiet desk"]')
+  await expect(card).toBeVisible()
+
+  await page.getByRole('button', { name: 'Back to the usual layout' }).click()
+  await expect(page.locator('header').getByRole('button', { name: 'Statistics', exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Use', exact: true }).click()
+  await expect(page.locator('header').getByRole('button', { name: 'Statistics', exact: true })).toHaveCount(0)
+
+  const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('link', { name: 'Save as a file' }).click()])
+  expect(download.suggestedFilename()).toBe('Quiet-desk.nyxd-setup.json')
+  const path = await download.path()
+  const file = JSON.parse(readFileSync(path, 'utf-8'))
+  expect(file.kind).toBe('nyxdiffusion-setup')
+  expect(file.places.stations.hidden).toEqual(['stats'])
+
+  await card.getByRole('button', { name: 'Delete', exact: true }).click()
+  await card.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(card).toHaveCount(0)
+  await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(path)
+  await expect(page.locator('li[data-setup="Quiet desk"]')).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Took in the setup “Quiet desk”')
+})

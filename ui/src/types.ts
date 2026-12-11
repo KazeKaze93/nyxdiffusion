@@ -446,8 +446,29 @@ export interface DetailStep {
   strength: number
 }
 
+/** How the page is laid out (nyxdiffusion/setups.py, lib/layout.ts). */
+export interface Setup {
+  kind: 'nyxdiffusion-setup'
+  version: number
+  name: string
+  note: string
+  created?: number
+  /** Every part the page had when the setup was made. */
+  known: string[]
+  places: Partial<Record<string, { order: string[]; hidden: string[]; columns?: 1 | 2 }>>
+  /** The station the page opens on; none: the one it was left on. */
+  start?: string
+}
+/** A setup kept by name; "addon": the add-on it comes with. */
+export interface SavedSetup extends Setup {
+  id: string
+  addon?: string
+}
+
 export interface Options {
   host: string
+  /** How the page is laid out; null: as it always is. */
+  setup: Setup | null
   /** Run on its own (nyxdiffusion/standalone.py): ComfyUI is the engine only, with no page to go back to. */
   standalone?: boolean
   /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
@@ -931,7 +952,7 @@ export interface Addon {
   license: string
   description: string
   /** What is in it; empty when it cannot be read (problem says why). */
-  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number; themes?: number; locales?: number }
+  contents: { packs?: number; cards?: number; luts?: number; fonts?: number; looks?: number; recipes?: number; sampling?: number; mockups?: number; themes?: number; locales?: number; setups?: number }
   /** It runs code of its own in the engine (its sampling options). */
   code: boolean
   /** Its code, as it is now, was trusted. */
