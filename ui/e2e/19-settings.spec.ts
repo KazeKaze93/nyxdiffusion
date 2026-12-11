@@ -140,3 +140,46 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await form.getByLabel('Negative', { exact: true }).fill('')
   await expect(mark).toHaveCount(0)
 })
+
+test('the panels of Compose and Fix: a block hidden keeps what it holds and is said in use', async ({ page, request }) => {
+  await usualLayout(page)
+  await open(page)
+  await page.locator('header nav').getByRole('button', { name: 'Compose', exact: true }).click()
+  const column = page.locator('aside').last()
+  await column.getByLabel('Negative', { exact: true }).fill('lowres')
+
+  await openSettings(page)
+  await page.getByRole('button', { name: 'Compose panel', exact: true }).click()
+  await expect(row(page, 'cards').getByRole('switch')).toHaveCount(0)
+  await row(page, 'negative').getByRole('switch', { name: 'Show Negative' }).click()
+  await row(page, 'held').getByRole('switch', { name: 'Show Held back' }).click()
+  await page.locator('header nav').getByRole('button', { name: 'Compose', exact: true }).click()
+  await expect(column.getByLabel('Negative', { exact: true })).toHaveCount(0)
+  const said = column.getByRole('button', { name: '1 hidden block in use: show them' })
+  await expect(said).toBeVisible()
+  await said.click()
+  await expect(column.getByLabel('Negative', { exact: true })).toHaveValue('lowres')
+  await column.getByLabel('Negative', { exact: true }).fill('')
+  await column.getByRole('button', { name: 'Hide the blocks hidden in Settings' }).click()
+  await expect(column.getByRole('button', { name: 'Show the 2 blocks hidden in Settings' })).toBeVisible()
+
+  // Fix: a section of the panel of Anatomy hidden, and shown again from the panel.
+  const answer = await request.post('/nyxdiffusion/sheet', {
+    data: { request: { ...(await (await request.get('/nyxdiffusion/options')).json()).settings, prompt: 'a teapot', count: 1, cards: [], refs: [] } },
+  })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.reload()
+  await openSettings(page)
+  await page.getByRole('button', { name: 'Fix panel', exact: true }).click()
+  await expect(row(page, 'tool').getByRole('switch')).toHaveCount(0)
+  await row(page, 'strength').getByRole('switch', { name: 'Show Strength' }).click()
+  await page.locator('header nav').getByRole('button', { name: 'Fix', exact: true }).click()
+  const panel = page.locator('aside').last()
+  await expect(panel.getByRole('button', { name: 'Draft', exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Strength', exact: true })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Show the 1 section hidden in Settings' }).click()
+  await expect(panel.getByRole('button', { name: 'Strength', exact: true })).toBeVisible()
+})

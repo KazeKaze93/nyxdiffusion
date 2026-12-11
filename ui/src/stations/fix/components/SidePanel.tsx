@@ -1,3 +1,4 @@
+import { Fragment, useState } from 'react'
 import { Square } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
 import type { Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
+import { arranged } from '@/lib/layout'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
@@ -412,11 +414,12 @@ function GuideSection() {
   )
 }
 
-function LookSection() {
+function LookSection({ only }: { only: 'draft' | 'strength' }) {
   const look = useStore((s) => s.look)
   const levels = useStore((s) => s.levels)
   return (
     <>
+      {only === 'draft' && (
       <Section title={t('Draft')} defaultOpen={false}>
         <Field label={t('Colour')} hint={t('The drawn fingers\' or limb\'s colour. Sampled next to the bones, or picked: a sleeve and a bare arm are not one colour.')}>
           <div className="flex items-center gap-2">
@@ -442,6 +445,8 @@ function LookSection() {
         <SliderField label={t('Crease depth')} hint={t('How dark the Split crease is.')} value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
         <SliderField label={t('Lashes')} hint={t('Width of the lash line of a drawn eye, in iris radii. 0 for none.')} value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : 'none')} onChange={(lash) => setLook({ lash })} />
       </Section>
+      )}
+      {only === 'strength' && (
       <Section title={t('Strength')} defaultOpen={false}>
         <SliderField label={t('Drawn fingers')} hint={t('Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
         <SliderField label={t('Erased place')} hint={t('High, so the shape of what was erased does not come back.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
@@ -450,6 +455,7 @@ function LookSection() {
         <SliderField label={t('Eyes')} hint={t('Low keeps the drawn eye\'s shape and gaze.')} value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />
         <SliderField label={t('Teeth')} value={levels.teeth} min={0.1} max={0.9} step={0.05} format={pct} onChange={(teeth) => setLevels({ teeth })} />
       </Section>
+      )}
     </>
   )
 }
@@ -480,15 +486,38 @@ export function SamplerField({ value, samplers, onChange }: { value: string; sam
   )
 }
 
+/** The sections of the panel, in the setup's order (lib/layout.ts); a hidden one keeps its
+ * values, and the fix is run with them. */
+const SECTIONS: Record<string, () => React.ReactNode> = {
+  tool: () => <ToolSection />,
+  guide: () => <GuideSection />,
+  draft: () => <LookSection only="draft" />,
+  strength: () => <LookSection only="strength" />,
+  run: () => <RunSection />,
+}
+
 export function SidePanel() {
+  const setup = usePage((state) => state.options?.setup)
+  const [all, setAll] = useState(false)
+  const parts = arranged('fixPanel', setup)
+  const hidden = parts.filter((part) => part.hidden).length
   return (
     <HintScope>
       <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-          <ToolSection />
-          <GuideSection />
-          <LookSection />
-          <RunSection />
+          {parts
+            .filter((part) => all || !part.hidden)
+            .map((part) => (
+              <Fragment key={part.id}>{SECTIONS[part.id]()}</Fragment>
+            ))}
+          {hidden > 0 && (
+            <button
+              type="button"
+              className="mx-3 my-2 text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline"
+              onClick={() => setAll(!all)}
+            >
+              {all ? t('Hide the sections hidden in Settings') : t('Show the {0} {0|section|sections} hidden in Settings', hidden)}</button>
+          )}
         </div>
         <RunButton />
         <HintStrip className="mx-3 mb-2" />

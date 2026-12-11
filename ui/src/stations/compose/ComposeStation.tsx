@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Braces, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
@@ -27,6 +27,7 @@ import { ChosenReferences, ReferenceGrid } from './References'
 import { Badge, RegionEditor, RegionsBlock } from './Regions'
 import { KIND_NAMES, Shelf } from './Shelf'
 import { t } from '@/lib/i18n'
+import { arranged } from '@/lib/layout'
 
 /** What the middle column shows besides the cards: a guide open, or the reference cards to pick one for a guide from. */
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
@@ -677,6 +678,9 @@ export function ComposeStation() {
   const [composed, setComposed] = useState<Composed | null>(null)
   const [failed, setFailed] = useState('')
   const [held, setHeld] = useState(heldOpen)
+  // Whether the blocks the setup hides are shown for now.
+  const [allBlocks, setAllBlocks] = useState(false)
+  const composeSetup = useStore((state) => state.options?.setup)
   const [form, setForm] = useState(false)
   const formInside = useRef<HTMLDivElement>(null)
   useClosing(form, () => setForm(false), formInside)
@@ -1210,180 +1214,258 @@ export function ComposeStation() {
               <ClearButton />
             </span>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-              <span>{t('Chosen cards, in prompt order')}</span>
-              <span className="tabular-nums text-foreground">{cards.length}</span>
-              {cards.length > 0 && (
-                <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
-                  {t('Take all out')}</button>
-              )}
-            </div>
-            {cards.length === 0 ? (
-              <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to put it into the request; click it again to take it out.')}</p>
-            ) : (
-              <ul className="flex flex-wrap gap-1">
-                {cards.map((card, index) => {
-                  const known = title(card)
-                  return (
-                    <li key={keyOf(card)} className="max-w-full">
-                      <button
-                        type="button"
-                        aria-label={t('Take out {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
-                        title={t('{0} · {1}. Click to take out.', known?.category ?? '', packName(card.source))}
-                        onClick={() => toggleCard(card)}
-                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
-                      >
-                        <Place place={index + 1} />
-                        <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
-                        <span className="truncate">{known?.title ?? card.name}</span>
-                        <span aria-hidden className="text-muted-foreground">
-                          ×
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
-          {request.regions?.cards?.some((list) => list.length) && (
-            <div className="-mt-1 flex flex-col gap-1">
-              {request.regions.cards.map((list, index) =>
-                list.length ? (
-                  <div key={index} className="flex flex-wrap items-center gap-1">
-                    <Badge index={index} size={14} />
-                    <span className="mr-1 text-xs text-muted-foreground">{partNames[index]}</span>
-                    {list.map((card) => (
-                      <button
-                        key={keyOf(card)}
-                        type="button"
-                        aria-label={t('Take {0} out of part {1}', cardTitle(card.name), index + 1)}
-                        title={t('{0}. Click to take out of part {1}.', packName(card.source), index + 1)}
-                        onClick={() => {
-                          const regions = useStore.getState().request?.regions
-                          if (!regions?.cards) return
-                          const cards = regions.cards.map((own, place) => (place === index ? own.filter((entry) => !same(entry, card)) : own))
-                          setRequest({ regions: { ...regions, cards: cards.some((own) => own.length) ? cards : undefined } })
-                        }}
-                        className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border pl-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-                        style={{ borderColor: regionColor(index, 0.55) }}
-                      >
-                        <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} />
-                        <span className="truncate">{cardTitle(card.name)}</span>
-                        <span aria-hidden className="text-muted-foreground">
-                          ×
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null,
-              )}
-            </div>
-          )}
-          <LorasBlock
-            onBrowse={() => {
-              setRegionsOpen(false)
-              setGuideView({ mode: 'none' })
-              setShelfSelect('')
-              setSource(MODELS + 'loras')
-            }}
-          />
-          <ChosenReferences />
-          <GuidesBlock
-            open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
-            onOpen={(index) => openGuides({ mode: 'edit', index })}
-            onAdd={() => openGuides({ mode: 'pick', what: 'new', index: guideCount })}
-          />
-          <RegionsBlock
-            open={regionsOpen}
-            onOpen={() => {
-              setGuideView({ mode: 'none' })
-              setRegionsOpen(true)
-            }}
-          />
-          <Labeled label={t('Your own words')} hint={t('Go before the cards. Everything can be written here with no cards at all.')}>
-            {(id) => (
-              <TagDrop>
-                <WordsField
-                  id={id}
-                  rows={3}
-                  className={AREA}
-                  value={request.prompt}
-                  cards
-                  spellCheck={false}
-                  placeholder={t('What the cards do not say: who, how many, what is happening')}
-                  onChange={(text) => setRequest({ prompt: text })}
-                  // A LoRA tag typed or pasted here becomes a chip when the field is left.
-                  onBlur={() => useStore.getState().takeTags()}
-                />
-              </TagDrop>
-            )}
-          </Labeled>
-          {tipo && (
-            <button
-              type="button"
-              disabled={!request.prompt.trim()}
-              onClick={() => void useStore.getState().writeOut()}
-              title={t('TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back.')}
-              className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 disabled:hover:no-underline"
-            >
-              {t('Write it out')}</button>
-          )}
-          {tokenLines.length > 0 && (
-            <ul aria-label={t('The tokens in your words')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
-              {tokenLines.slice(0, 3).map((line) => (
-                <li key={line} className="break-words">
-                  {line}
-                </li>
-              ))}
-              {tokenLines.length > 3 && <li>{t('and {0} more', tokenLines.length - 3)}</li>}
-            </ul>
-          )}
-          <Labeled label={t('Negative')}>
-            {(id) => (
-              <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
-            )}
-          </Labeled>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t('The prompt as it will be')}</span>
-            <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-              {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
-            </p>
-            <span className="text-xs text-muted-foreground">{t('Tags said twice are said once.')}</span>
-          </div>
-          {composed?.negative && (
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                aria-expanded={held}
-                onClick={() => {
-                  try {
-                    window.localStorage.setItem(HELD_KEY, held ? '0' : '1')
-                  } catch {
-                    // Without storage the choice lasts until the page is loaded anew.
-                  }
-                  setHeld(!held)
-                }}
-                className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-              >
-                <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
-                {t('Held back')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
-              </button>
-              {held && (
+          {(() => {
+            // The blocks in the setup's order (lib/layout.ts). A hidden block keeps what it holds,
+            // and the request is made with it: said at the end of the column, with a way to show them.
+            const block: Record<string, ReactNode> = {
+              cards: (
                 <>
-                  <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
-                    {composed.negative}
-                  </p>
-                  {composed.dropped.length > 0 && (
-                    <p className="text-xs leading-snug text-muted-foreground">
-                      {t('Left out of the negative because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
-                    </p>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
+                    <span>{t('Chosen cards, in prompt order')}</span>
+                    <span className="tabular-nums text-foreground">{cards.length}</span>
+                    {cards.length > 0 && (
+                      <button type="button" className="ml-auto hover:text-foreground hover:underline" onClick={() => setRequest({ cards: [] })}>
+                        {t('Take all out')}</button>
+                    )}
+                  </div>
+                  {cards.length === 0 ? (
+                    <p className="text-xs leading-snug text-muted-foreground">{t('None yet. Click a card to put it into the request; click it again to take it out.')}</p>
+                  ) : (
+                    <ul className="flex flex-wrap gap-1">
+                      {cards.map((card, index) => {
+                        const known = title(card)
+                        return (
+                          <li key={keyOf(card)} className="max-w-full">
+                            <button
+                              type="button"
+                              aria-label={t('Take out {0}, number {1} in the prompt', known?.title ?? card.name, index + 1)}
+                              title={t('{0} · {1}. Click to take out.', known?.category ?? '', packName(card.source))}
+                              onClick={() => toggleCard(card)}
+                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border border-chosen/55 pl-1 pr-2 text-xs outline-none hover:bg-chosen/15 focus-visible:ring-2 focus-visible:ring-ring/60"
+                            >
+                              <Place place={index + 1} />
+                              <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? known?.category ?? ''} />
+                              <span className="truncate">{known?.title ?? card.name}</span>
+                              <span aria-hidden className="text-muted-foreground">
+                                ×
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
                   )}
+                </div>
+                {request.regions?.cards?.some((list) => list.length) && (
+                  <div className="-mt-1 flex flex-col gap-1">
+                    {request.regions.cards.map((list, index) =>
+                      list.length ? (
+                        <div key={index} className="flex flex-wrap items-center gap-1">
+                          <Badge index={index} size={14} />
+                          <span className="mr-1 text-xs text-muted-foreground">{partNames[index]}</span>
+                          {list.map((card) => (
+                            <button
+                              key={keyOf(card)}
+                              type="button"
+                              aria-label={t('Take {0} out of part {1}', cardTitle(card.name), index + 1)}
+                              title={t('{0}. Click to take out of part {1}.', packName(card.source), index + 1)}
+                              onClick={() => {
+                                const regions = useStore.getState().request?.regions
+                                if (!regions?.cards) return
+                                const cards = regions.cards.map((own, place) => (place === index ? own.filter((entry) => !same(entry, card)) : own))
+                                setRequest({ regions: { ...regions, cards: cards.some((own) => own.length) ? cards : undefined } })
+                              }}
+                              className="flex h-[26px] max-w-full items-center gap-1.5 rounded-[13px] border pl-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                              style={{ borderColor: regionColor(index, 0.55) }}
+                            >
+                              <CardMark card={markOf(card) ?? card} category={markOf(card)?.category ?? ''} />
+                              <span className="truncate">{cardTitle(card.name)}</span>
+                              <span aria-hidden className="text-muted-foreground">
+                                ×
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
+                )}
                 </>
-              )}
-            </div>
-          )}
+              ),
+              loras: (
+                <>
+                <LorasBlock
+                  onBrowse={() => {
+                    setRegionsOpen(false)
+                    setGuideView({ mode: 'none' })
+                    setShelfSelect('')
+                    setSource(MODELS + 'loras')
+                  }}
+                />
+                </>
+              ),
+              references: (
+                <>
+                <ChosenReferences />
+                </>
+              ),
+              guides: (
+                <>
+                <GuidesBlock
+                  open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
+                  onOpen={(index) => openGuides({ mode: 'edit', index })}
+                  onAdd={() => openGuides({ mode: 'pick', what: 'new', index: guideCount })}
+                />
+                </>
+              ),
+              regions: (
+                <>
+                <RegionsBlock
+                  open={regionsOpen}
+                  onOpen={() => {
+                    setGuideView({ mode: 'none' })
+                    setRegionsOpen(true)
+                  }}
+                />
+                </>
+              ),
+              words: (
+                <>
+                <Labeled label={t('Your own words')} hint={t('Go before the cards. Everything can be written here with no cards at all.')}>
+                  {(id) => (
+                    <TagDrop>
+                      <WordsField
+                        id={id}
+                        rows={3}
+                        className={AREA}
+                        value={request.prompt}
+                        cards
+                        spellCheck={false}
+                        placeholder={t('What the cards do not say: who, how many, what is happening')}
+                        onChange={(text) => setRequest({ prompt: text })}
+                        // A LoRA tag typed or pasted here becomes a chip when the field is left.
+                        onBlur={() => useStore.getState().takeTags()}
+                      />
+                    </TagDrop>
+                  )}
+                </Labeled>
+                {tipo && (
+                  <button
+                    type="button"
+                    disabled={!request.prompt.trim()}
+                    onClick={() => void useStore.getState().writeOut()}
+                    title={t('TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back.')}
+                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 disabled:hover:no-underline"
+                  >
+                    {t('Write it out')}</button>
+                )}
+                {tokenLines.length > 0 && (
+                  <ul aria-label={t('The tokens in your words')} className="-mt-2 flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
+                    {tokenLines.slice(0, 3).map((line) => (
+                      <li key={line} className="break-words">
+                        {line}
+                      </li>
+                    ))}
+                    {tokenLines.length > 3 && <li>{t('and {0} more', tokenLines.length - 3)}</li>}
+                  </ul>
+                )}
+                </>
+              ),
+              negative: (
+                <>
+                <Labeled label={t('Negative')}>
+                  {(id) => (
+                    <WordsField id={id} rows={2} className={AREA} value={request.negative} spellCheck={false} onChange={(text) => setRequest({ negative: text })} />
+                  )}
+                </Labeled>
+                </>
+              ),
+              prompt: (
+                <>
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs text-muted-foreground">{t('The prompt as it will be')}</span>
+                  <p className="scroll-thin max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
+                    {composed?.prompt ? <Marked text={composed.prompt} /> : <span className="text-muted-foreground">{t('Nothing yet.')}</span>}
+                  </p>
+                  <span className="text-xs text-muted-foreground">{t('Tags said twice are said once.')}</span>
+                </div>
+                </>
+              ),
+              held: (
+                <>
+                {composed?.negative && (
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      aria-expanded={held}
+                      onClick={() => {
+                        try {
+                          window.localStorage.setItem(HELD_KEY, held ? '0' : '1')
+                        } catch {
+                          // Without storage the choice lasts until the page is loaded anew.
+                        }
+                        setHeld(!held)
+                      }}
+                      className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+                    >
+                      <ChevronRight className={cn('size-3.5 transition-transform', held && 'rotate-90')} aria-hidden />
+                      {t('Held back')}{heldTags > 0 && ' · ' + t('{0} {0|tag|tags}', heldTags)}
+                    </button>
+                    {held && (
+                      <>
+                        <p className="scroll-thin max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-secondary px-2 py-1.5 text-xs leading-snug">
+                          {composed.negative}
+                        </p>
+                        {composed.dropped.length > 0 && (
+                          <p className="text-xs leading-snug text-muted-foreground">
+                            {t('Left out of the negative because the prompt asks for them:')}{' '}{composed.dropped.join(', ')}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+                </>
+              ),
+            }
+            const inUse: Record<string, boolean> = {
+              loras: !!request.loras?.length,
+              references: request.refs.length > 0,
+              guides: !!request.controls?.length,
+              regions: !!request.regions,
+              words: !!request.prompt.trim(),
+              negative: !!request.negative.trim(),
+            }
+            const parts = arranged('compose', composeSetup)
+            const hidden = parts.filter((part) => part.hidden)
+            const used = hidden.filter((part) => inUse[part.id]).length
+            return (
+              <>
+                {parts
+                  .filter((part) => allBlocks || !part.hidden)
+                  .map((part) => (
+                    <Fragment key={part.id}>{block[part.id]}</Fragment>
+                  ))}
+                {hidden.length > 0 && (
+                  <button
+                    type="button"
+                    className={cn(
+                      'self-start text-xs outline-none hover:underline focus-visible:underline',
+                      used && !allBlocks ? 'text-warning' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                    onClick={() => setAllBlocks(!allBlocks)}
+                  >
+                    {allBlocks
+                      ? t('Hide the blocks hidden in Settings')
+                      : used
+                        ? t('{0} hidden {0|block|blocks} in use: show them', used)
+                        : t('Show the {0} {0|block|blocks} hidden in Settings', hidden.length)}
+                  </button>
+                )}
+              </>
+            )
+          })()}
         </div>
         <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
           <div ref={formInside} className="relative flex">
