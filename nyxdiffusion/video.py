@@ -134,6 +134,40 @@ def seconds_of(frames, fps):
     return round(frames / float(fps), 2) if fps else 0.0
 
 
+def frame_at(path, seconds):
+    # type: (str, float) -> Any
+    """The frame of a film shown at `seconds` from its start (the last one past its end), as a
+    PIL picture. Needs PyAV, which ComfyUI's Python and the A1111 family's have."""
+    import av
+
+    with av.open(path) as film:
+        stream = film.streams.video[0]
+        found = None
+        for frame in film.decode(stream):
+            if found is not None and frame.time is not None and frame.time > float(seconds) + 1e-6:
+                break
+            found = frame
+        if found is None:
+            raise RuntimeError("The film has no frames.")
+        return found.to_image().convert("RGB")
+
+
+def write_film(pictures, fps, path):
+    # type: (List[Any], int, str) -> None
+    """Pictures (PIL, all of one size) written as an H.264 .mp4 without sound: the fake host's films."""
+    import av
+
+    with av.open(path, "w") as film:
+        stream = film.add_stream("libx264", rate=int(fps))
+        stream.width, stream.height = pictures[0].size
+        stream.pix_fmt = "yuv420p"
+        for picture in pictures:
+            for packet in stream.encode(av.VideoFrame.from_image(picture.convert("RGB"))):
+                film.mux(packet)
+        for packet in stream.encode():
+            film.mux(packet)
+
+
 def options(models, fast):
     # type: (Dict[str, str], Dict[str, str]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),

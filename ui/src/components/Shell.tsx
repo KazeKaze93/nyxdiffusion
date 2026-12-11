@@ -19,7 +19,7 @@ import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { t } from '@/lib/i18n'
 
-type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
+type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video'
 
 /** The stations a picture goes through, in their usual order, and those beside the path:
  * lettering is not a step every picture takes. Which are shown, and in what order, is the
@@ -32,6 +32,7 @@ const PATH: { id: Station; label: string; hint: string }[] = [
 const BESIDE: { id: Station; label: string; hint: string }[] = [
   { id: 'compare', label: t('Compare'), hint: t('A sheet with named axes: one seed, one thing changed at a time') },
   { id: 'letter', label: t('Letter'), hint: t('Bubbles, captions, sound effects') },
+  { id: 'video', label: t('Video'), hint: t('Short films from words or from a picture, with their sound') },
 ]
 
 /** The height of the tray with something in work, and with nothing. What is sized by the room
@@ -81,6 +82,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   gguf_install: t('Installing the GGUF loader'),
   merge_save: t('Saving the merge'),
   lora_extract: t('Taking a LoRA out'),
+  video: t('Film'),
 }
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
@@ -254,6 +256,7 @@ export function TopBar() {
   )
   const [more, setMore] = useState(false)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
+  const hasFilms = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = inOrder([
     { id: 'library', label: t('Library'), hint: t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks') },
     { id: 'recipes', label: t('Recipes'), hint: t('The way of working kept as files: use again, hand to others') },
@@ -320,7 +323,7 @@ export function TopBar() {
             ),
           ])}
           <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
-          {inOrder(BESIDE).map(tab)}
+          {inOrder(BESIDE).filter((entry) => entry.id !== 'video' || hasFilms).map(tab)}
         </nav>
       )}
       {options && (
@@ -840,7 +843,8 @@ const letteredOf = (picture: Picture) => (picture.final ? picture.last === 'lett
  * with it stands in a small panel above it, which opens when the pointer rests on it or the
  * keyboard reaches it, so the picture itself is never covered. */
 function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: boolean; open: boolean; setOpen: (id: string | null) => void }) {
-  const { mark, view, openFix, openLetter } = useStore.getState()
+  const { mark, view, openFix, openLetter, openVideo } = useStore.getState()
+  const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const inFix = useStore((state) => (state.station === 'fix' || state.station === 'letter') && state.fixing === picture.id)
   const timer = useRef<number | null>(null)
   const shown = picture.final || picture.id
@@ -947,6 +951,10 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
                 {t('Fix')}</button>
               <button type="button" onClick={act(() => openLetter(picture.id))} title={t('Send to Letter')} className={PANEL_BUTTON}>
                 {t('Letter')}</button>
+              {films && (
+                <button type="button" onClick={act(() => openVideo(picture.id))} title={t('Start a film on this picture')} className={PANEL_BUTTON}>
+                  {t('Animate')}</button>
+              )}
             </>
           )}
           <button type="button" onClick={act(() => void mark(picture.id, { picked: false }))} className={PANEL_BUTTON}>

@@ -17,7 +17,9 @@ the finished one and the state goes.
 
 A film of the Video station is a record like a picture's, its PNG the first frame (with how it
 was made), and the film itself beside it as <id>.mp4 (record["video"]: frames, fps, seconds,
-sound). It goes and is thrown away with its record.
+sound). It goes and is thrown away with its record. The sheets of films are apart from those
+of pictures: Pick shows the pictures, the Video station the films, each keeping its newest
+KEEP_SHEETS; the tray has no films.
 """
 import io
 import json
@@ -112,7 +114,8 @@ class Library(object):
         their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
         were thrown away; the caller holds the lock and saves the index."""
         drafts = [record for record in self._records.values() if record.get("kind", "draft") == "draft" and not record.get("gone")]
-        older = [pictures for _sheet, pictures in newest_first(drafts)[KEEP_SHEETS:]]
+        older = [pictures for films in (False, True)
+                 for _sheet, pictures in newest_first([one for one in drafts if bool(one.get("video")) == films])[KEEP_SHEETS:]]
         if not older:
             return 0
         parents = self._parents()
@@ -423,15 +426,24 @@ class Library(object):
             self._save()
             return dict(record)
 
-    def sheets(self, limit=KEEP_SHEETS):
-        # type: (int) -> List[Dict[str, Any]]
+    def sheets(self, limit=KEEP_SHEETS, films=False):
+        # type: (int, bool) -> List[Dict[str, Any]]
         """The latest sheets, newest first, each with its pictures in the order they were made,
         and in "deletable" how many of them the pruning would throw away once the sheet is no
-        longer among the newest KEEP_SHEETS (survives_pruning(), as the pruning itself)."""
+        longer among the newest KEEP_SHEETS (survives_pruning(), as the pruning itself). With
+        films, the sheets of films, each film with "finished": the id of its newest finished
+        version ("" for none)."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
-                       if record.get("kind", "draft") == "draft" and not record.get("gone")]
+                       if record.get("kind", "draft") == "draft" and not record.get("gone") and bool(record.get("video")) == films]
             parents = self._parents()
+            if films:
+                finished = {}  # type: Dict[str, str]
+                for record in self._records.values():
+                    if record.get("kind") == "final" and record.get("video") and record.get("parent") and not record.get("gone"):
+                        finished[record["parent"]] = record["id"]
+                for record in records:
+                    record["finished"] = finished.get(record["id"], "")
         latest = newest_first(records)[:max(1, int(limit))]
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
                  "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents))}
@@ -493,7 +505,7 @@ class Library(object):
                          relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
                          **({"adjusted": graded[record["id"]]} if record["id"] in graded else {}))
                     for record in self._records.values()
-                    if record["picked"] and record.get("kind", "draft") == "draft"]
+                    if record["picked"] and record.get("kind", "draft") == "draft" and not record.get("video")]
 
     def latest(self, picture_id):
         # type: (str) -> Optional[str]

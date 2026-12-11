@@ -129,11 +129,17 @@ class LibraryTest(unittest.TestCase):
     def test_an_old_sheet_of_films_is_thrown_away_with_its_films(self):
         first = self.library.add_video(self.film(), Image.new("RGB", (8, 8)), {"prompt": "x"}, "old", {"frames": 5, "fps": 24})
         path = self.library.video_path(first["id"])
+        # Sheets of pictures do not push films off: each keeps its own newest sheets.
         for number in range(12):
             time.sleep(0.002)
-            self.library.add(Image.new("RGB", (8, 8)), {"prompt": "y"}, "newer-%d" % number)
+            self.library.add(Image.new("RGB", (8, 8)), {"prompt": "y"}, "pictures-%d" % number)
+        self.assertEqual(self.library.video_path(first["id"]), path)
+        for number in range(12):
+            time.sleep(0.002)
+            self.library.add_video(self.film(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "films-%d" % number, {"frames": 5, "fps": 24})
         self.assertIsNone(self.library.video_path(first["id"]))
         self.assertFalse(os.path.exists(path))
+        self.assertEqual(len(self.library.sheets()), 12)
 
 
 class RoutesTest(unittest.TestCase):
@@ -154,7 +160,9 @@ class RoutesTest(unittest.TestCase):
         self.fail("the job did not end")
 
     def test_a_host_without_video_models_says_so(self):
-        works = self.works(FakeHost())
+        host = FakeHost()
+        host.films = False
+        works = self.works(host)
         status, answer = works.answer_video({"prompt": "x", "model": "h3.safetensors"})
         self.assertEqual(status, 400)
         self.assertIn("no video model", answer["error"])
@@ -187,6 +195,44 @@ class RoutesTest(unittest.TestCase):
         self.assertIsNone(works.video_file(start["id"]))
         self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
         self.assertEqual(works.video_options()["families"]["minimax_h3"]["fast"], "minimax_h3_fl2v_turbo.safetensors")
+
+    def test_films_have_sheets_of_their_own_and_are_finished_and_framed(self):
+        works = self.works(FakeHost())
+        works.library.add(Image.new("RGB", (16, 16)), {"prompt": "a picture"}, "pictures")
+        status, answer = works.answer_video({"prompt": "circles drift", "model": "fake-video.safetensors", "count": 2,
+                                             "seed": 4, "fast": True, "width": 640, "height": 640, "seconds": 1})
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        # Pick has the pictures alone, the Video station the films alone; the tray no film.
+        self.assertEqual([sheet["id"] for sheet in works.library.sheets()], ["pictures"])
+        films = works.answer_videos()[1]["sheets"]
+        self.assertEqual([sheet["id"] for sheet in films], [answer["sheet"]])
+        self.assertEqual([film["finished"] for film in films[0]["pictures"]], ["", ""])
+        draft = films[0]["pictures"][0]
+        self.assertEqual(draft["params"]["lora"], "fake-video-turbo.safetensors")
+        works.library.mark(draft["id"], {"picked": True})
+        self.assertEqual(works.library.tray(), [])
+        # Finished: the same seed, the full steps, no fast LoRA, kept beside the draft.
+        status, finish = works.answer_video_finish({"id": draft["id"]})
+        self.assertEqual(status, 200)
+        job = self.wait(works, finish["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        final = works.library.get(job.pictures[0])
+        self.assertEqual((final["kind"], final["parent"]), ("final", draft["id"]))
+        self.assertEqual((final["params"]["seed"], final["params"]["steps"], final["params"]["fast"]), (4, 20, False))
+        self.assertNotIn("lora", final["params"])
+        self.assertEqual(works.answer_videos()[1]["sheets"][0]["pictures"][0]["finished"], final["id"])
+        self.assertEqual(works.answer_video_finish({"id": final["id"]})[0], 404)
+        self.assertEqual(works.answer_video_finish({"id": "nothing"})[0], 404)
+        # A frame taken out: a picture of its own, picked, saying which film and when.
+        status, framed = works.answer_video_frame({"id": final["id"], "at": 0.1})
+        self.assertEqual(status, 200)
+        picture = framed["picture"]
+        self.assertTrue(picture["picked"])
+        self.assertEqual(picture["params"]["frame_of"], {"id": draft["id"], "at": 0.1})
+        self.assertEqual([one["id"] for one in works.library.tray()], [picture["id"]])
+        self.assertEqual(works.answer_video_frame({"id": picture["id"]})[0], 404)
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()
