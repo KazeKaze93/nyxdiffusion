@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, themes, locales, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, themes, locales, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -313,6 +313,8 @@ class Works(object):
         if self.edits.watched():
             self.edits.start()
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"), lambda: self.addons.files("recipes"))
+        # How the page is laid out (setups.py): the setup in use and the saved ones.
+        self.setups = setups.Setups(self.folder, lambda: self.addons.files("setups"))
         self.references = References(os.path.join(self.folder, "references"))
         # The host's checkpoints, LoRAs and embeddings, as files beside them say (model_index.py).
         self.model_index = ModelIndex(host.model_folders, os.path.join(self.folder, "models-index.json"))
@@ -1569,6 +1571,8 @@ class Works(object):
         samplers, schedulers, upscalers = host.samplers(), host.schedulers(), host.upscalers()
         plan = self.detail_plan()
         return 200, {"names": names, "host": host.name,
+                     # How the page is laid out (setups.py): None for the usual layout.
+                     "setup": self.setups.current(),
                      # Run by nyxdiffusion/standalone.py: the host has no page of its own to go back to.
                      "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
@@ -1999,6 +2003,79 @@ class Works(object):
                                            for picks in value["cards"]])
             kept[key] = value
         return kept
+
+    # ------------------------------------------------------------ setups
+    def answer_setup(self, _body=None):
+        return 200, {"setup": self.setups.current()}
+
+    def answer_setup_set(self, body):
+        """Use a setup: body["setup"], or None for the usual layout."""
+        done, setup = self.setups.set_current((body or {}).get("setup"))
+        if not done:
+            return 400, {"error": "That is not a setup."}
+        return 200, {"setup": setup}
+
+    def answer_setups(self, _body=None):
+        return 200, {"setups": self.setups.list()}
+
+    def answer_setup_save(self, body):
+        """Keep a setup: body["setup"] with its name and note."""
+        saved = self.setups.save((body or {}).get("setup"))
+        if saved is None:
+            return 400, {"error": "That is not a setup."}
+        return 200, {"saved": saved, "setups": self.setups.list()}
+
+    def answer_setup_use(self, body):
+        """Use a saved setup: body["id"]."""
+        setup = self.setups.get(str((body or {}).get("id") or ""))
+        if setup is None:
+            return 404, {"error": "There is no such setup."}
+        setup.pop("id", None)
+        setup.pop("addon", None)
+        return self.answer_setup_set({"setup": setup})
+
+    def answer_setup_rename(self, body):
+        body = body or {}
+        setup = self.setups.get(str(body.get("id") or ""))
+        if setup is None:
+            return 404, {"error": "There is no such setup."}
+        for key in ("name", "note"):
+            if isinstance(body.get(key), str):
+                setup[key] = body[key]
+        self.setups.save(setup, setup["id"])
+        return 200, {"setups": self.setups.list()}
+
+    def answer_setup_delete(self, body):
+        setup_id = str((body or {}).get("id") or "")
+        if not self.setups.delete(setup_id):
+            setup = self.setups.get(setup_id)
+            if setup is not None and setup.get("addon"):
+                return 400, {"error": "This setup comes with the add-on “%s”: switch the add-on off to take it away." % setup["addon"]}
+            return 404, {"error": "There is no such setup."}
+        return 200, {"setups": self.setups.list()}
+
+    def answer_setup_import(self, data):
+        """Take a setup file in: the bytes of the file. It is kept, not used."""
+        if not data or len(data) > setups.MAX_FILE:
+            return 400, {"error": "That file is not a setup." if not data else "That file is too large for a setup."}
+        try:
+            given = json.loads(data.decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError):
+            return 400, {"error": "That file is not a setup."}
+        saved = self.setups.save(given)
+        if saved is None:
+            return 400, {"error": "That file is not a setup."}
+        return 200, {"saved": saved, "setups": self.setups.list()}
+
+    def setup_file(self, setup_id):
+        # type: (str) -> Optional[Tuple[str, bytes]]
+        """(file name, bytes) of a saved setup to hand out, or None."""
+        setup = self.setups.get(setup_id)
+        if setup is None:
+            return None
+        setup.pop("id", None)
+        setup.pop("addon", None)
+        return setups.file_name(setup), json.dumps(setup, ensure_ascii=False, indent=2).encode("utf-8")
 
     def answer_recipes(self, _body=None):
         return 200, {"recipes": self.recipes.list()}
@@ -3799,6 +3876,10 @@ def routes(works, tools):
         ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
+        ("GET", "/setup", "json", works.answer_setup),
+        ("GET", "/setups", "json", works.answer_setups),
+        ("GET", "/setups/{id}/file", "download", lambda parts: works.setup_file(parts["id"])),
+        ("POST", "/setups/import", "bytes", lambda data, query: works.answer_setup_import(data)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
@@ -3844,6 +3925,9 @@ def routes(works, tools):
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),
+                           ("/setup", works.answer_setup_set), ("/setups/save", works.answer_setup_save),
+                           ("/setups/use", works.answer_setup_use), ("/setups/rename", works.answer_setup_rename),
+                           ("/setups/delete", works.answer_setup_delete),
                            ("/references/from", works.answer_reference_from),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
                            ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/looks/save", works.answer_look_save),

@@ -11,6 +11,7 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
               a line
     mockups/  templates for mock-ups (nyxdiffusion.mockups): <name>.json beside its picture
     themes/   .json, themes of the page (nyxdiffusion.themes): colours only
+    setups/   .json, layouts of the page (nyxdiffusion.setups): stations and fields shown
     locales/  .json, translations of the page (nyxdiffusion.locales): texts only
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
               whose manifest has "permissions": ["code"]
@@ -49,6 +50,7 @@ KINDS = {
     "fonts": (".ttf", ".otf", ".ttc"),
     "looks": (".json",),
     "recipes": (".json",),
+    "setups": (".json",),
     "sampling": (".json", ".py"),
     "wildcards": (".txt",),
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
@@ -345,7 +347,7 @@ def check(folder):
     the first thing wrong."""
     from PIL import ImageFont
 
-    from . import adjust, locales, luts, mockups, themes
+    from . import adjust, locales, luts, mockups, setups, themes
     from .cards import read_pack
 
     manifest = read_manifest(folder)
@@ -398,6 +400,9 @@ def check(folder):
             except mockups.Refused as error:
                 raise Refused("mockups/%s" % error)
             templates += 1
+    for path in found["setups"]:
+        if setups.read_file(path) is None:
+            raise Refused("setups/%s is not a setup of the page." % os.path.basename(path))
     for path in found["themes"]:
         if themes._read(path) is None:
             raise Refused("themes/%s is not a theme: it sets no colour the page has." % os.path.basename(path))
@@ -406,7 +411,7 @@ def check(folder):
             raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
     return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(found["themes"]), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
-                                    "sampling": len(options), "mockups": templates})
+                                    "sampling": len(options), "mockups": templates, "setups": len(found["setups"])})
 
 
 def read_recipe(path):
