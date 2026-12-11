@@ -1,0 +1,143 @@
+"""3D: the families, the request, the picture as the model sees it, the meshes in the library and
+the routes (nyxdiffusion/mesh.py)."""
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxdiffusion import mesh  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import Library  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+# The tensors that tell Hunyuan 3D 2.1 in a checkpoint, as ComfyUI's model detection reads them.
+HUNYUAN21 = ["model.diffusion_model.t_embedder.mlp.2.weight", "model.diffusion_model.blocks.0.attn1.k_norm.weight",
+             "model.diffusion_model.x_embedder.weight", "first_stage_model.decoder.weight"]
+
+
+def read_glb(path):
+    with open(path, "rb") as handle:
+        magic, version, length = struct.unpack("<III", handle.read(12))
+        size, _kind = struct.unpack("<II", handle.read(8))
+        document = json.loads(handle.read(size).decode("utf-8"))
+    return magic, version, length, document
+
+
+class FamiliesTest(unittest.TestCase):
+    def test_hunyuan_21_is_told_by_its_tensors_and_not_taken_for_direct3d(self):
+        self.assertEqual(mesh.family_of_names(HUNYUAN21, checkpoint=True), "hunyuan3d21")
+        self.assertIsNone(mesh.family_of_names(HUNYUAN21))
+        # Direct3D v3 has the same tensors and one of its own: ComfyUI reads it as Direct3D.
+        self.assertIsNone(mesh.family_of_names(HUNYUAN21 + ["model.diffusion_model.decoder.res_blocks.0.compact_proj.weight"], checkpoint=True))
+        self.assertIsNone(mesh.family_of_names(["model.diffusion_model.input_blocks.0.0.weight"], checkpoint=True))
+
+
+class RequestTest(unittest.TestCase):
+    def test_a_request_is_brought_into_range(self):
+        made = mesh.clean({"image": "a", "model": "m", "steps": 0, "count": 9, "detail": 300, "faces": -5, "cut": False}, "hunyuan3d21", seed=4)
+        self.assertEqual((made["steps"], made["count"], made["detail"], made["faces"], made["cut"], made["seed"]),
+                         (1, mesh.MAX_COUNT, 256, 0, False, 4))
+        made = mesh.clean({"detail": 512, "faces": 10 ** 9}, "hunyuan3d21")
+        self.assertEqual((made["detail"], made["faces"], made["cut"], made["steps"]), (512, mesh.MOST_FACES, True, 30))
+        self.assertIn("Faces: all", mesh.describe(dict(made, faces=0)))
+
+    def test_the_figure_is_centred_on_white_with_a_margin(self):
+        picture = Image.new("RGB", (400, 200), (10, 120, 10))
+        mask = Image.new("L", (400, 200), 0)
+        ImageDraw.Draw(mask).rectangle([300, 50, 349, 149], fill=255)
+        seen = mesh.prepare(picture, mask, side=200)
+        self.assertEqual(seen.size, (200, 200))
+        self.assertEqual(seen.getpixel((5, 5)), (255, 255, 255))
+        self.assertEqual(seen.getpixel((100, 100)), (10, 120, 10))
+        box = seen.point(lambda value: 255 if value < 200 else 0).convert("L").getbbox()
+        # The figure, 50 by 100, takes 70% of the height, in the middle.
+        self.assertEqual((box[1], box[3]), (30, 170))
+        self.assertAlmostEqual((box[0] + box[2]) / 2.0, 100, delta=1)
+        # Without a mask, the whole picture fills the square.
+        whole = mesh.prepare(picture, None, side=200)
+        self.assertEqual(whole.getpixel((100, 100)), (10, 120, 10))
+        self.assertEqual(whole.getpixel((100, 10)), (255, 255, 255))
+
+    def test_a_glb_is_written(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, "a.glb")
+        mesh.write_glb([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], path)
+        magic, version, length, document = read_glb(path)
+        self.assertEqual((magic, version, length), (0x46546C67, 2, os.path.getsize(path)))
+        self.assertEqual(document["accessors"][0]["count"], 3)
+        self.assertEqual(document["accessors"][0]["max"], [1.0, 1.0, 0.0])
+
+
+class LibraryTest(unittest.TestCase):
+    def test_a_mesh_is_kept_apart_and_goes_with_its_sheet(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        library = Library(os.path.join(root, "lib"))
+        made = os.path.join(root, "made.glb")
+        with open(made, "wb") as handle:
+            handle.write(b"glTF")
+        record = library.add_mesh(made, Image.new("RGB", (8, 8)), {"seed": 1}, "shapes", {"vertices": 8, "faces": 12})
+        self.assertEqual(record["mesh"], {"vertices": 8, "faces": 12})
+        path = library.mesh_path(record["id"])
+        self.assertTrue(path.endswith(".glb") and os.path.isfile(path))
+        self.assertEqual([sheet["id"] for sheet in library.sheets(medium="mesh")], ["shapes"])
+        self.assertEqual(library.sheets(), [])
+        self.assertIsNone(library.sound_path(record["id"]))
+
+
+class RoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def wait(self, works, job_id):
+        for _ in range(200):
+            job = works.queue.get(job_id)
+            if job is not None and job.state in ("done", "failed", "cancelled"):
+                return job
+            time.sleep(0.02)
+        self.fail("the job did not end")
+
+    def test_a_picture_is_made_into_meshes(self):
+        works = Works(FakeHost(), os.path.join(self.root, "data"))
+        self.assertEqual(works.answer_options()[1]["mesh"]["models"], [{"name": "fake-3d.safetensors", "family": "hunyuan3d21"}])
+        picture = works.library.add(Image.new("RGB", (64, 64), (200, 30, 30)), {"prompt": "a red teapot"}, "pictures")
+        self.assertEqual(works.answer_mesh({"model": "nothing", "image": picture["id"]})[0], 400)
+        self.assertEqual(works.answer_mesh({"model": "fake-3d.safetensors", "image": "nothing"})[0], 400)
+        status, answer = works.answer_mesh({"model": "fake-3d.safetensors", "image": picture["id"], "count": 2, "seed": 5, "cut": False})
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        sheets = works.answer_meshes()[1]["sheets"]
+        self.assertEqual([sheet["id"] for sheet in sheets], [answer["sheet"]])
+        shapes = sheets[0]["pictures"]
+        self.assertEqual([shape["params"]["seed"] for shape in shapes], [5, 6])
+        self.assertEqual(shapes[0]["params"]["image"], picture["id"])
+        self.assertEqual(shapes[0]["mesh"]["faces"], 12)
+        found = works.mesh_file(shapes[0]["id"])
+        self.assertEqual(found[1], "model/gltf-binary")
+        self.assertEqual(read_glb(found[0])[0], 0x46546C67)
+        self.assertIsNone(works.mesh_file(picture["id"]))
+        # Not on Pick, not in the tray, not in the Library's search.
+        self.assertEqual([sheet["id"] for sheet in works.library.sheets()], ["pictures"])
+        self.assertEqual(works.answer_library_search({})[1]["total"], 1)
+
+    def test_a_host_without_3d_models_says_so(self):
+        host = FakeHost()
+        host.shapes = False
+        works = Works(host, os.path.join(self.root, "data"))
+        self.assertEqual(works.answer_options()[1]["mesh"]["models"], [])
+        self.assertEqual(works.answer_mesh({"model": "x", "image": "y"})[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

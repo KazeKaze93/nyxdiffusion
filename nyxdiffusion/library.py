@@ -46,12 +46,12 @@ MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
 # What a record is: a picture, a film (its .mp4 beside it) or a sound (its .flac). Each has
 # sheets of its own, kept and thrown away apart from the others.
-MEDIA = ("picture", "film", "sound")
+MEDIA = ("picture", "film", "sound", "mesh")
 
 
 def medium_of(record):
     # type: (Dict[str, Any]) -> str
-    return "film" if record.get("video") else "sound" if record.get("audio") else "picture"
+    return "film" if record.get("video") else "sound" if record.get("audio") else "mesh" if record.get("mesh") else "picture"
 
 
 KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are thrown away
@@ -111,10 +111,14 @@ class Library(object):
     def _sound_file(self, picture_id):
         return os.path.join(self.images, "%s.flac" % picture_id)
 
+    def _mesh_file(self, picture_id):
+        return os.path.join(self.images, "%s.glb" % picture_id)
+
     def _files_of(self, picture_id):
-        """Every file a record may have: the picture, its thumbnail, its early picture, its film, its sound."""
+        """Every file a record may have: the picture, its thumbnail, its early picture, its film,
+        its sound, its mesh."""
         return (self._file(picture_id, False), self._file(picture_id, True), self._early_file(picture_id),
-                self._video_file(picture_id), self._sound_file(picture_id))
+                self._video_file(picture_id), self._sound_file(picture_id), self._mesh_file(picture_id))
 
     def _live(self, picture_id):
         """The record of a picture that is still there, or None; the caller holds the lock."""
@@ -198,6 +202,13 @@ class Library(object):
                                 {"seconds": float(about.get("seconds") or 0), "rate": int(about.get("rate") or 0),
                                  "channels": int(about.get("channels") or 0)})
 
+    def add_mesh(self, made, cover, params, sheet, about, infotext="", kind="draft", parent=None):
+        # type: (str, Image.Image, Dict[str, Any], str, Dict[str, Any], str, str, Optional[str]) -> Dict[str, Any]
+        """Keep a mesh just made: `made` is the .glb written (moved into the library), `cover` a
+        picture of it, `about` {"vertices", "faces"}. Otherwise as add()."""
+        return self._add_beside(made, self._mesh_file, "mesh", cover, params, sheet, infotext, kind, parent,
+                                {"vertices": int(about.get("vertices") or 0), "faces": int(about.get("faces") or 0)})
+
     def _add_beside(self, made, where, key, cover, params, sheet, infotext, kind, parent, about):
         """A record whose picture stands for a file kept beside it (a film, a sound)."""
         picture_id = uuid.uuid4().hex
@@ -224,6 +235,16 @@ class Library(object):
             if record is None or not record.get("video"):
                 return None
         path = self._video_file(picture_id)
+        return path if os.path.isfile(path) else None
+
+    def mesh_path(self, picture_id):
+        # type: (str) -> Optional[str]
+        """The .glb of a mesh in the library, or None for an id that is not a mesh there."""
+        with self._lock:
+            record = self._live(picture_id)
+            if record is None or not record.get("mesh"):
+                return None
+        path = self._mesh_file(picture_id)
         return path if os.path.isfile(path) else None
 
     def sound_path(self, picture_id):
