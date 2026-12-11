@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings, Shapes, Undo2, X } from 'lucide-react'
 import { AlertDialog, Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -13,6 +13,7 @@ import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
+import { shown } from '@/lib/layout'
 import { useStore, type FixTool } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
@@ -21,7 +22,8 @@ import { t } from '@/lib/i18n'
 type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare'
 
 /** The stations a picture goes through, in their usual order, and those beside the path:
- * lettering is not a step every picture takes. */
+ * lettering is not a step every picture takes. Which are shown, and in what order, is the
+ * setup's (lib/layout.ts). */
 const PATH: { id: Station; label: string; hint: string }[] = [
   { id: 'compose', label: t('Compose'), hint: t('What to make: the request put together from cards') },
   { id: 'pick', label: t('Pick'), hint: t('Make a sheet and keep the best') },
@@ -215,6 +217,10 @@ export function TopBar() {
   const bar = useStore((state) => state.toolBar)
   const { goTo, setFixTool } = useStore.getState()
   const inTool = station === 'fix' || station === 'letter'
+  const setup = useStore((state) => state.options?.setup)
+  const stations = shown('stations', setup)
+  const inOrder = <T extends { id: string }>(entries: T[]) =>
+    stations.filter((id) => entries.some((entry) => entry.id === id)).map((id) => entries.find((entry) => entry.id === id) as T)
   const tab = (entry: { id: Station; label: string; hint: string }) => {
     // Fix and Letter work on a picked picture: with none picked there is nothing to open.
     const open = (entry.id !== 'fix' && entry.id !== 'letter') || picked > 0
@@ -248,15 +254,16 @@ export function TopBar() {
   )
   const [more, setMore] = useState(false)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = [
-    ['library', t('Library'), t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks')],
-    ['recipes', t('Recipes'), t('The way of working kept as files: use again, hand to others')],
-    ['stats', t('Statistics'), t('Which cards and settings get picked, and which never do')],
-    ['civitai', t('Civitai'), t('Find models on Civitai, download them, post drafts')],
-    ...(canMerge ? [['merge', t('Merge'), t('Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints')] as ['merge', string, string]] : []),
-    ['addons', t('Add-ons'), t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others')],
-  ]
-  const tools: { id: FixTool; label: string; hint: string }[] = [
+  const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = inOrder([
+    { id: 'library', label: t('Library'), hint: t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks') },
+    { id: 'recipes', label: t('Recipes'), hint: t('The way of working kept as files: use again, hand to others') },
+    { id: 'stats', label: t('Statistics'), hint: t('Which cards and settings get picked, and which never do') },
+    { id: 'civitai', label: t('Civitai'), hint: t('Find models on Civitai, download them, post drafts') },
+    ...(canMerge ? [{ id: 'merge', label: t('Merge'), hint: t('Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints') }] : []),
+    { id: 'addons', label: t('Add-ons'), hint: t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others') },
+  ]).map((entry) => [entry.id, entry.label, entry.hint] as ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string])
+  const toolOrder = shown('fixTools', setup)
+  const allTools: { id: FixTool; label: string; hint: string }[] = [
     { id: 'anatomy', label: t('Anatomy'), hint: t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool') },
     { id: 'text', label: t('Text'), hint: t('Replace the gibberish text on clothes, signs and equipment') },
     { id: 'repaint', label: t('Repaint'), hint: t('Any spot: paint over it and say what should be there') },
@@ -264,13 +271,26 @@ export function TopBar() {
     { id: 'redraw', label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene') },
     { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
   ]
+  const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
+  const settings = (
+    <button
+      type="button"
+      aria-label={t('Settings')}
+      aria-current={station === 'settings' ? 'page' : undefined}
+      title={t('Settings: which stations and tools are shown, and in what order; setups to keep and hand to others')}
+      onClick={() => goTo(station === 'settings' ? 'pick' : 'settings')}
+      className={cn(ICON, 'ml-0.5', station === 'settings' && 'bg-secondary text-foreground')}
+    >
+      <Settings className="size-4" aria-hidden />
+    </button>
+  )
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
       {options && !options.standalone && <LeaveButton />}
       <span className="ml-3 mr-2 shrink-0 text-sm font-semibold tracking-tight">{t('NyxDiffusion')}</span>
       {options && (
         <nav aria-label={t('Stations')} className="flex shrink-0 items-center">
-          {PATH.map((entry, index) => [
+          {inOrder(PATH).map((entry, index) => [
             index > 0 && <ChevronRight key={`${entry.id}-then`} aria-hidden className="size-3.5 shrink-0 text-input" />,
             tab(entry),
             // The tools of Fix stand right after it, as a part of it.
@@ -300,7 +320,7 @@ export function TopBar() {
             ),
           ])}
           <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
-          {BESIDE.map(tab)}
+          {inOrder(BESIDE).map(tab)}
         </nav>
       )}
       {options && (
@@ -310,7 +330,7 @@ export function TopBar() {
             // of working folds into one menu, so that nothing in the bar is cut at 1280.
             <Popover.Root open={more} onOpenChange={setMore}>
               <Popover.Trigger asChild>
-                <button type="button" title={t('Library, Recipes, Statistics, Civitai, Add-ons')} className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
+                <button type="button" title={SIDES.map(([, label]) => label).concat(t('Settings')).join(', ')} className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
                   {t('More')}<ChevronDown className="size-3.5" aria-hidden />
                   {downloading && <span aria-label="downloading" className="ml-0.5 size-1.5 rounded-full bg-foreground" />}
                 </button>
@@ -332,6 +352,16 @@ export function TopBar() {
                       {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMore(false)
+                      goTo('settings')
+                    }}
+                    className="flex h-8 items-center rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
+                    {t('Settings')}
+                  </button>
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
@@ -373,6 +403,7 @@ export function TopBar() {
             <>
               <LanguageMenu />
               <ThemeMenu />
+              {settings}
             </>
           )}
         </span>

@@ -14,6 +14,7 @@ import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
 import { AddonsView } from './stations/addons/AddonsView'
 import { MergeView } from './stations/merge/MergeView'
+import { SettingsView } from './stations/settings/SettingsView'
 import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
 import { LibraryView } from './stations/recipes/LibraryView'
@@ -56,11 +57,17 @@ export default function App() {
       event.preventDefault()
       setOver(false)
       const dropped = Array.from(event.dataTransfer?.files ?? [])
-      // A recipe file is taken in as a recipe; pictures are read first, for what they say of
-      // how they were made, and nothing is taken until a choice is made there (handoff 28).
+      // A recipe file is taken in as a recipe, a setup of the page as a setup; pictures are read
+      // first, for what they say of how they were made, and nothing is taken until a choice is
+      // made there (handoff 28).
       const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
       const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
-      if (recipe) void useStore.getState().importRecipe(recipe)
+      if (recipe)
+        void recipe
+          .text()
+          .then((text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown }).kind === 'nyxdiffusion-setup')
+          .catch(() => false)
+          .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().importRecipe(recipe)))
       if (pictures.length) void useStore.getState().readFiles(pictures)
     }
     window.addEventListener('dragover', onOver)
@@ -99,6 +106,8 @@ export default function App() {
             <AddonsView />
           ) : station === 'merge' ? (
             <MergeView />
+          ) : station === 'settings' ? (
+            <SettingsView />
           ) : (
             <main className="flex min-w-0 flex-1 flex-col">
               <RequestStrip />

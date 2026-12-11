@@ -37,6 +37,8 @@ import type {
   Options,
   Picture,
   Recipe,
+  SavedSetup,
+  Setup,
   ReferenceCard,
   RefPick,
   RefWay,
@@ -49,6 +51,7 @@ import type {
   Viewing,
 } from './types'
 import { t } from '@/lib/i18n'
+import { named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 
 interface State {
   options: Options | null
@@ -77,7 +80,19 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
+  /** Lay one place of the page out (lib/layout.ts): kept as the setup in use at once. */
+  arrange: (place: PlaceName, parts: Arranged[]) => Promise<void>
+  /** Use a setup; null: the page as it always is. */
+  setSetup: (setup: Setup | null) => Promise<void>
+  /** The setups kept by name, as Settings lists them. */
+  savedSetups: SavedSetup[]
+  loadSetups: () => Promise<void>
+  saveSetup: (name: string, note: string) => Promise<void>
+  useSetup: (id: string) => Promise<void>
+  renameSetup: (id: string, name: string, note: string) => Promise<void>
+  deleteSetup: (id: string) => Promise<void>
+  importSetup: (file: Blob) => Promise<void>
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
   readDownloads: () => Promise<void>
@@ -319,7 +334,7 @@ let finishSaving: number | undefined
 
 /** The station on the page and the picture Fix or Letter is open for, kept across reloads. */
 const STATION_KEY = 'nyxdiffusion.station'
-const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge']
+const STATIONS: State['station'][] = ['compose', 'pick', 'fix', 'letter', 'compare', 'library', 'recipes', 'stats', 'civitai', 'addons', 'merge', 'settings']
 const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
   try {
     const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
@@ -330,16 +345,29 @@ const storedStation = (): { station: State['station'] | null; fixing: string | n
   }
 }
 
-/** The station to open on: the one the page was left on, if it can be opened now. Fix and
- * Letter open again only for the picture they were open for, while it is still in work; Pick
- * only when there is a sheet on it. Otherwise Compose when there are no sheets, Pick when
- * there are. */
-const opening = (sheets: Sheet[], tray: Picture[]): Pick<State, 'station' | 'fixing'> => {
+/** The station to open on: the setup's own, when it has one that can be opened now; else the
+ * one the page was left on, if it can be opened now. Fix and Letter open again only for the
+ * picture they were open for, while it is still in work; Pick only when there is a sheet on
+ * it; a station the setup hides, never. Otherwise Compose when there are no sheets (and it is
+ * shown), Pick when there are. */
+const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<State, 'station' | 'fixing'> => {
+  const stations = shown('stations', setup)
+  const open = (id: string) => id === 'settings' || stations.includes(id)
+  const start = setup?.start
+  if (start && open(start) && start !== 'fix' && start !== 'letter' && (start !== 'pick' || sheets.length))
+    return { station: start as State['station'], fixing: null }
   const { station, fixing } = storedStation()
+  if (station && !open(station)) return { station: sheets.length || !open('compose') ? 'pick' : 'compose', fixing: null }
   if (station === 'fix' || station === 'letter') {
     if (fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing }
   } else if (station && (station !== 'pick' || sheets.length)) return { station, fixing: null }
-  return { station: sheets.length ? 'pick' : 'compose', fixing: null }
+  return { station: sheets.length || !open('compose') ? 'pick' : 'compose', fixing: null }
+}
+
+/** The tool Fix opens with: the one chosen, unless the setup hides it; then the first shown. */
+const shownTool = (tool: FixTool, setup: Setup | null | undefined): FixTool => {
+  const tools = shown('fixTools', setup) as FixTool[]
+  return tools.includes(tool) ? tool : (tools[0] ?? tool)
 }
 
 /** The family of the model the next sheet is made with ('anima', 'zimage', 'flux2klein'), or ''
@@ -883,7 +911,7 @@ ${one.name}`, one])) } }))
     },
     kept: 0,
 
-    openFix: (id) => set({ station: 'fix', fixing: id, viewing: null, error: '', notice: '' }),
+    openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup), viewing: null, error: '', notice: '' }),
 
     openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
 
@@ -894,7 +922,72 @@ ${one.name}`, one])) } }))
       // Fix and Letter need a picture: the one in work, or the first of the tray.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
-      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '' })
+      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '', ...(station === 'fix' ? { fixTool: shownTool(get().fixTool, get().options?.setup) } : {}) })
+    },
+
+    arrange: (place, parts) => get().setSetup(withPlace(get().options?.setup, place, parts)),
+
+    setSetup: async (setup) => {
+      const options = get().options
+      if (!options) return
+      // Laid out at once; what the host keeps follows.
+      set({ options: { ...options, setup } })
+      try {
+        const kept = await api.setSetup(setup)
+        const now = get().options
+        if (now) set({ options: { ...now, setup: kept.setup } })
+      } catch (error) {
+        set({ options: { ...(get().options ?? options), setup: options.setup } })
+        fail(error)
+      }
+    },
+
+    savedSetups: [],
+    loadSetups: async () => {
+      try {
+        set({ savedSetups: (await api.setups()).setups })
+      } catch (error) {
+        fail(error)
+      }
+    },
+    saveSetup: async (name, note) => {
+      try {
+        const { saved, setups } = await api.saveSetup(named(get().options?.setup, name, note))
+        set({ savedSetups: setups, error: '', notice: t('Kept the setup “{0}”.', saved.name) })
+      } catch (error) {
+        fail(error)
+      }
+    },
+    useSetup: async (id) => {
+      try {
+        const { setup } = await api.useSetup(id)
+        const options = get().options
+        if (options) set({ options: { ...options, setup }, error: '', notice: t('The page is laid out as “{0}”.', setup.name) })
+      } catch (error) {
+        fail(error)
+      }
+    },
+    renameSetup: async (id, name, note) => {
+      try {
+        set({ savedSetups: (await api.renameSetup(id, name, note)).setups })
+      } catch (error) {
+        fail(error)
+      }
+    },
+    deleteSetup: async (id) => {
+      try {
+        set({ savedSetups: (await api.deleteSetup(id)).setups, error: '', notice: '' })
+      } catch (error) {
+        fail(error)
+      }
+    },
+    importSetup: async (file) => {
+      try {
+        const { saved, setups } = await api.importSetup(file)
+        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Took in the setup “{0}”: use it from the list.', saved.name) })
+      } catch (error) {
+        fail(error)
+      }
     },
 
     refCards: [],
@@ -1217,7 +1310,7 @@ ${one.name}`, one])) } }))
         // The page starts with what `Clear` leaves: the settings of the last sheet (model, size,
         // steps and the rest, and its negative prompt), with no cards, no words and no references.
         const request = { ...options.settings, cards: [], prompt: '', refs: [], controls: [] }
-        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray) })
+        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup) })
         const { jobs } = await api.jobs()
         set({ jobs })
         if (busy(jobs)) watch() // a job started before the page was reloaded

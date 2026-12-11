@@ -36,6 +36,8 @@ import type {
   Pack,
   Picture,
   Recipe,
+  SavedSetup,
+  Setup,
   ReferenceCard,
   RefWay,
   Sheet,
@@ -337,6 +339,15 @@ export const api = {
   importRecipe: (file: Blob) =>
     fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
   recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
+  setSetup: (setup: Setup | null) => post<{ setup: Setup | null }>('/setup', { setup }),
+  setups: () => get<{ setups: SavedSetup[] }>('/setups'),
+  saveSetup: (setup: Setup) => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup }),
+  useSetup: (id: string) => post<{ setup: Setup }>('/setups/use', { id }),
+  renameSetup: (id: string, name: string, note: string) => post<{ setups: SavedSetup[] }>('/setups/rename', { id, name, note }),
+  deleteSetup: (id: string) => post<{ setups: SavedSetup[] }>('/setups/delete', { id }),
+  importSetup: (file: Blob) =>
+    fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response)),
+  setupFileUrl: (id: string) => `${BASE}/setups/${id}/file`,
   stats: () => get<Stats>('/stats'),
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */

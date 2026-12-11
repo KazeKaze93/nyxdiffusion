@@ -1,0 +1,101 @@
+/** How the page is laid out: the parts of each place that can be changed, in their usual
+ * order, and how a setup (nyxdiffusion/setups.py) changes them.
+ *
+ * A place is a list of parts. A setup gives, for a place, the order of its parts and those
+ * hidden. What a setup does not name keeps its usual place: a part added in a later version
+ * is shown where it stands here, so a new feature is never hidden by a setup made before it.
+ * Parts the setup names that are not here (taken away since) are left out. Some parts are
+ * fixed: they are always shown, and a group of the stations (the path) keeps its order. */
+import type { Setup } from '@/types'
+
+export const SETUP_MARK = 'nyxdiffusion-setup'
+export const SETUP_VERSION = 1
+
+export type PlaceName = 'stations' | 'fixTools'
+export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
+export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust'
+
+/** The groups of the top bar: the path a picture goes through, the stations beside it, and the
+ * views of what is kept, at the right. A station moves only inside its group. */
+export type Group = 'path' | 'beside' | 'side'
+export const STATION_GROUP: Record<StationId, Group> = {
+  compose: 'path', pick: 'path', fix: 'path',
+  compare: 'beside', letter: 'beside',
+  library: 'side', recipes: 'side', stats: 'side', civitai: 'side', merge: 'side', addons: 'side',
+}
+
+/** Every part of each place, in the usual order. */
+export const PARTS: Record<PlaceName, readonly string[]> = {
+  stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
+  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'adjust'] satisfies ToolId[],
+}
+/** The parts that are always shown. Pick is where every way back leads; Fix is where a picture's
+ * own buttons lead. */
+export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['pick', 'fix'], fixTools: [] }
+/** Whether a part keeps its place: the path's stations go in the order a picture goes through them. */
+export const pinned = (place: PlaceName, id: string) => place === 'stations' && STATION_GROUP[id as StationId] === 'path'
+
+export interface Arranged {
+  id: string
+  hidden: boolean
+}
+
+/** The parts of a place as the setup has them: in its order, each new one in its usual place. */
+export function arranged(place: PlaceName, setup: Setup | null | undefined): Arranged[] {
+  const parts = PARTS[place]
+  const given = setup?.places?.[place]
+  const order = (given?.order ?? []).filter((id, index, all) => parts.includes(id) && all.indexOf(id) === index && !pinned(place, id))
+  const hidden = new Set((given?.hidden ?? []).filter((id) => parts.includes(id) && !FIXED[place].includes(id)))
+  // Those the setup does not order go after the part before them in the usual order.
+  const result = [...order]
+  parts.forEach((id, index) => {
+    if (result.includes(id)) return
+    const before = parts.slice(0, index).reverse().find((earlier) => result.includes(earlier))
+    result.splice(before ? result.indexOf(before) + 1 : 0, 0, id)
+  })
+  // The path keeps its order whatever the setup says: its parts are put back in sequence.
+  const path = parts.filter((id) => pinned(place, id))
+  let next = 0
+  const sequenced = result.map((id) => (pinned(place, id) ? path[next++] : id))
+  return sequenced.map((id) => ({ id, hidden: hidden.has(id) }))
+}
+
+/** The ids of a place that are shown, in order. */
+export const shown = (place: PlaceName, setup: Setup | null | undefined) => arranged(place, setup).filter((part) => !part.hidden).map((part) => part.id)
+
+/** A setup with one place as given: the order and the hidden ones, from a list of parts. Every
+ * part the page has is written as known. */
+export function withPlace(setup: Setup | null | undefined, place: PlaceName, parts: Arranged[]): Setup {
+  const base: Setup = setup ?? { kind: SETUP_MARK, version: SETUP_VERSION, name: '', note: '', known: [], places: {} }
+  return {
+    ...base,
+    kind: SETUP_MARK,
+    version: SETUP_VERSION,
+    known: [...new Set([...base.known, ...Object.values(PARTS).flat()])],
+    places: { ...base.places, [place]: { order: parts.map((part) => part.id), hidden: parts.filter((part) => part.hidden).map((part) => part.id) } },
+  }
+}
+
+/** The setup in use (or the usual layout) under a name, to be kept. */
+export const named = (setup: Setup | null | undefined, name: string, note: string): Setup => {
+  const base: Setup = setup ?? { kind: SETUP_MARK, version: SETUP_VERSION, name: '', note: '', known: [], places: {} }
+  return { ...base, kind: SETUP_MARK, version: SETUP_VERSION, known: [...new Set([...base.known, ...Object.values(PARTS).flat()])], name, note, created: undefined }
+}
+
+/** A part moved one step up or down inside its group, past the parts this host does not have
+ * (`absent`); the list as it was when it cannot move. */
+export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 | 1, absent: (id: string) => boolean = () => false): Arranged[] {
+  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : 'all')
+  const from = parts.findIndex((part) => part.id === id)
+  if (from < 0 || pinned(place, id)) return parts
+  let to = from + step
+  while (to >= 0 && to < parts.length && (group(parts[to].id) !== group(id) || absent(parts[to].id))) to += step
+  if (to < 0 || to >= parts.length || pinned(place, parts[to].id)) return parts
+  const next = [...parts]
+  ;[next[from], next[to]] = [next[to], next[from]]
+  return next
+}
+
+/** Whether a setup leaves the page as it always is: nothing hidden, every part in its usual order. */
+export const usual = (setup: Setup | null | undefined) =>
+  !setup || ((Object.keys(PARTS) as PlaceName[]).every((place) => arranged(place, setup).every((part, index) => !part.hidden && part.id === PARTS[place][index])) && !setup.start)
