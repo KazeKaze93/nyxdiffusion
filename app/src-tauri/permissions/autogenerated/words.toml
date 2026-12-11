@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-words"
+description = "Enables the words command without any pre-configured scope."
+commands.allow = ["words"]
+
+[[permission]]
+identifier = "deny-words"
+description = "Denies the words command without any pre-configured scope."
+commands.deny = ["words"]

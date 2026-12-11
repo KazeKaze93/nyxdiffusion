@@ -218,7 +218,7 @@ function AxisField({
       label={label}
       describe={{
         name: label,
-        value: category !== null ? `Chosen cards: ${category}` : chosen ? `${KIND_LABELS.sampling}: ${chosen.label}` : KIND_LABELS[form.kind] ?? form.kind,
+        value: category !== null ? t('Chosen cards: {0}', category) : chosen ? `${KIND_LABELS.sampling}: ${chosen.label}` : KIND_LABELS[form.kind] ?? form.kind,
         entry: chosen ? (sampling?.[chosen.name] ?? axes?.sampling) : axes?.[base],
       }}
     >

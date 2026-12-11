@@ -1,4 +1,4 @@
-// Every text of the page, read from the t('…') calls of ui/src, written as the template a new
+// Every text of the page, read from the t('…') calls of ui/src and the server's sentences (server.json), written as the template a new
 // translation starts from: nyxdiffusion/locales/template.json, each English text with an empty
 // place for its translation. Then, for each locale that comes with NyxDiffusion, how many texts
 // it lacks and how many it has that the page no longer uses.
@@ -45,12 +45,45 @@ for (const file of files) {
   visit(source)
 }
 
+// The sentences the server says (scripts/server_strings.py), translated where they come in.
+const serverFile = path.join(folder, 'server.json')
+const server = fs.existsSync(serverFile) ? JSON.parse(fs.readFileSync(serverFile, 'utf8')) : []
+for (const sentence of server) if (!texts.has(sentence)) texts.set(sentence, 'server')
+
+// The desktop app's own words (app/src-tauri/src/words.rs): its tray and dialogs (tr("…") and
+// the sentences it says to its start page, values as {0}), and that page (data-t, T('…')).
+const app = path.resolve(ui, '..', 'app')
+const rust = path.join(app, 'src-tauri', 'src')
+const numbered = (text) => {
+  let count = 0
+  return text.replace(/\{[A-Za-z_0-9]*(?::[^{}]*)?\}/g, () => `{${count++}}`)
+}
+if (fs.existsSync(rust)) {
+  for (const name of fs.readdirSync(rust).filter((one) => one.endsWith('.rs'))) {
+    const source = fs.readFileSync(path.join(rust, name), 'utf8').replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+    for (const found of source.matchAll(/tr\("((?:[^"\\]|\\.)*)"\)/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
+    for (const found of source.matchAll(/"([A-Z][a-z’']* [^"\\]{8,}[.?])"/g)) {
+      const text = numbered(found[1])
+      if (!texts.has(text)) texts.set(text, 'app')
+    }
+  }
+}
+const splash = path.join(app, 'splash')
+if (fs.existsSync(splash)) {
+  const html = fs.readFileSync(path.join(splash, 'index.html'), 'utf8')
+  for (const found of html.matchAll(/<[^>]*\bdata-t\b[^>]*>([^<]+)</g)) if (!texts.has(found[1].trim())) texts.set(found[1].trim(), 'app')
+  for (const found of html.matchAll(/aria-label="([^"]+)" data-t-label/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
+  const script = fs.readFileSync(path.join(splash, 'splash.js'), 'utf8')
+  for (const found of script.matchAll(/\bT\((['"])((?:(?!\1)[^\\]|\\.)*)\1\)/g)) if (!texts.has(found[2])) texts.set(found[2], 'app')
+  for (const found of script.matchAll(/var NONE = '([^']+)'/g)) if (!texts.has(found[1])) texts.set(found[1], 'app')
+}
+
 const sorted = [...texts.keys()].sort((a, b) => a.localeCompare(b, 'en'))
 const args = process.argv.slice(2)
 const missingOf = args.includes('--missing') ? args[args.indexOf('--missing') + 1] : ''
 
 const readLocale = (file) => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8').replace(/^﻿/, ''))
-const locales = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.endsWith('.json') && name !== 'template.json') : []
+const locales = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.endsWith('.json') && name !== 'template.json' && name !== 'server.json') : []
 
 if (missingOf) {
   const locale = readLocale(`${missingOf}.json`)
@@ -62,7 +95,7 @@ if (missingOf) {
 fs.mkdirSync(folder, { recursive: true })
 const template = { code: '', name: '', strings: Object.fromEntries(sorted.map((text) => [text, ''])) }
 fs.writeFileSync(path.join(folder, 'template.json'), JSON.stringify(template, null, 1) + '\n')
-console.log(`${sorted.length} texts in ${files.length} files: nyxdiffusion/locales/template.json`)
+console.log(`${sorted.length} texts, ${server.length} of them the server's: nyxdiffusion/locales/template.json`)
 for (const place of unread) console.log(`not a written text, so not in the template: ${place}`)
 
 let short = false

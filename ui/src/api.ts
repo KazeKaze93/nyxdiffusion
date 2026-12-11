@@ -1,4 +1,4 @@
-import type { Language } from '@/lib/i18n'
+import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   PoseFigure,
@@ -71,6 +71,7 @@ async function unwrap<T>(response: Response): Promise<T> {
   } catch {
     // not JSON: the status text has to do
   }
+  body = translateAnswer(body)
   if (!response.ok) {
     const message = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : ''
     throw new Answered(message || `${response.status} ${response.statusText}`, body && typeof body === 'object' ? (body as Record<string, unknown>) : {})

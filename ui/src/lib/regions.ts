@@ -194,7 +194,7 @@ export function checkMark(check: RegionCheck | undefined): CheckMark | null {
   if (!told.length) return { tone: 'quiet', icon: 'help', text: t('Cannot tell'), short: t('Cannot tell'), sentence: '' }
   const failing = told.filter(({ part }) => !part.holds)
   if (!failing.length) {
-    const text = `${told.length} of ${told.length}`
+    const text = t('{0} of {1}', told.length, told.length)
     return { tone: 'quiet', icon: 'check', text, short: `${told.length}/${told.length}`, sentence: '' }
   }
   if (failing.length > 1) {

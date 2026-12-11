@@ -1760,7 +1760,7 @@ class Works(object):
         strings = locales.strings_of(code, os.path.join(self.folder, "locales"), self.addons.files("locales"))
         if strings is None:
             return 404, {"error": "There is no translation of that language."}
-        return 200, {"code": code, "strings": strings}
+        return 200, {"code": code, "strings": strings, "server": [one for one in locales.server_sentences() if one in strings]}
 
     def answer_references(self, query=None):
         """The reference cards, and the ways this host can follow one with the model

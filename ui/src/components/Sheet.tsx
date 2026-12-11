@@ -805,7 +805,7 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
   const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
   const shape = first ? `${first.width} / ${first.height}` : `${request?.width ?? 1} / ${request?.height ?? 1}`
   const counts = job
-    ? `${sheet.pictures.length} of ${job.total} arrived`
+    ? t('{0} of {1} arrived', sheet.pictures.length, job.total)
     : [
         t('{0} {0|picture|pictures}', sheet.pictures.length),
         picked ? t('{0} picked', picked) : '',

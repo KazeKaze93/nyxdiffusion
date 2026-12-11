@@ -41,6 +41,10 @@ function formOf(value: unknown, forms: string[]): string {
 export function t(text: string, ...values: unknown[]): string {
   const found = strings[text] || text
   if (!values.length) return found
+  return fill(found, values)
+}
+
+function fill(found: string, values: unknown[]): string {
   return found
     .replace(/\{(\d+)\|([^{}]*)\}/g, (all, number: string, forms: string) =>
       values[Number(number)] === undefined ? all : formOf(values[Number(number)], forms.split('|')),
@@ -65,15 +69,86 @@ export function storedLanguage(): string {
 function startLanguage() {
   const code = storedLanguage()
   document.documentElement.lang = code
+  // In the desktop app, its tray, dialogs and own page take the same language.
+  const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke
+  invoke?.('set_language', { code }).catch(() => undefined)
   if (code === 'en') return
   try {
     const request = new XMLHttpRequest()
     request.open('GET', `${BASE}/locale?code=${encodeURIComponent(code)}`, false)
     request.send()
-    if (request.status === 200) strings = (JSON.parse(request.responseText) as { strings?: Record<string, string> }).strings ?? {}
+    if (request.status === 200) {
+      const answer = JSON.parse(request.responseText) as { strings?: Record<string, string>; server?: string[] }
+      strings = answer.strings ?? {}
+      learn(answer.server ?? [])
+    }
   } catch {
     // No server or no such language: the page is in English.
   }
+}
+
+/** The sentences the server says (scripts/server_strings.py) that this language has: those
+ * without values by their English, those with values as patterns, found by their first words. */
+interface Pattern {
+  match: RegExp
+  text: string
+  /** Which value each part the pattern catches is, in the order they come. */
+  order: number[]
+}
+const said = new Map<string, string>()
+const patterns = new Map<string, Pattern[]>()
+const loose: Pattern[] = []
+const OPENING = 6
+
+function learn(server: string[]) {
+  for (const english of server) {
+    const text = strings[english]
+    if (!text) continue
+    if (!/\{\d+\}/.test(english)) {
+      said.set(english, text)
+      continue
+    }
+    const parts = english.split(/\{\d+\}/)
+    const order = [...english.matchAll(/\{(\d+)\}/g)].map((found) => Number(found[1]))
+    const match = new RegExp('^' + parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$', 's')
+    const pattern: Pattern = { match, text, order }
+    if (parts[0].length >= OPENING) {
+      const key = parts[0].slice(0, OPENING)
+      patterns.set(key, [...(patterns.get(key) ?? []), pattern])
+    } else loose.push(pattern)
+  }
+}
+
+/** One sentence of the server in the language chosen; anything else as it came. */
+export function fromServer(text: string): string {
+  const exact = said.get(text)
+  if (exact) return exact
+  if (text.length < 12 || !text.includes(' ')) return text
+  for (const pattern of [...(patterns.get(text.slice(0, OPENING)) ?? []), ...loose]) {
+    const found = pattern.match.exec(text)
+    if (!found) continue
+    const values: string[] = []
+    pattern.order.forEach((number, index) => (values[number] = found[index + 1]))
+    return fill(pattern.text, values)
+  }
+  return text
+}
+
+/** An answer of the server with its sentences in the language chosen: every string in it that is
+ * one of them. Names, words and paths are never sentences of the server, so they stay as they are. */
+export function translateAnswer<T>(value: T): T {
+  if (!said.size && !patterns.size && !loose.length) return value
+  const walk = (one: unknown): unknown => {
+    if (typeof one === 'string') return fromServer(one)
+    if (Array.isArray(one)) return one.map(walk)
+    if (one && typeof one === 'object' && Object.getPrototypeOf(one) === Object.prototype) {
+      const made: Record<string, unknown> = {}
+      for (const [key, inner] of Object.entries(one)) made[key] = walk(inner)
+      return made
+    }
+    return one
+  }
+  return walk(value) as T
 }
 
 startLanguage()

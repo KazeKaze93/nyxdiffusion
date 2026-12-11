@@ -48,7 +48,7 @@ function watchEvery(jobId: string, done: (count: number) => string, after = '') 
     const run = async () => {
       try {
         const { taken, left, tray } = await api.adjustTakeBack(jobId)
-        const back = t('Taken back from {0}.{1}{2}', countOf(taken), after, left ? ` ${left} were changed since and are left.` : '')
+        const back = t('Taken back from {0}.{1}{2}', countOf(taken), after, left ? t(' {0} {0|was|were} changed since and {0|is|are} left.', left) : '')
         useStore.setState({ tray, error: '', notice: back, noticeUndo: null })
       } catch (error) {
         useStore.setState({ error: said(error) })
