@@ -4,7 +4,8 @@
 //!     nyxd-serve --port 8190 --worker 8191 --data FOLDER [--code FOLDER]
 //!
 //! --code is NyxDiffusion's code (ui/dist, nyxdiffusion/locales): the repository this was built
-//! from when it is not given.
+//! from when it is not given. NYXD_WORKER_KEY, when set, is the key sent to the worker, which
+//! must have been started with the same NYXD_WORKER_KEY.
 
 use std::path::PathBuf;
 
@@ -36,7 +37,7 @@ async fn main() {
         std::process::exit(1)
     });
     println!("nyxd-serve: http://127.0.0.1:{port}/ in front of the engine on {worker_port}");
-    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, data }, worker).await {
+    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, data, worker_key: std::env::var("NYXD_WORKER_KEY").unwrap_or_default() }, worker).await {
         eprintln!("nyxd-serve: {error}");
         std::process::exit(1);
     }

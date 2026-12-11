@@ -431,7 +431,9 @@ fn main() {
             let listener = std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))?;
             let page_port = listener.local_addr()?.port();
             let worker = nyxd_server::Worker::default();
-            let config = nyxd_server::Config { code: places.code.clone(), data: places.library.clone() };
+            // A key for this run: the server sends it to the engine, which takes nothing without it.
+            let worker_key = nyxd_server::new_key();
+            let config = nyxd_server::Config { code: places.code.clone(), data: places.library.clone(), worker_key: worker_key.clone() };
             let served = worker.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = nyxd_server::serve_std(listener, config, served).await {
@@ -441,7 +443,7 @@ fn main() {
             places.note(&format!("started; root {} code {}, the page on port {page_port}", places.root.display(), places.code.display()));
             app.manage(AppState {
                 places,
-                engine: Engine::new(worker, page_port),
+                engine: Engine::new(worker, page_port, worker_key),
                 page: Mutex::new(PageState::default()),
                 splash: Mutex::new(None),
                 words,

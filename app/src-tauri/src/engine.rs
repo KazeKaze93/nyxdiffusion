@@ -62,15 +62,18 @@ pub struct Engine {
     worker: nyxd_server::Worker,
     /// The port of the app's server: the page's address.
     page_port: u16,
+    /// Given to the engine (NYXD_WORKER_KEY): it answers only requests that carry it.
+    worker_key: String,
 }
 
 impl Engine {
-    pub fn new(worker: nyxd_server::Worker, page_port: u16) -> Engine {
+    pub fn new(worker: nyxd_server::Worker, page_port: u16, worker_key: String) -> Engine {
         Engine {
             inner: Mutex::new(Inner { phase: Phase::Stopped, message: String::new(), url: String::new(), run: 0, job: None }),
             lines: Arc::new(Mutex::new(VecDeque::new())),
             worker,
             page_port,
+            worker_key,
         }
     }
 
@@ -151,13 +154,14 @@ pub fn free_port(wanted: u16) -> u16 {
         .unwrap_or(settings::DEFAULT_PORT)
 }
 
-/// Whether NyxDiffusion answers on the port: one plain HTTP request, no client library.
-fn answers(port: u16) -> bool {
+/// Whether NyxDiffusion answers on the port: one plain HTTP request, no client library, with
+/// the key the engine was given (it refuses a request without it).
+fn answers(port: u16, key: &str) -> bool {
     let Ok(address) = format!("127.0.0.1:{port}").parse() else { return false };
     let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(500)) else { return false };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     if stream
-        .write_all(b"GET /nyxdiffusion/options HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .write_all(format!("GET /nyxdiffusion/options HTTP/1.0\r\nHost: 127.0.0.1\r\n{}: {key}\r\nConnection: close\r\n\r\n", nyxd_server::WORKER_KEY).as_bytes())
         .is_err()
     {
         return false;
@@ -312,6 +316,7 @@ fn run_engine(app: AppHandle, run: u64) {
     command
         .current_dir(&places.code)
         .env("PYTHONUNBUFFERED", "1")
+        .env("NYXD_WORKER_KEY", &engine.worker_key)
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -387,7 +392,7 @@ fn run_engine(app: AppHandle, run: u64) {
             Ok(None) => {}
             Err(error) => return fail(&app, run, &format!("The engine cannot be watched: {error}")),
         }
-        if answers(port) {
+        if answers(port, &engine.worker_key) {
             break;
         }
         if broken.lock().unwrap().is_some() {

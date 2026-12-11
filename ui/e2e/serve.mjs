@@ -7,6 +7,7 @@
 // NYXD_PYTHON names the Python to run it with (one that has aiohttp and Pillow: the engine's
 // own venv has them); `python` when it is not set. CARGO names cargo, else it is looked for on
 // the PATH and in ~/.cargo/bin.
+import { randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -98,8 +99,10 @@ model('loras', 'styles/old_ink.safetensors', ['lora_te_text_model_encoder_layers
 model('embeddings', 'soft_negative.safetensors', ['clip_g', 'clip_l'])
 
 const python = process.env.NYXD_PYTHON || 'python'
-const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
-const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo], { stdio: 'inherit' })
+// The same key for both, as the app gives them: the engine answers only the server.
+const env = { ...process.env, NYXD_WORKER_KEY: randomBytes(32).toString('hex') }
+const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit', env })
+const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo], { stdio: 'inherit', env })
 const stop = (code) => {
   engine.kill()
   server.kill()

@@ -4,6 +4,11 @@
 //!
 //! The desktop app runs it inside its own process; `nyxd-serve` runs it alone, in front of an
 //! engine started by hand (or the fake host of the end-to-end tests).
+//!
+//! Only this machine's own page may use it: any web page open in a browser can send requests to
+//! 127.0.0.1, so a request naming another host (a DNS name rebound to 127.0.0.1) or coming from
+//! another page's origin is refused (guard()). The worker takes requests only with the key this
+//! server sends it, so a page cannot go round the server to the worker's port.
 
 pub mod addons;
 pub mod locales;
@@ -34,6 +39,54 @@ pub struct Config {
     pub code: PathBuf,
     /// The data folder (the app's Library): locales/, themes/, the add-ons.
     pub data: PathBuf,
+    /// Sent to the worker with every request (WORKER_KEY), so it can tell this server from a page
+    /// that found its port; "" sends none.
+    pub worker_key: String,
+}
+
+/// The header the worker's key goes in.
+pub const WORKER_KEY: &str = "x-nyxd-worker-key";
+
+/// A new secret for one run: 32 random bytes as hex.
+pub fn new_key() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the system gave no random bytes");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Whether a host (of Host, or of an Origin) is this machine by its own name, not by a DNS name
+/// that a page could point at 127.0.0.1.
+fn is_loopback(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.rsplit_once(':').map_or(host, |(name, port)| if port.chars().all(|c| c.is_ascii_digit()) { name } else { host })
+    };
+    matches!(name.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Refuses a request that names another host, or that a page of another origin sends (Origin is
+/// sent by browsers with every cross-origin request and every POST). Images and the like, which
+/// a page may show but never read, carry no Origin and pass. A request with no Host at all comes
+/// from no browser and passes too.
+async fn guard(request: Request, next: axum::middleware::Next) -> Response {
+    let headers = request.headers();
+    let host = headers.get(header::HOST).and_then(|value| value.to_str().ok());
+    if let Some(host) = host {
+        if !is_loopback(host) {
+            return error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.");
+        }
+    }
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        let same = match (origin.to_str().ok(), host) {
+            (Some(origin), Some(host)) => origin.strip_prefix("http://").is_some_and(|rest| rest.eq_ignore_ascii_case(host)),
+            _ => false,
+        };
+        if !same {
+            return error(StatusCode::FORBIDDEN, "Only this computer's own page may use NyxDiffusion.");
+        }
+    }
+    next.run(request).await
 }
 
 /// The port of the worker the rest goes to; 0 while there is none.
@@ -79,6 +132,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/locales"), get(locales))
         .route(&format!("{PREFIX}/locale"), get(locale))
         .fallback(pass_on)
+        .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
 }
 
@@ -164,6 +218,12 @@ async fn pass_on(State(shared): State<Shared>, request: Request) -> Response {
     if let Ok(host) = HeaderValue::from_str(&format!("127.0.0.1:{port}")) {
         parts.headers.insert(header::HOST, host);
     }
+    parts.headers.remove(WORKER_KEY);
+    if let Ok(key) = HeaderValue::from_str(&shared.config.worker_key) {
+        if !shared.config.worker_key.is_empty() {
+            parts.headers.insert(WORKER_KEY, key);
+        }
+    }
     match shared.client.request(Request::from_parts(parts, body)).await {
         Ok(answer) => {
             let (mut parts, body) = answer.into_parts();
@@ -210,7 +270,43 @@ pub mod tests {
         std::fs::write(code.join("nyxdiffusion").join("locales").join("ru.json"),
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The look {0} is not here."]).to_string()).unwrap();
-        Config { code, data: root.join("data") }
+        Config { code, data: root.join("data"), worker_key: String::new() }
+    }
+
+    async fn ask_with(app: Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {
+        let mut request = Request::builder().method(method).uri("/nyxdiffusion/locales");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn only_this_computers_own_page_is_answered() {
+        let root = scratch("guard");
+        let app = router(config(&root), Worker::default());
+        let host = ("host", "127.0.0.1:8190");
+        assert_eq!(ask_with(app.clone(), "GET", &[host]).await, StatusCode::OK);
+        assert_eq!(ask_with(app.clone(), "GET", &[("host", "localhost:8190"), ("origin", "http://localhost:8190")]).await, StatusCode::OK);
+        assert_eq!(ask_with(app.clone(), "GET", &[("host", "[::1]:8190")]).await, StatusCode::OK);
+        assert_eq!(ask_with(app.clone(), "POST", &[host, ("origin", "http://127.0.0.1:8190")]).await, StatusCode::METHOD_NOT_ALLOWED, "passes the guard");
+        assert_eq!(ask_with(app.clone(), "GET", &[]).await, StatusCode::OK, "no browser, no Host");
+        // A DNS name pointed at 127.0.0.1 by another site.
+        assert_eq!(ask_with(app.clone(), "GET", &[("host", "evil.example:8190")]).await, StatusCode::FORBIDDEN);
+        assert_eq!(ask_with(app.clone(), "GET", &[("host", "127.0.0.1.evil.example")]).await, StatusCode::FORBIDDEN);
+        // Another page, another port of this machine, or a sandboxed frame.
+        for origin in ["https://evil.example", "http://127.0.0.1:9999", "null", "http://127.0.0.1:8190.evil.example"] {
+            assert_eq!(ask_with(app.clone(), "POST", &[host, ("origin", origin)]).await, StatusCode::FORBIDDEN, "{origin}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_key_is_new_each_time() {
+        let (one, two) = (new_key(), new_key());
+        assert_eq!(one.len(), 64);
+        assert!(one.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(one, two);
     }
 
     #[tokio::test]
@@ -239,11 +335,12 @@ pub mod tests {
     async fn the_rest_goes_to_the_worker() {
         let root = scratch("proxy");
         let worker = Worker::default();
-        let app = router(config(&root), worker.clone());
+        let app = router(Config { worker_key: "k1".into(), ..config(&root) }, worker.clone());
         assert_eq!(ask(app.clone(), "GET", "/nyxdiffusion/options", "").await.0, StatusCode::SERVICE_UNAVAILABLE);
-        // A worker that answers with what it was asked.
+        // A worker that answers with what it was asked, and the key it was given.
         let behind = Router::new().fallback(|request: Request| async move {
-            let line = format!("{} {}", request.method(), request.uri());
+            let key = request.headers().get(WORKER_KEY).map(|one| one.to_str().unwrap().to_string()).unwrap_or_default();
+            let line = format!("{key} {} {}", request.method(), request.uri());
             let body = request.into_body().collect().await.unwrap().to_bytes();
             (StatusCode::CREATED, [(header::CONTENT_TYPE, "application/json")], format!("{line} {}", String::from_utf8_lossy(&body)))
         });
@@ -251,7 +348,7 @@ pub mod tests {
         worker.set(listener.local_addr().unwrap().port());
         tokio::spawn(async move { axum::serve(listener, behind).await.unwrap() });
         let (status, kind, said) = ask(app.clone(), "POST", "/nyxdiffusion/sheet?x=1", "{\"a\":1}").await;
-        assert_eq!((status, kind.as_str(), said.as_str()), (StatusCode::CREATED, "application/json", "POST /nyxdiffusion/sheet?x=1 {\"a\":1}"));
+        assert_eq!((status, kind.as_str(), said.as_str()), (StatusCode::CREATED, "application/json", "k1 POST /nyxdiffusion/sheet?x=1 {\"a\":1}"));
         worker.clear();
         assert_eq!(ask(app, "GET", "/nyxdiffusion/options", "").await.0, StatusCode::SERVICE_UNAVAILABLE);
         let _ = std::fs::remove_dir_all(root);

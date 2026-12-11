@@ -245,16 +245,35 @@ def setup_core(args, more):
     comfy.model_management.set_cudnn_benchmark()
 
 
+# The key the app's server sends with every request it passes on (app/server, WORKER_KEY).
+WORKER_KEY_HEADER = "x-nyxd-worker-key"
+
+
 def application(host):
     """The aiohttp application: NyxDiffusion's routes. The page itself is served by the app's
-    server (app/server), which passes on to this what it does not answer."""
+    server (app/server), which passes on to this what it does not answer.
+
+    With NYXD_WORKER_KEY in the environment, a request without that key is refused: a web page in
+    a browser could find this port on 127.0.0.1 and go round the server, which refuses requests
+    from other pages. The variable is taken out of the environment, so no process this one starts
+    is given it."""
+    import hmac
+
     from aiohttp import web as aio
 
     from nyxdiffusion import web
 
+    key = os.environ.pop("NYXD_WORKER_KEY", "")
+
+    @aio.middleware
+    async def only_the_server(request, handler):
+        if key and not hmac.compare_digest(request.headers.get(WORKER_KEY_HEADER, ""), key):
+            return aio.json_response({"error": "Only NyxDiffusion's own server may use the engine."}, status=403)
+        return await handler(request)
+
     table = aio.RouteTableDef()
     web.register_aiohttp(table, host)
-    app = aio.Application(client_max_size=MAX_UPLOAD)
+    app = aio.Application(client_max_size=MAX_UPLOAD, middlewares=[only_the_server])
     app.add_routes(table)
     return app
 
