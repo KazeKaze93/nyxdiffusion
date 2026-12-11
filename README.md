@@ -39,6 +39,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Statistics](#statistics)
 - [Civitai](#civitai)
 - [Merge](#merge)
+- [Settings](#settings)
 - [Themes](#themes)
 - [Languages](#languages)
 - [Add-ons](#add-ons)
@@ -501,6 +502,12 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 
 Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before anything is loaded. Models loaded in parts (Anima, FLUX.2 Klein, Z-Image) are not merged yet.
 
+## Settings
+
+The gear at the right end of the top bar opens `Settings` (inside Fix and Letter it is in `More`). `Stations` chooses which stations the top bar shows and in what order: Compose can be hidden, Pick and Fix always stay, and the path Compose › Pick › Fix keeps its order; the stations beside it and those at the right move each inside their own group. `Open on` chooses the station the page opens with, or the one it was left on. `Fix tools` does the same for the tools of Fix: a hidden tool is not offered, and Fix opens on the first one shown. Every change is used at once.
+
+`Setups` keeps the layout under a name, to use again, and hands it out as a `.nyxd-setup.json` file; `Open a setup file`, or a setup file dropped anywhere on the page, takes one in, and an add-on can bring them in its `setups/` folder. `Back to the usual layout` puts everything where it always is. The layout in use is `setup.json` of the data folder, so the app, the ComfyUI page and the A1111-family extension on one data folder are laid out alike; with no such file the page is as it always was. A setup made by an older NyxDiffusion still works: what came after it is shown in its usual place, and what has been taken away since is left out.
+
 ## Themes
 
 The palette button at the right end of the top bar chooses the theme of the page: `Like the system` (dark or light as Windows, macOS or the browser says, followed while it changes), `Dark` (the one it opens with) or `Light`, and any theme made by others. The choice is kept in the browser, and the stations, Letter and Fix too, follow it.
@@ -515,7 +522,7 @@ A translation of your own is a `.json` file in `locales/` of the data folder (th
 
 ## Add-ons
 
-`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
+`Add-ons`, at the right of the top bar, lists what other people made for NyxDiffusion: packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page ([Settings](#settings)), themes ([Themes](#themes)) and translations ([Languages](#languages)). `Open an add-on .zip` takes one: it is checked (data files only, no links, nothing outside its own folder) and shown before it goes in. Each add-on is switched off and on without a restart, or deleted for good. A sampling option written as code runs with NyxDiffusion's own rights, so it asks to be trusted first, and asks again when its code changes; sampling options work on the app's engine and in ComfyUI. Add-ons are kept in `addons/` of the data folder. A mock-up template, in an add-on's `mockups/` folder, is a picture and a `.json` of the same name beside it: `{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`, the four corners of the place in the picture's pixels from the top left going round, `light` (0 to 1) how much of the place's light the picture takes, `mask` (optional) a picture beside it, white where the picture shows.
 
 ## ComfyUI
 
@@ -554,7 +561,7 @@ Tried with reForge and ComfyUI running together: a mark made in one showed in th
 
 | What | Where |
 |---|---|
-| Pictures, their index, the last settings, recipes, reference cards, looks | `data/` inside the extension folder, or the folder `NYXDIFFUSION_DATA` names |
+| Pictures, their index, the last settings, recipes, reference cards, looks, the layout of the page and kept setups | `data/` inside the extension folder, or the folder `NYXDIFFUSION_DATA` names |
 | The cards' pictures, chosen or made | `card_pictures/` of the data folder |
 | Your own packs of cards | `styles/` of NyxDiffusion, beside the ones the host has |
 | Your own fonts | `fonts/` |

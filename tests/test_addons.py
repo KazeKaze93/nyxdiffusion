@@ -60,6 +60,7 @@ class AddonsTest(unittest.TestCase):
             "looks/calm.json": json.dumps({"looks": [{"name": "Calm", "stack": WARM}]}),
             "recipes/quiet.json": self.recipe,
             "themes/dusk.json": json.dumps({"name": "Dusk", "base": "dark", "tokens": {"primary": "#a855f7"}}),
+            "setups/calm.json": json.dumps({"kind": "nyxdiffusion-setup", "version": 1, "name": "Calm", "places": {"stations": {"order": [], "hidden": ["stats"]}}}),
             "locales/eo.json": json.dumps({"code": "eo", "name": "Esperanto", "strings": {"Save": "Konservi"}}),
         }
 
@@ -82,7 +83,7 @@ class AddonsTest(unittest.TestCase):
     def test_a_whole_addon_is_added_and_used(self):
         staged = self.add(self.whole)
         self.assertIsNone(staged["replaces"])
-        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "mockups": 0})
+        self.assertEqual(staged["addon"]["contents"], {"locales": 1, "themes": 1, "packs": 1, "cards": 1, "luts": 1, "fonts": 1, "looks": 1, "recipes": 1, "sampling": 0, "mockups": 0, "setups": 1})
         listed = self.works.answer_addons()[1]["addons"]
         self.assertEqual([(item["id"], item["on"], item["cover"], item["problem"]) for item in listed], [("calm-things", True, True, "")])
         # The pack is known by the add-on and its file, never meeting a styles.csv of elsewhere.
