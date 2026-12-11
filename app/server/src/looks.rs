@@ -1,0 +1,242 @@
+//! Adjust's looks, kept by name in looks.json: a port of `Looks` in nyxdiffusion/adjust.py.
+//! A look is a stack without brush parts (their masks are of one picture) and the time it was
+//! made. The looks of the add-ons that are on are listed as well, with "addon", and are not
+//! renamed or deleted here; a look kept here under the same name is the one shown.
+//!
+//! The engine still writes this file when a recipe brings a look (Looks.take_in): both hold
+//! looks.json.lock while they read and write it.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde_json::{json, Map, Value};
+
+use crate::addons::Addons;
+use crate::adjust::{self, Refused, MAX_NAME};
+use crate::lockfile::Held;
+use crate::py;
+
+pub const MAX_LOOKS: usize = 100;
+const FILE: &str = "looks.json";
+
+type Look = Map<String, Value>;
+
+pub struct Looks {
+    data: PathBuf,
+    lock: Mutex<()>,
+}
+
+fn name(given: Option<&Value>) -> Result<String, Refused> {
+    match given {
+        Some(Value::String(text)) if (1..=MAX_NAME).contains(&py::strip(text).chars().count()) => Ok(py::strip(text).to_string()),
+        _ => Err(Refused(format!("A look's name is 1 to {MAX_NAME} characters."))),
+    }
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    py::casefold(py::strip(a)) == py::casefold(py::strip(b))
+}
+
+fn named(look: &Look) -> &str {
+    look.get("name").and_then(Value::as_str).unwrap_or("")
+}
+
+/// A look as given, checked: its name, its stack, when it was made (now, when it does not say).
+fn clean(given: &Value) -> Result<Look, Refused> {
+    let Value::Object(look) = given else { return Err(Refused("The look could not be read.".into())) };
+    let name = name(look.get("name"))?;
+    let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack"))?);
+    let created = match look.get("created") {
+        Some(Value::Number(number)) => number.as_f64().unwrap_or_else(py::seconds_now),
+        _ => py::seconds_now(),
+    };
+    Ok([("name".to_string(), json!(name)), ("stack".to_string(), stack), ("created".to_string(), json!(created))].into_iter().collect())
+}
+
+/// The looks a file of an add-on's looks/ holds, as given: {"looks": [...]} or one look.
+fn looks_in(path: &std::path::Path) -> Vec<Value> {
+    let Ok(raw) = std::fs::read(path) else { return Vec::new() };
+    let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
+    let Ok(given) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(&text)) else { return Vec::new() };
+    match given {
+        Value::Object(ref map) if matches!(map.get("looks"), Some(Value::Array(_))) => match map.get("looks") {
+            Some(Value::Array(looks)) => looks.clone(),
+            _ => Vec::new(),
+        },
+        Value::Object(ref map) if map.contains_key("stack") => vec![given],
+        _ => Vec::new(),
+    }
+}
+
+impl Looks {
+    pub fn new(data: PathBuf) -> Looks {
+        Looks { data, lock: Mutex::new(()) }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.data.join(FILE)
+    }
+
+    /// Holds the looks for this program and the others.
+    fn hold(&self) -> (std::sync::MutexGuard<'_, ()>, Held) {
+        let inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut lock = self.path().into_os_string();
+        lock.push(".lock");
+        (inside, Held::take(PathBuf::from(lock)))
+    }
+
+    fn read(&self) -> Vec<Look> {
+        let Ok(raw) = std::fs::read(self.path()) else { return Vec::new() };
+        let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
+        let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+        let Some(Value::Array(looks)) = saved.get("looks") else { return Vec::new() };
+        looks.iter().filter_map(|look| clean(look).ok()).collect()
+    }
+
+    fn write(&self, looks: Vec<Look>) -> Result<(), Refused> {
+        let text = py::dumps_line(&json!({"version": 1, "looks": looks}));
+        py::write_whole(&self.path(), &text).map_err(|_| Refused("The looks could not be saved.".into()))
+    }
+
+    fn added(&self) -> Vec<Look> {
+        let mut found = Vec::new();
+        for file in Addons::of(&self.data).files("looks", ".json") {
+            for given in looks_in(&file.path) {
+                let Ok(mut look) = clean(&given) else { continue };
+                look.insert("created".into(), json!(0.0));
+                look.insert("addon".into(), json!(file.label));
+                found.push(look);
+            }
+        }
+        found
+    }
+
+    pub fn list(&self) -> Vec<Look> {
+        let mut looks = {
+            let _held = self.hold();
+            self.read()
+        };
+        for look in self.added() {
+            if !looks.iter().any(|other| same_name(named(other), named(&look))) {
+                looks.push(look);
+            }
+        }
+        looks.sort_by_cached_key(|look| py::casefold(named(look)));
+        looks
+    }
+
+    fn refuse_added(&self, given: Option<&Value>) -> Result<(), Refused> {
+        let Some(Value::String(wanted)) = given else { return Ok(()) };
+        match self.added().into_iter().find(|look| same_name(named(look), wanted)) {
+            Some(look) => Err(Refused(format!(
+                "This look comes with the add-on “{}”: save it under a name of your own to change it.",
+                look.get("addon").and_then(Value::as_str).unwrap_or("")
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// The look of this name among those kept here.
+    fn place(looks: &[Look], given: Option<&Value>) -> Option<usize> {
+        let Some(Value::String(wanted)) = given else { return None };
+        looks.iter().position(|look| same_name(named(look), wanted))
+    }
+
+    fn too_many() -> Refused {
+        Refused(format!("There are {MAX_LOOKS} looks: delete one first."))
+    }
+
+    /// Keeps a look; one of the same name (case aside) is replaced.
+    pub fn save(&self, given_name: Option<&Value>, stack: Option<&Value>) -> Result<Look, Refused> {
+        let name = name(given_name)?;
+        let stack = adjust::without_brushes(&adjust::clean_stack(stack)?);
+        let look: Look = [("name".to_string(), json!(name)), ("stack".to_string(), stack), ("created".to_string(), json!(py::seconds_now()))].into_iter().collect();
+        let _held = self.hold();
+        let mut kept: Vec<Look> = self.read().into_iter().filter(|other| !same_name(named(other), &name)).collect();
+        if kept.len() >= MAX_LOOKS {
+            return Err(Self::too_many());
+        }
+        kept.push(look.clone());
+        self.write(kept)?;
+        Ok(look)
+    }
+
+    pub fn rename(&self, given_name: Option<&Value>, to: Option<&Value>) -> Result<(), Refused> {
+        let to = name(to)?;
+        let _held = self.hold();
+        let mut looks = self.read();
+        let Some(at) = Self::place(&looks, given_name) else {
+            self.refuse_added(given_name)?;
+            return Err(Refused("There is no such look.".into()));
+        };
+        if looks.iter().enumerate().any(|(other, look)| other != at && same_name(named(look), &to)) {
+            return Err(Refused(format!("There is a look called “{to}” already.")));
+        }
+        looks[at].insert("name".into(), json!(to));
+        self.write(looks)
+    }
+
+    /// Deletes a look; returns it, for restore().
+    pub fn delete(&self, given_name: Option<&Value>) -> Result<Look, Refused> {
+        let _held = self.hold();
+        let mut looks = self.read();
+        let Some(at) = Self::place(&looks, given_name) else {
+            self.refuse_added(given_name)?;
+            return Err(Refused("There is no such look.".into()));
+        };
+        let look = looks.remove(at);
+        self.write(looks)?;
+        Ok(look)
+    }
+
+    /// Puts a deleted look back as it was, its time of making kept.
+    pub fn restore(&self, given: Option<&Value>) -> Result<(), Refused> {
+        let look = clean(given.unwrap_or(&Value::Null))?;
+        let _held = self.hold();
+        let mut looks: Vec<Look> = self.read().into_iter().filter(|other| !same_name(named(other), named(&look))).collect();
+        if looks.len() >= MAX_LOOKS {
+            return Err(Self::too_many());
+        }
+        looks.push(look);
+        self.write(looks)
+    }
+
+    // ------------------------------------------------------------ answers
+
+    pub fn answer_list(&self) -> (u16, Value) {
+        (200, json!({"looks": self.list()}))
+    }
+
+    fn answer<T: Into<Value>>(&self, change: Result<T, Refused>, extra: Option<&str>) -> (u16, Value) {
+        match change {
+            Err(refused) => (400, json!({"error": refused.0})),
+            Ok(got) => {
+                let mut answer = json!({"looks": self.list()});
+                if let Some(key) = extra {
+                    answer[key] = got.into();
+                }
+                (200, answer)
+            }
+        }
+    }
+
+    pub fn answer_save(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let change = self.save(body.get("name"), body.get("stack")).map(|_| Value::Null);
+        self.answer(change, None)
+    }
+
+    pub fn answer_rename(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let change = self.rename(body.get("name"), body.get("to")).map(|_| Value::Null);
+        self.answer(change, None)
+    }
+
+    pub fn answer_delete(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let change = self.delete(body.get("name")).map(Value::Object);
+        self.answer(change, Some("deleted"))
+    }
+
+    pub fn answer_restore(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let change = self.restore(body.get("look")).map(|_| Value::Null);
+        self.answer(change, None)
+    }
+}

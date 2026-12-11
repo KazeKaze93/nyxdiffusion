@@ -11,11 +11,15 @@
 //! server sends it, so a page cannot go round the server to the worker's port.
 
 pub mod addons;
+pub mod adjust;
 pub mod cards;
 pub mod library;
+pub mod lockfile;
+pub mod looks;
 pub mod locales;
 pub mod page;
 pub mod py;
+pub mod recipes;
 pub mod setups;
 pub mod themes;
 
@@ -131,6 +135,8 @@ struct Shared {
     client: Client<HttpConnector, Body>,
     library: Arc<library::Library>,
     setups: Arc<setups::Setups>,
+    looks: Arc<looks::Looks>,
+    recipes: Arc<recipes::Recipes>,
 }
 
 impl Shared {
@@ -148,7 +154,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups };
+    let looks = Arc::new(looks::Looks::new(config.data.clone()));
+    let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -173,6 +181,16 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/setups/delete"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_delete)))
         .route(&format!("{PREFIX}/setups/import"), axum::routing::post(setups_import))
         .route(&format!("{PREFIX}/setups/{{id}}/file"), get(setups_file))
+        .route(&format!("{PREFIX}/recipes"), get(recipes_list))
+        .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
+        .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
+        .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import))
+        .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
+        .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
+        .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
+        .route(&format!("{PREFIX}/adjust/looks/rename"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_rename)))
+        .route(&format!("{PREFIX}/adjust/looks/delete"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_delete)))
+        .route(&format!("{PREFIX}/adjust/looks/restore"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_restore)))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -329,6 +347,48 @@ async fn setups_file(State(shared): State<Shared>, axum::extract::Path(id): axum
         Some((name, bytes)) => download(&name, bytes),
         None => not_here(),
     }
+}
+
+// ------------------------------------------------------------------ recipes
+
+async fn recipes_list(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.recipes.answer_list()).await;
+    answered(status, answer)
+}
+
+type RecipeAnswer = fn(&recipes::Recipes, &serde_json::Map<String, Value>) -> (u16, Value);
+
+async fn recipes_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: RecipeAnswer) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || answer(&shared.recipes, &given)).await;
+    answered(status, answer)
+}
+
+async fn recipes_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = on_files(move || shared.recipes.answer_import(&body)).await;
+    answered(status, answer)
+}
+
+async fn recipes_file(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match on_files(move || shared.recipes.file(&id)).await {
+        Some((name, bytes)) => download(&name, bytes),
+        None => not_here(),
+    }
+}
+
+// ------------------------------------------------------------------ looks
+
+async fn looks_list(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.looks.answer_list()).await;
+    answered(status, answer)
+}
+
+type LookAnswer = fn(&looks::Looks, &serde_json::Map<String, Value>) -> (u16, Value);
+
+async fn looks_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: LookAnswer) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || answer(&shared.looks, &given)).await;
+    answered(status, answer)
 }
 
 /// A file to save, as the engine hands one out.

@@ -1,0 +1,306 @@
+"""The app's server (app/server, looks.rs) answers Adjust's looks routes as the engine's own code
+(adjust.Looks, Works.answer_look*) does, and both keep looks.json together under one lock.
+
+A data folder is built rich in corners (looks of add-ons on and off, broken looks in the file,
+names that differ only by case or by Unicode folding), copied, and the same questions are put to
+the engine on one copy and to nyxd-serve on the other: the same JSON back, the same file after.
+"""
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
+from test_adjust_rust import GOOD_PNG, b64  # noqa: E402
+
+from nyxdiffusion import adjust, web  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+
+BRUSH = {"name": "Painted", "mask": {"kind": "brush", "map": b64(GOOD_PNG)}}
+GRADIENT = {"name": "Sky", "mask": {"kind": "gradient", "from": [0, 0], "to": [0, 1]}, "adjust": {"brightness": 10}}
+
+
+def stack(amount, parts=()):
+    return {"steps": [{"op": "grain", "amount": amount, "size": 1.005}], "parts": list(parts)}
+
+
+def look(name, amount, created=100.0, parts=()):
+    return {"name": name, "stack": stack(amount, parts), "created": created}
+
+
+def addon(folder, addon_id, name, on, files):
+    place = os.path.join(folder, "addons", addon_id)
+    os.makedirs(os.path.join(place, "looks"))
+    with io.open(os.path.join(place, "nyxdiffusion-addon.json"), "w", encoding="utf-8") as handle:
+        json.dump({"id": addon_id, "api": 1, "name": name, "version": "1.0"}, handle)
+    for file_name, given in files.items():
+        with io.open(os.path.join(place, "looks", file_name), "wb") as handle:
+            handle.write(given if isinstance(given, bytes) else json.dumps(given).encode("utf-8"))
+    if on:
+        state = os.path.join(folder, "addons.json")
+        listed = []
+        if os.path.exists(state):
+            with io.open(state, encoding="utf-8") as handle:
+                listed = json.load(handle)["on"]
+        with io.open(state, "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "on": listed + [addon_id]}, handle)
+
+
+def write_looks(folder, given, raw=None):
+    with io.open(os.path.join(folder, "looks.json"), "wb") as handle:
+        handle.write(raw if raw is not None else json.dumps({"version": 1, "looks": given}, ensure_ascii=False).encode("utf-8"))
+
+
+def build(folder, own=True):
+    if own:
+        write_looks(folder, [
+            look("Warm", 10, 300.0), look(u"Éclat", 20, 200), look("  spaced  ", 30, 50.5), look("Brushed", 40, 10.0, [BRUSH, GRADIENT]),
+            look("Straße", 5, 7.0),
+            # Not looks: skipped on reading.
+            "text", None, {"name": "", "stack": stack(1)}, {"name": "x" * 41, "stack": stack(1)}, {"name": "Bad stack", "stack": {"v": 2}},
+            {"name": 5, "stack": stack(1)}, {"name": "No stack"}, look("Bool time", 1, True) if False else {"name": "Int time", "stack": stack(2), "created": 5},
+        ])
+    addon(folder, "pack-one", "Pack One", True, {
+        "many.json": {"looks": [look("Film", 60), look("warm", 61), look("Broken", 1, parts=[{"name": ""}]), "x"]},
+        "one.json": look("Single", 62, parts=[BRUSH]),
+        "bom.json": b"\xef\xbb\xbf" + json.dumps(look("With BOM", 63)).encode("utf-8"),
+        "broken.json": b"{", "list.json": b"[1]", "notes.txt": b"no",
+        "nolooks.json": json.dumps({"looks": "Film"}).encode("utf-8"),
+    })
+    addon(folder, "pack-two", u"Pack “Two”", True, {"z.json": {"looks": [look("STRASSE", 64), look("Film", 65)]}})
+    addon(folder, "pack-off", "Pack Off", False, {"hidden.json": look("Hidden", 66)})
+
+
+def untimed(value):
+    """The value with the time of every look made just now left out."""
+    if isinstance(value, dict):
+        return dict((key, 0 if key == "created" and "stack" in value else untimed(one)) for key, one in value.items())
+    if isinstance(value, list):
+        return [untimed(one) for one in value]
+    return value
+
+
+class Both(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-looks-")
+        self.engine_folder = os.path.join(self.root, "engine")
+        self.server_folder = os.path.join(self.root, "server")
+        os.makedirs(self.engine_folder)
+        self.process = None
+        self.works = None
+
+    def tearDown(self):
+        if self.process is not None:
+            self.process.kill()
+            self.process.wait()
+        if self.works is not None:
+            self.works.library.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def start(self, folder=None, copy=True):
+        if copy:
+            shutil.copytree(self.engine_folder, self.server_folder)
+        self.works = web.Works(FakeHost(), self.engine_folder)
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", folder or self.server_folder,
+                                         "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
+                    return
+            except OSError:
+                time.sleep(0.05)
+        self.fail("nyxd-serve did not start")
+
+    def ask(self, method, path, body=None, raw=None):
+        data = raw if raw is not None else (json.dumps(body).encode("utf-8") if body is not None else None)
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return answer.status, lowered(answer.headers), answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, lowered(error.headers), error.read()
+
+    def file(self, folder):
+        path = os.path.join(folder, "looks.json")
+        if not os.path.exists(path):
+            return None
+        with io.open(path, "rb") as handle:
+            return handle.read()
+
+    def same(self, expected, method, path, body=None, raw=None, any_time=False):
+        """The server's answer is the engine's, key for key in the same order, and so is the file
+        after. any_time: a look made now has a time of its own on each; the engine's file is
+        then copied over the server's, so that what follows compares byte for byte again."""
+        status, headers, data = self.ask(method, path, body, raw)
+        answer = json.loads(data.decode("utf-8"))
+        timeless = untimed if any_time else (lambda value: value)
+        where = "%s %s %r" % (method, path, body if raw is None else raw[:80])
+        self.assertEqual(json.dumps(timeless([status, answer]), ensure_ascii=False), json.dumps(timeless(list(expected)), ensure_ascii=False), where)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        server, engine = self.file(self.server_folder), self.file(self.engine_folder)
+        if any_time and server is not None and engine is not None:
+            self.assertEqual(untimed(json.loads(server.decode("utf-8"))), untimed(json.loads(engine.decode("utf-8"))), "the file after " + where)
+            shutil.copyfile(os.path.join(self.engine_folder, "looks.json"), os.path.join(self.server_folder, "looks.json"))
+        else:
+            self.assertEqual(server, engine, "the file byte for byte after " + where)
+        for folder in (self.server_folder, self.engine_folder):
+            self.assertEqual(sorted(name for name in os.listdir(folder) if name.startswith("looks")), ["looks.json"] if engine is not None else [],
+                             "no lock or temporary file is left after " + where)
+        return answer
+
+
+class SameAnswersTest(Both):
+    def test_reading(self):
+        build(self.engine_folder)
+        self.start()
+        answer = self.same(self.works.answer_looks(), "GET", "/adjust/looks")
+        names = [(one["name"], one.get("addon")) for one in answer["looks"]]
+        # Sorted by their folded names (by code point: an accented letter after every ASCII one),
+        # an own look before an add-on's of the same name, add-ons' brushes taken out, broken
+        # looks and those of an add-on that is off left out.
+        self.assertEqual(names, [("Brushed", None), ("Film", "Pack One"), ("Int time", None), ("Single", "Pack One"), ("spaced", None),
+                                 (u"Straße", None), ("Warm", None), ("With BOM", "Pack One"), (u"Éclat", None)])
+        self.assertEqual(next(one for one in answer["looks"] if one["name"] == "Brushed")["stack"]["parts"][0]["name"], "Sky")
+        self.assertEqual(next(one for one in answer["looks"] if one["name"] == "Int time")["created"], 5.0)
+
+    def test_files_that_cannot_be_read(self):
+        for raw in (None, b"", b"{", b"[]", b"\xef\xbb\xbf" + json.dumps({"looks": [look("A", 1)]}).encode(), b'{"looks": 5}',
+                    b'{"looks": {"a": 1}}', b'{"looks": "ab"}', b'"text"', b"\xff\xfe", json.dumps({"looks": [look(u"ф", 1)]}).encode("utf-16")):
+            shutil.rmtree(self.engine_folder)
+            os.makedirs(self.engine_folder)
+            if raw is not None:
+                write_looks(self.engine_folder, None, raw)
+            build(self.engine_folder, own=False)
+            self.start()
+            self.same(self.works.answer_looks(), "GET", "/adjust/looks")
+            self.tearDown()
+            self.setUp()
+
+    def test_saving(self):
+        build(self.engine_folder)
+        self.start()
+        bodies = [
+            {"name": "New", "stack": stack(70)}, {"name": "  warm ", "stack": stack(71, [BRUSH, GRADIENT])}, {"name": u"éCLAT", "stack": stack(72)},
+            {"name": "STRASSE", "stack": stack(73)}, {"name": "x" * 40, "stack": stack(74)}, {"name": " " + "y" * 40 + " ", "stack": stack(75)},
+            {"name": "Film", "stack": stack(76)},  # an add-on's name: kept as one's own, shown instead
+            {"name": "x" * 41, "stack": stack(1)}, {"name": "", "stack": stack(1)}, {"name": "　\u001f ", "stack": stack(1)}, {"name": 5, "stack": stack(1)},
+            {"stack": stack(1)}, {"name": "No stack"}, {"name": "Newer", "stack": {"v": 2}}, {"name": "Bad", "stack": {"steps": [{"op": "nope"}]}},
+            {"name": 7, "stack": {"v": 2}}, {"name": "Empty", "stack": {}}, {},
+        ]
+        for body in bodies:
+            self.same(self.works.answer_look_save(body), "POST", "/adjust/looks/save", body, any_time=True)
+        for raw in (b"not json", b"[1]", b"", b"null", b"\xef\xbb\xbf{}"):
+            self.same(self.works.answer_look_save({}), "POST", "/adjust/looks/save", raw=raw)
+
+    def test_renaming_deleting_and_restoring(self):
+        build(self.engine_folder)
+        self.start()
+        for body in [{"name": "Warm", "to": "Hot"}, {"name": "hot", "to": "HOT"}, {"name": "HOT", "to": u"éclat"}, {"name": "HOT", "to": " Sun "},
+                     {"name": "film", "to": "Mine"}, {"name": "Hidden", "to": "Mine"}, {"name": "nope", "to": "Mine"}, {"name": "Sun", "to": ""},
+                     {"name": "Sun", "to": "z" * 41}, {"name": None, "to": "Mine"}, {"name": ["Sun"], "to": "Mine"}, {"name": "Sun"}, {},
+                     {"name": "strasse", "to": "Road"}, {"name": u"ÉCLAT", "to": "Straße"}]:
+            self.same(self.works.answer_look_rename(body), "POST", "/adjust/looks/rename", body)
+        deleted = None
+        for body in [{"name": "  sun"}, {"name": "Sun"}, {"name": "FILM"}, {"name": "Single"}, {"name": None}, {"name": 3}, {}]:
+            answer = self.same(self.works.answer_look_delete(body), "POST", "/adjust/looks/delete", body)
+            deleted = answer.get("deleted") or deleted
+        self.assertEqual(deleted["name"], "Sun")
+        for body in [{"look": deleted}, {"look": dict(deleted, name="Again")}, {"look": dict(deleted, created=True)}, {"look": dict(deleted, created="x")},
+                     {"look": dict(deleted, stack={"v": 2})}, {"look": dict(deleted, name="")}, {"look": "Sun"}, {"look": None}, {},
+                     {"look": dict(deleted, created=12)}, {"look": dict(deleted, stack=stack(5, [BRUSH]))}]:
+            self.same(self.works.answer_look_restore(body), "POST", "/adjust/looks/restore", body, any_time=True)
+
+    def test_at_most_a_hundred(self):
+        write_looks(self.engine_folder, [look("Look %d" % n, n % 100, float(n)) for n in range(100)])
+        self.start()
+        for body in [{"name": "One more", "stack": stack(1)}, {"name": "look 7", "stack": stack(2)}]:
+            self.same(self.works.answer_look_save(body), "POST", "/adjust/looks/save", body, any_time=True)
+        for body in [{"look": look("One more", 3)}, {"look": look("LOOK 8", 4)}]:
+            self.same(self.works.answer_look_restore(body), "POST", "/adjust/looks/restore", body)
+        self.same(self.works.answer_look_delete({"name": "Look 9"}), "POST", "/adjust/looks/delete", {"name": "Look 9"})
+        self.same(self.works.answer_look_save({"name": "Now room", "stack": stack(5)}), "POST", "/adjust/looks/save", {"name": "Now room", "stack": stack(5)},
+                  any_time=True)
+        self.assertEqual(len(json.loads(self.file(self.server_folder))["looks"]), 100)
+
+
+class TogetherTest(Both):
+    def test_both_writing_at_once_lose_nothing(self):
+        """The engine takes looks in from recipes while the server saves others, both on one
+        looks.json: every look is there after, and the lock is let go."""
+        self.start(self.engine_folder, copy=False)
+        failures = []
+
+        def engine():
+            try:
+                for n in range(40):
+                    self.assertEqual(self.works.looks.take_in("Recipe %d" % n, stack(n)), "Recipe %d" % n)
+            except BaseException as error:  # noqa: BLE001
+                failures.append(error)
+
+        thread = threading.Thread(target=engine)
+        thread.start()
+        for n in range(40):
+            status, _headers, data = self.ask("POST", "/adjust/looks/save", {"name": "Saved %d" % n, "stack": stack(50 + n)})
+            self.assertEqual(status, 200, data)
+        thread.join()
+        self.assertEqual(failures, [])
+        names = sorted(one["name"] for one in json.loads(self.file(self.engine_folder))["looks"])
+        self.assertEqual(names, sorted(["Recipe %d" % n for n in range(40)] + ["Saved %d" % n for n in range(40)]))
+        self.assertFalse(os.path.exists(os.path.join(self.engine_folder, "looks.json.lock")))
+
+    def test_each_sees_what_the_other_wrote(self):
+        self.start(self.engine_folder, copy=False)
+        self.ask("POST", "/adjust/looks/save", {"name": "From the server", "stack": stack(9)})
+        self.assertEqual(self.works.looks.take_in("Other name", stack(9)), "From the server")  # an equal look is used
+        self.assertEqual(self.works.looks.take_in("from the SERVER", stack(10)), "from the SERVER 2")
+        names = [one["name"] for one in json.loads(self.ask("GET", "/adjust/looks")[2])["looks"]]
+        self.assertEqual(names, ["From the server", "from the SERVER 2"])
+
+    def test_a_lock_left_behind_is_waited_for_then_taken_over(self):
+        self.start(self.engine_folder, copy=False)
+        lock = os.path.join(self.engine_folder, "looks.json.lock")
+        with io.open(lock, "wb"):
+            pass
+        threading.Timer(0.4, os.remove, [lock]).start()
+        started = time.time()
+        self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "Waited", "stack": stack(1)})[0], 200)
+        self.assertGreater(time.time() - started, 0.3)
+        with io.open(lock, "wb"):
+            pass
+        old = time.time() - 60
+        os.utime(lock, (old, old))
+        started = time.time()
+        self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "Taken over", "stack": stack(2)})[0], 200)
+        self.assertLess(time.time() - started, 2)
+        self.assertFalse(os.path.exists(lock))
+
+
+class RouteTest(unittest.TestCase):
+    def test_the_engine_no_longer_answers_looks(self):
+        works = web.Works(FakeHost(), tempfile.mkdtemp(prefix="nyxdiffusion-looks-routes-"))
+        try:
+            paths = [route[1] for route in web.routes(works, {})]
+            for gone in ("/adjust/looks", "/adjust/looks/save", "/adjust/looks/rename", "/adjust/looks/delete", "/adjust/looks/restore"):
+                self.assertNotIn(gone, paths)
+            self.assertIn("/adjust/luts", paths)
+        finally:
+            works.library.close()
+            shutil.rmtree(works.folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
