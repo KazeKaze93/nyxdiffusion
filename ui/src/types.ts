@@ -505,6 +505,8 @@ export interface Options {
   video?: VideoOptions
   /** The Audio station: the audio models here and what each family takes (nyxdiffusion/audio.py). */
   audio?: AudioOptions
+  /** 3D: the 3D models here and what each family takes (nyxdiffusion/mesh.py). */
+  mesh?: MeshOptions
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
@@ -683,6 +685,8 @@ export interface Picture {
     sound_of?: string
     /** A song of the Audio station: its words. */
     lyrics?: string
+    /** A 3D model: the picture it was made from. */
+    image?: string
     /** A picture taken out of a film: the film and the second. */
     frame_of?: { id: string; at: number }
   }
@@ -694,6 +698,8 @@ export interface Picture {
   video?: { frames: number; fps: number; seconds: number; sound: boolean }
   /** A sound of the Audio station: the picture is its waveform, the sound is beside it. */
   audio?: { seconds: number; rate: number; channels: number }
+  /** A 3D model: the picture is a view of it, the .glb is beside it. */
+  mesh?: { vertices: number; faces: number }
   /** For a film on a sheet of films: its newest finished version, or ''. */
   finished?: string
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
@@ -745,6 +751,26 @@ export interface AudioOptions {
   meters: string[]
   languages: string[]
   most: number
+}
+
+export interface MeshOptions {
+  models: { name: string; family: string }[]
+  families: Record<string, { defaults: { steps: number; detail: number; faces: number } }>
+  details: number[]
+  mostFaces: number
+  most: number
+  /** The background of a picture can be cut away first (a background removal model is here). */
+  cut: boolean
+}
+
+export interface MeshAsked {
+  model: string
+  image: string
+  detail: number
+  faces: number
+  cut: boolean
+  count: number
+  seed: number
 }
 
 export interface AudioAsked {
@@ -801,7 +827,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio' | 'mesh'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

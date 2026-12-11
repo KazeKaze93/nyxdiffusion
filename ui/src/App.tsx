@@ -11,6 +11,7 @@ import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
 import { VideoStation } from './stations/video/VideoStation'
 import { AudioStation } from './stations/audio/AudioStation'
+import { MeshStation } from './stations/mesh/MeshStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
@@ -100,6 +101,8 @@ export default function App() {
             <VideoStation />
           ) : station === 'audio' ? (
             <AudioStation />
+          ) : station === 'mesh' ? (
+            <MeshStation />
           ) : station === 'library' ? (
             <LibraryView />
           ) : station === 'recipes' ? (
