@@ -112,7 +112,7 @@ class KeptAcrossRestartTest(Base):
         before = dict((row[0], row) for row in self.rows())
         changes = one._db.total_changes
         one.mark(made[7], {"picked": True})
-        self.assertEqual(one._db.total_changes - changes, 1)
+        self.assertEqual(one._db.total_changes - changes, 2, "its row and the counter of changes")
         after = dict((row[0], row) for row in self.rows())
         self.assertEqual([key for key in made if before[key] != after[key]], [made[7]])
 
@@ -310,6 +310,129 @@ class LockTest(Base):
         self.assertFalse(os.path.exists(one.index_file + ".lock"))
 
 
+V1 = """CREATE TABLE records (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, sheet TEXT NOT NULL DEFAULT '', created REAL NOT NULL DEFAULT 0,
+kind TEXT NOT NULL DEFAULT 'draft', parent TEXT NOT NULL DEFAULT '', medium TEXT NOT NULL DEFAULT 'picture', picked INTEGER NOT NULL DEFAULT 0,
+rejected INTEGER NOT NULL DEFAULT 0, station TEXT NOT NULL DEFAULT 'pick', gone INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL);
+CREATE INDEX records_seq ON records (seq);"""
+
+
+class ChangesTest(Base):
+    """Schema 2: what another program changed is read alone (rev), and the words are indexed."""
+
+    def words(self, text):
+        db = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        try:
+            return sorted(row[0] for row in db.execute(
+                "SELECT r.id FROM records_text t JOIN records r ON r.rowid = t.rowid WHERE records_text MATCH ?", ('"%s"' % text,)))
+        finally:
+            db.close()
+
+    def test_a_library_of_version_1_is_brought_up(self):
+        os.makedirs(os.path.join(self.folder, "images"))
+        db = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        db.executescript(V1)
+        for number, picture_id in enumerate(("aa", "bb")):
+            picture().save(os.path.join(self.folder, "images", picture_id + ".png"))
+            body = {"id": picture_id, "sheet": "s1", "created": number, "params": {"prompt": "lighthouse %d" % number, "negative": "fog"},
+                    "picked": False, "rejected": False, "station": "pick", "kind": "draft", "parent": ""}
+            db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (picture_id, number + 1, "s1", number, "draft", "", "picture", 0, 0, "pick", 0, json.dumps(body)))
+        db.commit()
+        db.close()
+        one = self.open()
+        self.assertEqual(self.ids(one), ["aa", "bb"])
+        self.assertEqual(self.words("lighthouse"), ["aa", "bb"])
+        self.assertEqual(self.words("fog"), ["aa", "bb"])
+        one.mark("aa", {"picked": True})
+        self.assertTrue(self.open().get("aa")["picked"])
+        version = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        self.assertEqual(version.execute("PRAGMA user_version").fetchone()[0], 2)
+        version.close()
+
+    def test_the_words_follow_each_record(self):
+        one = self.open()
+        first = one.add(picture(), {"prompt": "Маяк на скале", "negative": "blurry"}, "s1")["id"]
+        second = one.add(picture(), {"prompt": "a lighthouse"}, "s1")["id"]
+        self.assertEqual(self.words("маяк"), [first], "case is folded beyond ASCII")
+        self.assertEqual(self.words("ghthou"), [second], "any piece of three letters")
+        self.assertEqual(self.words("blurry"), [first], "the negative too")
+        with one._lock:
+            one._records[first]["params"]["prompt"] = "a windmill"
+            one._touch(first)
+            one._save()
+        self.assertEqual(self.words("маяк"), [])
+        self.assertEqual(self.words("windmill"), [first])
+        draft = one.add(picture(), {"prompt": "base"}, "s1")["id"]
+        variant = one.add(picture(), {"prompt": "variant only"}, "s1", parent=draft, kind="variant")["id"]
+        self.assertEqual(self.words("variant only"), [variant])
+        one.drop_variants(draft)
+        self.assertEqual(self.words("variant only"), [])
+
+    def test_a_mark_changes_no_words(self):
+        one = self.open()
+        made = one.add(picture(), {"prompt": "a lighthouse"}, "s1")["id"]
+        one.mark(made, {"picked": True})
+        self.assertEqual(self.words("lighthouse"), [made])
+
+    def test_another_programs_change_is_read_alone(self):
+        one, two = self.open(), self.open()
+        made = [one.add(picture(), {"prompt": str(n)}, "s1")["id"] for n in range(30)]
+        two.records()
+        read = []
+        usable = two._usable
+        two._usable = lambda picture_id, body: read.append(picture_id) or usable(picture_id, body)
+        one.mark(made[3], {"picked": True})
+        self.assertTrue(two.get(made[3])["picked"])
+        self.assertEqual(read, [made[3]])
+        one.drop_variants("nothing")  # writes nothing
+        two.records()
+        self.assertEqual(read, [made[3]])
+
+    def test_another_programs_deletions_and_moves_are_followed(self):
+        one, two = self.open(), self.open()
+        draft = one.add(picture(), {"prompt": "a"}, "s1")["id"]
+        kept, dropped = (one.add(picture(), {"fixed": "x"}, "s1", parent=draft, kind="variant")["id"] for _ in range(2))
+        later = one.add(picture(), {"prompt": "b"}, "s1")["id"]
+        self.assertEqual(self.ids(two), [draft, kept, dropped, later])
+        one.promote(kept, draft)
+        self.assertEqual(self.ids(two), [draft, later, kept])
+        self.assertIsNone(two.get(dropped))
+        one.take_back(kept, draft)
+        self.assertEqual(self.ids(two), [draft, later])
+        # Two's own write after reading one's: the numbers keep going up, nothing is undone.
+        two.mark(later, {"rejected": True})
+        self.assertEqual([(record["id"], record["rejected"]) for record in self.open().records()], [(draft, False), (later, True)])
+
+    def test_a_counter_gone_back_reads_everything_again(self):
+        one = self.open()
+        first = one.add(picture(), {"prompt": "a"}, "s1")["id"]
+        one.close()
+        copy = os.path.join(self.folder, "earlier.db")
+        shutil.copyfile(os.path.join(self.folder, "library.db"), copy)
+        two = self.open()
+        two.add(picture(), {"prompt": "b"}, "s1")
+        three = self.open()
+        self.assertEqual(len(three.records()), 2)
+        # The database put back as it was (a copy taken in): the counter is lower than three's.
+        two.close()
+        db = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        old = sqlite3.connect(copy)
+        old.backup(db)
+        old.close()
+        db.close()
+        self.assertEqual(self.ids(three), [first])
+
+    def test_a_body_that_is_not_json_has_no_words_and_breaks_nothing(self):
+        one = self.open()
+        good = one.add(picture(), {"prompt": "a lighthouse"}, "s1")["id"]
+        db = sqlite3.connect(os.path.join(self.folder, "library.db"))
+        db.execute("INSERT INTO records (id, seq, body) VALUES ('bad', 99, '{oops')")
+        db.execute("UPDATE records SET body = '{still bad' WHERE id = 'bad'")
+        db.commit()
+        db.close()
+        self.assertEqual(self.ids(one), [good])
+        self.assertEqual(self.words("lighthouse"), [good])
+
+
 class SchemaTest(unittest.TestCase):
     def test_the_schema_can_be_run_again(self):
         with io.open(library_module.SCHEMA, encoding="utf-8") as handle:
@@ -318,7 +441,7 @@ class SchemaTest(unittest.TestCase):
         db.executescript(script)
         db.executescript(script)
         names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'records_%'")]
-        self.assertEqual(sorted(names), ["records_parent", "records_seq", "records_sheet"])
+        self.assertEqual(sorted(names), ["records_parent", "records_rev", "records_seq", "records_sheet"])
         db.close()
 
 
