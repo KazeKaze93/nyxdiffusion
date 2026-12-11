@@ -189,7 +189,7 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 
 ## Settings
 
-How the page is laid out (`nyxdiffusion/setups.py`, `ui/src/lib/layout.ts`). A setup is `{"kind": "nyxdiffusion-setup", "version": 1, "name", "note", "known": [every part the page had], "places": {place: {"order": [ids], "hidden": [ids], "columns"?: 1 | 2}}, "start"?: station}`. Places now: `stations`, `fixTools`, `request` (the fields of the request form; `columns` for its numbers and lists). The page leaves out ids it does not have and shows ids not in `known` in their usual place. `GET /options` says the setup in use as `setup` (null: the usual layout).
+How the page is laid out (`nyxdiffusion/setups.py`, `ui/src/lib/layout.ts`). A setup is `{"kind": "nyxdiffusion-setup", "version": 1, "name", "note", "known": [every part the page had], "places": {place: {"order": [ids], "hidden": [ids], "columns"?: 1 | 2}}, "start"?: station}`. Places now: `stations`, `fixTools`, `request` (the fields of the request form; `columns` for its numbers and lists), `compose` (the blocks of Compose's right column), `fixPanel` (the sections of the panel of Anatomy in Fix). The page leaves out ids it does not have and shows ids not in `known` in their usual place. `GET /options` says the setup in use as `setup` (null: the usual layout).
 
 | Route | Body | What it does |
 |---|---|---|
