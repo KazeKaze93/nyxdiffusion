@@ -105,7 +105,7 @@ pub fn old_data() -> Vec<String> {
     for entry in entries.flatten() {
         for place in ["extensions", "custom_nodes"] {
             let data = entry.path().join(place).join("nyxxworks").join("data");
-            if data.join("index.json").is_file() {
+            if has_library(&data) {
                 push(&mut found, data);
             }
         }
@@ -208,9 +208,10 @@ pub fn copy_from_comfyui(comfyui: &Path, to: &ToolFolders) -> Result<usize, Stri
     Ok(copied)
 }
 
-/// Whether a library folder already holds a library.
+/// Whether a library folder already holds a library: its database (library.db), or the
+/// index.json a library was kept in before (the engine moves that into the database).
 pub fn has_library(folder: &Path) -> bool {
-    folder.join("index.json").is_file()
+    ["library.db", "index.json"].iter().any(|name| folder.join(name).is_file())
 }
 
 #[cfg(test)]
@@ -233,6 +234,24 @@ mod tests {
         std::fs::create_dir_all(root.join("StableDiffusion")).unwrap();
         assert_eq!(model_layout(&root), Some("stability-matrix"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_library_is_told_by_its_database_or_its_old_index() {
+        let root = scratch("library");
+        assert!(!has_library(&root), "an empty folder");
+        std::fs::create_dir_all(root.join("library.db")).unwrap();
+        assert!(!has_library(&root), "a folder by that name is not a database");
+        std::fs::remove_dir(root.join("library.db")).unwrap();
+        std::fs::write(root.join("index.json.bak"), "{}").unwrap();
+        std::fs::write(root.join("library.db-wal"), "").unwrap();
+        assert!(!has_library(&root), "what is left beside a library is not one");
+        std::fs::write(root.join("index.json"), "{}").unwrap();
+        assert!(has_library(&root));
+        std::fs::remove_file(root.join("index.json")).unwrap();
+        std::fs::write(root.join("library.db"), "").unwrap();
+        assert!(has_library(&root));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

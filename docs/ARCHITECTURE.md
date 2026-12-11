@@ -89,7 +89,8 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 
 | In it | What |
 |---|---|
-| `index.json` | The library: sheets, pictures, marks, the tray |
+| `library.db` | The library: sheets, pictures, marks, the tray. SQLite in WAL mode, schema in `nyxdiffusion/library.sql`: a row a record, its whole record as JSON in `body`, the columns looked things up by beside it. A change writes only its own rows, in one transaction. Checked at each start (`quick_check`): a damaged file is put aside as `library.db.damaged-<time>` and the newest daily copy taken. A library still in `index.json` is moved in once, the file kept as `index.json.bak` |
+| `backups/` | A copy of `library.db` a day (`VACUUM INTO`), the newest 7 kept |
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |
 | `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family (`recipes.same_names`), as the earlier A1111-family extension wrote it from its own lists. Read only; the statistics count such a value under one name |
