@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` the setups, and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
+Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` the setups, Adjust's looks, the keeping of recipes (listing, renaming, deleting, taking in, handing out) and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
@@ -205,11 +205,11 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /adjust/keep` | `id`, `source`, `stack`, `look` | The grade at full size as a new version of the tray picture `id`; `look` names the look it was given, if any |
 | `POST /adjust/auto-levels` | `source` | Levels per channel that clip 0.1 % at each end |
 | `POST /adjust/neutral` | `source`, `stack`, `x`, `y` (0 to 1) | The temperature and tint that make that patch grey, read after the stack's steps before white balance |
-| `GET /adjust/looks` | | `looks`: kept grades by name, without brush parts |
-| `POST /adjust/looks/save` | `name`, `stack` | Keep a look; answers `looks` |
-| `POST /adjust/looks/rename` | `name`, `to` | |
-| `POST /adjust/looks/delete` | `name` | Answers `deleted`, for `restore` |
-| `POST /adjust/looks/restore` | `look` | Put a deleted look back |
+| `GET /adjust/looks` *server* | | `looks`: kept grades by name, without brush parts |
+| `POST /adjust/looks/save` *server* | `name`, `stack` | Keep a look; answers `looks` |
+| `POST /adjust/looks/rename` *server* | `name`, `to` | |
+| `POST /adjust/looks/delete` *server* | `name` | Answers `deleted`, for `restore` |
+| `POST /adjust/looks/restore` *server* | `look` | Put a deleted look back |
 | `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look |
 | `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the engine runs on; the originals are only read |
 | `POST /adjust/take-back` | `job` | Take back what such a job made: each version only while it is still the newest of its picture. Answers `taken`, `left`, `tray` |
@@ -240,13 +240,13 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /recipes` | | `recipes` |
+| `GET /recipes` *server* | | `recipes`: those kept, newest first, then those of add-ons (with `addon`) |
 | `POST /recipes/save` | `name`, `note`, `request`, `finish`, `axes` | Keep the way of working the forms hold now |
 | `POST /recipes/from` | `id` | Keep how a picture was made, its seed included |
 | `POST /recipes/use` | `id` | The recipe made ready for this host: the request, the finishing, the axes, and `notes` on what was replaced. Changes and makes nothing |
-| `POST /recipes/rename` | `id`, `name`, `note` | |
-| `POST /recipes/delete` | `id` | |
-| `GET /recipes/{id}/file` | | The recipe as a `.nyxd.json` download |
-| `POST /recipes/import` | a recipe file | Take a recipe file in |
+| `POST /recipes/rename` *server* | `id`, `name`, `note` | An add-on's recipe is kept here under its id, and shown instead |
+| `POST /recipes/delete` *server* | `id` | Not one of an add-on |
+| `GET /recipes/{id}/file` *server* | | The recipe as a `.nyxd.json` download |
+| `POST /recipes/import` *server* | a recipe file (512 KB at most) | Take a recipe file in |
 | `POST /library/search` *server* | `words`, `card` `{source, name}`, `model`, `lora`, `since`, `until` (seconds since 1970), `mark` (`picked`, `rejected`, `unmarked`), `offset`, `limit` (60 by default, 200 at most) | The pictures of the sheets still kept that match, the newest first (`nyxdiffusion/library_search.py`): `pictures` (each its record, with `final` the newest version of a picked one), `total`, `gone` (how many matched but were thrown away with their old sheets) and `choices` (the checkpoints, LoRAs and cards of the pictures kept, with counts, and the first and last date). Words are all found in the words or the negative, case aside; a checkpoint by its file |
 | `GET /stats` *server* | | How often each card and each value of a setting was used, picked and rejected |
