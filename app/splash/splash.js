@@ -51,9 +51,11 @@
   }
 
   function show(step) {
-    ;['setup', 'start', 'failed'].forEach(function (name) {
+    ;['setup', 'start', 'failed', 'report'].forEach(function (name) {
       $(name).hidden = name !== step
     })
+    // The log goes under the start (when asked for) and the failure, and fills the log window.
+    $('console-box').hidden = !(step === 'log' || step === 'failed' || (step === 'start' && detailsOpen))
   }
 
   function fill(select, values, chosen) {
@@ -128,12 +130,131 @@
       })
   }
 
+  // The log: every line of this start, as the engine and the install write them.
+  var MOST_LINES = 5000
+  var shown = []
+  var following = true
+  var detailsOpen = localStorage.getItem('nyxd-details') === 'open'
+  var pre = $('console')
+
+  function atEnd() {
+    return pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8
+  }
+  function toEnd() {
+    pre.scrollTop = pre.scrollHeight
+    following = true
+    $('to-end').hidden = true
+  }
+  function setLines(lines) {
+    shown = lines.slice(-MOST_LINES)
+    pre.textContent = shown.join('\n')
+    stagesFrom(shown)
+    if (following) toEnd()
+  }
+  function addLine(line) {
+    shown.push(line)
+    if (shown.length > MOST_LINES * 1.2) {
+      setLines(shown)
+    } else {
+      pre.appendChild(document.createTextNode((shown.length > 1 ? '\n' : '') + line))
+      if (following) pre.scrollTop = pre.scrollHeight
+    }
+    stage(line)
+  }
+  pre.addEventListener('scroll', function () {
+    following = atEnd()
+    $('to-end').hidden = following
+  })
+
+  // The install's steps, read from uv's lines: which is at work, and how many packages came.
+  var STAGES = ['python', 'venv', 'resolve', 'download', 'install', 'engine']
+  var now = -1
+  var downloading = 0
+  var downloaded = 0
+  function stagesFrom(lines) {
+    now = -1
+    downloading = 0
+    downloaded = 0
+    lines.forEach(stage)
+    drawStages()
+  }
+  function stage(line) {
+    var before = now
+    if (/^uv python install/.test(line)) now = 0
+    else if (/^uv venv/.test(line)) now = 1
+    else if (/^uv pip sync/.test(line)) now = 2
+    else if (/^Resolved \d+ packages/.test(line)) now = 3
+    else if (/^\s*Downloading /.test(line)) downloading++
+    else if (/^\s*Downloaded /.test(line)) downloaded++
+    else if (/^Prepared \d+ packages/.test(line)) now = 4
+    else if (/^(Installed \d+ packages|Audited \d+ packages)/.test(line)) now = 5
+    if (now !== before || /^\s*Download/.test(line)) drawStages()
+  }
+  function drawStages() {
+    var list = $('stages')
+    list.hidden = now < 0
+    Array.prototype.forEach.call(list.children, function (item, index) {
+      item.className = index < now ? 'done' : index === now ? 'now' : ''
+    })
+    $('download-count').textContent =
+      now >= 3 && downloading ? T('{0} of {1}').replace('{0}', downloaded).replace('{1}', downloading) : ''
+    var bar = $('bar')
+    if (now < 0) {
+      bar.className = 'line'
+      bar.firstElementChild.style.width = ''
+      return
+    }
+    var part = now === 3 && downloading ? downloaded / downloading : 0
+    bar.className = 'line known'
+    bar.firstElementChild.style.width = Math.round(((now + part) / STAGES.length) * 100) + '%'
+  }
+
+  function setDetails(open) {
+    detailsOpen = open
+    localStorage.setItem('nyxd-details', open ? 'open' : 'closed')
+    $('details').textContent = open ? T('Hide the details') : T('Show the details')
+    $('details').setAttribute('aria-expanded', String(open))
+    if (!$('start').hidden) $('console-box').hidden = !open
+    if (open) toEnd()
+  }
+
+  function copy(text, button) {
+    var done = function () {
+      var label = button.textContent
+      button.textContent = T('Copied')
+      setTimeout(function () {
+        button.textContent = label
+      }, 1500)
+    }
+    var area = document.createElement('textarea')
+    area.value = text
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    var ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch (error) {
+      ok = false
+    }
+    document.body.removeChild(area)
+    if (ok) done()
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(done)
+  }
+
   var watching = 0
   function start() {
     show('start')
     $('start-title').textContent = T('Starting the engine')
     $('last-line').innerHTML = '&nbsp;'
+    setLines([])
+    // An install already under way keeps its lines: they are read back after asking to start.
     invoke('start_engine')
+      .then(function () {
+        return invoke('engine_lines')
+      })
+      .then(setLines)
     watch()
   }
 
@@ -158,13 +279,45 @@
     var installing = /^Installing NyxDiffusion's Python/.test(status.message || '')
     $('failed-title').textContent = installing ? T('Installing Python stopped') : T('The engine stopped')
     $('failed-message').textContent = T(status.message || 'The engine stopped.')
-    $('failed-lines').textContent = status.lines.join('\n') || T('The engine wrote nothing.')
-    var pre = $('failed-lines')
-    pre.scrollTop = pre.scrollHeight
+    invoke('engine_lines').then(function (lines) {
+      setLines(lines.length ? lines : [T('The engine wrote nothing.')])
+      toEnd()
+    })
+  }
+
+  // The report of a problem, in the log window: what the user says first, then the app's part.
+  var reportPart = ''
+  function reportBody() {
+    var what = $('report-what').value.trim()
+    return '### What happened\n' + (what || '(not said)') + '\n\n' + reportPart
+  }
+  function openReport() {
+    show('report')
+    $('report-done').hidden = true
+    $('report-text').textContent = T('Gathering…')
+    invoke('problem_report').then(function (text) {
+      reportPart = text
+      $('report-text').textContent = text
+    })
+    $('report-title').focus()
+  }
+  function sendReport() {
+    var title = $('report-title').value.trim() || T('A problem')
+    var body = reportBody()
+    invoke('report_fits', { body: body }).then(function (fits) {
+      if (!fits) copy(body, $('copy-report'))
+      invoke('open_issue', { title: title, body: body })
+      var done = $('report-done')
+      done.textContent = fits
+        ? T('The issue is open in the browser: check it and press Create there.')
+        : T('The issue is open in the browser, with the start of the report; the whole of it is on the clipboard. Paste it there, then press Create.')
+      done.hidden = false
+    })
   }
 
   tauri.event.listen('engine-line', function (event) {
     if (!$('start').hidden) $('last-line').textContent = event.payload.line
+    addLine(event.payload.line)
   })
 
   $('save').addEventListener('click', save)
@@ -175,16 +328,56 @@
   $('to-setup').addEventListener('click', function () {
     invoke('setup_info').then(setup)
   })
-  Array.prototype.forEach.call(document.querySelectorAll('[data-open-log]'), function (button) {
+  $('details').addEventListener('click', function () {
+    setDetails(!detailsOpen)
+  })
+  $('to-end').addEventListener('click', toEnd)
+  $('copy-log').addEventListener('click', function () {
+    copy(shown.join('\n'), $('copy-log'))
+  })
+  Array.prototype.forEach.call(document.querySelectorAll('[data-report]'), function (button) {
     button.addEventListener('click', function () {
-      invoke('open_log')
+      if (inLogWindow) openReport()
+      else invoke('open_log_window', { report: true })
     })
+  })
+  $('send-report').addEventListener('click', sendReport)
+  $('copy-report').addEventListener('click', function () {
+    copy(reportBody(), $('copy-report'))
+  })
+  $('save-report').addEventListener('click', function () {
+    invoke('save_report', { text: reportBody() }).then(function (file) {
+      $('report-done').textContent = T('Saved: {0}').replace('{0}', file)
+      $('report-done').hidden = false
+    })
+  })
+  $('back-to-log').addEventListener('click', function () {
+    show('log')
+    toEnd()
   })
 
   var step = window.location.hash.slice(1)
+  var inLogWindow = step === 'log' || step === 'report'
+  window.addEventListener('hashchange', function () {
+    var next = window.location.hash.slice(1)
+    if (next === 'report') openReport()
+    else if (next === 'log') show('log')
+  })
   invoke('words')
     .then(learn, function () {})
     .then(function () {
+      setDetails(detailsOpen)
+      if (inLogWindow) {
+        document.body.classList.add('wide')
+        document.title = T('NyxDiffusion: the log')
+        $('log-report').hidden = false
+        $('back-to-log').hidden = false
+        invoke('engine_lines').then(setLines)
+        if (step === 'report') openReport()
+        else show('log')
+        return
+      }
+      $('back-to-log').hidden = true
       if (step === 'failed') {
         invoke('engine_status').then(failed)
       } else {

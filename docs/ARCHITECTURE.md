@@ -22,13 +22,14 @@ The page is served by the shell's server at `http://127.0.0.1:8190/` (the port i
 
 | Module | What it holds |
 |---|---|
-| `main.rs` | The window, the tray menu, the commands the setup page calls, quitting |
+| `main.rs` | The window, the log window (the app's own page at `#log` or `#report`), the tray menu, the commands the setup page calls, quitting |
 | `places.rs` | Where everything is: the code (the install folder, or the repository in a debug build) and the root (beside the program on Windows, `$XDG_DATA_HOME/NyxDiffusion` on Linux, or `NYXDIFFUSION_ROOT`) with `Library`, `Engine`, `Logs` and `settings.toml` |
 | `settings.rs` | `settings.toml`: the port and the folder of models with its layout (Stability Matrix's or ComfyUI's). A settings file of an earlier version that named a ComfyUI install is migrated: that install's `models` becomes the folder of models |
 | `detect.rs` | What is already on the machine: folders of models, ComfyUI installs (whose preprocessor models, text tool models and Style Grid packs are copied once into `Engine/preprocessors`, `Engine/textfix` and `Library/style_grid`, and whose `extra_model_paths.yaml` is copied to `Engine/extra_model_paths.yaml`, read by the engine too), and the data of NyxxWorks, the earlier name |
 | `python.rs` | NyxDiffusion's own Python in `Engine/python`, installed by uv from `app/python/python.lock` |
 | `engine.rs` | Starting the engine with that Python and its arguments, its log in `Logs/engine.log`, noticing when it stops |
 | `job.rs` | The engine's processes in one Windows job object, or in process groups elsewhere, so they end with the app |
+| `report.rs` | The report of a problem for a GitHub issue: the app, the system, the graphics card, the own Python, the engine's last lines, the user's name taken out of paths, and the issue's address |
 | `words.rs` | The tray's and the dialogs' texts in the chosen language, read with the server's `locales` module |
 
 The engine is started as `python nyxdiffusion/engine.py --core <core> --data Library --engine-dir Engine --models-root|--models-dir <models> --styles Library/styles --style-grid Library/style_grid --uv <uv> --port <free port>`; the arguments are in the docstring at the top of `engine.py`. Variables of a Python or a uv installed elsewhere (`PYTHONPATH`, `PYTHONHOME`, `UV_*`, `VIRTUAL_ENV`, ...) are taken out of its environment and of uv's, so neither loads or installs anything from outside NyxDiffusion.
