@@ -18,7 +18,8 @@ import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
 import { cn } from '@/lib/utils'
-import { batchBlock, clearable, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, hiddenInUse, requestBlock, sendable, useStore, type TileSize } from '@/store'
+import { REQUEST_GRID, arranged, columnsOf } from '@/lib/layout'
 import type { Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 import { t } from '@/lib/i18n'
 
@@ -397,7 +398,10 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
   const options = useStore((state) => state.options)
   const request = useStore((state) => state.request)
   const likeness = useStore((state) => state.likeness)
-  const { setRequest, makeSheet, setLikeness, goTo } = useStore.getState()
+  const all = useStore((state) => state.formAll)
+  const { setRequest, makeSheet, setLikeness, goTo, setFormAll } = useStore.getState()
+  // The hidden fields are hidden again when the form closes.
+  useEffect(() => () => useStore.getState().setFormAll(false), [])
   if (!options || !request) return null
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -405,51 +409,55 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       void makeSheet()
     }
   }
-  return (
-    <HintScope>
-    <div
-      role="dialog"
-      aria-label={t('The request')}
-      className={cn(
-        'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
-        place,
-      )}
-    >
-      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <Labeled label={t('Words')} aside={<ClearButton />}>
-        {(id) => (
-          <TagDrop>
-            <textarea
-              id={id}
-              rows={6}
-              autoFocus
-              className={AREA}
-              value={request.prompt}
-              spellCheck={false}
-              placeholder={t('What the pictures should show')}
-              onChange={(event) => setRequest({ prompt: event.target.value })}
-              // A LoRA tag typed or pasted here becomes a chip when the field is left.
-              onBlur={() => useStore.getState().takeTags()}
-              onKeyDown={onKey}
-            />
-          </TagDrop>
+  // The fields in the setup's order; those in the grid of numbers and lists that stand next to
+  // each other are drawn together (lib/layout.ts).
+  const parts = arranged('request', options.setup)
+  const hidden = parts.filter((part) => part.hidden).length
+  const columns = columnsOf('request', options.setup)
+  const field: Record<string, ReactNode> = {
+    words: (
+      <>
+        <Labeled label={t('Words')} aside={<ClearButton />}>
+          {(id) => (
+            <TagDrop>
+              <textarea
+                id={id}
+                rows={6}
+                autoFocus
+                className={AREA}
+                value={request.prompt}
+                spellCheck={false}
+                placeholder={t('What the pictures should show')}
+                onChange={(event) => setRequest({ prompt: event.target.value })}
+                // A LoRA tag typed or pasted here becomes a chip when the field is left.
+                onBlur={() => useStore.getState().takeTags()}
+                onKeyDown={onKey}
+              />
+            </TagDrop>
+          )}
+        </Labeled>
+        {request.cards.length + request.refs.length > 0 && (
+          <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
+            <span className="min-w-0 flex-1">{t('Plus')}{' '}{fromCompose(request)} {' '}{t('from Compose')}</span>
+            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
+              {t('Show')}</button>
+            <button
+              type="button"
+              className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
+              onClick={() => setRequest({ cards: [], refs: [] })}
+            >
+              {t('Take out')}</button>
+          </p>
         )}
-      </Labeled>
-      {request.cards.length + request.refs.length > 0 && (
-        <p className="flex items-baseline gap-2 rounded-md border border-chosen/50 bg-chosen/10 px-2 py-1.5 text-xs">
-          <span className="min-w-0 flex-1">{t('Plus')}{' '}{fromCompose(request)} {' '}{t('from Compose')}</span>
-          <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground hover:underline" onClick={() => goTo('compose')}>
-            {t('Show')}</button>
-          <button
-            type="button"
-            className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => setRequest({ cards: [], refs: [] })}
-          >
-            {t('Take out')}</button>
-        </p>
-      )}
-      <LoraField />
-      <ChipList />
+      </>
+    ),
+    loras: (
+      <>
+        <LoraField />
+        <ChipList />
+      </>
+    ),
+    negative: (
       <Labeled label={t('Negative')}>
         {(id) => (
           <textarea
@@ -463,25 +471,28 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
           />
         )}
       </Labeled>
-      <ModelPart />
-      <GgufNote />
-      <VaeField />
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField name="width" label={t('Width')} step={8} field="size" />
-        <NumberField name="height" label={t('Height')} step={8} field="size" />
-        <NumberField name="steps" label={t('Steps')} field="steps" />
-        <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />
-        <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />
-        <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />
-        <NumberField name="seed" label={t('Seed (-1: new)')} field="seed" />
-        <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />
-        <NumberField name="count" label={t('Pictures')} field="count" />
-        <BatchField />
-      </div>
-      <BatchNote />
-      <EarlyField />
-      <TurboField />
-      <TransparentField />
+    ),
+    model: (
+      <>
+        <ModelPart />
+        <GgufNote />
+      </>
+    ),
+    vae: <VaeField />,
+    width: <NumberField name="width" label={t('Width')} step={8} field="size" />,
+    height: <NumberField name="height" label={t('Height')} step={8} field="size" />,
+    steps: <NumberField name="steps" label={t('Steps')} field="steps" />,
+    cfg: <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />,
+    sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
+    scheduler: <ListField name="scheduler" label={t('Schedule')} choices={options.schedulers} />,
+    seed: <NumberField name="seed" label={t('Seed (-1: new)')} field="seed" />,
+    clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
+    count: <NumberField name="count" label={t('Pictures')} field="count" />,
+    batch: <BatchField />,
+    early: <EarlyField />,
+    turbo: <TurboField />,
+    transparent: <TransparentField />,
+    likeness: (
       <Labeled
         label={t('More like this: how different')}
         describe={{ name: t('More like this'), value: likeness.toFixed(2), entry: options.descriptions?.fields.variation }}
@@ -502,7 +513,53 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
           </div>
         )}
       </Labeled>
-      <SamplingOptions />
+    ),
+    sampling: <SamplingOptions />,
+  }
+  const runs: string[][] = []
+  for (const part of parts) {
+    if (part.hidden && !all) continue
+    const last = runs[runs.length - 1]
+    if (last && REQUEST_GRID.includes(part.id) && REQUEST_GRID.includes(last[0])) last.push(part.id)
+    else runs.push([part.id])
+  }
+  return (
+    <HintScope>
+    <div
+      role="dialog"
+      aria-label={t('The request')}
+      className={cn(
+        'absolute z-30 flex max-h-[calc(100vh-190px)] w-[360px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-lg border bg-card text-left shadow-lg',
+        place,
+      )}
+    >
+      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      {runs.map((run) =>
+        REQUEST_GRID.includes(run[0]) ? (
+          <div key={run[0]} className="flex flex-col gap-3">
+            <div className={cn('grid gap-2', columns === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
+              {run.map((id) => (
+                <span key={id} className="contents" data-field={id}>
+                  {field[id]}
+                </span>
+              ))}
+            </div>
+            {run.includes('batch') && <BatchNote />}
+          </div>
+        ) : (
+          <div key={run[0]} className="contents" data-field={run[0]}>
+            {field[run[0]]}
+          </div>
+        ),
+      )}
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="self-start text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:underline"
+          onClick={() => setFormAll(!all)}
+        >
+          {all ? t('Hide the fields hidden in Settings') : t('Show the {0} {0|field|fields} hidden in Settings', hidden)}</button>
+      )}
       <p className="text-xs leading-snug text-muted-foreground">{t('Drop a PNG on the page to take it in: its settings fill this form.')}</p>
       </div>
       <HintStrip className="mx-3 mb-2" />
@@ -523,6 +580,15 @@ function fromCompose(request: SheetRequest) {
     .join(' and ')
 }
 
+/** The names of the hidden fields the line of settings can say are in use. */
+const HIDDEN_NAMES = (): Record<string, string> => ({
+  negative: t('Negative'),
+  batch: t('Pictures at once'),
+  early: t('Show the sheet half-way'),
+  turbo: t('Turbo (TensorRT)'),
+  likeness: t('More like this: how different'),
+})
+
 const SMALL_BUTTON =
   'flex h-7 shrink-0 items-center justify-center rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
@@ -535,7 +601,8 @@ export function RequestStrip() {
   const jobs = useStore((state) => state.jobs)
   const tileSize = useStore((state) => state.tileSize)
   const blocked = useStore(requestBlock)
-  const { setRequest, makeSheet, cancel, goTo, setTileSize, setSamplingOpen } = useStore.getState()
+  const inUse = useStore(hiddenInUse)
+  const { setRequest, makeSheet, cancel, goTo, setTileSize, setSamplingOpen, setFormAll } = useStore.getState()
   const [form, setForm] = useState(false)
   const [keys, setKeys] = useState(false)
   const formInside = useRef<HTMLDivElement>(null)
@@ -608,6 +675,20 @@ export function RequestStrip() {
           </button>
         )}
       </span>
+      {inUse && (
+        // A field hidden in Settings that changes the pictures: said here, and opened with the form.
+        <button
+          type="button"
+          title={t('Set in fields hidden in Settings: {0}. Press to see them.', inUse.split(',').map((id) => HIDDEN_NAMES()[id] ?? id).join(', '))}
+          onClick={() => {
+            setFormAll(true)
+            setForm(true)
+          }}
+          className="h-6 shrink-0 rounded-full border border-warning px-2 text-xs text-warning outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {t('{0} hidden {0|setting|settings} in use', inUse.split(',').length)}
+        </button>
+      )}
       <div role="group" aria-label={t('Size of the tiles')} className="flex shrink-0 items-center gap-1">
         <span className="mr-1 text-xs text-muted-foreground">{t('Tiles')}</span>
         {(['S', 'M', 'L'] as TileSize[]).map((size) => (

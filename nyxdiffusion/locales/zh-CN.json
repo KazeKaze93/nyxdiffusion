@@ -3188,6 +3188,25 @@
   "There is no such setup.": "没有这个布局。",
   "This setup comes with the add-on “{0}”: switch the add-on off to take it away.": "此布局来自扩展包“{0}”：关闭该扩展包即可移除。",
   "Took in the setup “{0}”: use it from the list.": "已导入布局“{0}”：可从列表中使用。",
-  "What is kept": "已保存的内容"
+  "What is kept": "已保存的内容",
+  "{0} hidden {0|setting|settings} in use": "{0} 项隐藏的设置正在使用",
+  "FreeU, PAG, DeepCache and the rest": "FreeU、PAG、DeepCache 等",
+  "Hide the fields hidden in Settings": "收起在 Settings 中隐藏的字段",
+  "How many pictures a sheet has": "每张图板有多少张图",
+  "Numbers and lists": "数值和列表",
+  "One column": "一列",
+  "Only where LayerDiffuse is on disk": "仅在磁盘上有 LayerDiffuse 时",
+  "Only where the engine has it": "仅在引擎支持时",
+  "Only where the host can": "仅在宿主支持时",
+  "Only where the host can make several in one pass": "仅在宿主能一次生成多张时",
+  "Request form": "请求表单",
+  "Set in fields hidden in Settings: {0}. Press to see them.": "在 Settings 中隐藏的字段里有设置：{0}。点击查看。",
+  "Show the {0} {0|field|fields} hidden in Settings": "显示在 Settings 中隐藏的 {0} 个字段",
+  "Size, steps, CFG, sampler, seed and the rest: side by side, or one under another": "尺寸、步数、CFG、采样器、种子等：并排或上下排列",
+  "The fields of the request form, on Pick and Compose. A hidden field keeps its value and the sheet is made with it; when one changes the pictures and Pick says it nowhere else, the line of settings says so.": "Pick 和 Compose 上请求表单的字段。隐藏的字段保留其值，图板仍按它生成；如果它会改变图片且 Pick 上别处没有显示，设置行会提示。",
+  "The LoRAs of the request, with their weights": "请求中的 LoRA 及其权重",
+  "The model the sheet is made with, and a second one for the last steps": "生成图板所用的模型，以及用于最后几步的第二个模型",
+  "The VAE the pictures are decoded with": "用于解码图片的 VAE",
+  "What the pictures should not show": "图片中不应出现的内容"
  }
 }

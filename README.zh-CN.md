@@ -506,7 +506,7 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 ## 设置
 
-顶栏右端的齿轮打开 `Settings`（在 Fix 和 Letter 中位于 `More` 里）。`Stations` 选择顶栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和右侧的工作站各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：隐藏的工具不会出现，Fix 打开第一个显示的工具。每次更改立即生效。
+顶栏右端的齿轮打开 `Settings`（在 Fix 和 Letter 中位于 `More` 里）。`Stations` 选择顶栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和右侧的工作站各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：隐藏的工具不会出现，Fix 打开第一个显示的工具。`Request form` 对 Pick 和 Compose 上请求表单的字段做同样的事（文字始终在最前，检查点始终保留），并把数值和列表排成两列或一列。隐藏的字段保留其值，图板仍按它生成：如果它会改变图片且 Pick 上别处没有显示（反向提示词、一次多张、半程显示、Turbo、More like this 的差异程度），设置行会显示 `1 hidden setting in use`，点击即打开包含它们的表单，表单本身也可以重新显示它们。每次更改立即生效。
 
 `Setups` 以名称保存布局，以便再次使用，并可导出为 `.nyxd-setup.json` 文件；`Open a setup file` 或把布局文件拖到页面任意位置即可导入，扩展包也可以在其 `setups/` 文件夹中带来布局。`Back to the usual layout` 让一切回到默认位置。当前使用的布局是数据文件夹中的 `setup.json`，因此共用一个数据文件夹的桌面应用、ComfyUI 页面和 A1111 系扩展布局一致；没有这个文件时页面保持原样。旧版 NyxDiffusion 制作的布局仍然可用：之后新增的部分显示在默认位置，之后移除的部分会被忽略。
 
