@@ -77,8 +77,7 @@ class EditsTest(unittest.TestCase):
         self.assertEqual(self.works.answer_edit_open(body)[0], 403)
         self.assertEqual(self.works.answer_editors({CLIENT: "192.168.1.9"})[1]["editors"], [])
         launched = []
-        with mock.patch.object(FakeHost, "can_open_folder", lambda own: True), \
-                mock.patch.object(edits, "launch", lambda editor, path: launched.append((editor["id"], os.path.basename(path)))):
+        with mock.patch.object(edits, "launch", lambda editor, path: launched.append((editor["id"], os.path.basename(path)))):
             status, made = self.works.answer_edit_open(dict(body, **{CLIENT: "127.0.0.1"}))
             self.assertEqual(status, 200)
             self.assertEqual(made["draft"], self.draft["id"])

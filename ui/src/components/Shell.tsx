@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings, Shapes, Undo2, X } from 'lucide-react'
-import { AlertDialog, Popover } from 'radix-ui'
+import { ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings, Shapes, Undo2, X } from 'lucide-react'
+import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,6 @@ import { LanguageMenu } from '@/components/LanguageMenu'
 import { ThemeMenu } from '@/components/ThemeMenu'
 import { useClosing } from '@/lib/closing'
 import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
-import { hideLayer, inLayer } from '@/lib/layer'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { shown } from '@/lib/layout'
@@ -125,96 +124,13 @@ export function ProgressLine({ className }: { className?: string }) {
   )
 }
 
-/** Close the tab NyxDiffusion is in. A tab the script did not open cannot be closed by it: then
- * the host's own page is opened in it instead, when the host has one. */
-async function leave() {
-  // In the layer the tab is the host's: it is never closed, and nothing is loaded into it.
-  if (inLayer) return hideLayer()
-  window.close()
-  await new Promise((done) => window.setTimeout(done, 250))
-  if (window.closed) return
-  try {
-    // The host's page is the root of the address NyxDiffusion is served from. A host started
-    // without a page of its own (the A1111 family with --nowebui) has nothing there.
-    const answer = await fetch('/', { method: 'HEAD' })
-    if (answer.ok) {
-      window.location.href = '/'
-      return
-    }
-  } catch {
-    // No answer at all: said below.
-  }
-  useStore.setState({ error: '', notice: t('This host has no page of its own to go back to. Close the tab to leave NyxDiffusion.') })
-}
-
-/** Leave NyxDiffusion. As a page of its own it asks first while a job runs, and while a tool holds
- * work that was not kept. As a layer over the host page it only hides: that loses nothing. */
-function LeaveButton() {
-  const host = useStore((state) => state.options?.host ?? '')
-  const [asking, setAsking] = useState<{ title: string; body: string; go: string } | null>(null)
-  const press = () => {
-    if (inLayer) return hideLayer()
-    const { jobs, unkept } = useStore.getState()
-    const job = active(jobs)[0]
-    if (job) {
-      const doing =
-        job.state === 'waiting'
-          ? t('A job is waiting its turn.')
-          : t('{0}: it is running.', jobLine(job))
-      setAsking({
-        title: t('A job is still running'),
-        body: t('{0} It goes on without this page: the host makes the pictures and keeps them, and they are here when NyxDiffusion is opened again.', doing),
-        go: t('Leave'),
-      })
-    } else if (unkept) {
-      setAsking({ title: unkept, body: t('Leaving now drops them. Keep puts the result into In work.'), go: t('Leave without keeping') })
-    } else void leave()
-  }
-  return (
-    <>
-      <button
-        type="button"
-        aria-label={t('Leave NyxDiffusion, back to the {0} page', host || 'host')}
-        title={inLayer ? t('Hide NyxDiffusion') : t('Leave NyxDiffusion')}
-        data-keeps-panels={inLayer || undefined}
-        onClick={press}
-        className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-input px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
-      >
-        <ArrowLeft className="size-3.5" aria-hidden />
-        {host}
-      </button>
-      <AlertDialog.Root open={asking !== null} onOpenChange={(open) => !open && setAsking(null)}>
-        <AlertDialog.Portal>
-          <AlertDialog.Overlay className="fixed inset-0 z-50 bg-background/70" />
-          <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[420px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card p-4 shadow-lg outline-none">
-            <AlertDialog.Title className="text-sm font-semibold">{asking?.title}</AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 text-[13px] leading-snug text-muted-foreground">{asking?.body}</AlertDialog.Description>
-            <div className="mt-4 flex justify-end gap-2">
-              <AlertDialog.Action asChild>
-                <Button variant="outline" onClick={() => void leave()}>
-                  {asking?.go}
-                </Button>
-              </AlertDialog.Action>
-              {/* Stay has the focus when the question opens, so Enter and Esc both stay. */}
-              <AlertDialog.Cancel asChild>
-                <Button variant="secondary" autoFocus>
-                  {t('Stay')}</Button>
-              </AlertDialog.Cancel>
-            </div>
-          </AlertDialog.Content>
-        </AlertDialog.Portal>
-      </AlertDialog.Root>
-    </>
-  )
-}
-
 const ICON =
   'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-40'
 const TAB = 'relative flex h-11 shrink-0 items-center px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60'
 /** The station on the page: its name in full weight, and a line under it. No accent color. */
 const HERE = "font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-foreground after:content-['']"
 
-/** The one bar above the work area: the way out, the stations, what is kept of the way of working. */
+/** The one bar above the work area: the stations, what is kept of the way of working. */
 export function TopBar() {
   const options = useStore((state) => state.options)
   const station = useStore((state) => state.station)
@@ -295,8 +211,7 @@ export function TopBar() {
   )
   return (
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
-      {options && !options.standalone && <LeaveButton />}
-      <span className="ml-3 mr-2 shrink-0 text-sm font-semibold tracking-tight">{t('NyxDiffusion')}</span>
+      <span className="mr-2 shrink-0 text-sm font-semibold tracking-tight">{t('NyxDiffusion')}</span>
       {options && (
         <nav aria-label={t('Stations')} className="flex shrink-0 items-center">
           {inOrder(PATH).map((entry, index) => [
@@ -715,11 +630,8 @@ function Finishing({ waiting }: { waiting: number }) {
               </div>
             </>
           )}
-          {/* What was not set by hand follows the host's own settings (its hires fix and ADetailer tabs). */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">
-              {Object.keys(base?.pass ?? {}).length > 0 ? t('What is not changed here is taken from the host’s own settings.') : ''}
-            </span>
+            <span />
             <Button
               variant="outline"
               size="sm"

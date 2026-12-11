@@ -26,7 +26,7 @@ import { RedrawStation } from './stations/redraw/RedrawStation'
 import { AdjustStation } from './stations/adjust/AdjustStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
-import { reportToHost } from './lib/layer'
+import { reportToApp } from './lib/layer'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
 
@@ -40,7 +40,7 @@ export default function App() {
 
   useEffect(() => {
     void useStore.getState().start()
-    reportToHost()
+    reportToApp()
   }, [])
 
   // A file dropped anywhere on the page: a recipe, or pictures to read.

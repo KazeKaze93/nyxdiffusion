@@ -428,7 +428,6 @@ export interface FinishHow {
    * settings (the hires fix of the A1111 family). */
   own?: ('upscaler' | 'scale' | 'denoise')[]
   /** What the model's pass takes from the host besides: steps, CFG, sampler, schedule. */
-  pass?: { steps?: number; cfg?: number; sampler?: string; scheduler?: string }
   /** A picture made with a Pose reference is gone over with that pose followed again. */
   pose?: boolean
   /** The upscaler alone, no pass of the model; details, when on, still run. */
@@ -469,8 +468,6 @@ export interface Options {
   host: string
   /** How the page is laid out; null: as it always is. */
   setup: Setup | null
-  /** Run on its own (nyxdiffusion/standalone.py): ComfyUI is the engine only, with no page to go back to. */
-  standalone?: boolean
   /** Which names ComfyUI has for a sampler or a schedule the A1111 family calls otherwise:
    * {ComfyUI's name: the A1111 name}. Empty until a host of the A1111 family has run on the data folder. */
   names?: { sampler?: Record<string, string>; scheduler?: Record<string, string> }

@@ -1,8 +1,7 @@
 """The page's server side: the routes, and what stands behind them.
 
-Everything a route does is a plain function that returns (status, body), so both hosts can
-share it and the tests can call it directly. register() adds the routes to the FastAPI app
-of an A1111-family host.
+Everything a route does is a plain function that returns (status, body), so the tests can
+call it directly. register_aiohttp() adds the routes to the engine's aiohttp application.
 """
 import io
 import json
@@ -435,10 +434,7 @@ class Works(object):
     def clean_finish(self, given):
         # type: (Any) -> Dict[str, Any]
         """How pictures are finished. The enlarging (upscaler, scale, strength) is what was set
-        by hand in the page, the keys named in "own"; what was not set by hand follows the host's
-        own settings for it (Host.finish_defaults(): the hires fix of the A1111 family), and
-        FINISH where the host has none. "pass" says what the model's pass over the picture takes
-        from the host besides: its steps, CFG, sampler and schedule."""
+        by hand in the page, the keys named in "own"; what was not set by hand is FINISH."""
         given = given if isinstance(given, dict) else {}
         # The page says which values were set by hand. A way of finishing that does not say it
         # (a recipe, a call made without the page) means every value it gives.
@@ -446,20 +442,15 @@ class Works(object):
             own = [key for key in FINISH_OWN if key in given["own"]]
         else:
             own = [key for key in FINISH_OWN if key in given]
-        try:
-            host = self.host.finish_defaults() or {}
-        except Exception:
-            host = {}
         how = dict(FINISH)
         for key, (low, high) in FINISH_LIMITS.items():
-            value = given.get(key) if key in own else host.get(key)
+            value = given.get(key) if key in own else None
             if not isinstance(value, bool) and isinstance(value, (int, float)) and value == value:
                 how[key] = round(max(low, min(high, float(value))), 3)
         names = self.host.upscalers()
-        wanted = given.get("upscaler") if "upscaler" in own else host.get("upscaler")
+        wanted = given.get("upscaler") if "upscaler" in own else None
         how["upscaler"] = wanted if isinstance(wanted, str) and wanted in names else (names[0] if names else "")
         how["own"] = own
-        how["pass"] = dict((key, host[key]) for key in ("steps", "cfg", "sampler", "scheduler") if host.get(key) not in (None, "", 0))
         # Detailing is on unless it was turned off, and off where there is nothing to do it with.
         # The picture's pose reference followed in finishing too, as the host's hires option
         # does; off unless asked for. A character or style reference is in the picture already.
@@ -978,16 +969,12 @@ class Works(object):
     def detail_plan(self, settings=None):
         # type: (Any) -> List[Dict[str, Any]]
         """The steps of detailing this host can do now: none without detectors or ultralytics.
-        They are the host's own detailing settings where it has them (Host.detail_tabs()), else
-        detail.CHAIN. settings: what was set by hand for them; a step turned off is left out."""
+        They are detail.CHAIN. settings: what was set by hand for them; a step turned off is
+        left out."""
         try:
             if not detail.available():
                 return []
-            try:
-                tabs = self.host.detail_tabs()
-            except Exception:
-                tabs = []
-            return detail.plan(self.host.detectors(), settings, tabs)
+            return detail.plan(self.host.detectors(), settings, [])
         except Exception:
             return []
 
@@ -1582,8 +1569,7 @@ class Works(object):
                      "video": self.video_options(),
                      "audio": audio.options(self.host.audio_models()),
                      "mesh": mesh.options(self.host.mesh_models(), bool(self._background_model())),
-                     # Run by nyxdiffusion/standalone.py: the host has no page of its own to go back to.
-                     "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
+                     "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(), "transparent": host.transparent(),
@@ -2271,11 +2257,9 @@ class Works(object):
     def names(self):
         # type: () -> Dict[str, Dict[str, str]]
         """Which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise
-        (recipes.same_names). A host of the A1111 family knows it from its own lists, and it is
-        written into names.json of the data folder each time it differs from what is there.
-        ComfyUI knows nothing of the kind: there the table is read from that file, which is
-        there once a host of the A1111 family has run on the same data folder. With no file,
-        nothing is known to be the same and every name is counted as it is."""
+        (recipes.same_names), read from names.json of the data folder: a library made on a host
+        of the A1111 family has it. With no file, nothing is known to be the same and every
+        name is counted as it is."""
         path = os.path.join(self.folder, "names.json")
         kept = {}  # type: Dict[str, Dict[str, str]]
         try:
@@ -2286,20 +2270,7 @@ class Works(object):
                             for key in ("sampler", "scheduler") if isinstance(read.get(key), dict))
         except (OSError, ValueError):
             kept = {}
-        try:
-            own = self.host.names()
-        except Exception:
-            own = {}
-        if own and own != kept:
-            try:
-                temp = path + ".tmp"
-                with io.open(temp, "w", encoding="utf-8") as handle:
-                    handle.write(json.dumps(own, ensure_ascii=False, indent=1, sort_keys=True))
-                os.replace(temp, path)
-            except OSError:
-                pass  # the table is still used here; the other host just does not get it
-            return own
-        return own or kept
+        return kept
 
     def answer_library_search(self, body=None):
         """The pictures of the sheets that match body's words, card, model, lora, since, until
@@ -2344,9 +2315,9 @@ class Works(object):
 
     def may_open(self, client):
         # type: (str) -> bool
-        """Whether the data folder may be opened on the host's machine for a request from
-        `client`: only from that machine itself, and only where the host shows folders at all."""
-        return is_loopback(client) and bool(self.host.can_open_folder())
+        """Whether the data folder may be opened on this machine for a request from `client`:
+        only from that machine itself."""
+        return is_loopback(client)
 
     # ------------------------------------------------------------ Edit in another program
 
@@ -4283,55 +4254,8 @@ FOREVER = "max-age=31536000, immutable"
 NOT_HERE = (404, {"error": "There is no such thing here."})
 
 
-def add_fastapi(app, found):
-    """Add routes of the form routes() gives to a FastAPI app."""
-    from fastapi import Request
-    from fastapi.responses import FileResponse, JSONResponse, Response
-    from starlette.concurrency import run_in_threadpool
-
-    def reply(answer):
-        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
-
-    def make(method, kind, handler):
-        async def route(request: Request):
-            parts = dict(request.path_params)
-            query = dict(request.query_params)
-            if kind in ("json", "made"):
-                given = query
-                if method == "POST":
-                    try:
-                        given = await request.json()
-                    except Exception:
-                        given = None
-                    given = given if isinstance(given, dict) else {}
-                if getattr(handler, "wants_client", False):
-                    given = dict(given, **{CLIENT: request.client.host if request.client else ""})
-                answer = await run_in_threadpool(handler, given)
-                if isinstance(answer[1], bytes):
-                    return Response(answer[1], status_code=answer[0], media_type=answer[2], headers={"Cache-Control": "no-store"})
-                return reply(answer)
-            if kind == "bytes":
-                data = await request.body()
-                return reply(await run_in_threadpool(handler, data, query))
-            answer = await run_in_threadpool(handler, dict(query, **parts))
-            if answer is None:
-                return reply(NOT_HERE)
-            if kind == "file":
-                return FileResponse(answer[0], media_type=answer[1],
-                                    headers={"Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
-            if kind == "picture":
-                return Response(answer[1], media_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
-            # The name is made of letters, digits, - and _ only, so it can stand in the header as it is.
-            return Response(answer[1], media_type="application/json",
-                            headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
-        return route
-
-    for method, path, kind, handler in found:
-        app.add_api_route(PREFIX + path, make(method, kind, handler), methods=[method])
-
-
 def add_aiohttp(table, found):
-    """Add routes of the form routes() gives to an aiohttp route table (ComfyUI's)."""
+    """Add routes of the form routes() gives to an aiohttp route table."""
     import asyncio
 
     from aiohttp import web as aio
@@ -4400,37 +4324,6 @@ def static_file(path):
     if full.endswith(".js"):
         kind = "text/javascript"  # Windows sometimes has this as text/plain, and a module then will not load
     return full, kind
-
-
-def register(app, host):
-    """Add the routes to the FastAPI app of an A1111-family host. Returns the Works."""
-    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-
-    works = Works(host)
-
-    @app.get(PREFIX + "/ui")
-    async def page():
-        try:
-            return HTMLResponse(ui_html(STATIC), headers={"Cache-Control": "no-store"})
-        except (IOError, OSError):
-            return HTMLResponse(MISSING_PAGE, status_code=500)
-
-    @app.get(STATIC + "/{path:path}")
-    async def files(path: str):
-        found = static_file(path)
-        if found is None:
-            return JSONResponse({"error": "no such file"}, status_code=404)
-        # The page names its files with a fresh ?v= each time, so they are asked for anew.
-        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "no-cache"})
-
-    lettering = attach_lettering(works.folder)
-    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
-    hook_addon_fonts(works.addons)
-    anatomy.register(app, host.anatomy() or anatomy.Host())
-    textfix.register(app, host.text() or textfix.Host())
-    tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
-    add_fastapi(app, routes(works, tools) + lettering_routes(lettering, works))
-    return works
 
 
 def register_aiohttp(table, host):
