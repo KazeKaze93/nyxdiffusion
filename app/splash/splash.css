@@ -225,7 +225,3 @@ pre {
   color: var(--muted);
   font-weight: 400;
 }
-
-.choice.off {
-  opacity: 0.5;
-}

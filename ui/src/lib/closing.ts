@@ -2,8 +2,7 @@ import { useEffect, type RefObject } from 'react'
 
 /** A panel that lies over the page closes on Esc and on a press anywhere outside `inside`
  * (the panel together with the button that opens it, so a second press on the button is the
- * button's own matter). A press on something marked `data-keeps-panels` leaves it open: the
- * button that hides the layer over the host page, so the page is shown again as it was. */
+ * button's own matter). A press on something marked `data-keeps-panels` leaves it open. */
 export function useClosing(open: boolean, close: () => void, inside: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return

@@ -1,5 +1,5 @@
 //! The engine's processes in one Windows job object: closing the job (when the app quits, or
-//! crashes) ends them all, ComfyUI included, which the launcher script starts as its own child.
+//! crashes) ends them all, the processes the engine starts included.
 //! Elsewhere each process is started in a process group of its own (`own_group`), and the
 //! groups are ended together: SIGTERM, then SIGKILL to what is still there 5 seconds later.
 
@@ -70,7 +70,7 @@ mod imp {
     use std::process::{Command, Stdio};
 
     /// The process groups of the engine's processes: each was started with `own_group`, so its
-    /// group id is its process id, and ComfyUI, started by the launcher script, is in it too.
+    /// group id is its process id, and what the engine starts is in it too.
     pub struct Job(std::sync::Mutex<Vec<u32>>);
 
     fn signal(name: &str, groups: &[u32]) {

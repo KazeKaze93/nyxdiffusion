@@ -28,7 +28,7 @@ from nyxdiffusion import detail as _detail
 STEPS = _detail.clean_steps(None)
 # A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
 # The pose reference is not kept in finishing, nor is the finish tiled, unless asked for.
-BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pass": {}, "pose": False, "tiles": False, "enlarge_only": False}
+BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pose": False, "tiles": False, "enlarge_only": False}
 
 
 def wait_for(condition, seconds=10.0):
@@ -232,90 +232,32 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(states[0]["error"], "ValueError: boom")
 
 
-class HostSettingsTest(Temp):
-    """Finishing and detailing start from what an A1111-family host has saved as its own."""
+def aio_call(table, method, path, query=None):
+    """(status, JSON) of one request to an aiohttp application made of `table` (web.routes())."""
+    import asyncio
 
-    # The saved defaults of a txt2img page with a hires fix and three ADetailer tabs.
-    UI = {
-        "txt2img/Upscaler/value": "4x_Example", "txt2img/Upscale by/value": 1.5, "txt2img/Denoising strength/value": 0.4,
-        "txt2img/Hires steps/value": 10, "txt2img/Hires CFG Scale/value": 5.0,
-        "txt2img/Hires sampling method/value": "Use same sampler", "txt2img/Hires schedule type/value": "Use same scheduler",
-        "txt2img/ADetailer detector/value": "ntd11_anime_segm.pt", "txt2img/Detection model confidence threshold/value": 0.8,
-        "txt2img/Mask only the top k (0 to disable)/value": 0, "txt2img/Method to filter top k masks by (confidence or area)/value": "Area",
-        "txt2img/Mask erosion (-) / dilation (+)/value": 4, "txt2img/Inpaint mask blur/value": 4,
-        "txt2img/Inpaint denoising strength/value": 0.3, "txt2img/Inpaint only masked padding, pixels/value": 64,
-        "txt2img/Use separate width/height/value": False, "txt2img/inpaint width/value": 768, "txt2img/inpaint height/value": 768,
-        "txt2img/Use separate steps/value": True, "txt2img/ADetailer steps/value": 25,
-        "txt2img/Use separate CFG scale/value": True, "txt2img/ADetailer CFG scale/value": 5.0,
-        "txt2img/Use separate sampler/value": True, "txt2img/ADetailer sampler/value": "Euler", "txt2img/ADetailer scheduler/value": "SGM Uniform",
-        "txt2img/ad_prompt/value": "",
-        "txt2img/ADetailer detector 2nd/value": "face_yolov8s.pt", "txt2img/Detection model confidence threshold 2nd/value": 0.3,
-        "txt2img/Inpaint denoising strength 2nd/value": 0.3, "txt2img/Use separate steps 2nd/value": False,
-        "txt2img/ADetailer detector 3rd/value": "hand_yolov8s.pt", "txt2img/Detection model confidence threshold 3rd/value": 0.5,
-        "txt2img/Mask only the top k (0 to disable) 3rd/value": 2,
-        "txt2img/Method to filter top k masks by (confidence or area) 3rd/value": "Confidence",
-        "txt2img/Mask erosion (-) / dilation (+) 3rd/value": 8, "txt2img/Inpaint denoising strength 3rd/value": 0.4,
-        "txt2img/Use separate width/height 3rd/value": True, "txt2img/inpaint width 3rd/value": 768, "txt2img/inpaint height 3rd/value": 768,
-        "txt2img/ad_prompt 3rd/value": "[PROMPT], detailed hands", "txt2img/ad_negative_prompt 3rd/value": "extra fingers",
-        "txt2img/ADetailer detector 4th/value": "None",
-    }
-    FILES = [r"C:\m\hand_yolov8s.pt", r"C:\m\face_yolov8s.pt", r"C:\m\ntd11_anime_segm.pt"]
+    from aiohttp import web as aio
+    from aiohttp.test_utils import TestClient, TestServer
 
-    def test_the_hires_fix_and_the_adetailer_tabs_are_read(self):
-        from nyxdiffusion import a1111_config
+    async def run():
+        routes = aio.RouteTableDef()
+        web.add_aiohttp(routes, table)
+        app = aio.Application()
+        app.add_routes(routes)
+        async with TestClient(TestServer(app)) as client:
+            answer = await client.request(method, path, params=query or {})
+            return answer.status, await answer.json()
 
-        self.assertEqual(a1111_config.finish_defaults(self.UI),
-                         {"upscaler": "4x_Example", "scale": 1.5, "denoise": 0.4, "steps": 10, "cfg": 5.0})   # "use same": left out
-        self.assertEqual(a1111_config.finish_defaults({"txt2img/Hires steps/value": 0}), {})                # 0 steps: as many as the first pass
-        tabs = a1111_config.detail_tabs(self.UI, 4)
-        self.assertEqual([tab["detector"] for tab in tabs], ["ntd11_anime_segm.pt", "face_yolov8s.pt", "hand_yolov8s.pt"])
-        self.assertEqual(tabs[0], {"detector": "ntd11_anime_segm.pt", "confidence": 0.8, "top": 0, "by": "area", "grow": 4, "blur": 4,
-                                   "strength": 0.3, "padding": 64, "size": "picture", "steps": 25, "cfg": 5.0,
-                                   "sampler": "Euler", "scheduler": "SGM Uniform"})
-        self.assertNotIn("steps", tabs[1])                                              # separate steps off: the picture's
-        self.assertEqual((tabs[2]["top"], tabs[2]["by"], tabs[2]["size"], tabs[2]["prompt"], tabs[2]["negative"]),
-                         (2, "confidence", [768, 768], "[PROMPT], detailed hands", "extra fingers"))
-        self.assertEqual(a1111_config.detail_tabs(self.UI, 1), tabs[:1])                # only as many tabs as ADetailer shows
-        self.assertEqual(a1111_config.detail_tabs({}, 4), [])
-        self.assertEqual(a1111_config._suffix(10), " 11th")
+    return asyncio.run(run())
 
-    def test_detailing_follows_the_tabs_and_what_was_set_by_hand_wins(self):
-        from nyxdiffusion import detail
 
-        tabs = [dict(tab) for tab in __import__("nyxdiffusion.a1111_config", fromlist=["x"]).detail_tabs(self.UI, 4)]
-        steps = detail.plan(self.FILES, {"face": {"strength": 0.5}, "hands": {"on": False}}, tabs)
-        self.assertEqual([(step["name"], step["strength"]) for step in steps], [("parts", 0.3), ("face", 0.5)])
-        # A tab whose detector is not on this machine is left out.
-        self.assertEqual([step["name"] for step in detail.plan(self.FILES[:2], None, tabs)], ["face", "hands"])
-        # What a place is repainted with: the tab's own words, with [PROMPT] for the picture's.
-        hands = detail.plan(self.FILES, None, tabs)[2]
-        how = detail.repaint_how(hands, {"prompt": "a knight", "negative": "blurry"}, 7, (1344, 1728))
-        self.assertEqual(how, {"prompt": "a knight, detailed hands", "strength": 0.4, "seed": 7, "negative": "extra fingers",
-                               "blur": 4, "padding": 32, "size": [768, 768]})
-        parts = detail.repaint_how(detail.plan(self.FILES, None, tabs)[0], {"prompt": "a knight"}, 8, (1344, 1728))
-        self.assertEqual((parts["prompt"], parts["size"], parts["steps"], parts["sampler"]), ("a knight", [1344, 1728], 25, "Euler"))
-        # Without tabs: the steps of CHAIN, asking for nothing of their own.
-        plain = detail.repaint_how(detail.plan(self.FILES)[1], {"prompt": "a knight"}, 9, (64, 64))
-        self.assertEqual(plain, {"prompt": "a knight", "strength": 0.3, "seed": 9})
+def aio_paths(attach):
+    """The paths a tool's register_aiohttp adds."""
+    from aiohttp import web as aio
 
-    def test_finishing_follows_the_host_unless_set_by_hand(self):
-        class Saved(FakeHost):
-            def upscalers(self):
-                return ["Lanczos", "4x_Example"]
-
-            def finish_defaults(self):
-                return {"upscaler": "4x_Example", "scale": 1.5, "denoise": 0.35, "steps": 10, "cfg": 5.0}
-
-        works = Works(Saved(), self.folder)
-        base = works.clean_finish({})
-        self.assertEqual((base["upscaler"], base["scale"], base["denoise"], base["own"], base["pass"]),
-                         ("4x_Example", 1.5, 0.35, [], {"steps": 10, "cfg": 5.0}))
-        # The page sends what it shows; only what it says was set by hand counts.
-        page = works.clean_finish(dict(base, scale=2.0, denoise=0.6, upscaler="Lanczos", own=["scale"]))
-        self.assertEqual((page["upscaler"], page["scale"], page["denoise"], page["own"]), ("4x_Example", 2.0, 0.35, ["scale"]))
-        # Without "own" (a recipe, a call without the page) every value given counts.
-        recipe = works.clean_finish({"scale": 2.0, "upscaler": "Lanczos"})
-        self.assertEqual((recipe["upscaler"], recipe["scale"], recipe["denoise"]), ("Lanczos", 2.0, 0.35))
+    routes = aio.RouteTableDef()
+    attach(routes)
+    return set(route.path for route in routes)
 
 
 class DiskTest(Temp):
@@ -362,7 +304,7 @@ class DiskTest(Temp):
         self.assertEqual((disk["files"], disk["bytes"], disk["gone"]), (library_module.KEEP_SHEETS, on_disk, 1))
         self.assertEqual((disk["folder"], disk["keep"], disk["inside"]), (os.path.realpath(self.folder), library_module.KEEP_SHEETS, False))
 
-    def test_the_folder_opens_only_for_this_machine_and_where_the_host_allows_it(self):
+    def test_the_folder_opens_only_for_this_machine(self):
         opened = []
         real = web.open_folder
         web.open_folder = opened.append
@@ -375,27 +317,15 @@ class DiskTest(Temp):
             # Nothing in the request names what is opened: only the data folder ever is.
             works.answer_open_folder({web.CLIENT: "127.0.0.1", "path": "C:\\Windows"})
             self.assertEqual(set(opened), {os.path.realpath(self.folder)})
-
-            class Hidden(FakeHost):
-                def can_open_folder(self):
-                    return False
-
-            hidden = Works(Hidden(), self.folder)
-            self.assertFalse(hidden.answer_stats({web.CLIENT: "127.0.0.1"})[1]["disk"]["open"])
-            self.assertEqual(hidden.answer_open_folder({web.CLIENT: "127.0.0.1"})[0], 403)
         finally:
             web.open_folder = real
 
-    def test_the_client_address_comes_from_the_framework_not_the_request(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
+    def test_the_client_address_comes_from_the_server_not_the_request(self):
         works = Works(FakeHost(), self.folder)
-        app = FastAPI()
-        web.add_fastapi(app, web.routes(works, {}))
-        client = TestClient(app)  # its address is "testclient", not this machine
-        answer = client.get(web.PREFIX + "/stats", params={web.CLIENT: "127.0.0.1"}).json()
-        self.assertFalse(answer["disk"]["open"])
-        self.assertEqual(client.post(web.PREFIX + "/folder/open", json={web.CLIENT: "127.0.0.1"}).status_code, 403)
+        # The test client is on this machine; a request that says it comes from elsewhere is not
+        # believed, nor one from elsewhere that says it is here (the server's own address wins).
+        status, answer = aio_call(web.routes(works, {}), "GET", web.PREFIX + "/stats", {web.CLIENT: "192.168.1.20"})
+        self.assertEqual((status, answer["disk"]["open"]), (200, True))
 
 
 class WorksTest(Temp):
@@ -517,7 +447,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
         self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[],
-                                                 pose=False, tiles=False, enlarge_only=False, **{"pass": {}}))
+                                                 pose=False, tiles=False, enlarge_only=False))
         self.assertEqual(options["finishBase"], options["finish"])
 
     def test_a_model_the_host_has_is_kept_and_another_is_not(self):
@@ -714,18 +644,12 @@ class FixTest(Temp):
         self.assertEqual(works.answer_keep({"session": "s", "id": final["id"]}, lambda session: image)[0], 404)
 
     def test_the_anatomy_tool_lives_under_the_name_of_nyxdiffusion(self):
-        try:
-            from fastapi import FastAPI
-        except ImportError:
-            self.skipTest("fastapi is not installed here")
         from nyxdiffusion import web
 
-        app = FastAPI()
         anatomy = web.attach_anatomy(self.folder)
-        anatomy.register(app, FakeHost().anatomy())
+        paths = aio_paths(lambda routes: anatomy.register_aiohttp(routes, FakeHost().anatomy()))
         self.assertEqual(anatomy.PREFIX, "/nyxdiffusion/anatomy")
         self.assertEqual(anatomy.SETTINGS_FILE, os.path.join(self.folder, "anatomy-settings.json"))
-        paths = set(route.path for route in app.routes)
         for path in ("/options", "/session", "/draft", "/run", "/run/state", "/pick", "/apply", "/undo", "/settings"):
             self.assertIn("/nyxdiffusion/anatomy" + path, paths)
         self.assertFalse(any(path.startswith("/anatomy_fix") for path in paths))
@@ -1142,17 +1066,11 @@ class FixTest(Temp):
         self.assertEqual(works.answer_promote({"id": "other", "variant": variant})[0], 404)
 
     def test_the_letter_station_lives_under_the_name_of_nyxdiffusion(self):
-        try:
-            from fastapi import FastAPI
-        except ImportError:
-            self.skipTest("fastapi is not installed here")
         from nyxdiffusion import web
 
-        app = FastAPI()
         lettering = web.attach_lettering(self.folder)
-        web.add_fastapi(app, web.lettering_routes(lettering, Works(FakeHost(), self.folder)))
+        paths = aio_paths(lambda routes: web.add_aiohttp(routes, web.lettering_routes(lettering, Works(FakeHost(), self.folder))))
         self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
-        paths = set(route.path for route in app.routes)
         for path in ("/options", "/font", "/settings", "/session", "/image/{id}/{which}", "/render"):
             self.assertIn("/nyxdiffusion/letter" + path, paths)
         self.assertFalse(any(path.startswith("/comic_lettering") for path in paths))
@@ -1256,19 +1174,13 @@ class FixTest(Temp):
                          (lettered["picture"]["id"], fixed["picture"]["id"], "done"))
 
     def test_the_text_tool_lives_under_the_name_of_nyxdiffusion(self):
-        try:
-            from fastapi import FastAPI
-        except ImportError:
-            self.skipTest("fastapi is not installed here")
         from nyxdiffusion import web
 
-        app = FastAPI()
         textfix = web.attach_textfix(self.folder)
-        textfix.register(app, FakeHost().text())
+        paths = aio_paths(lambda routes: textfix.register_aiohttp(routes, FakeHost().text()))
         self.assertEqual(textfix.PREFIX, "/nyxdiffusion/text")
         self.assertEqual(textfix.SETTINGS_FILE, os.path.join(self.folder, "text-settings.json"))
         self.assertEqual(textfix.PRESETS_FILE, os.path.join(self.folder, "text-presets.json"))
-        paths = set(route.path for route in app.routes)
         for path in ("/options", "/session", "/pick", "/find", "/preview", "/blend", "/apply", "/undo", "/settings", "/font"):
             self.assertIn("/nyxdiffusion/text" + path, paths)
         self.assertFalse(any(path.startswith("/text_fix") for path in paths))
@@ -2142,23 +2054,14 @@ class RouteTableTest(Temp):
             self.assertIn(method, ("GET", "POST"))
             self.assertTrue(path.startswith("/") and callable(handler))
 
-    def test_the_same_table_goes_to_fastapi_and_to_aiohttp(self):
+    def test_the_table_goes_to_aiohttp_whole(self):
         web, works, table = self.table()
-        try:
-            from fastapi import FastAPI
-        except ImportError:
-            self.skipTest("fastapi is not installed here")
-        app = FastAPI()
-        web.add_fastapi(app, table)
-        fast = set((sorted(route.methods - set(["HEAD"]))[0], route.path) for route in app.routes if route.path.startswith("/nyxdiffusion"))
-        self.assertEqual(fast, set((method, "/nyxdiffusion" + path) for method, path, _kind, _handler in table))
-        try:
-            from aiohttp import web as aio
-        except ImportError:
-            self.skipTest("aiohttp is not installed here")
+        from aiohttp import web as aio
+
         routes = aio.RouteTableDef()
         web.add_aiohttp(routes, table)
-        self.assertEqual(set((route.method, route.path) for route in routes), fast)
+        self.assertEqual(set((route.method, route.path) for route in routes),
+                         set((method, "/nyxdiffusion" + path) for method, path, _kind, _handler in table))
 
     def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
         web, works, table = self.table()
@@ -2191,17 +2094,6 @@ class ComfyPartsTest(Temp):
         self.assertEqual(lora_name("a/b/c.d.pt"), "c.d")
         self.assertEqual(finish_size(896, 1152, 1.5), (1344, 1728))
         self.assertEqual(finish_size(100, 100, 1.03), (104, 104))
-
-    def test_the_node_runs_what_waits_under_its_token_once(self):
-        from nyxdiffusion import comfy
-
-        ran = []
-        comfy.PENDING["abc"] = lambda: ran.append(1)
-        node = comfy.RunNode()
-        self.assertEqual((node.run("abc"), node.run("abc"), node.run("nope")), ({}, {}, {}))
-        self.assertEqual(ran, [1])
-        self.assertNotEqual(comfy.RunNode.IS_CHANGED("abc"), comfy.RunNode.IS_CHANGED("abc"))  # never cached
-        self.assertEqual(list(comfy.NODE_CLASS_MAPPINGS), ["NyxDiffusionRun"])
 
     def test_outside_comfyui_the_host_has_nothing_and_says_so(self):
         from nyxdiffusion.comfy import ComfyHost
@@ -2289,12 +2181,6 @@ class ComfyPartsTest(Temp):
             def defaults(self):
                 return {"sampler": "euler", "scheduler": "simple"}
 
-        class Forge(FakeHost):
-            def names(self):
-                return {"sampler": {"euler_ancestral": "Euler a", "euler": "Euler"}, "scheduler": {"karras": "Karras"}}
-
-            def schedulers(self):
-                return ["Automatic", "Karras"]
 
         def used(works, sampler, scheduler):
             recipe = works.recipes.save({"kind": recipes_kind(), "name": "r", "note": "",
@@ -2310,26 +2196,17 @@ class ComfyPartsTest(Temp):
         sampler, scheduler, notes = used(Works(Comfy(), self.folder), "Euler a", "Karras")
         self.assertEqual((sampler, scheduler), ("euler", "simple"))
         self.assertTrue(any("is not here" in note for note in notes))
-        Works(Forge(), self.folder).names()  # a host of the A1111 family leaves the table
-        # ComfyUI then takes the A1111 names as its own.
+        # A library made on a host of the A1111 family has the table: its names are taken.
+        with io.open(os.path.join(self.folder, "names.json"), "w", encoding="utf-8") as handle:
+            json.dump({"sampler": {"euler_ancestral": "Euler a", "euler": "Euler"}, "scheduler": {"karras": "Karras"}}, handle)
         sampler, scheduler, notes = used(Works(Comfy(), self.folder), "Euler a", "Karras")
         self.assertEqual((sampler, scheduler), ("euler_ancestral", "karras"))
         self.assertEqual(notes, ["The sampler Euler a is called euler_ancestral here.", "The schedule Karras is called karras here."])
-        # And the A1111 family takes ComfyUI's. What the table does not know is replaced.
-        sampler, scheduler, notes = used(Works(Forge(), self.folder), "euler_ancestral", "karras")
-        self.assertEqual((sampler, scheduler), ("Euler a", "Karras"))
-        sampler, scheduler, notes = used(Works(Forge(), self.folder), "res_multistep", "Karras")
-        self.assertEqual(sampler, "Euler a")
-        self.assertEqual(notes, ["The sampler res_multistep is not here: Euler a is used."])
 
-    def test_the_name_table_of_one_host_is_kept_for_the_other(self):
-        class Named(FakeHost):
-            def names(self):
-                return {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}}
-
-        self.assertEqual(Works(FakeHost(), self.folder).names(), {})  # nobody has said anything yet
-        self.assertEqual(Works(Named(), self.folder).names()["sampler"], {"euler_ancestral": "Euler a"})
-        # A host that knows nothing of the kind reads what the other one left.
+    def test_the_name_table_is_read_from_the_library(self):
+        self.assertEqual(Works(FakeHost(), self.folder).names(), {})  # no table: nothing is known to be the same
+        with io.open(os.path.join(self.folder, "names.json"), "w", encoding="utf-8") as handle:
+            json.dump({"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}, "other": 1}, handle)
         self.assertEqual(Works(FakeHost(), self.folder).names(), {"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}})
 
     def test_a_card_no_pack_has_is_counted_under_a_readable_name(self):

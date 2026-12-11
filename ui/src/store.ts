@@ -445,14 +445,14 @@ export const GOING_ON = t('Not with a second model going on. Set it to None firs
 
 /** The first thing that stops `Go on with` (handoff 15b §5.5), or ''. */
 export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
-  const { request, options } = state
+  const { request } = state
   if (!request) return ''
   if (request.regions) return t('Not with regions: take them off first.')
   if (request.refs.length) return t('Not with reference pictures: take them out first.')
   if (request.controls?.length) return t('Not with guides: take them out first.')
   if (request.loras?.some(overSteps)) return t('Not with a LoRA’s weight over the steps.')
-  if (options?.host === 'comfyui' && familyOf(state)) return t('Works with SDXL-kind checkpoints only.')
-  if (options?.host === 'comfyui' && /align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
+  if (familyOf(state)) return t('Works with SDXL-kind checkpoints only.')
+  if (/align.?your.?steps|gits/i.test(request.scheduler)) return t('Not with the Align Your Steps or GITS schedule.')
   if (Object.keys(request.sampling ?? {}).length) return t('Not with sampling options: turn them off first.')
   return ''
 }
@@ -475,7 +475,7 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
 
 /** The first thing that stops `Mix in`, or ''. */
 export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
-  state.options?.host === 'comfyui' && familyOf(state) ? t('Works with SDXL-kind checkpoints only.') : ''
+  familyOf(state) ? t('Works with SDXL-kind checkpoints only.') : ''
 
 /** Why the request cannot be made as it is, in one line; '' when it can. */
 export function requestBlock(state: Pick<State, 'request' | 'options'>): string {

@@ -1,13 +1,11 @@
-"""ComfyUI as the host.
+"""ComfyUI's core as the engine's host.
 
 What this module asks of ComfyUI it imports inside the functions that need it, so the module
 itself can be imported anywhere (the tests do).
 
-ComfyUI makes pictures by running graphs from its queue, on a thread of its own. NyxDiffusion
-does not build a graph for each thing it does. It puts one node into the queue, RunNode, and
-that node runs a function of this module when its turn comes. So a pass of NyxDiffusion waits
-its turn among the user's own workflows, runs on the thread ComfyUI keeps for the model, and
-is made of the same calls ComfyUI's own nodes are made of.
+NyxDiffusion's own engine (nyxdiffusion/engine.py) has ComfyUI's core as a library, without
+its server, queue or graphs. A pass is made of the same calls ComfyUI's own nodes are made of,
+run at once and one at a time (ComfyHost._here), so the pictures are those ComfyUI makes.
 
 Built so far: sheets (with axes and "more like this"), finishing, the three tools of Fix,
 which share one masked pass (_masked), and two ways of following a reference picture: its
@@ -24,7 +22,6 @@ import os
 import re
 import threading
 import time
-import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import audio, batching, lora_blocks, merging, mesh, mixing, sampling, tiled, video
@@ -91,11 +88,8 @@ ANIMA_DEPTH = 28
 # google/siglip2-base-patch16-512, in clip_vision or where the adapter's own node keeps it.
 ANIMA_READER = "siglip2-base-patch16-512"
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
-NODE = "NyxDiffusionRun"
 LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
-# What waits for its turn in ComfyUI's queue: the token a queued RunNode carries -> what to run.
-PENDING = {}  # type: Dict[str, Callable[[], None]]
 
 
 def _files(kind):
@@ -581,68 +575,21 @@ def steps_for(steps, denoise):
     return steps if denoise >= 1.0 else max(1, int(round(steps * max(0.0, float(denoise)))))
 
 
-class RunNode(object):
-    """The one node NyxDiffusion puts into ComfyUI's queue. It is not for workflows: it runs what
-    NyxDiffusion is waiting to have run, named by a token, and gives nothing back to the graph."""
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {"required": {"token": ("STRING", {"default": "", "multiline": False})}}
-
-    RETURN_TYPES = ()
-    FUNCTION = "run"
-    OUTPUT_NODE = True
-    CATEGORY = "NyxDiffusion"
-    DESCRIPTION = "Used by the NyxDiffusion page to run its passes in ComfyUI's queue. Not for workflows."
-
-    @classmethod
-    def IS_CHANGED(cls, token):
-        return float("nan")  # never the same twice: nothing of it is kept from an earlier run
-
-    def run(self, token):
-        work = PENDING.pop(token, None)
-        if work is not None:
-            work()  # keeps its own result and its own errors: see ComfyHost._on_queue
-        return {}
-
-
-NODE_CLASS_MAPPINGS = {NODE: RunNode}
-NODE_DISPLAY_NAME_MAPPINGS = {NODE: "NyxDiffusion (internal)"}
-
-
-# The ComfyUI install the own engine takes its Python and models from (nyxdiffusion/engine.py
-# sets it): its user folder holds the Style Grid packs. Empty when running inside ComfyUI.
-INSTALL = ""
-
-
-def _style_grid_homes(folder_paths):
-    # type: (object) -> List[str]
-    """Where the ComfyUI Style Grid keeps its packs and thumbnails: style_grid in ComfyUI's user
-    folder. Run as NyxDiffusion's engine, ComfyUI is given a user folder of its own, so the
-    install's own user folder (beside its folder_paths.py) is looked at too, after it."""
-    homes = []
-    try:
-        homes.append(os.path.join(folder_paths.get_user_directory(), "style_grid"))
-    except Exception:
-        pass
-    # The own engine's core is a copy of its own: the install is the one INSTALL names.
-    install = os.path.join(INSTALL or os.path.dirname(os.path.abspath(folder_paths.__file__)), "user", "style_grid")
-    if all(os.path.normcase(os.path.abspath(install)) != os.path.normcase(os.path.abspath(home)) for home in homes):
-        homes.append(install)
-    return homes
+# The engine's own folder (nyxdiffusion/engine.py sets it): the text tool's models are in textfix.
+ENGINE_DIR = ""
+# A copy of the ComfyUI Style Grid's folder (engine.py sets it; the app copies it once from a
+# ComfyUI it finds): its packs (and imports/), its thumbnails, its samples/. "": none.
+STYLE_GRID = ""
 
 
 class ComfyHost(Host):
     name = "comfyui"
 
-    def __init__(self, direct=False):
-        # direct: NyxDiffusion's own engine (nyxdiffusion/engine.py), which has ComfyUI's core
-        # but not its server or queue: a pass runs at once, one at a time (_here).
-        self._direct = bool(direct)
+    def __init__(self):
         self._turbo = None
         self._gguf = None           # type: Any  # nyxdiffusion.gguf_models.Gguf (gguf())
         self._turbo_wanted = False  # the switch as the last request sent it (want_turbo)  # nyxdiffusion.turbo.Turbo, set by the engine (use_turbo)
-        self._turn = threading.RLock()  # what keeps passes one at a time when direct
+        self._turn = threading.RLock()  # what keeps passes one at a time (_here)
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
@@ -882,22 +829,11 @@ class ComfyHost(Host):
         return PIXEL_UPSCALERS + sorted(_files("upscale_models"), key=str.lower)
 
     def style_files(self):
-        """The packs of the ComfyUI Style Grid, when it is installed beside NyxDiffusion: its own
-        packs and the ones taken in, not its samples. It keeps them in ComfyUI's user folder,
-        under style_grid; before that it kept them in its own folder, and packs left there are
-        taken too. ComfyUI itself has no styles file."""
-        try:
-            import folder_paths
-            roots = folder_paths.get_folder_paths("custom_nodes")
-        except Exception:
+        """The packs of the copy of the ComfyUI Style Grid's folder (STYLE_GRID): its own packs and
+        the ones taken in, not its samples."""
+        if not STYLE_GRID or not os.path.isdir(STYLE_GRID):
             return []
-        if not any(os.path.isdir(os.path.join(root, "sd-comfyui-style-organizer")) for root in roots):
-            return []
-        folders = []
-        for kept in _style_grid_homes(folder_paths):
-            folders.extend([kept, os.path.join(kept, "imports")])
-        for root in roots:
-            folders.extend(os.path.join(root, "sd-comfyui-style-organizer", part) for part in ("data", "imports"))
+        folders = [STYLE_GRID, os.path.join(STYLE_GRID, "imports")]
         found, names = [], set()
         for folder in folders:
             if not os.path.isdir(folder):
@@ -910,21 +846,14 @@ class ComfyHost(Host):
         return found
 
     def stylegrid(self):
-        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them: in ComfyUI's
-        user folder under style_grid/thumbnails, a card's key naming its pack by the folder it
-        is in (data, imports or samples)."""
-        try:
-            import folder_paths
-            nodes = [os.path.join(root, "sd-comfyui-style-organizer") for root in folder_paths.get_folder_paths("custom_nodes")]
-            homes = _style_grid_homes(folder_paths)
-            data = next((home for home in homes if os.path.isdir(home)), homes[0])
-        except Exception:
+        """Style Grid's thumbnails, read only, as the ComfyUI Style Grid keeps them, in the copy of
+        its folder (STYLE_GRID): thumbnails/, a card's key naming its pack by the folder it is in
+        (data, imports or samples)."""
+        if not STYLE_GRID or not os.path.isdir(STYLE_GRID):
             return {}
-        home = next((one for one in nodes if os.path.isdir(one)), None)
-        if not home:
-            return {}
+        data = STYLE_GRID
         imports = os.path.join(data, "imports")
-        samples = os.path.join(home, "samples")
+        samples = os.path.join(data, "samples")
         return {"folders": [os.path.join(data, "thumbnails")],
                 "roots": [["data", data], ["imports", imports], ["samples", samples]],
                 "bases": [data, imports, samples]}
@@ -1054,93 +983,17 @@ class ComfyHost(Host):
         except Exception:
             pass
 
-    # ------------------------------------------------------------ ComfyUI's queue
-
-    @staticmethod
-    def _server(path, body=None):
-        """Ask ComfyUI's own server, as its page does: the same on every version of ComfyUI,
-        which the insides of its queue are not."""
-        import urllib.error
-        import urllib.request
-
-        from server import PromptServer
-
-        server = PromptServer.instance
-        address = getattr(server, "address", None) or "127.0.0.1"
-        if address in ("0.0.0.0", "::", ""):
-            address = "127.0.0.1"
-        if ":" in address:
-            address = "[%s]" % address
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request("http://%s:%s%s" % (address, getattr(server, "port", 8188), path), data=data,
-                                         headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
-                text = answer.read().decode("utf-8")
-        except urllib.error.HTTPError as error:
-            raise RuntimeError("ComfyUI did not take the job: %s" % error.read().decode("utf-8", "replace")[:400])
-        return json.loads(text) if text.strip() else {}
-
-    def _queued(self, prompt_id):
-        """Is the job still in ComfyUI's queue, waiting or running?"""
-        try:
-            state = self._server("/queue")
-        except Exception:
-            return True  # not known: go on waiting
-        return any(len(entry) > 1 and entry[1] == prompt_id
-                   for entry in (state.get("queue_running") or []) + (state.get("queue_pending") or []))
+    # ------------------------------------------------------------ one pass at a time
 
     def _on_queue(self, work, stopped):
         # type: (Callable[[], Any], Callable[[], bool]) -> Any
-        """Have work() run when its turn comes in ComfyUI's queue, on ComfyUI's own thread, and
-        give back what it gives. None when it was given up: stopped() said so while it waited,
-        or ComfyUI was told to stop while it ran. An error of work() is raised here."""
-        if self._direct:
-            return self._here(work, stopped)
-        token = uuid.uuid4().hex
-        done = threading.Event()
-        box = {}  # type: Dict[str, Any]
-
-        def call():
-            box["started"] = True
-            try:
-                box["value"] = work()
-            except BaseException as error:  # also ComfyUI's own "stop": it is no Exception
-                box["error"] = error
-            finally:
-                done.set()
-
-        PENDING[token] = call
-        try:
-            answer = self._server("/prompt", {"prompt": {"1": {"class_type": NODE, "inputs": {"token": token}}},
-                                              "client_id": "nyxdiffusion"})
-            prompt_id = answer.get("prompt_id")
-            waited = 0
-            while not done.wait(1.0):
-                if box.get("started"):
-                    continue
-                waited += 1
-                if stopped():
-                    self._server("/queue", {"delete": [prompt_id]})
-                    return None
-                if waited % 5 == 0 and not self._queued(prompt_id) and not box.get("started") and not done.is_set():
-                    raise RuntimeError("The job was taken out of ComfyUI's queue before its turn came.")
-        finally:
-            PENDING.pop(token, None)
-        error = box.get("error")
-        if error is not None:
-            if type(error).__name__ == "InterruptProcessingException":
-                return None
-            if isinstance(error, Exception):
-                raise error
-            raise RuntimeError("%s: %s" % (type(error).__name__, error))
-        return box.get("value")
+        """Have work() run when its turn comes, and give back what it gives (_here)."""
+        return self._here(work, stopped)
 
     def _here(self, work, stopped):
         # type: (Callable[[], Any], Callable[[], bool]) -> Any
-        """_on_queue() of the own engine: work() on the calling thread, after any pass running
-        on another one. The same answers as through ComfyUI's queue: None when it was given up
-        before its turn or told to stop while it ran, its error raised otherwise."""
+        """work() on the calling thread, after any pass running on another one. None when it was
+        given up before its turn or told to stop while it ran, its error raised otherwise."""
         with self._turn:
             if stopped():
                 return None
@@ -2819,7 +2672,7 @@ class ComfyHost(Host):
         return following, {"samples": samples, "noise_mask": mask}
 
     def _run(self, work):
-        """work() in ComfyUI's queue; an error when ComfyUI was told to stop meanwhile."""
+        """work() on the engine's turn; an error when it was told to stop meanwhile."""
         made = self._on_queue(work, lambda: False)
         if made is None:
             raise RuntimeError(STOPPED)
@@ -3209,8 +3062,7 @@ class ComfyHost(Host):
         return self._run(lambda: self._enlarged(image.convert("RGB"), width, height, upscaler or ""))
 
     def can_prepare(self):
-        # In NyxDiffusion's own engine only: in ComfyUI it would take turns in ComfyUI's own queue.
-        return self._direct
+        return True
 
     # ------------------------------------------------------------ GGUF (nyxdiffusion.gguf_models)
 
@@ -3255,7 +3107,7 @@ class ComfyHost(Host):
         self._turbo.use_site()
 
     def can_turbo(self):
-        return self._direct and getattr(self, "_turbo", None) is not None
+        return getattr(self, "_turbo", None) is not None
 
     def turbo_state(self):
         if not self.can_turbo():
@@ -3336,7 +3188,7 @@ class ComfyHost(Host):
         self._turbo.install(say, stopped)
 
     def build_turbo(self, request, stopped):
-        """Build the engine for this request's checkpoint, LoRAs and size, on ComfyUI's queue."""
+        """Build the engine for this request's checkpoint, LoRAs and size, on the engine's turn."""
         made_for, why = self._turbo_key(request)
         if made_for is None:
             raise RuntimeError(why)
@@ -3581,16 +3433,9 @@ class ComfyHost(Host):
                 return sorted(_files("controlnet"), key=str.lower)
 
             def model_dir(self):
-                # The detector's models are downloaded once for both, when the ComfyUI
-                # sd-text-fix is installed beside NyxDiffusion.
-                try:
-                    import folder_paths
-                    for root in folder_paths.get_folder_paths("custom_nodes"):
-                        shared = os.path.join(root, "sd-text-fix", "models")
-                        if os.path.isdir(shared):
-                            return shared
-                except Exception:
-                    pass
+                # The detector's models, in the engine folder.
+                if ENGINE_DIR:
+                    return os.path.join(ENGINE_DIR, "textfix")
                 return textfix.Host.model_dir(self)
 
             def blend(self, image, selection, model):

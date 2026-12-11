@@ -1,20 +1,36 @@
 # Architecture
 
-NyxDiffusion is one folder that two kinds of host load: the A1111 family (AUTOMATIC1111, Forge, reForge) as an extension, ComfyUI as a custom node pack. Both get the same core and the same page.
+NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, the tray and the first start; it runs NyxDiffusion's engine, a Python process that loads a pinned copy of ComfyUI's core as a library and serves the page and its routes; the page is a React app shown in the shell's window.
 
 ## Layers
 
 | Layer | Where | What it is |
 |---|---|---|
-| Core | `nyxdiffusion/` | The library of pictures, the job queue, cards, axes, recipes, reference cards, detailing, the routes. Plain Python 3.9, imports no host module |
-| Host interface | `nyxdiffusion/host.py` | `Host`: what the core asks of the program it runs in. `FakeHost` draws pictures instead of generating them |
-| A1111-family host | `scripts/nyxdiffusion_script.py` | `WebUIHost`, and the routes added to the host's FastAPI app |
-| ComfyUI host | `__init__.py`, `nyxdiffusion/comfy.py` | `ComfyHost`, the routes added to ComfyUI's aiohttp server, and the one node passes run through |
+| Shell | `app/src-tauri` | Rust, Tauri. The window, the tray, the first-start questions, the one-time copies from a ComfyUI, installing the own Python, starting and stopping the engine. Its first-start and error screens are plain HTML in `app/splash` |
+| Engine | `nyxdiffusion/engine.py` | A Python process of its own: imports ComfyUI's core from the pinned copy, loads only its built-in nodes and no node pack, and serves the page and NyxDiffusion's routes on an aiohttp server |
+| Engine host | `nyxdiffusion/comfy.py` | `ComfyHost`: what the core of NyxDiffusion asks of the engine, answered with the same calls ComfyUI's own nodes make |
+| Core | `nyxdiffusion/` | The library of pictures, the job queue, cards, axes, recipes, reference cards, detailing, the routes. Python 3.12; imports nothing of ComfyUI at import time, so the tests and the fake host run without it |
+| Host interface | `nyxdiffusion/host.py` | `Host`: what the core asks of the program that makes the pictures. `FakeHost` draws pictures instead of generating them, for the tests and for working on the page |
 | Tools | `nyxdiffusion/tools/` | Copies of the author's other tools and of third-party code, not edited here: `anatomy`, `textfix`, `lettering`, `stylegrid`, `animaip`. See `SOURCES.md` |
+| Preprocessors | `nyxdiffusion/preprocess/` | The ControlNet preprocessors the engine has, copied from `comfyui_controlnet_aux`, with their downloading turned off |
 | Page | `ui/` | React, Vite, TypeScript, Zustand, Tailwind. Built into `ui/dist`, which is committed |
-| Openers | `javascript/nyxdiffusion.js`, `comfy_web/nyxdiffusion.js` | One button on the A1111-family page; one command in ComfyUI's menu. Both only open `/nyxdiffusion/ui` in a tab |
 
-The page is not Gradio and is not shown over the host page: it is a page of its own, served by the host's web server, and it is there also when an A1111-family host runs with `--nowebui`.
+The page is served by the engine at `http://127.0.0.1:8190/` (the port is in `settings.toml`; a taken one is replaced by a free one for that run), and the shell shows that address in its window once `/nyxdiffusion/options` answers.
+
+## The shell
+
+| Module | What it holds |
+|---|---|
+| `main.rs` | The window, the tray menu, the commands the setup page calls, quitting |
+| `places.rs` | Where everything is: the code (the install folder, or the repository in a debug build) and the root (beside the program on Windows, `$XDG_DATA_HOME/NyxDiffusion` on Linux, or `NYXDIFFUSION_ROOT`) with `Library`, `Engine`, `Logs` and `settings.toml` |
+| `settings.rs` | `settings.toml`: the port and the folder of models with its layout (Stability Matrix's or ComfyUI's). A settings file of an earlier version that named a ComfyUI install is migrated: that install's `models` becomes the folder of models |
+| `detect.rs` | What is already on the machine: folders of models, ComfyUI installs (whose preprocessor models, text tool models and Style Grid packs are copied once into `Engine/preprocessors`, `Engine/textfix` and `Library/style_grid`, and whose `extra_model_paths.yaml` is copied to `Engine/extra_model_paths.yaml`, read by the engine too), and the data of NyxxWorks, the earlier name |
+| `python.rs` | NyxDiffusion's own Python in `Engine/python`, installed by uv from `app/python/python.lock` |
+| `engine.rs` | Starting the engine with that Python and its arguments, its log in `Logs/engine.log`, noticing when it stops |
+| `job.rs` | The engine's processes in one Windows job object, or in process groups elsewhere, so they end with the app |
+| `words.rs` | The tray's and the dialogs' texts in the chosen language |
+
+The engine is started as `python nyxdiffusion/engine.py --core <core> --data Library --engine-dir Engine --models-root|--models-dir <models> --styles Library/styles --style-grid Library/style_grid --uv <uv> --port <port>`; the arguments are in the docstring at the top of `engine.py`.
 
 ## The core
 
@@ -25,24 +41,24 @@ The page is not Gradio and is not shown over the host page: it is a page of its 
 | `cards.py` | Styles CSV packs read as cards; the prompt put together by Style Grid's rules |
 | `axes.py` | Sheets varied along one or two axes |
 | `recipes.py` | Recipes as plain JSON files |
-| `references.py` | Reference cards, and which IP-Adapter a style is followed with on the A1111 family |
+| `references.py` | Reference cards |
 | `detail.py` | Going over faces, hands and parts after finishing |
-| `shared.py` | `Guard`: one index file kept by two programs at once; reading the header of a `.safetensors` file |
+| `shared.py` | `Guard`: one index file read again when another process has changed it; reading the header of a `.safetensors` file |
 | `web.py` | `Works`, whose `answer_*` functions are everything a route does, and `routes()`, the route table free of any web framework |
 
-`web.py` gives each route as `(method, path, kind, handler)`. `add_fastapi()` serves that table on the A1111 family, `add_aiohttp()` in ComfyUI; `register()` and `register_aiohttp()` put the whole of NyxDiffusion, its tools included, onto a host's server. A handler is a plain function that returns `(status, body)`, so the tests call it directly.
+`web.py` gives each route as `(method, path, kind, handler)`. `add_aiohttp()` serves that table, and `register_aiohttp()` puts the whole of NyxDiffusion, its tools included, onto the engine's server. A handler is a plain function that returns `(status, body)`, so the tests call it directly.
 
 ## What a host gives
 
-One object with these methods (`nyxdiffusion/host.py`):
+One object with these methods (`nyxdiffusion/host.py`); the engine's is `ComfyHost`:
 
 | Method | What it answers |
 |---|---|
-| `model()`, `models()`, `loras()`, `samplers()`, `schedulers()`, `upscalers()` | What the host has |
-| `model_defaults()` | Settings a model starts the form with (ComfyUI's models loaded in parts) |
+| `model()`, `models()`, `loras()`, `samplers()`, `schedulers()`, `upscalers()` | What there is |
+| `model_defaults()` | Settings a model starts the form with (models loaded in parts) |
 | `detectors()` | The detector files for detailing |
 | `style_files()` | Where packs of cards are |
-| `references(model)` | Which kinds of reference the host can follow with that model, and with what |
+| `references(model)` | Which kinds of reference can be followed with that model, and with what |
 | `generate(request, count, on_image, stopped)` | Make the pictures of a sheet |
 | `finish(image, params, how)` | Enlarge a picture and go over it |
 | `repaint(image, mask, params, how)` | Repaint a spot, nothing outside it |
@@ -57,9 +73,7 @@ One object with these methods (`nyxdiffusion/host.py`):
 4. The host hands each picture back as it is made. The library writes the PNG with its parameters and the thumbnail, and adds the record to the index.
 5. The page asks `/nyxdiffusion/jobs` while a job runs and `/nyxdiffusion/library` when one ends.
 
-On the A1111 family the pass runs under the host's own queue lock, with a script runner of its own, so the host's other extensions do not take part in it. In ComfyUI the pass is queued as one node, `NyxDiffusion (internal)`, through ComfyUI's own `/prompt`, so it waits its turn with the user's workflows. In the desktop app's own engine (`nyxdiffusion/engine.py`) there is no ComfyUI queue: `ComfyHost(direct=True)` runs the pass at once, one at a time, in inference mode, with a stop asked for an earlier pass cleared first, as ComfyUI's executor does. At its start it adds reForge's samplers and schedules that the core has not (`nyxdiffusion/reforge_samplers.py`) to the core's own lists; the ComfyUI extension does not, so the user's ComfyUI keeps its lists.
-
-The extension for the A1111 family is kept as it is and only fixed, not extended: since reForge 596038a1 it leans on reForge's insides, and the desktop app does not use it.
+There is no ComfyUI queue in the engine: `ComfyHost` runs each pass at once, one at a time, in inference mode, with a stop asked for an earlier pass cleared first, and with what ComfyUI's `main.py` and `execution.py` do about the graphics card's memory around it, so a seed gives the same pixels as in ComfyUI. At its start the engine adds reForge's samplers and schedules that the core has not (`nyxdiffusion/reforge_samplers.py`) to the core's own lists.
 
 ## The tools
 
@@ -69,18 +83,24 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 
 ## The data folder
 
-`data/` inside the extension folder, or the folder the environment variable `NYXDIFFUSION_DATA` names.
+`Library` under the root (the engine's `--data`); `data/` of the repository when the engine or the fake host is started without one.
 
 | In it | What |
 |---|---|
 | `index.json` | The library: sheets, pictures, marks, the tray |
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |
-| `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family, written by a host of that family from its own lists (`recipes.same_names`). The statistics count such a value under one name on both hosts |
+| `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family (`recipes.same_names`), as the earlier A1111-family extension wrote it from its own lists. Read only; the statistics count such a value under one name |
 | `recipes/` | One JSON file for each recipe; `Download` gives it as `.nyxd.json` |
 | `references/` | The reference cards |
+| `styles/` | Packs of cards put in by hand (`--styles`) |
+| `style_grid/` | The copy of the ComfyUI Style Grid's packs and thumbnails (`--style-grid`) |
 | `letter-settings.json`, `text-settings.json`, `anatomy-settings.json` | The settings of the Letter station, the text tool and the anatomy tool |
 
 The library keeps the drafts of the newest `KEEP_SHEETS` sheets (12, what Pick shows; `library.newest_first` is the one order both use). When it is opened and each time a new sheet begins, the other drafts lose their files; their records stay in the index marked `"gone"`, so that `Statistics` counts them, and are left out of everything else. A draft that is picked, or that is the parent of a final or a variant, is never thrown away.
 
-Two hosts given the same folder keep one library. Every reading and change of an index goes through a `Guard` (`shared.py`): one writer at a time across both programs, and the index is read again when the other program has changed the file.
+Every reading and change of an index goes through a `Guard` (`shared.py`): one writer at a time, and the index is read again when another process has changed the file.
+
+## Where it is going
+
+Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.

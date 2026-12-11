@@ -104,12 +104,11 @@ function StarButton({ entry, onStar, className }: { entry: ModelEntry; onStar: (
 function useInRequest(): (entry: ModelEntry) => string {
   const chips = useStore((state) => state.request?.loras)
   const prompt = useStore((state) => state.request?.prompt ?? '')
-  const host = useStore((state) => state.options?.host ?? '')
   const model = useStore(modelOf)
   return (entry) => {
     if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in the request') : ''
     if (entry.kind === 'checkpoints') return model && entryOfCheckpoint(model, [entry]) ? t('in use') : ''
-    return prompt.includes(embeddingWord(entry, host)) ? t('in the words') : ''
+    return prompt.includes(embeddingWord(entry)) ? t('in the words') : ''
   }
 }
 
@@ -422,7 +421,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           error: t('The host does not list that checkpoint as one it can load.'),
         })
     } else {
-      const word = embeddingWord(entry, options.host)
+      const word = embeddingWord(entry)
       const prompt = useStore.getState().request?.prompt ?? ''
       if (!prompt.includes(word))
         setRequest({
