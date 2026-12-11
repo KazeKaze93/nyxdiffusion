@@ -3316,7 +3316,6 @@
   "Words of the song": "歌词",
   "The model made no shape from this picture: try another seed, or a picture of one object on a plain background.": "模型没有从这张图片生成形状：请换一个种子，或使用纯色背景上只有一个物体的图片。",
   "The picture to make a 3D model of is not in the library any more.": "用于生成 3D 模型的图片已不在库中。",
-  "There is no 3D model here: put one in the checkpoints folder.": "这里没有 3D 模型：请放一个到 checkpoints 文件夹。",
   "There is no 3D model named {0} here.": "这里没有名为 {0} 的 3D 模型。",
   "-1: a new one each time; each model takes the next": "-1：每次一个新的；每个模型取下一个",
   "{0} faces": "{0} 个面",
@@ -3354,6 +3353,7 @@
   "Works best with one object, seen whole, on a plain background.": "最适合：单个完整物体，纯色背景。",
   "Colours from the picture": "使用图片的颜色",
   "Painted on as textures; off: the shape alone, sooner.": "以贴图上色；关闭：只有形状，更快。",
-  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D 模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。"
+  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D 模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
+  "There is no 3D model here: put one in the checkpoints or diffusion_models folder.": "这里没有 3D 模型：请放一个到 checkpoints 或 diffusion_models 文件夹。"
  }
 }

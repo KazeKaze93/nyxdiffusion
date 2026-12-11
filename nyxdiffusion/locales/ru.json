@@ -3316,7 +3316,6 @@
   "Words of the song": "Слова песни",
   "The model made no shape from this picture: try another seed, or a picture of one object on a plain background.": "Модель не сделала формы по этой картинке: попробуй другой сид или картинку с одним предметом на простом фоне.",
   "The picture to make a 3D model of is not in the library any more.": "Картинки, по которой делается 3D-модель, больше нет в библиотеке.",
-  "There is no 3D model here: put one in the checkpoints folder.": "Здесь нет 3D-модели: положи её в папку checkpoints.",
   "There is no 3D model named {0} here.": "3D-модели {0} здесь нет.",
   "-1: a new one each time; each model takes the next": "-1: каждый раз новый; каждая модель берёт следующий",
   "{0} faces": "{0} граней",
@@ -3354,6 +3353,7 @@
   "Works best with one object, seen whole, on a plain background.": "Лучше всего выходит один предмет целиком на простом фоне.",
   "Colours from the picture": "Цвета с картинки",
   "Painted on as textures; off: the shape alone, sooner.": "Наносятся текстурами; выключено: только форма, быстрее.",
-  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D-модели {0} нужен {1} с именем {2} в папке {3}."
+  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D-модели {0} нужен {1} с именем {2} в папке {3}.",
+  "There is no 3D model here: put one in the checkpoints or diffusion_models folder.": "Здесь нет 3D-модели: положи её в папку checkpoints или diffusion_models."
  }
 }

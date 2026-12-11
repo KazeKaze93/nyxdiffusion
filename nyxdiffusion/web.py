@@ -3113,7 +3113,7 @@ class Works(object):
         models = self.host.mesh_models()
         name = str(body.get("model") or "")
         if not models:
-            return 400, {"error": "There is no 3D model here: put one in the checkpoints folder."}
+            return 400, {"error": "There is no 3D model here: put one in the checkpoints or diffusion_models folder."}
         if name not in models:
             return 400, {"error": "There is no 3D model named %s here." % name}
         request = mesh.clean(body, models[name])
