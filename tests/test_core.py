@@ -2049,7 +2049,7 @@ class RouteTableTest(Temp):
     def test_every_route_is_of_a_known_kind_and_said_once(self):
         web, works, table = self.table()
         table += web.lettering_routes(web.attach_lettering(self.folder), works)
-        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "made", "bytes", "file", "picture", "download"]))
+        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "made", "bytes", "file", "picture"]))
         seen = [(method, path) for method, path, _kind, _handler in table]
         self.assertEqual(len(seen), len(set(seen)))
         for method, path, _kind, handler in table:

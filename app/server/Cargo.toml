@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "nyxd-serve"
 path = "src/bin/nyxd-serve.rs"
 
+[[bin]]
+name = "nyxd-check"
+path = "src/bin/nyxd-check.rs"
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
@@ -27,6 +31,10 @@ getrandom = "0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 csv = "1"
 md-5 = "0.10"
+base64 = "0.22"
+png = "0.17"
+crc32fast = "1"
+caseless = "0.2"
 tower-http = { version = "0.6", features = ["fs"] }
 tower = { version = "0.5", features = ["util"] }
 

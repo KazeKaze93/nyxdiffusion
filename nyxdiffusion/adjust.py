@@ -65,6 +65,7 @@ from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
 from . import luts
+from .shared import Guard
 
 VERSION = 1
 MAX_STEPS = 32
@@ -1454,13 +1455,16 @@ class Looks(object):
 
     extra() gives the looks of the add-ons that are on, as (look as given, add-on name): they
     are listed and found as well, with "addon", and are not renamed or deleted here. A look
-    kept here under the same name is the one shown."""
+    kept here under the same name is the one shown.
+
+    The app's server keeps these looks too (app/server/src/looks.rs): both hold looks.json.lock
+    while they read and write the file."""
 
     def __init__(self, path, extra=None):
         # type: (str, Optional[Callable[[], List[Tuple[Any, str]]]]) -> None
         self.path = path
         self._extra = extra or (lambda: [])
-        self._lock = threading.Lock()
+        self._lock = Guard(path, lambda: None)  # the file is read again each time anyway
 
     def _read(self):
         # type: () -> List[Dict[str, Any]]
@@ -1470,7 +1474,8 @@ class Looks(object):
         except (IOError, OSError, ValueError):
             return []
         found = []
-        for look in saved.get("looks", []) if isinstance(saved, dict) else []:
+        looks = saved.get("looks") if isinstance(saved, dict) else None
+        for look in looks if isinstance(looks, list) else []:
             try:
                 found.append(self._clean(look))
             except Refused:
