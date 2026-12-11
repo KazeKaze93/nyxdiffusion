@@ -307,7 +307,7 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | More video families: Wan 2.1 and 2.2 14B picture to video (with CLIP vision), the 14B pair of Wan 2.2 (high and low noise), LTX-2, HunyuanVideo, Wan VACE | later | core |
 | AnimateDiff and LivePortrait: both are node packs outside ComfyUI's core (LivePortrait also needs InsightFace, with its own licence) | later | core |
 | Smoother films: frames put between frames (`FrameInterpolation` models) | later | core, page |
-| 3D and audio, each with a plan of its own | planned | core, page, app |
+| 3D and audio: the Audio station (Stable Audio Open 1.0, ACE-Step 1.5 with words of songs, a sound put under a film) and the 3D station (Hunyuan 3D 2.1, TRELLIS.2 with baked textures; the picture cut and centred, the faces brought down, a three.js viewer, `.glb`), each made as ComfyUI's own template for its model (`nyxdiffusion/audio.py`, `nyxdiffusion/mesh.py`, `ComfyHost.make_sound`, `ComfyHost.make_mesh`, `ui/src/stations/audio`, `ui/src/stations/mesh`) | built | core, page |
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
 | A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |

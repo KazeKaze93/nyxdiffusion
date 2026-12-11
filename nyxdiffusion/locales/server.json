@@ -743,7 +743,7 @@
  "There are {0} presets already: delete one first.",
  "There is a file named {0}.safetensors in that folder already: give another name.",
  "There is a look called “{0}” already.",
- "There is no 3D model here: put one in the checkpoints folder.",
+ "There is no 3D model here: put one in the checkpoints or diffusion_models folder.",
  "There is no 3D model named {0} here.",
  "There is no audio model here: put one in the diffusion_models or checkpoints folder.",
  "There is no audio model named {0} here.",
