@@ -102,7 +102,7 @@ const python = process.env.NYXD_PYTHON || 'python'
 // The same key for both, as the app gives them: the engine answers only the server.
 const env = { ...process.env, NYXD_WORKER_KEY: randomBytes(32).toString('hex') }
 const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit', env })
-const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo], { stdio: 'inherit', env })
+const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo, '--styles', join(run, 'styles')], { stdio: 'inherit', env })
 const stop = (code) => {
   engine.kill()
   server.kill()

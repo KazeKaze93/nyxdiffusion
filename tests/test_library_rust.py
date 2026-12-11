@@ -1,0 +1,411 @@
+"""The app's server (app/server, library.rs and cards.rs) answers the library's questions as the
+engine's own code does (library.py, library_search.py, recipes.statistics, cards.py).
+
+Each test builds a library with the engine's Library, rich in corners (pictures thrown away,
+versions of every kind, variants, films, sounds, meshes, a picture shown early, cards of no
+pack, odd text), starts nyxd-serve on a copy of it, and puts the same questions to both: the
+answers must be the same JSON. Marks are made on both copies alike. Needs cargo: nyxd-serve is
+built if it is not up to date.
+"""
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from PIL import Image  # noqa: E402
+
+from nyxdiffusion import web  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVER = os.path.join(REPO, "app", "server")
+BINARY = os.path.join(SERVER, "target", "debug", "nyxd-serve" + (".exe" if os.name == "nt" else ""))
+
+
+def cargo():
+    found = shutil.which("cargo") or os.path.join(os.path.expanduser("~"), ".cargo", "bin", "cargo" + (".exe" if os.name == "nt" else ""))
+    return found
+
+
+def setUpModule():
+    subprocess.run([cargo(), "build", "--quiet", "--bin", "nyxd-serve"], cwd=SERVER, check=True)
+
+
+def free_port():
+    with socket.socket() as one:
+        one.bind(("127.0.0.1", 0))
+        return one.getsockname()[1]
+
+
+class StillHost(FakeHost):
+    """The fake host, which does not carry on the picture shown early: the engine's copy stays
+    as the server's."""
+
+    def can_stop_early(self):
+        return False
+
+
+def picture(colour=(80, 90, 100), size=(40, 48)):
+    return Image.new("RGB", size, colour)
+
+
+PACK = (u"﻿name,prompt,negative_prompt,description,category\r\n"
+        u"\"STYLE_Ink_Wash\",\"ink\",\"\",\"\",\"Looks\"\r\n"
+        u"\"light_soft_glow\",\"glow\",\"\",\"\",\"\"\r\n"
+        u"\"Plain\",\"plain\",\"\",\"\",\"\"\r\n"
+        u"\"STYLE_Ink_Wash\",\"a second row of one name\",\"\",\"\",\"Other\"\r\n")
+
+
+class Both(unittest.TestCase):
+    """A library, a copy of it, the engine's Works on one and nyxd-serve on the other."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-rust-")
+        self.engine_folder = os.path.join(self.root, "engine")
+        self.server_folder = os.path.join(self.root, "server")
+        self.styles = os.path.join(self.root, "styles")
+        os.makedirs(self.styles)
+        with io.open(os.path.join(self.styles, "pack.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(PACK)
+        self.process = None
+        self.works = None
+
+    def tearDown(self):
+        if self.process is not None:
+            self.process.kill()
+            self.process.wait()
+        if self.works is not None:
+            self.works.library.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def start(self):
+        """Copy the library built in engine_folder and start both on their copies."""
+        shutil.copytree(self.engine_folder, self.server_folder)
+        self.works = web.Works(StillHost(), self.engine_folder, self.styles)
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
+                                         "--code", REPO, "--styles", self.styles], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
+                    return
+            except OSError:
+                time.sleep(0.05)
+        self.fail("nyxd-serve did not start")
+
+    def stats(self):
+        """The engine's statistics, its folder named as the server's copy."""
+        status, answer = self.works.answer_stats({web.CLIENT: "127.0.0.1"})
+        answer["disk"]["folder"] = os.path.realpath(self.server_folder)
+        return status, answer
+
+    def ask(self, method, path, body=None, raw=None):
+        """(status, headers, bytes) of one request to nyxd-serve."""
+        data = raw if raw is not None else (json.dumps(body).encode("utf-8") if body is not None else None)
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data, method=method)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return answer.status, lowered(answer.headers), answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, lowered(error.headers), error.read()
+
+    def same(self, expected, method, path, body=None, raw=None):
+        status, headers, data = self.ask(method, path, body, raw)
+        self.assertEqual((status, json.loads(data.decode("utf-8"))), (expected[0], expected[1]), "%s %s %r" % (method, path, body))
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        return json.loads(data.decode("utf-8"))
+
+
+def lowered(headers):
+    """Headers by their names in lower case (HTTP's names have no case)."""
+    return dict((name.lower(), value) for name, value in headers.items())
+
+
+def build_rich(folder):
+    """A library with something of every kind. Returns the ids worth asking about."""
+    library = Library(folder)
+    with io.open(os.path.join(folder, "names.json"), "w", encoding="utf-8") as handle:
+        json.dump({"sampler": {"euler_ancestral": "Euler a"}, "scheduler": {"karras": "Karras"}, "other": {"x": "y"}}, handle)
+    ids = {}
+    base = {"negative": "blurry, lowres", "steps": 20, "sampler": "euler_ancestral", "scheduler": "karras", "width": 40, "height": 48}
+    # The oldest sheets go past KEEP_SHEETS: their drafts are thrown away, one picked survives.
+    for number in range(KEEP_SHEETS + 3):
+        sheet = "sheet-%02d" % number
+        for place in range(2):
+            params = dict(base, prompt=u"sheet %d, Маяк на скале \U0001F30A, \"quoted\" <lora:sub\\Detail One:0.7> %s" % (number, "ab" if place else "cd"),
+                          model="sd\\Model%d.safetensors [0a1b2c3d]" % (number % 3), cfg=5 if place else 5.0, seed=number * 10 + place,
+                          cards=[{"source": "pack.csv", "name": "STYLE_Ink_Wash"}, {"source": "gone.csv", "name": "mood-calm-sea"},
+                                 {"source": "", "name": "Unknown"}][: (number % 3) + 1])
+            record = library.add(picture((number * 10 % 255, place * 90, 60)), params, sheet)
+            ids.setdefault("drafts", []).append(record["id"])
+            if number == 0 and place == 0:
+                library.mark(record["id"], {"picked": True})  # survives the pruning
+    drafts = ids["drafts"]
+    newest = drafts[-6:]
+    # Versions of every kind on one picked draft.
+    draft = newest[0]
+    library.mark(draft, {"picked": True, "station": "fix"})
+    finished = library.add(picture(), dict(base, prompt="p", finish={"enlarge_only": False, "tiles": 4}), "x", parent=draft, kind="final", made_from=draft)["id"]
+    repainted = library.add(picture(), dict(base, prompt="p", repaint={"mask": 1}, fixed="repaint"), "x", parent=draft, kind="final", made_from=finished)["id"]
+    adjusted = library.add(picture(), dict(base, prompt="p", repaint={"mask": 1}, fixed="adjust", adjust={"from": finished, "look": "Warm", "stack": [1, 2]}),
+                           "x", parent=draft, kind="final", made_from=repainted)["id"]
+    lettered = library.add(picture(), dict(base, prompt="p", fixed="letter"), "x", parent=draft, kind="final", made_from=adjusted)["id"]
+    # Lettered, then made again: relettering.
+    second = newest[1]
+    library.mark(second, {"picked": True})
+    library.add(picture(), dict(base, prompt="p", fixed="letter"), "x", parent=second, kind="final", made_from=second)
+    library.add(picture(), dict(base, prompt="p", fixed="anatomy"), "x", parent=second, kind="final", made_from=second)
+    # Variants: one chosen, one left; another draft's variants never chosen.
+    third = newest[2]
+    library.mark(third, {"picked": True})
+    chosen = library.add(picture(), dict(base, prompt="p", fixed="anatomy"), "x", parent=third, kind="variant")["id"]
+    library.add(picture(), dict(base, prompt="p", fixed="anatomy"), "x", parent=third, kind="variant")
+    library.promote(chosen, third)
+    library.add(picture(), dict(base, prompt="p", fixed="x"), "x", parent=newest[3], kind="variant")
+    library.mark(newest[4], {"rejected": True})
+    # Shown early: its files are not kept by the page.
+    early = library.add(picture(), dict(base, prompt="early one"), "sheet-early")["id"]
+    library.keep_early(early, b"state")
+    # Taken in from outside: not counted by Statistics.
+    imported = library.add(picture(), {"prompt": "", "imported": True, "width": 40, "height": 48}, "sheet-import")["id"]
+    # Films, sounds, meshes, each with a finished version for one.
+    media = {}
+    for key, add, ending in (("video", library.add_video, ".mp4"), ("audio", library.add_sound, ".flac"), ("mesh", library.add_mesh, ".glb")):
+        made = os.path.join(folder, "made" + ending)
+        for turn in range(2):
+            with io.open(made, "wb") as handle:
+                handle.write(b"x" * (2000 + turn))
+            about = {"frames": 9, "fps": 8, "seconds": 1.1, "sound": True, "rate": 44100, "channels": 2, "vertices": 8, "faces": 12}
+            record = add(made, picture(), dict(base, prompt="%s %d" % (key, turn)), "sheet-" + key, about)
+            media.setdefault(key, []).append(record["id"])
+        with io.open(made, "wb") as handle:
+            handle.write(b"y" * 100)
+        add(made, picture(), dict(base, prompt="%s final" % key), "x", about, kind="final", parent=media[key][0])
+    library.close()
+    ids.update({"draft": draft, "finished": finished, "repainted": repainted, "adjusted": adjusted, "lettered": lettered,
+                "second": second, "third": third, "chosen": chosen, "early": early, "imported": imported, "media": media})
+    return ids
+
+
+SEARCHES = [
+    {}, {"words": "маяк"}, {"words": "МАЯК скале"}, {"words": "ab"}, {"words": "cd sheet"}, {"words": "lowres"}, {"words": "\"quoted\""},
+    {"words": "nothing-like-this"}, {"words": "   "}, {"words": u"\U0001F30A"}, {"words": "sheet 1,"},
+    {"card": {"source": "pack.csv", "name": "STYLE_Ink_Wash"}}, {"card": {"source": "gone.csv", "name": "mood-calm-sea"}}, {"card": {"name": ""}},
+    {"model": "model1.SAFETENSORS"}, {"model": "other\\Model2.safetensors [ffff]"}, {"lora": "detail one"}, {"lora": "nope"},
+    {"since": "1"}, {"until": 1}, {"since": "x"}, {"mark": "picked"}, {"mark": "rejected"}, {"mark": "unmarked"}, {"mark": "bogus"},
+    {"offset": 3, "limit": 2}, {"offset": "5"}, {"offset": 10 ** 6}, {"limit": 0}, {"limit": -4}, {"limit": "many"}, {"limit": 10 ** 6},
+    {"words": "sheet", "mark": "picked", "model": "model0.safetensors", "offset": 0, "limit": 1},
+]
+
+
+class SameAnswersTest(Both):
+    def test_a_rich_library(self):
+        ids = build_rich(self.engine_folder)
+        self.start()
+        works = self.works
+        self.same((200, works.answer_library()[1]), "GET", "/library")
+        everything = [record["id"] for record in works.library.records()]
+        for picture_id in everything + ["nope", "", "../library.db"]:
+            self.same(works.answer_versions({"id": picture_id}), "GET", "/picture/versions?id=" + urllib.request.quote(picture_id))
+        stats = self.stats()
+        self.same(stats, "GET", "/stats")
+        self.assertGreater(stats[1]["disk"]["gone"], 0)
+        for query in SEARCHES:
+            self.same(works.answer_library_search(query), "POST", "/library/search", query)
+        for raw in (b"not json", b"[1, 2]", b"", b"null"):
+            self.same(works.answer_library_search({}), "POST", "/library/search", raw=raw)
+        # Sheets of the other media are the engine's own (Library.sheets(medium=...)).
+        for medium in ("film", "sound", "mesh"):
+            self.assertTrue(works.library.sheets(medium=medium))
+
+    def test_marks_made_on_both(self):
+        ids = build_rich(self.engine_folder)
+        self.start()
+        works = self.works
+        gone = next(record["id"] for record in works.library.records() if record.get("gone"))
+        draft = ids["drafts"][-1]
+        marks = [
+            {"id": draft, "picked": True}, {"id": draft, "rejected": True}, {"id": draft, "station": "letter"},
+            {"id": draft, "station": "nowhere"}, {"id": draft, "picked": "yes", "rejected": 1}, {"id": draft, "picked": True, "rejected": True},
+            {"id": ids["finished"], "picked": True}, {"id": gone, "picked": True}, {"id": "nope", "picked": True}, {"id": None},
+            {"picked": True}, {"id": ids["early"], "rejected": True, "extra": [1, 2]},
+        ]
+        for mark in marks:
+            self.same(works.answer_mark(mark), "POST", "/mark", mark)
+        self.same(works.answer_mark({}), "POST", "/mark", raw=b"{broken")
+        self.same((200, works.answer_library()[1]), "GET", "/library")
+        self.same(self.stats(), "GET", "/stats")
+        self.same(works.answer_library_search({"mark": "rejected"}), "POST", "/library/search", {"mark": "rejected"})
+
+    def test_an_empty_library(self):
+        Library(self.engine_folder).close()
+        self.start()
+        self.same((200, self.works.answer_library()[1]), "GET", "/library")
+        self.same(self.stats(), "GET", "/stats")
+        self.same(self.works.answer_library_search({"words": "x"}), "POST", "/library/search", {"words": "x"})
+        self.same(self.works.answer_versions({"id": "x"}), "GET", "/picture/versions?id=x")
+
+
+class FilesTest(Both):
+    def test_pictures_films_sounds_and_meshes(self):
+        ids = build_rich(self.engine_folder)
+        self.start()
+        draft = ids["drafts"][-1]
+        for size, kind, name in (("thumb", "image/jpeg", draft + "-thumb.jpg"), ("full", "image/png", draft + ".png")):
+            status, headers, data = self.ask("GET", "/image/%s/%s" % (draft, size))
+            self.assertEqual((status, headers.get("content-type"), headers.get("cache-control")), (200, kind, "max-age=31536000, immutable"))
+            with io.open(os.path.join(self.server_folder, "images", name), "rb") as handle:
+                self.assertEqual(data, handle.read())
+        status, headers, _data = self.ask("GET", "/image/%s/full" % ids["early"])
+        self.assertEqual((status, headers.get("cache-control")), (200, "no-store"), "shown early: not kept")
+        for path in ("/image/%s/huge" % draft, "/image/nope/full", "/image/..%%2Flibrary.db/full", "/image/%s/full" % ids["drafts"][0].replace("a", "b"),
+                     "/library/%s/video" % draft, "/library/%s/sound" % ids["media"]["video"][0], "/library/nope/mesh"):
+            status, headers, data = self.ask("GET", path)
+            self.assertEqual((status, json.loads(data.decode("utf-8"))), (404, {"error": "There is no such thing here."}), path)
+        gone = next(record["id"] for record in self.works.library.records() if record.get("gone"))
+        self.assertEqual(self.ask("GET", "/image/%s/thumb" % gone)[0], 404, "thrown away")
+        for key, route, kind in (("video", "video", "video/mp4"), ("audio", "sound", "audio/flac"), ("mesh", "mesh", "model/gltf-binary")):
+            made = self.works.library.records()
+            film = ids["media"][key][1]
+            status, headers, data = self.ask("GET", "/library/%s/%s" % (film, route))
+            self.assertEqual((status, headers.get("content-type"), headers.get("cache-control"), len(data)), (200, kind, "no-cache", 2001))
+            del made
+        # A film is sought in: a range of it.
+        film = ids["media"]["video"][1]
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/library/%s/video" % (self.port, film))
+        request.add_header("Range", "bytes=10-19")
+        with urllib.request.urlopen(request) as answer:
+            self.assertEqual((answer.status, answer.headers.get("Content-Range"), len(answer.read())), (206, "bytes 10-19/2001", 10))
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/library/%s/video" % (self.port, film))
+        request.add_header("Range", "bytes=5000-6000")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request)
+        self.assertEqual(caught.exception.code, 416)
+        # The record is there, its file is not.
+        os.remove(os.path.join(self.server_folder, "images", film + ".mp4"))
+        self.assertEqual(self.ask("GET", "/library/%s/video" % film)[0], 404)
+
+
+class TogetherTest(Both):
+    """The engine and the server on one library, as in the app."""
+
+    def test_each_sees_what_the_other_wrote(self):
+        Library(self.engine_folder).close()
+        shutil.copytree(self.engine_folder, self.server_folder)
+        library = Library(self.server_folder)
+        try:
+            self.port = free_port()
+            self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
+                                             "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            end = time.time() + 20
+            while self.ask_ok() is False and time.time() < end:
+                time.sleep(0.05)
+            first = library.add(picture(), {"prompt": "first"}, "s1")["id"]
+            answer = json.loads(self.ask("GET", "/library")[2])
+            self.assertEqual([one["id"] for one in answer["sheets"][0]["pictures"]], [first])
+            marked = json.loads(self.ask("POST", "/mark", {"id": first, "picked": True})[2])
+            self.assertTrue(marked["picture"]["picked"])
+            self.assertTrue(library.get(first)["picked"], "the engine reads the server's mark")
+            self.assertFalse(os.path.exists(os.path.join(self.server_folder, "library.db.lock")))
+            second = library.add(picture(), {"prompt": "second"}, "s1")["id"]
+            library.mark(first, {"station": "fix"})
+            answer = json.loads(self.ask("GET", "/library")[2])
+            self.assertEqual([one["id"] for one in answer["sheets"][0]["pictures"]], [first, second])
+            self.assertEqual(answer["tray"][0]["station"], "fix")
+            found = json.loads(self.ask("POST", "/library/search", {"words": "secon"})[2])
+            self.assertEqual([one["id"] for one in found["pictures"]], [second])
+            # Many marks from the server and writes from the engine at once: none is lost.
+            import threading
+
+            def server_marks():
+                for turn in range(15):
+                    self.ask("POST", "/mark", {"id": second, "station": ("fix", "letter", "done")[turn % 3]})
+
+            thread = threading.Thread(target=server_marks)
+            thread.start()
+            made = [library.add(picture(), {"prompt": "many %d" % turn}, "s1")["id"] for turn in range(15)]
+            thread.join()
+            self.assertEqual(library.get(second)["station"], "done")
+            answer = json.loads(self.ask("GET", "/library")[2])
+            self.assertEqual([one["id"] for one in answer["sheets"][0]["pictures"]], [first, second] + made)
+        finally:
+            library.close()
+
+    def ask_ok(self):
+        try:
+            return self.ask("GET", "/library")[0] == 200
+        except OSError:
+            return False
+
+    def test_a_damaged_database_is_put_aside_while_the_server_runs(self):
+        library = Library(self.engine_folder)
+        kept = library.add(picture(), {"prompt": "kept"}, "s1")["id"]
+        library.close()
+        shutil.rmtree(os.path.join(self.engine_folder, "backups"))
+        Library(self.engine_folder).close()  # today's copy, now with the picture
+        shutil.copytree(self.engine_folder, self.server_folder)
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
+                                         "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while self.ask_ok() is False and time.time() < end:
+            time.sleep(0.05)
+        # Today's copy has the picture; the database is then damaged and holds a later one.
+        library = Library(self.server_folder)
+        later = library.add(picture(), {"prompt": "later"}, "s1")["id"]
+        library.close()
+        self.assertEqual(len(json.loads(self.ask("GET", "/library")[2])["sheets"][0]["pictures"]), 2)
+        for end in ("-wal", "-shm"):
+            if os.path.exists(os.path.join(self.server_folder, "library.db" + end)):
+                os.remove(os.path.join(self.server_folder, "library.db" + end))
+        with io.open(os.path.join(self.server_folder, "library.db"), "wb") as handle:
+            handle.write(b"damaged " * 512)
+        self.assertEqual(self.ask("GET", "/library")[0], 500, "a damaged file is said to be so")
+        # The engine starts: the server does not hold the file, so it is put aside.
+        library = Library(self.server_folder)
+        try:
+            self.assertEqual([record["id"] for record in library.records()], [kept])
+        finally:
+            library.close()
+        self.assertTrue([name for name in os.listdir(self.server_folder) if ".damaged-" in name])
+        answer = json.loads(self.ask("GET", "/library")[2])
+        self.assertEqual([one["id"] for one in answer["sheets"][0]["pictures"]], [kept], "the copy, read whole: %s gone" % later)
+
+    def test_before_the_engine_opened_it(self):
+        os.makedirs(self.server_folder)
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
+                                         "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        status = None
+        while time.time() < end:
+            try:
+                status, headers, data = self.ask("GET", "/library")
+                break
+            except OSError:
+                time.sleep(0.05)
+        self.assertEqual(status, 503)
+        self.assertIn("not open yet", json.loads(data)["error"])
+        self.assertEqual(self.ask("POST", "/mark", {"id": "x", "picked": True})[0], 503)
+        self.assertFalse(os.path.exists(os.path.join(self.server_folder, "library.db")), "the server never makes the library")
+        # The engine opens it: the server answers from then on, without a restart.
+        Library(self.server_folder).close()
+        self.assertEqual(self.ask("GET", "/library")[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

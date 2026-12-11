@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales` and `/locale` are answered by the server itself (`app/server`, Rust); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
+Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
@@ -83,10 +83,10 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /library` | | `sheets` with their pictures, and `tray`: the picked pictures, each with `final` (its newest version), `last` (what made it: `finished`, `fixed`, `lettered`), `clean` (its newest version without lettering), `reached` (what made that one, `draft` for the picture itself), `relettering` (lettered once, with a newer version that has no lettering yet) and, when its newest clean version came from Adjust, `adjusted` {`from`, `stack`} |
-| `GET /picture/versions` | `id`: a draft or any version of it | `draft`, and `versions` in the order they were made: the draft and its live finished, fixed, adjusted and lettered versions (a variant only once chosen), each with `id`, `kind`, `made` (`draft`, `finished`, `fixed`, `adjusted`, `lettered`), `tool` (the tool of Fix, or `enlarge`), `look` (the look an adjusted version was given), `width`, `height` and `from`, the version it was made from; a finished one also `finish`, how it was finished (`tiles`, `tiles_not` among it). A version kept before `from` was written, or whose source is gone, gets `adjust.from` or the version before it. 404 for a picture not in the library |
-| `POST /mark` | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
-| `GET /image/{id}/{size}` | | A picture; `size` is `thumb` or `full`. Never changes, so the browser may keep it |
+| `GET /library` *server* | | `sheets` with their pictures, and `tray`: the picked pictures, each with `final` (its newest version), `last` (what made it: `finished`, `fixed`, `lettered`), `clean` (its newest version without lettering), `reached` (what made that one, `draft` for the picture itself), `relettering` (lettered once, with a newer version that has no lettering yet) and, when its newest clean version came from Adjust, `adjusted` {`from`, `stack`} |
+| `GET /picture/versions` *server* | `id`: a draft or any version of it | `draft`, and `versions` in the order they were made: the draft and its live finished, fixed, adjusted and lettered versions (a variant only once chosen), each with `id`, `kind`, `made` (`draft`, `finished`, `fixed`, `adjusted`, `lettered`), `tool` (the tool of Fix, or `enlarge`), `look` (the look an adjusted version was given), `width`, `height` and `from`, the version it was made from; a finished one also `finish`, how it was finished (`tiles`, `tiles_not` among it). A version kept before `from` was written, or whose source is gone, gets `adjust.from` or the version before it. 404 for a picture not in the library |
+| `POST /mark` *server* | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
+| `GET /image/{id}/{size}` *server* | | A picture; `size` is `thumb` or `full`. Never changes, so the browser keeps it (`max-age=31536000, immutable`), except a picture shown half-way (`no-store`) |
 | `POST /import?name=&sheet=` | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
 | `POST /picture/read?name=` | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
 | `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
@@ -109,7 +109,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /videos` | | `sheets` of films, newest first, each film with `video` {`frames`, `fps`, `seconds`, `sound`} and `finished` (the id of its newest finished version, or `""`); `keep` |
 | `POST /video/finish` | `id`: a draft film | The film made again as it was asked, with the same seed and the full steps of its model, without the fast LoRA: a job whose film is kept as its `final` version. 404 for a picture that is not a draft film |
 | `POST /video/frame` | `id`: a film; `at`: the second | The frame shown at that second as a picture of its own, picked: `picture`, its `params.frame_of` {`id`, `at`} naming the film |
-| `GET /library/{id}/video` | | The `.mp4` of a film, answered in ranges for a player |
+| `GET /library/{id}/video` *server* | | The `.mp4` of a film, answered in ranges for a player |
 
 ## Audio
 
@@ -119,7 +119,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 |---|---|---|
 | `POST /audio` | `model`, `prompt`, and any of `seconds`, `count`, `seed` (-1: any), `steps`; for ACE-Step `lyrics` (empty: an instrumental), `bpm`, `key`, `meter`, `language` | A sheet of sounds as a job of kind `audio`: `job`, `sheet`. Each sound is the next seed. 400 with no audio model, an unknown one or no words |
 | `GET /sounds` | | `sheets` of sounds, newest first, each with `audio` {`seconds`, `rate`, `channels`}; `keep` |
-| `GET /library/{id}/sound` | | The `.flac` of a sound |
+| `GET /library/{id}/sound` *server* | | The `.flac` of a sound |
 | `POST /video/sound` | `id`: a film; `sound`: a sound | The film with that sound under it (the picture copied as it is, the sound cut where the film ends): a new film on the same sheet, its `params.sound_of` naming the sound. 404 for a film or a sound not in the library |
 
 ## 3D
@@ -130,7 +130,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 |---|---|---|
 | `POST /mesh` | `model`, `image` (a picture in the library), and any of `detail`, `faces` (0: all), `cut`, `texture`, `count`, `seed` (-1: any), `steps` | A sheet of 3D models as a job of kind `mesh`: `job`, `sheet`. Each model is the next seed; its cover is the model seen from three quarters. 400 with no 3D model, an unknown one, or a picture that is not in the library any more |
 | `GET /meshes` | | `sheets` of 3D models, newest first, each with `mesh` {`vertices`, `faces`} and `params.image`, the picture it was made from; `keep` |
-| `GET /library/{id}/mesh` | | The `.glb` of a 3D model |
+| `GET /library/{id}/mesh` *server* | | The `.glb` of a 3D model |
 
 ## Cards
 
@@ -248,5 +248,5 @@ How the page is laid out (`nyxdiffusion/setups.py`, `ui/src/lib/layout.ts`). A s
 | `POST /recipes/delete` | `id` | |
 | `GET /recipes/{id}/file` | | The recipe as a `.nyxd.json` download |
 | `POST /recipes/import` | a recipe file | Take a recipe file in |
-| `POST /library/search` | `words`, `card` `{source, name}`, `model`, `lora`, `since`, `until` (seconds since 1970), `mark` (`picked`, `rejected`, `unmarked`), `offset`, `limit` (60 by default, 200 at most) | The pictures of the sheets still kept that match, the newest first (`nyxdiffusion/library_search.py`): `pictures` (each its record, with `final` the newest version of a picked one), `total`, `gone` (how many matched but were thrown away with their old sheets) and `choices` (the checkpoints, LoRAs and cards of the pictures kept, with counts, and the first and last date). Words are all found in the words or the negative, case aside; a checkpoint by its file |
-| `GET /stats` | | How often each card and each value of a setting was used, picked and rejected |
+| `POST /library/search` *server* | `words`, `card` `{source, name}`, `model`, `lora`, `since`, `until` (seconds since 1970), `mark` (`picked`, `rejected`, `unmarked`), `offset`, `limit` (60 by default, 200 at most) | The pictures of the sheets still kept that match, the newest first (`nyxdiffusion/library_search.py`): `pictures` (each its record, with `final` the newest version of a picked one), `total`, `gone` (how many matched but were thrown away with their old sheets) and `choices` (the checkpoints, LoRAs and cards of the pictures kept, with counts, and the first and last date). Words are all found in the words or the negative, case aside; a checkpoint by its file |
+| `GET /stats` *server* | | How often each card and each value of a setting was used, picked and rejected |

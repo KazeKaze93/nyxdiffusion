@@ -11,6 +11,8 @@
 //! server sends it, so a page cannot go round the server to the worker's port.
 
 pub mod addons;
+pub mod cards;
+pub mod library;
 pub mod locales;
 pub mod page;
 pub mod themes;
@@ -42,6 +44,10 @@ pub struct Config {
     /// Sent to the worker with every request (WORKER_KEY), so it can tell this server from a page
     /// that found its port; "" sends none.
     pub worker_key: String,
+    /// NyxDiffusion's own folder of packs, and the copy of Style Grid's (cards.rs): the titles
+    /// of cards in the library's search and statistics.
+    pub styles: Option<PathBuf>,
+    pub style_grid: Option<PathBuf>,
 }
 
 /// The header the worker's key goes in.
@@ -112,9 +118,14 @@ struct Shared {
     config: Arc<Config>,
     worker: Worker,
     client: Client<HttpConnector, Body>,
+    library: Arc<library::Library>,
 }
 
 impl Shared {
+    fn packs(&self) -> cards::Places {
+        cards::Places { styles: self.config.styles.clone(), style_grid: self.config.style_grid.clone(), data: self.config.data.clone() }
+    }
+
     fn locales(&self) -> locales::Places {
         locales::Places { built_in: self.config.code.join("nyxdiffusion").join("locales"), data: self.config.data.clone() }
     }
@@ -123,7 +134,8 @@ impl Shared {
 /// Every route of the server, with the worker behind the ones it does not have.
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
-    let shared = Shared { config: Arc::new(config), worker, client };
+    let library = Arc::new(library::Library::new(config.data.clone()));
+    let shared = Shared { config: Arc::new(config), worker, client, library };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -131,6 +143,15 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/themes"), get(themes))
         .route(&format!("{PREFIX}/locales"), get(locales))
         .route(&format!("{PREFIX}/locale"), get(locale))
+        .route(&format!("{PREFIX}/library"), get(library_sheets))
+        .route(&format!("{PREFIX}/mark"), axum::routing::post(library_mark))
+        .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
+        .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
+        .route(&format!("{PREFIX}/stats"), get(library_stats))
+        .route(&format!("{PREFIX}/image/{{id}}/{{size}}"), get(library_image))
+        .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
+        .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
+        .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -194,6 +215,131 @@ async fn locale(State(shared): State<Shared>, Query(query): Query<std::collectio
             Json(json!({"code": code, "strings": Value::Object(strings), "server": server})).into_response()
         }
         None => error(StatusCode::NOT_FOUND, "There is no translation of that language."),
+    }
+}
+
+// ------------------------------------------------------------------ the library (library.rs)
+
+/// How long a picture may be kept by the page: always, as its address never shows another one.
+const FOREVER: &str = "max-age=31536000, immutable";
+
+fn answered(status: u16, body: Value) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
+fn trouble(trouble: library::Trouble) -> Response {
+    match trouble {
+        library::Trouble::NotOpen => answered(503, json!({"error": "The library is not open yet: the engine opens it when it starts."})),
+        library::Trouble::Database(why) => answered(500, json!({"error": format!("The library cannot be read: {why}")})),
+    }
+}
+
+fn not_here() -> Response {
+    answered(404, json!({"error": "There is no such thing here."}))
+}
+
+/// Runs a question to the library on a thread of its own (it may wait for the engine's lock).
+async fn ask_library<T: Send + 'static>(
+    shared: &Shared,
+    work: impl FnOnce(&library::Library, cards::Places) -> Result<T, library::Trouble> + Send + 'static,
+) -> Result<T, Response> {
+    let (library, packs) = (shared.library.clone(), shared.packs());
+    match tokio::task::spawn_blocking(move || work(&library, packs)).await {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(why)) => Err(trouble(why)),
+        Err(_) => Err(answered(500, json!({"error": "The library's answer broke off."}))),
+    }
+}
+
+/// The JSON object a POST carried, or {} for anything else (as the engine took it).
+fn object_of(bytes: &[u8]) -> serde_json::Map<String, Value> {
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    }
+}
+
+async fn library_sheets(State(shared): State<Shared>) -> Response {
+    match ask_library(&shared, |library, _| library.answer_library()).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    match ask_library(&shared, move |library, _| library.answer_mark(&given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+async fn library_versions(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    let id = query.get("id").cloned().unwrap_or_default();
+    match ask_library(&shared, move |library, _| library.answer_versions(&id)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+async fn library_search(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    match ask_library(&shared, move |library, packs| library.answer_search(&packs, &given)).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+async fn library_stats(State(shared): State<Shared>) -> Response {
+    let code = shared.config.code.clone();
+    match ask_library(&shared, move |library, packs| library.answer_stats(&packs, &code)).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// A file as it is on disk, with ranges (a film is sought in), of a media type and kept for
+/// as long as `cache` says.
+async fn send_file(path: PathBuf, kind: &'static str, cache: &'static str, request: Request) -> Response {
+    use tower::ServiceExt;
+    match tower_http::services::ServeFile::new(path).oneshot(request).await {
+        Ok(answer) if answer.status().is_success() || answer.status() == StatusCode::NOT_MODIFIED => {
+            let mut answer = answer.map(Body::new);
+            answer.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+            answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+            answer
+        }
+        Ok(answer) if answer.status() == StatusCode::RANGE_NOT_SATISFIABLE => answer.map(Body::new),
+        _ => not_here(),
+    }
+}
+
+async fn library_image(
+    State(shared): State<Shared>,
+    axum::extract::Path((id, size)): axum::extract::Path<(String, String)>,
+    request: Request,
+) -> Response {
+    let thumb = size == "thumb";
+    match ask_library(&shared, move |library, _| library.image(&id, &size)).await {
+        Ok(Some((path, kept))) => {
+            send_file(path, if thumb { "image/jpeg" } else { "image/png" }, if kept { FOREVER } else { "no-store" }, request).await
+        }
+        Ok(None) => not_here(),
+        Err(response) => response,
+    }
+}
+
+async fn library_beside(shared: State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request, key: &'static str) -> Response {
+    let kind = match key {
+        "video" => "video/mp4",
+        "audio" => "audio/flac",
+        _ => "model/gltf-binary",
+    };
+    match ask_library(&shared.0, move |library, _| library.beside(&id, key)).await {
+        Ok(Some(path)) => send_file(path, kind, "no-cache", request).await,
+        Ok(None) => not_here(),
+        Err(response) => response,
     }
 }
 
@@ -270,7 +416,7 @@ pub mod tests {
         std::fs::write(code.join("nyxdiffusion").join("locales").join("ru.json"),
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The look {0} is not here."]).to_string()).unwrap();
-        Config { code, data: root.join("data"), worker_key: String::new() }
+        Config { code, data: root.join("data"), worker_key: String::new(), styles: None, style_grid: None }
     }
 
     async fn ask_with(app: Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {
