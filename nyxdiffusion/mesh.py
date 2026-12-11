@@ -13,9 +13,18 @@ A family:
   untell     tensors whose presence says it is another model (ComfyUI's detection checks
              Direct3D v3 first, whose files have the tensors of Hunyuan 3D 2.1 too)
   checkpoint the model is a checkpoint (its image encoder and VAE inside)
+  encoder, shape_vae, texture_vae
+             for a model in parts, parts of the names of its image encoder (clip_vision) and
+             of its VAEs, the likeliest first
   sampler, scheduler, cfg, shift, latent
              of ComfyUI's workflow; shift is ModelSamplingAuraFlow's, latent the length of
              EmptyLatentHunyuan3Dv2
+  details    how fine it can read the shape out: Hunyuan's octree resolution, TRELLIS.2's
+             resolution of the upsampled shape
+  texture    it paints the model with the colours of the picture
+  background, margin
+             the picture as its own preprocessing gives it: the colour behind the figure and
+             the room around it
   defaults   the request's values for it
 """
 import json
@@ -28,15 +37,23 @@ FAMILIES = {
     "hunyuan3d21": {"graph": "hunyuan3d", "tell": [("t_embedder.mlp.2.weight", "blocks.0.attn1.k_norm.weight", "x_embedder.weight")],
                     "untell": ("decoder.res_blocks.0.compact_proj.weight",), "checkpoint": True,
                     "sampler": "euler", "scheduler": "normal", "cfg": 5.0, "shift": 1.0, "latent": 4096,
+                    "details": [192, 256, 384, 512], "texture": False, "background": (255, 255, 255), "margin": 0.15,
                     "defaults": {"steps": 30, "detail": 256, "faces": 200000}},
+    # TRELLIS.2: the shape and its colours (a baked texture) from one picture.
+    "trellis2": {"graph": "trellis2", "tell": [("img2shape.t_embedder.mlp.0.weight", "shape2txt.t_embedder.mlp.0.weight")],
+                 "untell": ("img2shape.blocks.0.cross_attn.proj_linear.weight",),  # Pixal3D, a model of its own
+                 "encoder": ("dino_v3",), "shape_vae": ("trellis_2_shape_vae", "trellis2_shape_vae"),
+                 "texture_vae": ("trellis_2_texture_vae", "trellis2_texture_vae"),
+                 "details": [1024, 1536, 2048], "texture": True, "background": (0, 0, 0), "margin": 0.0,
+                 # 1024 by default: on a 16 GB card two minutes a model, against eight at the
+                 # template's 1536, and hardly a difference to see.
+                 "defaults": {"steps": 12, "detail": 1024, "faces": 200000}},
 }  # type: Dict[str, Dict[str, Any]]
 
 MAX_COUNT = 4
-# How fine the shape is read out of the model (VAEDecodeHunyuan3D's octree resolution).
-DETAILS = [192, 256, 384, 512]
+TEXTURE = 2048  # the side of the textures baked (TRELLIS.2's template bakes 4096: four times the file)
 # The most faces the mesh is brought down to (DecimateMesh); 0 keeps all.
 MOST_FACES = 2000000
-MARGIN = 0.15  # the white around the figure, as Hunyuan 3D's own preprocessing leaves it
 
 
 def family_of_names(names, checkpoint=False):
@@ -61,7 +78,8 @@ def clean(body, family, seed=None):
     # type: (Any, str, Optional[int]) -> Dict[str, Any]
     """The request of a sheet of meshes as it is made and kept, from what the page sent."""
     body = body if isinstance(body, dict) else {}
-    defaults = FAMILIES[family]["defaults"]
+    parts = FAMILIES[family]
+    defaults = parts["defaults"]
 
     def number(key, low, high, usual):
         value = body.get(key)
@@ -73,17 +91,20 @@ def clean(body, family, seed=None):
     if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
         given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
     detail = body.get("detail")
-    return {
+    request = {
         "image": str(body.get("image") or ""),
         "model": str(body.get("model") or ""),
         "family": family,
         "steps": number("steps", 1, 200, defaults["steps"]),
         "seed": int(given_seed),
         "count": number("count", 1, MAX_COUNT, 1),
-        "detail": detail if detail in DETAILS else defaults["detail"],
+        "detail": detail if detail in parts["details"] else defaults["detail"],
         "faces": number("faces", 0, MOST_FACES, defaults["faces"]),
         "cut": body.get("cut", True) is not False,
     }
+    if parts["texture"]:
+        request["texture"] = body.get("texture", True) is not False
+    return request
 
 
 def describe(request):
@@ -91,29 +112,33 @@ def describe(request):
     """How a mesh was made, as a line of settings, kept in the PNG of its picture."""
     settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")), ("Model", request.get("model")),
                 ("Detail", request.get("detail")), ("Faces", request.get("faces") or "all"),
-                ("Background cut", "yes" if request.get("cut") else "no"), ("From picture", request.get("image"))]
+                ("Background cut", "yes" if request.get("cut") else "no"),
+                ("Texture", None if "texture" not in request else "yes" if request["texture"] else "no"),
+                ("From picture", request.get("image"))]
     return ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
 
 
-def prepare(image, mask=None, side=1024):
-    # type: (Any, Any, int) -> Any
-    """The picture as the model wants to see it: with a mask of the figure (white on it), the
-    figure alone on white, cropped to it, centred in a square with a margin around it; without
-    one, the picture itself in the middle of a white square."""
+def prepare(image, mask=None, side=1024, family="hunyuan3d21"):
+    # type: (Any, Any, int, str) -> Any
+    """The picture as the family's own preprocessing gives it: with a mask of the figure (white
+    on it), the figure alone on the family's background, cropped to it, centred in a square with
+    the family's margin around it; without one, the picture itself in the middle of a square."""
     from PIL import Image
 
+    parts = FAMILIES[family]
+    behind = tuple(parts["background"])
     picture = image.convert("RGB")
     if mask is not None:
         mask = mask.convert("L").resize(picture.size)
         box = mask.point(lambda value: 255 if value > 24 else 0).getbbox()
         if box:
-            white = Image.new("RGB", picture.size, (255, 255, 255))
-            picture = Image.composite(picture, white, mask).crop(box)
+            ground = Image.new("RGB", picture.size, behind)
+            picture = Image.composite(picture, ground, mask).crop(box)
     longest = max(picture.size)
-    inner = int(round(side * (1.0 - 2 * MARGIN))) if mask is not None else side
+    inner = int(round(side * (1.0 - 2 * parts["margin"]))) if mask is not None else side
     scale = inner / float(longest)
     size = (max(1, int(round(picture.width * scale))), max(1, int(round(picture.height * scale))))
-    square = Image.new("RGB", (side, side), (255, 255, 255))
+    square = Image.new("RGB", (side, side), behind)
     square.paste(picture.resize(size, Image.LANCZOS), ((side - size[0]) // 2, (side - size[1]) // 2))
     return square
 
@@ -163,5 +188,7 @@ def options(models, cuts):
     """What the page needs for 3D: the 3D models there are ({name: family}), each family's
     settings, and whether the background of a picture can be cut away first."""
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
-            "families": dict((family, {"defaults": dict(FAMILIES[family]["defaults"])}) for family in sorted(set(models.values()))),
-            "details": DETAILS, "mostFaces": MOST_FACES, "most": MAX_COUNT, "cut": bool(cuts)}
+            "families": dict((family, {"defaults": dict(FAMILIES[family]["defaults"]), "details": list(FAMILIES[family]["details"]),
+                                       "texture": bool(FAMILIES[family]["texture"])})
+                             for family in sorted(set(models.values()))),
+            "mostFaces": MOST_FACES, "most": MAX_COUNT, "cut": bool(cuts)}

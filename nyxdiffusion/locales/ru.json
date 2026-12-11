@@ -3351,6 +3351,9 @@
   "Turn": "Вращать",
   "Up to {0}": "До {0}",
   "Wires": "Сетка",
-  "Works best with one object, seen whole, on a plain background.": "Лучше всего выходит один предмет целиком на простом фоне."
+  "Works best with one object, seen whole, on a plain background.": "Лучше всего выходит один предмет целиком на простом фоне.",
+  "Colours from the picture": "Цвета с картинки",
+  "Painted on as textures; off: the shape alone, sooner.": "Наносятся текстурами; выключено: только форма, быстрее.",
+  "The 3D model {0} needs {1} named {2}, in the {3} folder.": "3D-модели {0} нужен {1} с именем {2} в папке {3}."
  }
 }

@@ -39,6 +39,12 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(mesh.family_of_names(HUNYUAN21 + ["model.diffusion_model.decoder.res_blocks.0.compact_proj.weight"], checkpoint=True))
         self.assertIsNone(mesh.family_of_names(["model.diffusion_model.input_blocks.0.0.weight"], checkpoint=True))
 
+    def test_trellis2_is_told_by_its_tensors_and_not_taken_for_pixal3d(self):
+        trellis = ["img2shape.t_embedder.mlp.0.weight", "shape2txt.t_embedder.mlp.0.weight", "structure_model.blocks.0.attn.weight"]
+        self.assertEqual(mesh.family_of_names(trellis), "trellis2")
+        self.assertIsNone(mesh.family_of_names(trellis, checkpoint=True))
+        self.assertIsNone(mesh.family_of_names(trellis + ["img2shape.blocks.0.cross_attn.proj_linear.weight"]))
+
 
 class RequestTest(unittest.TestCase):
     def test_a_request_is_brought_into_range(self):
@@ -48,6 +54,11 @@ class RequestTest(unittest.TestCase):
         made = mesh.clean({"detail": 512, "faces": 10 ** 9}, "hunyuan3d21")
         self.assertEqual((made["detail"], made["faces"], made["cut"], made["steps"]), (512, mesh.MOST_FACES, True, 30))
         self.assertIn("Faces: all", mesh.describe(dict(made, faces=0)))
+        self.assertNotIn("texture", made)
+        # TRELLIS.2 reads the shape at its own resolutions and paints it unless told not to.
+        trellis = mesh.clean({"detail": 512}, "trellis2")
+        self.assertEqual((trellis["detail"], trellis["texture"]), (1024, True))
+        self.assertEqual(mesh.clean({"detail": 2048, "texture": False}, "trellis2")["texture"], False)
 
     def test_the_figure_is_centred_on_white_with_a_margin(self):
         picture = Image.new("RGB", (400, 200), (10, 120, 10))
@@ -65,6 +76,11 @@ class RequestTest(unittest.TestCase):
         whole = mesh.prepare(picture, None, side=200)
         self.assertEqual(whole.getpixel((100, 100)), (10, 120, 10))
         self.assertEqual(whole.getpixel((100, 10)), (255, 255, 255))
+        # TRELLIS.2 wants the figure on black, as large as the square.
+        dark = mesh.prepare(picture, mask, side=200, family="trellis2")
+        self.assertEqual(dark.getpixel((5, 5)), (0, 0, 0))
+        box = dark.point(lambda value: 255 if value > 60 else 0).convert("L").getbbox()
+        self.assertEqual((box[1], box[3]), (0, 200))
 
     def test_a_glb_is_written(self):
         root = tempfile.mkdtemp()
@@ -109,7 +125,9 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_picture_is_made_into_meshes(self):
         works = Works(FakeHost(), os.path.join(self.root, "data"))
-        self.assertEqual(works.answer_options()[1]["mesh"]["models"], [{"name": "fake-3d.safetensors", "family": "hunyuan3d21"}])
+        shown = works.answer_options()[1]["mesh"]
+        self.assertEqual(shown["models"], [{"name": "fake-3d.safetensors", "family": "hunyuan3d21"}])
+        self.assertEqual((shown["families"]["hunyuan3d21"]["details"], shown["families"]["hunyuan3d21"]["texture"]), ([192, 256, 384, 512], False))
         picture = works.library.add(Image.new("RGB", (64, 64), (200, 30, 30)), {"prompt": "a red teapot"}, "pictures")
         self.assertEqual(works.answer_mesh({"model": "nothing", "image": picture["id"]})[0], 400)
         self.assertEqual(works.answer_mesh({"model": "fake-3d.safetensors", "image": "nothing"})[0], 400)
