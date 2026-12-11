@@ -3207,6 +3207,27 @@
   "The LoRAs of the request, with their weights": "LoRA запроса с их весами",
   "The model the sheet is made with, and a second one for the last steps": "Модель, которой делается лист, и вторая для последних шагов",
   "The VAE the pictures are decoded with": "VAE, которым декодируются картинки",
-  "What the pictures should not show": "Чего не должно быть на картинках"
+  "What the pictures should not show": "Чего не должно быть на картинках",
+  "{0} hidden {0|block|blocks} in use: show them": "{0} {0|скрытый блок используется|скрытых блока используются|скрытых блоков используется}: показать",
+  "Cards and words put together, each tag once": "Карточки и слова вместе, каждый тег один раз",
+  "Colour, roundness and light of what is drawn": "Цвет, объём и свет нарисованного",
+  "Compose panel": "Панель Compose",
+  "Depth, skeleton or outline from the same marks": "Глубина, скелет или контур по тем же меткам",
+  "Fix panel": "Панель Fix",
+  "Hide the blocks hidden in Settings": "Скрыть блоки, скрытые в Settings",
+  "Hide the sections hidden in Settings": "Скрыть разделы, скрытые в Settings",
+  "How much the model redraws each kind of fix": "Насколько модель перерисовывает каждый вид исправления",
+  "Pose, depth, outline and the rest the sheet follows": "Поза, глубина, контур и остальное, чему следует лист",
+  "Show the {0} {0|block|blocks} hidden in Settings": "Показать {0} {0|блок, скрытый|блока, скрытых|блоков, скрытых} в Settings",
+  "Show the {0} {0|section|sections} hidden in Settings": "Показать {0} {0|раздел, скрытый|раздела, скрытых|разделов, скрытых} в Settings",
+  "The blocks of the column at the right of Compose. A hidden block keeps what it holds and the request is made with it; the column says when one in use is hidden.": "Блоки колонки справа на Compose. Скрытый блок сохраняет содержимое, и запрос делается с ним; колонка сообщает, если скрыт используемый блок.",
+  "The frame split into parts, each with its own words": "Кадр, разделённый на части, у каждой свои слова",
+  "The negative as it will be, and the tags left out of it": "Негатив в итоговом виде и теги, выкинутые из него",
+  "The reference cards chosen for the request": "Карточки-референсы, выбранные для запроса",
+  "The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.": "Разделы панели Anatomy в Fix. Скрытый раздел сохраняет значения, и исправление делается с ними.",
+  "Tool": "Инструмент",
+  "What the chosen tool of the picture has: bones, a model, a mask": "Что есть у выбранного инструмента: кости, модель, маска",
+  "With the cards of each part of the frame": "Вместе с карточками каждой части кадра",
+  "Words, steps, seed and sampler of the fix": "Слова, шаги, сид и сэмплер исправления"
  }
 }

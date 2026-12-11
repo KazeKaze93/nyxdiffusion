@@ -3207,6 +3207,27 @@
   "The LoRAs of the request, with their weights": "请求中的 LoRA 及其权重",
   "The model the sheet is made with, and a second one for the last steps": "生成图板所用的模型，以及用于最后几步的第二个模型",
   "The VAE the pictures are decoded with": "用于解码图片的 VAE",
-  "What the pictures should not show": "图片中不应出现的内容"
+  "What the pictures should not show": "图片中不应出现的内容",
+  "{0} hidden {0|block|blocks} in use: show them": "{0} 个隐藏的区块正在使用：显示",
+  "Cards and words put together, each tag once": "卡片和文字合在一起，每个标签只出现一次",
+  "Colour, roundness and light of what is drawn": "所画部分的颜色、立体感和光照",
+  "Compose panel": "Compose 面板",
+  "Depth, skeleton or outline from the same marks": "根据同样的标记生成深度、骨架或轮廓",
+  "Fix panel": "Fix 面板",
+  "Hide the blocks hidden in Settings": "收起在 Settings 中隐藏的区块",
+  "Hide the sections hidden in Settings": "收起在 Settings 中隐藏的分区",
+  "How much the model redraws each kind of fix": "模型对每种修复的重画程度",
+  "Pose, depth, outline and the rest the sheet follows": "图板遵循的姿势、深度、轮廓等",
+  "Show the {0} {0|block|blocks} hidden in Settings": "显示在 Settings 中隐藏的 {0} 个区块",
+  "Show the {0} {0|section|sections} hidden in Settings": "显示在 Settings 中隐藏的 {0} 个分区",
+  "The blocks of the column at the right of Compose. A hidden block keeps what it holds and the request is made with it; the column says when one in use is hidden.": "Compose 右侧栏的区块。隐藏的区块保留其内容，请求仍按它生成；如果隐藏了正在使用的区块，侧栏会提示。",
+  "The frame split into parts, each with its own words": "把画面分成几部分，每部分有自己的文字",
+  "The negative as it will be, and the tags left out of it": "最终的反向提示词，以及从中去掉的标签",
+  "The reference cards chosen for the request": "为请求选择的参考卡片",
+  "The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.": "Fix 中 Anatomy 面板的分区。隐藏的分区保留其数值，修复仍按它们进行。",
+  "Tool": "工具",
+  "What the chosen tool of the picture has: bones, a model, a mask": "所选工具的内容：骨骼、模型、蒙版",
+  "With the cards of each part of the frame": "包括画面各部分的卡片",
+  "Words, steps, seed and sampler of the fix": "修复所用的文字、步数、种子和采样器"
  }
 }

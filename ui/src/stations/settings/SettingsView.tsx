@@ -12,7 +12,7 @@ import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { t } from '@/lib/i18n'
 
-type Section = 'stations' | 'fixTools' | 'request' | 'setups'
+type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -58,6 +58,17 @@ const names = (): Record<string, [string, string]> => ({
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
   likeness: [t('More like this: how different'), ''],
   sampling: [t('Sampling options'), t('FreeU, PAG, DeepCache and the rest')],
+  cards: [t('Chosen cards, in prompt order'), t('With the cards of each part of the frame')],
+  references: [t('Reference pictures'), t('The reference cards chosen for the request')],
+  guides: [t('Guides'), t('Pose, depth, outline and the rest the sheet follows')],
+  regions: [t('Regions'), t('The frame split into parts, each with its own words')],
+  prompt: [t('The prompt as it will be'), t('Cards and words put together, each tag once')],
+  held: [t('Held back'), t('The negative as it will be, and the tags left out of it')],
+  tool: [t('Tool'), t('What the chosen tool of the picture has: bones, a model, a mask')],
+  guide: [t('Guide'), t('Depth, skeleton or outline from the same marks')],
+  draft: [t('Draft'), t('Colour, roundness and light of what is drawn')],
+  strength: [t('Strength'), t('How much the model redraws each kind of fix')],
+  run: [t('Pass of the model'), t('Words, steps, seed and sampler of the fix')],
 })
 
 /** The parts of one place: shown or hidden, one step up or down. */
@@ -190,6 +201,16 @@ function RequestSection() {
   )
 }
 
+function PanelSection({ place, about }: { place: 'compose' | 'fixPanel'; about: string }) {
+  const setup = useStore((state) => state.options?.setup)
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-muted-foreground">{about}</p>
+      <PartList place={place} parts={arranged(place, setup)} />
+    </div>
+  )
+}
+
 function SetupCard({ setup }: { setup: SavedSetup }) {
   const { useSetup, renameSetup, deleteSetup } = useStore.getState()
   const [name, setName] = useState(setup.name)
@@ -307,6 +328,8 @@ export function SettingsView() {
     ['stations', t('Stations')],
     ['fixTools', t('Fix tools')],
     ['request', t('Request form')],
+    ['compose', t('Compose panel')],
+    ['fixPanel', t('Fix panel')],
     ['setups', t('Setups')],
   ]
   return (
@@ -330,7 +353,18 @@ export function SettingsView() {
       </nav>
       <main className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
         <div className="max-w-2xl">
-          {section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? <RequestSection /> : <SetupsSection />}
+          {section === 'stations' ? <StationsSection /> : section === 'fixTools' ? <ToolsSection /> : section === 'request' ? (
+            <RequestSection />
+          ) : section === 'compose' ? (
+            <PanelSection
+              place="compose"
+              about={t('The blocks of the column at the right of Compose. A hidden block keeps what it holds and the request is made with it; the column says when one in use is hidden.')}
+            />
+          ) : section === 'fixPanel' ? (
+            <PanelSection place="fixPanel" about={t('The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.')} />
+          ) : (
+            <SetupsSection />
+          )}
         </div>
       </main>
     </div>
