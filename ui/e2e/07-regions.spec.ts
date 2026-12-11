@@ -9,10 +9,10 @@ test.describe.configure({ mode: 'serial' })
 const panel = (page: Page) => page.locator('aside')
 const words = (page: Page, part: number) => page.getByRole('textbox', { name: new RegExp(`^Words of part ${part},`) })
 
-test('the top bar has Compose › Pick › Fix, then Compare, Letter, Video and Audio beside the path', async ({ page }) => {
+test('the top bar has Compose › Pick › Fix, then Compare, Letter, Video, Audio and 3D beside the path', async ({ page }) => {
   await open(page)
   const nav = page.getByRole('navigation', { name: 'Stations' })
-  await expect(nav.getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter', 'Video', 'Audio'])
+  await expect(nav.getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter', 'Video', 'Audio', '3D'])
 })
 
 test('regions: split, shares, parts, the request sent, and taken off with Undo', async ({ page, request }) => {
