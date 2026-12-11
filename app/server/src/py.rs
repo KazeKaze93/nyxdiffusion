@@ -60,11 +60,112 @@ pub fn id_text(value: Option<&Value>) -> String {
 
 /// `json.dumps(value, ensure_ascii=False, indent=2)`.
 pub fn dumps(value: &Value) -> String {
+    write_json(value, true)
+}
+
+/// `json.dumps(value, ensure_ascii=False)`: on one line, ", " and ": " between, floats as
+/// Python writes them (`1e-07`).
+pub fn dumps_line(value: &Value) -> String {
+    write_json(value, false)
+}
+
+/// JSON as Python's json module writes it, without escaping what is not ASCII: with an indent
+/// of 2 (",\n" between) or on one line (", " between); ": " after a key; floats by repr.
+struct PyFormatter {
+    indented: bool,
+    level: usize,
+    has_value: bool,
+}
+
+impl PyFormatter {
+    fn next<W: ?Sized + std::io::Write>(&self, writer: &mut W, first: bool) -> std::io::Result<()> {
+        if !self.indented {
+            return if first { Ok(()) } else { writer.write_all(b", ") };
+        }
+        writer.write_all(if first { b"\n" } else { b",\n" })?;
+        (0..self.level).try_for_each(|_| writer.write_all(b"  "))
+    }
+
+    fn close<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, mark: &[u8]) -> std::io::Result<()> {
+        self.level -= 1;
+        if self.indented && self.has_value {
+            writer.write_all(b"\n")?;
+            (0..self.level).try_for_each(|_| writer.write_all(b"  "))?;
+        }
+        writer.write_all(mark)
+    }
+}
+
+impl serde_json::ser::Formatter for PyFormatter {
+    fn begin_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.level += 1;
+        self.has_value = false;
+        writer.write_all(b"[")
+    }
+    fn end_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"]")
+    }
+    fn begin_array_value<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, first: bool) -> std::io::Result<()> {
+        self.next(writer, first)
+    }
+    fn end_array_value<W: ?Sized + std::io::Write>(&mut self, _writer: &mut W) -> std::io::Result<()> {
+        self.has_value = true;
+        Ok(())
+    }
+    fn begin_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.level += 1;
+        self.has_value = false;
+        writer.write_all(b"{")
+    }
+    fn end_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"}")
+    }
+    fn begin_object_key<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, first: bool) -> std::io::Result<()> {
+        self.next(writer, first)
+    }
+    fn begin_object_value<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        writer.write_all(b": ")
+    }
+    fn end_object_value<W: ?Sized + std::io::Write>(&mut self, _writer: &mut W) -> std::io::Result<()> {
+        self.has_value = true;
+        Ok(())
+    }
+    fn write_f64<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, value: f64) -> std::io::Result<()> {
+        writer.write_all(float_repr(value).as_bytes())
+    }
+}
+
+fn write_json(value: &Value, indented: bool) -> String {
     let mut out = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"  ");
-    let mut writer = serde_json::Serializer::with_formatter(&mut out, formatter);
+    let mut writer = serde_json::Serializer::with_formatter(&mut out, PyFormatter { indented, level: 0, has_value: false });
     serde::Serialize::serialize(value, &mut writer).expect("a value always serialises");
     String::from_utf8(out).expect("serde_json writes UTF-8")
+}
+
+/// `len(json.dumps(value))`: on one line, and what is not printable ASCII escaped
+/// (`\u00e9`, a pair of them past U+FFFF).
+pub fn dumps_ascii_len(value: &Value) -> usize {
+    match value {
+        Value::Null | Value::Bool(true) => 4,
+        Value::Bool(false) => 5,
+        Value::Number(number) if number.is_f64() => float_repr(number.as_f64().unwrap_or(0.0)).len(),
+        Value::Number(number) => number.to_string().len(),
+        Value::String(text) => 2 + text
+            .chars()
+            .map(|c| match c {
+                '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+                ' '..='~' => 1,
+                c if (c as u32) < 0x10000 => 6,
+                _ => 12,
+            })
+            .sum::<usize>(),
+        Value::Array(items) if items.is_empty() => 2,
+        Value::Array(items) => 2 + 2 * (items.len() - 1) + items.iter().map(dumps_ascii_len).sum::<usize>(),
+        Value::Object(map) if map.is_empty() => 2,
+        Value::Object(map) => {
+            2 + 2 * (map.len() - 1) + map.iter().map(|(key, one)| dumps_ascii_len(&Value::String(key.clone())) + 2 + dumps_ascii_len(one)).sum::<usize>()
+        }
+    }
 }
 
 /// What a file is called when it is handed out: Python's `file_name` of setups and recipes.
@@ -89,6 +190,108 @@ pub fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let text = if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() };
     std::fs::write(&temp, text)?;
     std::fs::rename(&temp, path)
+}
+
+/// `repr(x)` of a float: the shortest text that reads back, as Python writes it
+/// (`1e+16`, `1e-05`, `5.0`).
+pub fn float_repr(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    let scientific = format!("{x:e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if x != 0.0 && !(-4..16).contains(&exponent) {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        return format!("{mantissa}e{sign}{:02}", exponent.abs());
+    }
+    let plain = format!("{x}");
+    if plain.contains('.') {
+        plain
+    } else {
+        format!("{plain}.0")
+    }
+}
+
+/// `repr(text)`: in single quotes unless it holds one and no double quote.
+fn str_repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+    let mut out = String::from(quote);
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `repr()` of a value read from JSON.
+pub fn repr(value: &Value) -> String {
+    match value {
+        Value::String(text) => str_repr(text),
+        Value::Array(items) => format!("[{}]", items.iter().map(repr).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => format!("{{{}}}", map.iter().map(|(key, one)| format!("{}: {}", str_repr(key), repr(one))).collect::<Vec<_>>().join(", ")),
+        other => py_str(other),
+    }
+}
+
+/// `str()` of a value read from JSON, as `"%s" % value` writes it.
+pub fn py_str(value: &Value) -> String {
+    match value {
+        Value::Null => "None".into(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        Value::Number(number) if number.is_i64() || number.is_u64() => number.to_string(),
+        Value::Number(number) => float_repr(number.as_f64().unwrap_or(0.0)),
+        Value::String(text) => text.clone(),
+        other => repr(other),
+    }
+}
+
+/// `"%g" % x`.
+pub fn g(x: f64) -> String {
+    if x == x.trunc() && x.abs() < 1e6 {
+        return format!("{}", x as i64);
+    }
+    let scientific = format!("{x:.5e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if (-4..6).contains(&exponent) {
+        let text = format!("{:.*}", (5 - exponent).max(0) as usize, x);
+        let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text };
+        return text;
+    }
+    let mantissa = if mantissa.contains('.') { mantissa.trim_end_matches('0').trim_end_matches('.') } else { mantissa };
+    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+}
+
+/// `round(x, digits)` of a float: the decimal of that many digits nearest to x's exact value
+/// (an exact tie to the even one), read back.
+pub fn round_to(x: f64, digits: usize) -> f64 {
+    format!("{x:.digits$}").parse().unwrap_or(x)
+}
+
+/// `int(round(x))`.
+pub fn round_whole(x: f64) -> i64 {
+    x.round_ties_even() as i64
+}
+
+/// `text.casefold()`.
+pub fn casefold(text: &str) -> String {
+    caseless::default_case_fold_str(text)
 }
 
 pub fn seconds_now() -> f64 {

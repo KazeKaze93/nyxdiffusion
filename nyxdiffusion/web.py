@@ -4017,7 +4017,7 @@ def routes(works, tools):
                   keep it for good; a third value in the answer is another Cache-Control.
       "picture"   handler(parts) -> (name, PNG bytes) or None: a picture that does change; a
                   third value in the answer is another media type.
-      "download"  handler(parts) -> (file name, bytes) or None.
+    (Files to save, setups' and recipes', are handed out by the app's server.)
     tools: the tools' own web modules by name, for keeping what one of them made."""
     def keep(body):
         tool = tools.get(str(body.get("tool") or ""))
@@ -4029,7 +4029,12 @@ def routes(works, tools):
         return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
 
     # The setups (/setup, /setups and what is done to them) are the app's server's too
-    # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py.
+    # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py. So are Adjust's
+    # looks (/adjust/looks and save, rename, delete, restore: looks.rs), held to
+    # Works.answer_look* by tests/test_looks_rust.py; LUTs and the pictures stay here. Kept
+    # recipes are listed, renamed, deleted, taken in and handed out there too (recipes.rs, held
+    # to Works.answer_recipe* by tests/test_recipes_rust.py); making one (save, from) and making
+    # one ready for this host (use) need the models, cards and library and stay here.
     # The library's own questions are the app's server's (app/server, library.rs): /library,
     # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
     # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
@@ -4055,9 +4060,7 @@ def routes(works, tools):
         ("GET", "/civitai/model", "json", works.answer_civitai_model),
         ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
-        ("GET", "/recipes", "json", works.answer_recipes),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
-        ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
@@ -4068,9 +4071,7 @@ def routes(works, tools):
         ("POST", "/edits/take", "bytes", works.answer_edit_take),
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
-        ("POST", "/recipes/import", "bytes", lambda data, query: works.answer_recipe_import(data)),
         ("POST", "/fix/keep", "json", keep),
-        ("GET", "/adjust/looks", "json", works.answer_looks),
         ("GET", "/adjust/luts", "json", works.answer_luts),
         ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
         ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
@@ -4110,13 +4111,10 @@ def routes(works, tools):
                            ("/cards/picture/hide", works.answer_card_picture_hide),
                            ("/cards/picture/show", works.answer_card_picture_show),
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
-                           ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
-                           ("/recipes/delete", works.answer_recipe_delete),
+                           ("/recipes/use", works.answer_recipe_use),
                            ("/references/from", works.answer_reference_from),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
-                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/looks/save", works.answer_look_save),
-                           ("/adjust/looks/rename", works.answer_look_rename), ("/adjust/looks/delete", works.answer_look_delete),
-                           ("/adjust/looks/restore", works.answer_look_restore), ("/adjust/every", works.answer_adjust_every),
+                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),
                            ("/adjust/take-back", works.answer_adjust_take_back),
                            ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore), ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
@@ -4242,10 +4240,7 @@ def add_aiohttp(table, found):
             if kind == "file":
                 return aio.FileResponse(answer[0], headers={"Content-Type": answer[1],
                                                             "Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
-            if kind == "picture":
-                return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
-            return aio.Response(body=answer[1], content_type="application/json",
-                                headers={"Content-Disposition": 'attachment; filename="%s"' % answer[0], "Cache-Control": "no-store"})
+            return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
         return route
 
     for method, path, kind, handler in found:
