@@ -158,6 +158,93 @@ class NegPipTest(unittest.TestCase):
         self.assertEqual([one[1][ps.STEPS_KEY] for one in made], [(0.0, 0.55), (0.55, 1.0)])
 
 
+class LanguageModelNegPipTest(unittest.TestCase):
+    """NegPiP on Anima and Z-Image: one factor per text token, used in the attention."""
+
+    def test_anima_weight_size_to_the_adapter_sign_to_the_values(self):
+        import torch
+
+        weights = torch.tensor([1.0, -1.0, -0.5, 1.0])
+        made = ps._anima_values([["t", {"t5xxl_weights": weights, "t5xxl_ids": torch.zeros(4)}]])
+        extra = made[0][1]
+        self.assertEqual(extra["t5xxl_weights"].tolist(), [1.0, 1.0, 0.5, 1.0])
+        self.assertEqual(extra[ps.VALUES_KEY].tolist(), [1.0, -ps.GAIN["anima"], -ps.GAIN["anima"], 1.0])
+        plain = ps._anima_values([["t", {"t5xxl_weights": torch.ones(3)}]])
+        self.assertNotIn(ps.VALUES_KEY, plain[0][1])
+
+    def test_zimage_tag_goes_before_the_template_end(self):
+        import sys
+        import types
+
+        import torch
+
+        class Encode(object):
+            def encode(self, clip, text):
+                # The template's 3 + the words' 2 + the template's 5 tokens.
+                return ([[torch.full((1, 10, 2), 7.0), {}]],)
+
+        sys.modules["nodes"] = types.SimpleNamespace(CLIPTextEncode=Encode)
+        try:
+            text = torch.arange(24, dtype=torch.float32).reshape(1, 12, 2)
+            made = ps._zimage_values(None, [[text, {"attention_mask": torch.ones(1, 12)}]], [("red hair", -1.0)])
+        finally:
+            del sys.modules["nodes"]
+        tensor, extra = made[0]
+        self.assertEqual(tuple(tensor.shape), (1, 14, 2))
+        self.assertTrue(torch.equal(tensor[:, :7], text[:, :7]))
+        self.assertTrue(torch.equal(tensor[:, 7:9], torch.full((1, 2, 2), 7.0)))
+        self.assertTrue(torch.equal(tensor[:, 9:], text[:, 7:]))
+        self.assertEqual(tuple(extra["attention_mask"].shape), (1, 14))
+        self.assertEqual(extra[ps.VALUES_KEY].tolist(), [1.0] * 7 + [-ps.GAIN["zimage"]] * 2 + [1.0] * 5)
+
+    def test_values_scale_the_first_text_tokens(self):
+        import torch
+
+        values = torch.tensor([[[-1.0], [2.0]]])
+        v = torch.ones(1, 4, 3)
+        out = ps.values_attn2(None, None, v, extra_options={ps.VALUES_KEY: values})["v"]
+        self.assertEqual(out[0, :, 0].tolist(), [-1.0, 2.0, 1.0, 1.0])
+        self.assertIs(ps.values_attn2(None, None, v, extra_options={})["v"], v)
+
+    def test_zimage_attention_only_where_the_text_is(self):
+        import torch
+
+        seen = []
+        override = ps._values_attention(None)
+
+        def func(q, k, v, heads, mask=None, **kwargs):
+            # Each query gets the sum of the values: (batch, queries, heads x dim).
+            seen.append(v[0, 0, :, 0].tolist())
+            return v.sum(2, keepdim=True).expand(-1, -1, q.shape[2], -1).transpose(1, 2).reshape(q.shape[0], q.shape[2], -1)
+
+        options = {ps.VALUES_KEY: torch.tensor([[[-10.0]]]), ps.JOINT_KEY: (2, 3)}
+        outs = []
+        for length in (2, 5, 3):  # the text's refiner, text then picture, picture alone
+            v = torch.ones(1, 1, length, 1)
+            outs.append(override(func, v, v, v, 1, skip_reshape=True, transformer_options=options)[0, :, 0].tolist())
+        # Text then picture: the picture's queries read the tag turned, the text's as it is.
+        self.assertEqual(seen, [[1.0, 1.0], [-10.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+        self.assertEqual(outs, [[2.0, 2.0], [5.0, 5.0, -6.0, -6.0, -6.0], [3.0, 3.0, 3.0]])
+
+    def test_zimage_token_counts_with_padding(self):
+        import torch
+
+        class Model(object):
+            pad_tokens_multiple = 32
+            patch_size = 2
+
+        class Executor(object):
+            class_obj = Model()
+
+            def __call__(self, *args, **kwargs):
+                return kwargs["transformer_options"][ps.JOINT_KEY]
+
+        made = ps._values_to_options(Executor(), torch.zeros(1, 16, 128, 96), None, None,
+                                     transformer_options={ps.JOINT_KEY: True},
+                                     **{ps.VALUES_COND: torch.ones(1, 40, 1)})
+        self.assertEqual(made, (64, 64 * 48))
+
+
 class _Words(object):
     """A tokenizer of whole words and commas, ids from a fixed list, for Cutoff's tests."""
     start_token, end_token, pad_token, max_length, pad_with_end, tokens_start = 1, 2, 2, 77, True, 1
