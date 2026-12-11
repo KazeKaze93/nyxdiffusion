@@ -630,7 +630,7 @@ class Works(object):
         query = query or {}
         found = self._captioners()
         if not found:
-            return 404, {"error": "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its "
+            return 404, {"error": "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its "
                                   ".safetensors) into a Captioners folder beside the models."}
         chosen = next((one for one in found if one.name == query.get("captioner")), found[0])
         image = None

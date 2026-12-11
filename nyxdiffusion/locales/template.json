@@ -1681,7 +1681,7 @@
   "No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.": "",
   "No API key": "",
   "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.": "",
-  "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "",
+  "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "",
   "No card matches. Try fewer words or another pack.": "",
   "No chosen card is of this category any more.": "",
   "No collage was given.": "",

@@ -90,9 +90,31 @@ class CaptionerTest(unittest.TestCase):
         self.assertEqual(captioner.find(folders), [])
         qwen = self.model(folders[0], "A-Qwen", "qwen3_vl")
         self.model(folders[0], "No-Weights", "florence2", weights=False)
-        self.model(folders[0], "Other", "llava")                    # a family not taken
+        self.model(folders[0], "Other", "blip")                     # a family not taken
+        joy = self.model(folders[0], "B-JoyCaption", "llava")
         florence = self.model(folders[1], "Z-Florence", "florence2")
-        self.assertEqual(captioner.find(folders), [florence, qwen])
+        self.assertEqual(captioner.find(folders), [florence, qwen, joy])
+
+    def test_joycaption_is_asked_in_its_own_words(self):
+        joy = captioner.chat_messages("llava", "picture")
+        self.assertEqual(joy, [{"role": "system", "content": captioner.JOY_SYSTEM}, {"role": "user", "content": captioner.JOY_ASK}])
+        qwen = captioner.chat_messages("qwen3_vl", "picture")
+        self.assertEqual([one["role"] for one in qwen], ["user"])
+        self.assertEqual(qwen[0]["content"][1]["text"], captioner.ASK)
+
+    def test_a_model_larger_than_the_card_runs_on_the_cpu(self):
+        import torch
+
+        own = captioner.Captioner(self.model(os.path.join(self.root, "c"), "Joy", "llava"))
+        card = mock.Mock(total_memory=16 * 2 ** 30)
+        with mock.patch.object(torch.cuda, "is_available", return_value=True), \
+                mock.patch.object(torch.cuda, "get_device_properties", return_value=card):
+            with mock.patch.object(captioner.Captioner, "_size", return_value=17 * 2 ** 30):
+                self.assertEqual(own._device(), "cpu")
+            with mock.patch.object(captioner.Captioner, "_size", return_value=5 * 2 ** 30):
+                self.assertEqual(own._device(), "cuda")
+            own.busy = lambda: True
+            self.assertEqual(own._device(), "cpu")
 
     def test_a_caption_is_one_paragraph(self):
         self.assertEqual(captioner.cleaned('  "A cat\n\non a  mat."  '), "A cat on a mat.")

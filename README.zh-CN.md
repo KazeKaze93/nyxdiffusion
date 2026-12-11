@@ -296,7 +296,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | `←` `→` | 在草稿页中翻看 |
 | `Esc` | 关闭 |
 
-草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL 或 Qwen3-VL 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。没有在生成时它在显卡上运行，先请宿主腾出空间，每张图之后回到内存。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
+草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL、Qwen3-VL 或 JoyCaption 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。JoyCaption（`fancyfeast/llama-joycaption-beta-one-hf-llava`）也会用句子描述其他模型略过的内容，包括成人图片，但它有 17 GB。没有在生成且显卡放得下时，描述模型在显卡上运行，先请宿主腾出空间，每张图之后回到内存；比显卡大的模型在处理器上运行，JoyCaption 每张图约需两分钟。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
 
 已选中的图可以在其他程序里编辑：`Edit in Photoshop`（上次选的编辑器；`Another program…` 列出找到的其他程序：Photoshop、Krita、GIMP、Paint.NET、Clip Studio Paint，包括在 Steam 上购买的，以及打开 PNG 的默认程序）。当前显示的版本会保存到数据文件夹的 `edits` 文件夹并在那里打开；每次保存都会作为这张图最新的版本回来，之前的版本保留。把图片文件拖到大图上也一样，这也是从另一台电脑使用的方式：`Download it to edit`，再把保存好的文件拖回来。
 

@@ -1675,7 +1675,6 @@
   "No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.": "Дополнений пока нет. Дополнение приносит паки карточек, LUT, шрифты, образы или рецепты, сделанные другими. Откройте его .zip слева.",
   "No API key": "Нет ключа API",
   "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.": "На диске нет модели для удаления фона: положите BiRefNet (например, birefnet.safetensors из Comfy-Org/BiRefNet) в папку background_removal среди моделей.",
-  "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "На диске нет модели для описания картинок: положите папку модели Florence-2 или Qwen-VL (config.json и её .safetensors) в папку Captioners рядом с моделями.",
   "No card matches. Try fewer words or another pack.": "Ничего не нашлось. Попробуйте меньше слов или другой пак.",
   "No chosen card is of this category any more.": "Выбранных карточек этой категории больше нет.",
   "No collage was given.": "Коллаж не передан.",
@@ -3151,6 +3150,7 @@
   "{0} of {1}": "{0} из {1}",
   "{0} to {1}": "от {0} до {1}",
   "{0}: it is running.": "{0}: идёт работа.",
-  "Chosen cards: {0}": "Выбранные карточки: {0}"
+  "Chosen cards: {0}": "Выбранные карточки: {0}",
+  "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "На диске нет модели для описания картинок: положите папку модели Florence-2, Qwen-VL или JoyCaption (config.json и её .safetensors) в папку Captioners рядом с моделями."
  }
 }
