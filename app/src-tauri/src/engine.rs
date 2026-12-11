@@ -22,7 +22,7 @@ use crate::places::Places;
 use crate::python::{OwnPython, DOWNLOAD_SIZE};
 use crate::settings::{self, Settings};
 
-const KEPT_LINES: usize = 400;
+const KEPT_LINES: usize = 5000;
 const STARTING_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +84,11 @@ impl Engine {
             url: inner.url.clone(),
             lines: lines.iter().skip(skip).cloned().collect(),
         }
+    }
+
+    /// Every line kept of this start: the install's and the engine's, for the log window.
+    pub fn lines(&self) -> Vec<String> {
+        self.lines.lock().unwrap().iter().cloned().collect()
     }
 
     pub fn phase(&self) -> Phase {

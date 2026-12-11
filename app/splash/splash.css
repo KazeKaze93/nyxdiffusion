@@ -225,3 +225,132 @@ pre {
   color: var(--muted);
   font-weight: 400;
 }
+
+input[type='text'],
+textarea {
+  width: 100%;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+textarea:focus-visible {
+  outline: 2px solid hsl(24 95% 53% / 0.6);
+  outline-offset: 1px;
+}
+
+button.small {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* The install's steps: done ones muted with a tick, the one at work bright. */
+.stages {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.stages li::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  margin-right: 8px;
+  text-align: center;
+}
+
+.stages li.done::before {
+  content: '✓';
+  color: var(--primary);
+}
+
+.stages li.now {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.stages li.now::before {
+  content: '›';
+  color: var(--primary);
+}
+
+.stages .count {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.line.known span {
+  animation: none;
+  left: 0;
+  transition: width 0.4s ease;
+}
+
+/* The log: under the start or the failure in the main window, the whole window in its own. */
+.console-box {
+  margin-top: 12px;
+  padding: 10px 12px 12px;
+}
+
+.console-box .bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.console-box .label {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.console-box pre {
+  height: 320px;
+  max-height: none;
+}
+
+.report-text {
+  max-height: 150px;
+}
+
+body.wide main {
+  max-width: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+}
+
+body.wide header {
+  margin-bottom: 12px;
+}
+
+body.wide .console-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 0;
+}
+
+body.wide .console-box pre {
+  flex: 1;
+  height: auto;
+}
+
+body.wide #report {
+  overflow: auto;
+}
