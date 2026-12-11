@@ -25,7 +25,7 @@ The checkpoint "loaded now" is the one NyxDiffusion used last.
 - All of them at 1024 by 1024.
 - FLUX.2 has a schedule of its own, set by the size of the picture, so the scheduler of the form is not used with it.
 - When such a model is picked, the form takes these values; when a checkpoint is picked after it, the usual ones come back.
-- Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
+- Not put together: FLUX.2 klein 9B and FLUX.2 dev (other text encoders), FLUX.1, Lumina Image 2.0, Qwen Image. They are not listed. Video models (MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B, LTX-Video 0.9.x) are on the Video station.
 
 **GGUF models.** A model of these families may also be a `.gguf` file in the `diffusion_models` folders (quantized: Q8_0, Q4_K and the like). Its family is told by the header of the file in the same way, and its text encoder and VAE are the same files. It is loaded by city96's ComfyUI-GGUF:
 - in ComfyUI, the copy installed there; without one the form says the GGUF models found can be used once ComfyUI-GGUF is installed;

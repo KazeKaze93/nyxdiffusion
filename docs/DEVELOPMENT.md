@@ -91,6 +91,10 @@ Set `NYXDIFFUSION_DATA` to an empty folder before starting the host: pictures, t
 
 A family is one entry of `FAMILIES` in `nyxdiffusion/comfy.py`: the tensors that tell it (`tell`), the words its text encoder and VAE files are found by, the CLIP type, the settings its form starts with, and its schedule when it has one of its own. `told_by()` reads only the header of the file. Add a test with a made-up header beside the ones in `tests/test_core.py`, and try a sheet, finishing and a repaint with a real model before listing the family in the README.
 
+## Adding a video family
+
+A video family is one entry of `FAMILIES` in `nyxdiffusion/video.py`: the graph it is made by (`graph`, a branch of `ComfyHost._made_video` in `nyxdiffusion/comfy.py`), the tensors that tell it (`tell`, `without`, and `channels` where the shape of a tensor tells families apart), whether it is a checkpoint, the words its text encoder and VAEs are found by, its frame grid, frames a second, sampler, CFG, shift, negative prompt and defaults. Take every number from ComfyUI's own template for the model. Add a test with a made-up header in `tests/test_video.py`, and make a film from words, and from a picture where the family takes one, with a real model before listing it in the README.
+
 ## Screenshots
 
 The screenshots in `docs/images/` are of the working page at 1600 by 1000, dark theme, made with pictures that are fit to show anywhere and a small demonstration pack of cards. Keep to that when replacing one.
