@@ -11,7 +11,7 @@ import type { Setup } from '@/types'
 export const SETUP_MARK = 'nyxdiffusion-setup'
 export const SETUP_VERSION = 1
 
-export type PlaceName = 'stations' | 'fixTools'
+export type PlaceName = 'stations' | 'fixTools' | 'request'
 export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
 export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust'
 
@@ -28,12 +28,18 @@ export const STATION_GROUP: Record<StationId, Group> = {
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
   fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'adjust'] satisfies ToolId[],
+  request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'likeness', 'sampling'],
 }
+/** The fields of the request form that stand in its grid of numbers and lists: those next to each
+ * other in the order are drawn together, in one or two columns. */
+export const REQUEST_GRID: readonly string[] = ['width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch']
 /** The parts that are always shown. Pick is where every way back leads; Fix is where a picture's
  * own buttons lead. */
-export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['pick', 'fix'], fixTools: [] }
-/** Whether a part keeps its place: the path's stations go in the order a picture goes through them. */
-export const pinned = (place: PlaceName, id: string) => place === 'stations' && STATION_GROUP[id as StationId] === 'path'
+export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['pick', 'fix'], fixTools: [], request: ['words', 'model'] }
+/** Whether a part keeps its place: the path's stations go in the order a picture goes through
+ * them, and the words open the request form. */
+export const pinned = (place: PlaceName, id: string) =>
+  (place === 'stations' && STATION_GROUP[id as StationId] === 'path') || (place === 'request' && id === 'words')
 
 export interface Arranged {
   id: string
@@ -72,8 +78,17 @@ export function withPlace(setup: Setup | null | undefined, place: PlaceName, par
     kind: SETUP_MARK,
     version: SETUP_VERSION,
     known: [...new Set([...base.known, ...Object.values(PARTS).flat()])],
-    places: { ...base.places, [place]: { order: parts.map((part) => part.id), hidden: parts.filter((part) => part.hidden).map((part) => part.id) } },
+    places: { ...base.places, [place]: { ...base.places[place], order: parts.map((part) => part.id), hidden: parts.filter((part) => part.hidden).map((part) => part.id) } },
   }
+}
+
+/** The columns of a place's grid (the request form's numbers): two unless the setup says one. */
+export const columnsOf = (place: PlaceName, setup: Setup | null | undefined): 1 | 2 => (setup?.places?.[place]?.columns === 1 ? 1 : 2)
+
+/** A setup with a place's grid in one or two columns. */
+export function withColumns(setup: Setup | null | undefined, place: PlaceName, columns: 1 | 2): Setup {
+  const base = withPlace(setup, place, arranged(place, setup))
+  return { ...base, places: { ...base.places, [place]: { ...base.places[place]!, columns } } }
 }
 
 /** The setup in use (or the usual layout) under a name, to be kept. */
@@ -98,4 +113,4 @@ export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 
 
 /** Whether a setup leaves the page as it always is: nothing hidden, every part in its usual order. */
 export const usual = (setup: Setup | null | undefined) =>
-  !setup || ((Object.keys(PARTS) as PlaceName[]).every((place) => arranged(place, setup).every((part, index) => !part.hidden && part.id === PARTS[place][index])) && !setup.start)
+  !setup || ((Object.keys(PARTS) as PlaceName[]).every((place) => arranged(place, setup).every((part, index) => !part.hidden && part.id === PARTS[place][index]) && columnsOf(place, setup) === 2) && !setup.start)
