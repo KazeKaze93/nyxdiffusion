@@ -304,6 +304,13 @@ class Host(object):
         when it was stopped."""
         raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
 
+    def video_frame(self, path, seconds):
+        # type: (str, float) -> Image.Image
+        """The frame of a film at `seconds`, as a picture."""
+        from . import video
+
+        return video.frame_at(path, seconds)
+
     def want_turbo(self, on):
         # type: (bool) -> None
         """The turbo switch as the last request sent it: the tools with a page of their own
@@ -485,6 +492,33 @@ class FakeHost(Host):
 
     def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
+
+    # A video model of the fake host: its films are a few frames of the picture of their seed,
+    # the circles moving, without sound (nyxdiffusion.video.write_film).
+    films = True
+
+    def video_models(self):
+        return {"fake-video.safetensors": "minimax_h3"} if self.films else {}
+
+    def video_fast(self, family):
+        return "fake-video-turbo.safetensors" if self.films else ""
+
+    def make_video(self, request, first, last, path, stopped):
+        from . import video
+
+        frames = []
+        size = (max(64, int(request["width"]) // 8), max(64, int(request["height"]) // 8))
+        for step in range(6):
+            if stopped():
+                return None
+            picture = (self.draw(int(request["seed"]), size[0], size[1], int(request["seed"]) + 1, step / 6.0) if first is None
+                       else first.resize(size))
+            frames.append(picture)
+        if self.delay:
+            time.sleep(self.delay)
+        video.write_film(frames, request["fps"], path)
+        return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
+                "frames": int(request["frames"]), "sound": False}
 
     def control_types(self):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],

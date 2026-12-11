@@ -24,7 +24,7 @@ test.afterEach(async ({ page }) => {
 test('the usual layout is as it always was, a station hidden and moved, kept after a reload', async ({ page }) => {
   await usualLayout(page)
   await open(page)
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Compare', 'Letter', 'Video'])
   const before = await sides(page).allTextContents()
   expect(before.slice(0, 4)).toEqual(['Library', 'Recipes', 'Statistics', 'Civitai'])
   expect(before[before.length - 1]).toBe('Add-ons')
@@ -36,12 +36,12 @@ test('the usual layout is as it always was, a station hidden and moved, kept aft
   await expect(row(page, 'compose').getByRole('button', { name: /^Move/ })).toHaveCount(0)
   await row(page, 'compare').getByRole('switch', { name: 'Show Compare' }).click()
   await row(page, 'addons').getByRole('button', { name: 'Move Add-ons up' }).click()
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter', 'Video'])
   const after = await sides(page).allTextContents()
   expect(after.indexOf('Add-ons')).toBe(after.length - 2)
 
   await page.reload()
-  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter'])
+  await expect(bar(page).getByRole('button')).toHaveText(['Compose', 'Pick', 'Fix', 'Letter', 'Video'])
   expect(await sides(page).allTextContents()).toEqual(after)
   const kept = (await (await page.request.get('/nyxdiffusion/setup')).json()).setup
   expect(kept.places.stations.hidden).toEqual(['compare'])

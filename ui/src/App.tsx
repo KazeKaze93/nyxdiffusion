@@ -9,6 +9,7 @@ import { FileReading } from './components/FileReading'
 import { Viewer } from './components/Viewer'
 import { CivitaiStation } from './stations/civitai/CivitaiStation'
 import { CompareStation } from './stations/compare/CompareStation'
+import { VideoStation } from './stations/video/VideoStation'
 import { ComposeStation } from './stations/compose/ComposeStation'
 import { FixStation } from './stations/fix/FixStation'
 import { LetterStation } from './stations/letter/LetterStation'
@@ -94,6 +95,8 @@ export default function App() {
             <ComposeStation />
           ) : station === 'compare' ? (
             <CompareStation />
+          ) : station === 'video' ? (
+            <VideoStation />
           ) : station === 'library' ? (
             <LibraryView />
           ) : station === 'recipes' ? (
