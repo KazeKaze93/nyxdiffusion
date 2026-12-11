@@ -60,10 +60,16 @@ class Guard(object):
         self._depth += 1
         if self._depth == 1:
             self._held = self._take()
-            stamp = self._now()
-            if stamp != self._stamp:
-                self._reload()
-                self._stamp = stamp
+            try:
+                stamp = self._now()
+                if stamp != self._stamp:
+                    self._reload()
+                    self._stamp = stamp
+            except BaseException:
+                # Not held after all: a failed read must not leave the lock to the next caller,
+                # who would wait it out.
+                self.__exit__()
+                raise
         return self
 
     def __exit__(self, *_error):

@@ -1,7 +1,9 @@
 """The pictures NyxDiffusion keeps, on disk.
 
-Every picture made is a record in one index file and a PNG beside it, with a small JPEG for
-the sheet. The index is what the page shows after a restart: the sheets, what was picked and
+Every picture made is a record in the library's database (library.db, SQLite: the schema is
+library.sql) and a PNG beside it, with a small JPEG for the sheet. The records are held in memory
+and each change writes only the rows it changed, in one transaction. The database is what the
+page shows after a restart: the sheets, what was picked and
 rejected, and which station each picked picture is at. A PNG carries its generation
 parameters the way the A1111 family writes them, so any picture can be taken back into work.
 
@@ -21,10 +23,13 @@ sound). It goes and is thrown away with its record. The sheets of films are apar
 of pictures: Pick shows the pictures, the Video station the films, each keeping its newest
 KEEP_SHEETS; the tray has no films.
 """
+import datetime
 import io
 import json
 import os
 import re
+import shutil
+import sqlite3
 import threading
 import time
 import uuid
@@ -55,6 +60,31 @@ def medium_of(record):
 
 
 KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are thrown away
+DATABASE = "library.db"
+OLD_INDEX = "index.json"   # what the library was kept in before the database; moved in once
+KEEP_BACKUPS = 7           # daily copies of the database, in backups/
+SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
+
+
+class _Guard(Guard):
+    """The lock of the library across programs, which reads the records again when another
+    program has written to the database since (SQLite's data_version, not the file's time: with
+    WAL the file itself changes only now and then)."""
+
+    def __init__(self, path, reload, version):
+        Guard.__init__(self, path, reload)
+        self._version = version
+
+    def _now(self):
+        return self._version()
+
+
+def _row(record, seq):
+    # type: (Dict[str, Any], int) -> Tuple[Any, ...]
+    return (record["id"], seq, str(record.get("sheet") or ""), float(record.get("created") or 0),
+            str(record.get("kind") or "draft"), str(record.get("parent") or ""), medium_of(record),
+            int(bool(record.get("picked"))), int(bool(record.get("rejected"))), str(record.get("station") or "pick"),
+            int(bool(record.get("gone"))), json.dumps(record, ensure_ascii=False))
 
 
 class Library(object):
@@ -65,38 +95,179 @@ class Library(object):
         # picture (set by the works; without it the cards are written by name alone).
         self.card_of = None  # type: Any
         self.images = os.path.join(folder, "images")
-        self.index_file = os.path.join(folder, "index.json")
+        self.index_file = os.path.join(folder, DATABASE)
+        self.backups = os.path.join(folder, "backups")
         self._records = OrderedDict()  # type: OrderedDict
+        self._seq = {}  # type: Dict[str, int]
+        self._last = 0
+        self._changed = set()  # type: set
+        self._removed = set()  # type: set
         os.makedirs(self.images, exist_ok=True)
-        # Another host may keep the same library: the index is read again whenever it has
-        # changed on disk, and only one program is in it at a time (see shared.Guard).
-        self._lock = Guard(self.index_file, self._load)
+        self._db = self._open()
+        # Another program may keep the same library: the records are read again whenever it has
+        # written, and only one program is in it at a time (see shared.Guard).
+        self._lock = _Guard(self.index_file, self._load, lambda: self._db.execute("PRAGMA data_version").fetchone()[0])
         with self._lock:
+            self._move_old_index()
             if self._prune():
                 self._save()
+        self._back_up()
+
+    # ------------------------------------------------------------ the database
+
+    def _connect(self):
+        db = sqlite3.connect(self.index_file, timeout=10, isolation_level=None, check_same_thread=False)
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.execute("PRAGMA busy_timeout=10000")
+        except sqlite3.Error:
+            db.close()  # else the damaged file stays open and cannot be put aside (Windows)
+            raise
+        return db
+
+    def close(self):
+        """Let go of the database (the tests, before their folder goes); again does nothing."""
+        if self._db is None:
+            return
+        with self._lock:
+            self._db.close()
+            self._db = None
+
+    def _open(self):
+        """The database, checked: one that is damaged is put aside and the newest daily copy
+        taken in its place (or a new one begun when there is none)."""
+        db = None
+        try:
+            db = self._connect()
+            healthy = db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        except sqlite3.DatabaseError:
+            healthy = False
+        if not healthy:
+            if db is not None:
+                db.close()
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            for end in ("", "-wal", "-shm"):
+                if os.path.exists(self.index_file + end):
+                    os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
+            copies = self._backup_files()
+            if copies:
+                shutil.copyfile(copies[-1], self.index_file)
+            db = self._connect()
+        with io.open(SCHEMA, encoding="utf-8") as handle:
+            db.executescript(handle.read())
+        return db
+
+    def _backup_files(self):
+        # type: () -> List[str]
+        """The daily copies, oldest first."""
+        try:
+            names = sorted(name for name in os.listdir(self.backups) if re.match(r"^library-\d{8}\.db$", name))
+        except OSError:
+            return []
+        return [os.path.join(self.backups, name) for name in names]
+
+    def _back_up(self):
+        """Today's copy of the database, once a day; the newest KEEP_BACKUPS are kept."""
+        target = os.path.join(self.backups, "library-%s.db" % datetime.date.today().strftime("%Y%m%d"))
+        if os.path.exists(target):
+            return
+        try:
+            os.makedirs(self.backups, exist_ok=True)
+            temp = target + ".tmp"
+            if os.path.exists(temp):
+                os.remove(temp)
+            self._db.execute("VACUUM INTO ?", (temp,))
+            os.replace(temp, target)
+        except (OSError, sqlite3.Error):
+            return
+        for old in self._backup_files()[:-KEEP_BACKUPS]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+
+    def _move_old_index(self):
+        """A library kept in index.json, from before the database: its records are moved in
+        once, in their order, and the file is kept beside as index.json.bak. The caller holds
+        the lock."""
+        old = os.path.join(self.folder, OLD_INDEX)
+        if not os.path.isfile(old) or self._db.execute("SELECT 1 FROM records LIMIT 1").fetchone():
+            return
+        try:
+            with io.open(old, encoding="utf-8") as handle:
+                saved = json.load(handle)
+        except (IOError, OSError, ValueError):
+            return
+        rows = []
+        seen = set()
+        for record in saved.get("records", []) if isinstance(saved, dict) else []:
+            if isinstance(record, dict) and record.get("id") and record["id"] not in seen:
+                seen.add(record["id"])
+                rows.append(_row(record, len(rows) + 1))
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+            self._db.execute("COMMIT")
+        except sqlite3.Error:
+            self._db.execute("ROLLBACK")
+            raise
+        os.replace(old, old + ".bak")
+        self._load()
+        self._lock.saved()
 
     # ------------------------------------------------------------ the index
 
     def _load(self):
         records = OrderedDict()  # type: OrderedDict
-        try:
-            with io.open(self.index_file, encoding="utf-8") as handle:
-                saved = json.load(handle)
-        except (IOError, OSError, ValueError):
-            saved = None
-        for record in saved.get("records", []) if isinstance(saved, dict) else []:
+        seqs = {}  # type: Dict[str, int]
+        missing = set()
+        last = 0
+        for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records ORDER BY seq"):
+            last = max(last, seq)
+            try:
+                record = json.loads(body)
+            except ValueError:
+                continue
             # A record whose picture is missing is dropped: there is nothing to show for it. One
             # thrown away on purpose stays, for Statistics.
-            if isinstance(record, dict) and record.get("id") and (record.get("gone") or os.path.isfile(self._file(record["id"], False))):
-                records[record["id"]] = record
-        self._records = records
+            if isinstance(record, dict) and record.get("id") == picture_id and (record.get("gone") or os.path.isfile(self._file(picture_id, False))):
+                records[picture_id] = record
+                seqs[picture_id] = seq
+            else:
+                missing.add(picture_id)
+        self._records, self._seq, self._last = records, seqs, last
+        self._changed, self._removed = set(), missing
+
+    def _touch(self, picture_id, last=False):
+        """A record changed (or new): written by the next _save(). last: it goes to the end of
+        the order, as the newest."""
+        if last or picture_id not in self._seq:
+            self._last += 1
+            self._seq[picture_id] = self._last
+        self._changed.add(picture_id)
 
     def _save(self):
-        """Write the index beside itself and swap it in, so a crash leaves the old one whole."""
-        temp = self.index_file + ".tmp"
-        with io.open(temp, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"version": 1, "records": list(self._records.values())}, ensure_ascii=False))
-        os.replace(temp, self.index_file)
+        """Write the rows changed since the last save, in one transaction: a crash leaves the
+        database as it was before or after, whole."""
+        changed, removed = self._changed, self._removed
+        self._changed, self._removed = set(), set()
+        rows = []
+        for picture_id in changed:
+            record = self._records.get(picture_id)
+            if record is None:
+                removed.add(picture_id)
+            else:
+                rows.append(_row(record, self._seq[picture_id]))
+        if rows or removed:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.executemany("INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+                self._db.executemany("DELETE FROM records WHERE id = ?", [(picture_id,) for picture_id in removed])
+                self._db.execute("COMMIT")
+            except sqlite3.Error:
+                self._db.execute("ROLLBACK")
+                raise
         self._lock.saved()
 
     def _file(self, picture_id, thumb):
@@ -153,6 +324,7 @@ class Library(object):
                         pass
                 record.pop("early", None)
                 record["gone"] = True
+                self._touch(record["id"])
                 count += 1
         return count
 
@@ -180,6 +352,7 @@ class Library(object):
                 record["from"] = self._checked_from(made_from, record["parent"])
             new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
+            self._touch(picture_id)
             # A new sheet pushes the oldest one shown off the page: its drafts go now.
             if new_sheet:
                 self._prune()
@@ -222,6 +395,7 @@ class Library(object):
                 record["from"] = self._checked_from(parent, record["parent"])
             new_sheet = record["kind"] == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
+            self._touch(picture_id)
             if new_sheet:
                 self._prune()
             self._save()
@@ -307,6 +481,7 @@ class Library(object):
                 handle.write(state)
             os.replace(temp, self._early_file(picture_id))
             record["early"] = True
+            self._touch(picture_id)
             self._save()
 
     def early(self):
@@ -340,6 +515,7 @@ class Library(object):
                 image = self._write(picture_id, image, record["params"])
                 record["width"], record["height"] = image.width, image.height
             record.pop("early", None)
+            self._touch(picture_id)
             self._save()
         try:
             os.remove(self._early_file(picture_id))
@@ -483,6 +659,7 @@ class Library(object):
                 record["rejected"] = False
             if changes.get("rejected") is True:
                 record["picked"] = False
+            self._touch(picture_id)
             self._save()
             return dict(record)
 
@@ -590,7 +767,8 @@ class Library(object):
             if record is None or record.get("kind") != "variant" or record.get("parent") != parent:
                 return None
             record["kind"] = "final"
-            self._records.move_to_end(variant_id)  # the newest final is the last one in the index
+            self._records.move_to_end(variant_id)  # the newest final is the last one in the order
+            self._touch(variant_id, last=True)
             self._drop([other["id"] for other in self._records.values()
                         if other.get("kind") == "variant" and other.get("parent") == parent])
             self._save()
@@ -628,6 +806,8 @@ class Library(object):
         """Take records and their files out; the caller holds the lock and saves the index."""
         for picture_id in ids:
             self._records.pop(picture_id, None)
+            self._seq.pop(picture_id, None)
+            self._removed.add(picture_id)
             for path in self._files_of(picture_id):
                 try:
                     os.remove(path)
