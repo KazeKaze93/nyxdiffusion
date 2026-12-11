@@ -3246,7 +3246,6 @@
   "Frame ▶": "帧 ▶",
   "Length": "时长",
   "Made again with the same seed and the full steps of the model, without the fast LoRA": "用同一种子和模型的完整步数重新生成，不用快速 LoRA",
-  "Made here for now: MiniMax H3, with its sound.": "目前这里支持 MiniMax H3，带声音。",
   "Make {0} {0|film|films}": "生成 {0} 段影片",
   "No fast LoRA for this model is on disk.": "磁盘上没有这个模型的快速 LoRA。",
   "One frame back": "后退一帧",
@@ -3280,6 +3279,8 @@
   "The video model {0} needs {1} named {2}, in the {3} folder.": "视频模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
   "There is no video model here: put one in the diffusion_models folder.": "这里没有视频模型：请放一个到 diffusion_models 文件夹。",
   "There is no video model named {0} here.": "这里没有名为 {0} 的视频模型。",
-  "Write what the film should show.": "写出影片应该表现的内容。"
+  "Write what the film should show.": "写出影片应该表现的内容。",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.": "这里支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2 5B 和 LTX-Video。",
+  "This model makes a film from words alone.": "这个模型只能由文字生成影片。"
  }
 }

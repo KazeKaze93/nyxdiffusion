@@ -1181,22 +1181,23 @@ class ComfyHost(Host):
 
     def video_models(self):
         # type: () -> Dict[str, str]
-        """The diffusion models of a video family (nyxdiffusion.video), as {name: family}, by the
-        header of each file."""
+        """The models of a video family (nyxdiffusion.video), as {name: family}, by the header of
+        each file: the diffusion models, and the checkpoints of the families made from one."""
         try:
             import folder_paths
         except Exception:
             return {}
         found = {}
-        for name in _files("diffusion_models"):
-            path = folder_paths.get_full_path("diffusion_models", name) or ""
-            try:
-                names = list(tensors_of(path))
-            except Exception:  # not a .safetensors file, or not one whose header can be read
-                continue
-            family = video.family_of_names(names)
-            if family:
-                found[name] = family
+        for kind in ("diffusion_models", "checkpoints"):
+            for name in _files(kind):
+                path = folder_paths.get_full_path(kind, name) or ""
+                try:
+                    header = tensors_of(path)
+                except Exception:  # not a .safetensors file, or not one whose header can be read
+                    continue
+                family = video.family_of_names(header, checkpoint=kind == "checkpoints")
+                if family and name not in found:
+                    found[name] = family
         return found
 
     def video_fast(self, family):
@@ -1210,6 +1211,8 @@ class ComfyHost(Host):
         # type: (str) -> Tuple[str, str]
         """(name, the kind of folder it is in) of the fast LoRA of a family, ("", "") without one."""
         words = video.FAMILIES[family]["fast"]
+        if not words:
+            return "", ""
         for kind in ("loras", "diffusion_models"):
             for name in sorted(_files(kind), key=str.lower):
                 low = os.path.basename(name).lower()
@@ -1236,9 +1239,12 @@ class ComfyHost(Host):
                 return found
 
             encoder = beside("text_encoders", parts["encoder"], "a text encoder")
-            vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
             audio = nodes.VAELoader().load_vae(beside("vae", parts["audio_vae"], "a VAE for its sound"))[0] if parts.get("audio_vae") else None
-            model = nodes.UNETLoader().load_unet(name, "default")[0]
+            if parts.get("checkpoint"):
+                model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            else:
+                vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+                model = nodes.UNETLoader().load_unet(name, "default")[0]
             clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
             loaded = (name, model, clip, vae, audio)
             with self._lock:
@@ -1262,7 +1268,7 @@ class ComfyHost(Host):
         import comfy.samplers
         import nodes
         import torch
-        from comfy_extras import nodes_audio, nodes_custom_sampler, nodes_minimax_h3, nodes_video
+        from comfy_extras import nodes_audio, nodes_custom_sampler, nodes_video
 
         family = request["family"]
         parts = video.FAMILIES[family]
@@ -1288,13 +1294,55 @@ class ComfyHost(Host):
             array = np.asarray(picture.convert("RGB"), dtype=np.float32) / 255.0
             return torch.from_numpy(array)[None, ...]
 
-        made = nodes_minimax_h3.MiniMaxH3ImageToVideo.execute(clip, vae, request["prompt"], request["width"], request["height"],
-                                                               request["frames"], first_frame=tensor(first), last_frame=tensor(last))
-        positive, latent = getattr(made, "result", made)[:2]
-        guider = nodes_custom_sampler.Guider_Basic(model)
-        guider.set_conds(positive)
+        def out(made):
+            return getattr(made, "result", made)
+
+        width, height, length = request["width"], request["height"], request["frames"]
+        graph = parts["graph"]
+        negative = None
+        if graph == "minimax_h3":
+            from comfy_extras import nodes_minimax_h3
+
+            positive, latent = out(nodes_minimax_h3.MiniMaxH3ImageToVideo.execute(
+                clip, vae, request["prompt"], width, height, length, first_frame=tensor(first), last_frame=tensor(last)))[:2]
+        else:
+            encode = nodes.CLIPTextEncode()
+            positive = encode.encode(clip, request["prompt"])[0]
+            negative = encode.encode(clip, parts.get("negative") or "")[0]
+            if parts.get("shift"):
+                from comfy_extras import nodes_model_advanced
+
+                model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+            if graph == "wan":
+                from comfy_extras import nodes_hunyuan
+
+                latent = out(nodes_hunyuan.EmptyHunyuanLatentVideo.execute(width, height, length, 1))[0]
+            elif graph == "wan22":
+                from comfy_extras import nodes_wan
+
+                latent = out(nodes_wan.Wan22ImageToVideoLatent.execute(vae, width, height, length, 1, start_image=tensor(first)))[0]
+            else:  # ltxv
+                from comfy_extras import nodes_lt
+
+                if first is not None:
+                    positive, negative, latent = out(nodes_lt.LTXVImgToVideo.execute(positive, negative, tensor(first), vae, width, height, length, 1, 1.0))[:3]
+                else:
+                    latent = out(nodes_lt.EmptyLTXVLatentVideo.execute(width, height, length, 1))[0]
+                positive, negative = out(nodes_lt.LTXVConditioning.execute(positive, negative, parts["condition_fps"]))[:2]
+        if negative is None:
+            guider = nodes_custom_sampler.Guider_Basic(model)
+            guider.set_conds(positive)
+        else:
+            guider = comfy.samplers.CFGGuider(model)
+            guider.set_conds(positive, negative)
+            guider.set_cfg(parts.get("cfg", 1.0))
         sampler = comfy.samplers.sampler_object(parts["sampler"])
-        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        if graph == "ltxv":
+            from comfy_extras import nodes_lt
+
+            sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
+        else:
+            sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
         samples = latent["samples"]
         samples = comfy.sample.fix_empty_latent_channels(model, samples, latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
         noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"]).generate_noise({"samples": samples})
@@ -1306,16 +1354,17 @@ class ComfyHost(Host):
 
         self._part = 0.0
         try:
-            out = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"])
+            made = guider.sample(noise, samples, sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step,
+                                 disable_pbar=True, seed=request["seed"])
         finally:
             self._part = 0.0
-        out = {"samples": out.to(comfy.model_management.intermediate_device())}
-        frames = nodes.VAEDecode().decode(vae, out)[0]
+        made = {"samples": made.to(comfy.model_management.intermediate_device())}
+        frames = nodes.VAEDecode().decode(vae, made)[0]
         if frames.dim() == 5:  # a video VAE gives [batch, frames, h, w, c]
             frames = frames.reshape(-1, *frames.shape[-3:])
         sound = None
         if audio_vae is not None:
-            decoded = nodes_audio.VAEDecodeAudio.execute(audio_vae, out)
+            decoded = nodes_audio.VAEDecodeAudio.execute(audio_vae, made)
             sound = getattr(decoded, "result", decoded)[0]
         film = nodes_video.CreateVideo.execute(frames, float(parts["fps"]), audio=sound)
         getattr(film, "result", film)[0].save_to(path)

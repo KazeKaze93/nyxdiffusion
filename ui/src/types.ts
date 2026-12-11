@@ -709,6 +709,7 @@ export interface Picture {
 export interface VideoFamily {
   fps: number
   sound: boolean
+  firstFrame: boolean
   lastFrame: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */

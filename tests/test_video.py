@@ -49,6 +49,44 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(video.family_of_names([name for name in H3 if "audio" not in name]))
         self.assertIsNone(video.family_of_names(["model.diffusion_model.input_blocks.0.0.weight"]))
 
+    def test_wan_and_ltx_are_told_by_their_tensors_and_shapes(self):
+        def wan(channels):
+            return {"patch_embedding.weight": {"shape": [1536, channels, 1, 2, 2]}, "head.modulation": {"shape": [1, 2, 1536]},
+                    "blocks.0.self_attn.q.weight": {"shape": [1536, 1536]}}
+
+        self.assertEqual(video.family_of_names(wan(16)), "wan_t2v")
+        self.assertEqual(video.family_of_names(wan(48)), "wan22_5b")
+        # Wan's picture-to-video 14B needs a CLIP vision model besides: not offered.
+        self.assertIsNone(video.family_of_names(wan(36)))
+        # Names alone cannot tell the Wan families apart.
+        self.assertIsNone(video.family_of_names(list(wan(16))))
+        ltx = {"model.diffusion_model.patchify_proj.weight": {"shape": [2048, 128]},
+               "model.diffusion_model.adaln_single.linear.weight": {"shape": [12288, 2048]}, "vae.decoder.conv_in.weight": {"shape": [1]}}
+        self.assertEqual(video.family_of_names(ltx, checkpoint=True), "ltxv")
+        self.assertIsNone(video.family_of_names(ltx))
+        self.assertIsNone(video.family_of_names(dict(ltx, **{"model.diffusion_model.audio_patchify_proj.weight": {"shape": [1]}}), checkpoint=True))
+        self.assertIsNone(video.family_of_names(H3, checkpoint=True))
+
+    def test_each_family_has_the_frame_grid_of_its_workflow(self):
+        # The lengths of ComfyUI's templates: Wan 2.1 at 16 a second, Wan 2.2 5B and LTX at 24.
+        self.assertEqual(video.frames_for("wan_t2v", 5), 81)
+        self.assertEqual(video.frames_for("wan22_5b", 5), 121)
+        self.assertEqual(video.frames_for("ltxv", 4), 97)
+        self.assertEqual((video.frames_for("wan_t2v", 0.1), video.frames_for("ltxv", 0.1)), (5, 9))
+        for family in ("wan_t2v", "wan22_5b", "ltxv"):
+            step, plus = video.FAMILIES[family]["grid"]
+            for seconds in (1, 2.5, 6, 15):
+                self.assertEqual(video.frames_for(family, seconds) % step, plus % step)
+
+    def test_a_film_starts_on_a_picture_only_where_the_model_takes_one(self):
+        asked = {"prompt": "x", "first": "abc", "last": "def"}
+        self.assertEqual((video.clean(asked, "wan_t2v")["first"], video.clean(asked, "wan_t2v")["last"]), ("", ""))
+        self.assertEqual((video.clean(asked, "wan22_5b")["first"], video.clean(asked, "wan22_5b")["last"]), ("abc", ""))
+        self.assertEqual((video.clean(asked, "minimax_h3")["first"], video.clean(asked, "minimax_h3")["last"]), ("abc", "def"))
+        shown = video.options({"a.safetensors": "wan_t2v", "b.safetensors": "ltxv"}, {})["families"]
+        self.assertEqual((shown["wan_t2v"]["firstFrame"], shown["ltxv"]["firstFrame"]), (False, True))
+        self.assertEqual((shown["wan_t2v"]["fast"], shown["wan_t2v"]["defaults"]["steps"]), ("", 30))
+
     def test_frames_on_the_grid_of_the_model(self):
         # 17k + 5 frames at 24 a second, rounded up, as ComfyUI's workflow does: 5 s is 124.
         self.assertEqual(video.frames_for("minimax_h3", 5), 124)

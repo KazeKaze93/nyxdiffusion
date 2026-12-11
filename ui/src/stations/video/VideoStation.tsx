@@ -247,7 +247,7 @@ export function VideoStation() {
         <div className="max-w-md space-y-2">
           <Film className="mx-auto size-6" aria-hidden />
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
-          <p>{t('Made here for now: MiniMax H3, with its sound.')}</p>
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
         </div>
       </main>
     )
@@ -263,7 +263,7 @@ export function VideoStation() {
     try {
       await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
-        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: first ?? '', last: family.lastFrame ? form.last : '',
+        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
       })
       watchJobs()
     } catch (failed) {
@@ -310,7 +310,11 @@ export function VideoStation() {
             placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
           />
         </Field>
-        <FramePicker label={t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
+        {family.firstFrame ? (
+          <FramePicker label={t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
+        ) : (
+          <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
+        )}
         {family.lastFrame && <FramePicker label={t('End on')} value={form.last} tray={tray} onChange={(id) => setForm({ last: id })} />}
         <Field label={t('Size')}>
           <Select label={t('Size')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
