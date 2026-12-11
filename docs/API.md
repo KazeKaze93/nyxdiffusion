@@ -1,10 +1,10 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the host's address, the same on both hosts. The table is `routes()` in `nyxdiffusion/web.py`; each route is answered by a plain function of `Works` that returns `(status, body)`.
+Everything is under `/nyxdiffusion` on the app's engine, `http://127.0.0.1:8190/nyxdiffusion/...` by default (`nyxdiffusion/engine.py`, `--port` and `--listen`). The table is `routes()` in `nyxdiffusion/web.py`; each route is answered by a plain function of `Works` that returns `(status, body)`.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
-- There is no authentication of its own: the page is as open as the host is.
+- There is no authentication of its own: the page is as open as the engine's address is: by default it listens on 127.0.0.1 only.
 
 ## The page
 
@@ -13,20 +13,20 @@ Everything is under `/nyxdiffusion` on the host's address, the same on both host
 | `GET /ui` | The page |
 | `GET /static/...` | The built files of the page, from `ui/dist` |
 
-## What the host has
+## What the engine has
 
 | Route | What it gives |
 |---|---|
-| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `loraAliases` (other names the host takes for a LoRA in a prompt, each to its name in `loras`: the A1111 family's aliases from a LoRA's `ss_output_name`; empty on ComfyUI), `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `sampling` (the sampling options in the order they go on: `name`, `label`, `models` `unet`/`dit`/`any`, `hosts` `both`/`comfy`, `clash` `bound`/`regions`, `regionLora`, and `settings` with `key`, `label`, `kind` `number`/`bool`/`choice`, `default`, `min`, `max`, `whole`, `choices`), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `captioners` (the captioners on disk, the first used unless another is asked for), `tipo` (the TIPO models on disk, the smallest first), `gguf` (GGUF models, `nyxdiffusion/gguf_models.py`: `can`, `installed`, `download`, and `waiting`, the GGUF models found that wait for the loader), `axes`, `descriptions` (what every setting means, `nyxdiffusion/describe.py`) |
+| `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `loraAliases` (other names the host takes for a LoRA in a prompt, each to its name in `loras`: the A1111 family's aliases from a LoRA's `ss_output_name`; empty on the engine), `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `sampling` (the sampling options in the order they go on: `name`, `label`, `models` `unet`/`dit`/`any`, `hosts` `both`/`comfy`, `clash` `bound`/`regions`, `regionLora`, and `settings` with `key`, `label`, `kind` `number`/`bool`/`choice`, `default`, `min`, `max`, `whole`, `choices`), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `captioners` (the captioners on disk, the first used unless another is asked for), `tipo` (the TIPO models on disk, the smallest first), `gguf` (GGUF models, `nyxdiffusion/gguf_models.py`: `can`, `installed`, `download`, and `waiting`, the GGUF models found that wait for the loader), `axes`, `descriptions` (what every setting means, `nyxdiffusion/describe.py`) |
 | `GET /controls/preview` | What the model is shown of a reference card by a guide's reader, before a sheet: query `ref`, `type`, `preprocessor`, `resolution`, `settings`. A picture |
 
 ## Models
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The host's model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
-| `GET /models/{kind}/picture` | `file` | A model's preview picture, only from inside the host's model folders |
-| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The host's files are only read |
+| `GET /models` | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
+| `GET /models/{kind}/picture` | `file` | A model's preview picture, only from inside the model folders |
+| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The model files are only read |
 
 ## Civitai
 
@@ -34,7 +34,7 @@ Everything is under `/nyxdiffusion` on the host's address, the same on both host
 |---|---|---|
 | `GET /civitai/search` | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
 | `GET /civitai/model` | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
-| `POST /civitai/download` | the version and file | Download into the host's own folder for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten |
+| `POST /civitai/download` | the version and file | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten |
 | `GET /civitai/downloads` | | The download queue |
 | `POST /civitai/downloads/cancel` | the download | |
 | `POST /civitai/installed` | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
@@ -44,7 +44,7 @@ Everything is under `/nyxdiffusion` on the host's address, the same on both host
 
 ## Merge
 
-Where `options.merge.can` (the app and ComfyUI). A recipe (`nyxdiffusion/merging.py`): `{a, b, c, method, ratio, blocks, clip, loras}`; `method` `sum` (A·(1 − r) + B·r) or `difference` (A + (B − C)·r); `blocks` `{BASE, IN00…, M00, OUT00…: r}` in place of `ratio` for those blocks; `clip` the text encoder's share; `loras` `[{name, weight}]` baked in. `b` may be empty when there are LoRAs: they are baked into `a` alone.
+Where `options.merge.can`. A recipe (`nyxdiffusion/merging.py`): `{a, b, c, method, ratio, blocks, clip, loras}`; `method` `sum` (A·(1 − r) + B·r) or `difference` (A + (B − C)·r); `blocks` `{BASE, IN00…, M00, OUT00…: r}` in place of `ratio` for those blocks; `clip` the text encoder's share; `loras` `[{name, weight}]` baked in. `b` may be empty when there are LoRAs: they are baked into `a` alone.
 
 | Route | Body or query | What it does |
 |---|---|---|
@@ -65,7 +65,7 @@ A done job's `notes` say `{file, kind}`.
 | `POST /matrix` | `request`, `x`, `y` | Ask for a sheet varied along axes. `y` may be left out. An axis is `{kind, values}` with `kind` one of `text`, `cards` (with `category`), `without` (no values: the request whole, then each of its cards left out in turn; two cards at least), `emotions` (values emotion names, `options.axes.emotions` the ones it knows, each put into the words with what draws it; any other value as written), `cfg`, `steps`, `sampler`, `lora` (with `lora`, values the weights), `lora_blocks` (with `lora`, values presets or block weights; where `loraBlocks.can`), `sampling` (with `option` and `setting`, values numbers, `off` and `on`; or without `option`, values naming options). A cards axis puts `xcards` / `ycards` in each picture's `matrix`: `{source, name}` per value, `null` for a value without a card |
 | `POST /finish` | `ids`, `how` | Finish picked pictures: enlarge, go over, then the details. `how` may say `enlarge_only` (the upscaler alone), `pose` (keep the pose references and pose guides) and `tiles` (go over it in 1024 px tiles). A picture that cannot go in tiles (regions, a LoRA in a region, HyperTile, a pose kept) is finished the plain way: its record's `finish` has `tiles` false and `tiles_not`, the reason |
 | `POST /finish/settings` | `how` | Keep how pictures are finished with no finish, cleaned as `/finish` cleans it; `options.finish` gives it back after a reload or a new start. Answers `{finish}` |
-| `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the host runs on |
+| `POST /finish/folder` | `folder`, `how`, `prompt` | Take the pictures of a folder in as one sheet and finish them. Only from the machine the engine runs on |
 
 A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sampler`, `scheduler`, `seed`, `count`, `model`, `cards` (each `{source, name}`) and `refs` (each `{id, kind, weight}`), and may have:
 
@@ -77,7 +77,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 - `batch`: pictures made together in one pass, 1 to `options.batch.most`, where `options.batch.can`; each picture is the one its seed gives alone, and has `batch` in its params. What `nyxdiffusion/batching.py` `why_not()` names goes one at a time, and so does a sampler not in `options.batch.samplers`;
 - `merge`: a merge recipe (below) tried for this pass, nothing saved; its `a` becomes the request's `model`, and `mix` and `switch` are left out. Where the host cannot merge, or the recipe is wrong, the sheet is answered 400 with the reason.
 
-`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture, variants `{a|b}` and wildcard lists `__name__` (Dynamic Prompts' syntax, lists in `<data>/wildcards` and add-ons) an option or a line for each picture (`nyxdiffusion/wildcards.py`); `GET /options` has the lists in `wildcards`; `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`); `<lora:NAME:W:lbw=VALUE>` puts it on some blocks only, VALUE a preset (`ALL`, `NOSTYLE`, `STYLE`, `INALL`, `OUTALL`, `NONE`) or 12, 17, 20 or 26 block weights in sd-webui-lora-block-weight's order (`nyxdiffusion/lora_blocks.py`; on ComfyUI, where `GET /options` has `loraBlocks.can`; the A1111 family leaves the tag to that extension).
+`{sg:…}` and `{sgd:…}` tokens in the words draw a card for each picture, variants `{a|b}` and wildcard lists `__name__` (Dynamic Prompts' syntax, lists in `<data>/wildcards` and add-ons) an option or a line for each picture (`nyxdiffusion/wildcards.py`); `GET /options` has the lists in `wildcards`; `<lora:NAME:0@0,1@0.5>` changes a LoRA's weight over the steps (`nyxdiffusion/lora_steps.py`); `<lora:NAME:W:lbw=VALUE>` puts it on some blocks only, VALUE a preset (`ALL`, `NOSTYLE`, `STYLE`, `INALL`, `OUTALL`, `NONE`) or 12, 17, 20 or 26 block weights in sd-webui-lora-block-weight's order (`nyxdiffusion/lora_blocks.py`; where `GET /options` has `loraBlocks.can`).
 
 ## The library
 
@@ -90,18 +90,18 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /import?name=&sheet=` | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
 | `POST /picture/read?name=` | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
 | `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
-| `POST /edits/editors` | | `local` (the page is on the host's machine), `editors` (`id`, `name`: the editors installed, the program PNG files open with last; none from another machine), `chosen`, `folder` |
+| `POST /edits/editors` | | `local` (the page is on the engine's machine), `editors` (`id`, `name`: the editors installed, the program PNG files open with last; none from another machine), `chosen`, `folder` |
 | `POST /edits/open` | `{id, editor}`: a version, an editor's id | the version saved into `<data>/edits` and opened in the editor, the editor remembered; each save of that file comes back as a new version. 403 from another machine |
 | `GET /edits/state` | `?id=` a picture's draft | `changes` (edits come back so far), `newest` (that picture's newest version made elsewhere) |
 | `POST /edits/take` | a picture file; `?id=` the version it was made from | `picture` (the new version), `tray` |
 | `POST /words/write-out` | `{words, width, height, seed, model?}` (seed -1: any) | `text` (the words with TIPO's after them), `added`, `model`, `seed`; 404 when no TIPO model is on disk (`options.tipo`) |
 | `GET /tags/list` | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
-| `POST /folder/open` | | Open the data folder on the host's machine, only from that machine |
+| `POST /folder/open` | | Open the data folder on the engine's machine, only from that machine |
 
 ## Video
 
-`options.video` says what the Video station has: `models` (`name`, `family`), `families` (each with `fps`, `sound`, `firstFrame`, `lastFrame`, `defaults` {`steps`, `fast_steps`, `seconds`, `width`, `height`} and `fast`, the fast LoRA on disk or `""`), `sizes`, `seconds` (the shortest and longest) and `most` (films of one sheet). No `video` models on the A1111 family.
+`options.video` says what the Video station has: `models` (`name`, `family`), `families` (each with `fps`, `sound`, `firstFrame`, `lastFrame`, `defaults` {`steps`, `fast_steps`, `seconds`, `width`, `height`} and `fast`, the fast LoRA on disk or `""`), `sizes`, `seconds` (the shortest and longest) and `most` (films of one sheet).
 
 | Route | Body | What it does |
 |---|---|---|
@@ -171,7 +171,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 |---|---|---|
 | `POST /fix/repaint` | `id`, `strokes`, `colours`, `prompt`, `count`, `strength`, `inpaint`, `soft` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet. `colours` are strokes painted solid before the pass. `take: true` takes the thing in the spot away instead: the spot filled from around it (LaMa when on disk, else OpenCV), then gone over at `strength` 0 to 0.8 (0.3 by default; 0 is the fill alone, one picture), `prompt` optional, no `colours`. `options.repaint.take` gives the strength, its limits and `lama`, LaMa's file or `""`. `mask`, a PNG data URL from `/fix/mask`, is a spot on its own or added to the strokes. `face`, a reference card's id, puts the face of that card on in the spot (not with `take`), where `options.repaint.face.can`: the face on the card is found by the face detector and followed by the model's own attention; `prompt` is optional, by default the picture's people and quality tags with `face, portrait`; `options.repaint.face.strength` is the strength it starts with |
 | `POST /fix/mask` | `id`, and `points` `[{x, y, on}]` or `find` (`face`, `hand`, `body`) | A mask of a thing on the newest version of a picked picture: by clicks on it with SAM or SAM 2 (`on: false` marks what is not the thing), or every face, hand or body the host's detectors find. Answers `mask` (PNG data URL, white on the thing), `score` or `found`, and `model`. `options.repaint.mask` gives `sam`, the model folder or `""`, `finds`, and `cutout`, the background removal model or `""`. `find` `figure` and `background` use that model and give a grey mask, soft at the edge |
-| `POST /fix/cutout` | `id` | The newest version of a picked picture with the background taken away: a PNG with alpha, by the host's background removal model (BiRefNet in ComfyUI's `background_removal` folder). 404 with `error` when there is none |
+| `POST /fix/cutout` | `id` | The newest version of a picked picture with the background taken away: a PNG with alpha, by the host's background removal model (BiRefNet in the `background_removal` folder of the models). 404 with `error` when there is none |
 | `POST /collage` | `width`, `height` (256 to 2048), `background` (`{colour: "#rrggbb"}` or `{id}`), `pieces` `[{id, x, y, width, cut, flip}]` (at most 12, the first lowest; x and y the middle on the canvas) | Pictures laid on a canvas made into a new picture, picked: `{picture, tray, cut}`. `cut` says whether the host had a background removal model to cut the pieces out with; without one they go on whole. Its words are the pieces' then the background picture's, its settings those of the first piece |
 | `GET /themes` | | `{themes: [{id, name, base, tokens, from}], folder}`: the themes made by others, of `<data>/themes` and then of the add-ons that are on (`from` the add-on's name, `""` for the folder); `tokens` only the page's own colour variables, each as `"H S% L%"`. `folder` is where a theme of one's own goes |
 | `GET /locales` | | `{languages: [{code, name, from, count}], folder}`: the languages the page can be in besides English: the built-in ones, `<data>/locales` and the add-ons that are on, one row for each code (`from` `""` built in, `"own"` the data folder, else the add-on's name; `count` how many texts all its files have together). `folder` is where a translation of one's own goes |
@@ -192,7 +192,7 @@ Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own route
 
 - `GET /letter/page/recent` lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` and `page/open` take only files of the library.
 - `page/export`, `page/saved` and `page/load` keep pages in `letter/comic-pages/` of the data folder.
-- `page/specs` and `page/import` name a path on the host's machine and are answered only from that machine.
+- `page/specs` and `page/import` name a path on the engine's machine and are answered only from that machine.
 - `POST /letter/page/keep` (`session`, `name`) is NyxDiffusion's own: the page becomes a new picture of its own, a sheet of one, picked and done.
 
 ## Adjust
@@ -211,7 +211,7 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /adjust/looks/delete` | `name` | Answers `deleted`, for `restore` |
 | `POST /adjust/looks/restore` | `look` | Put a deleted look back |
 | `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look |
-| `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the host runs on; the originals are only read |
+| `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the engine runs on; the originals are only read |
 | `POST /adjust/take-back` | `job` | Take back what such a job made: each version only while it is still the newest of its picture. Answers `taken`, `left`, `tray` |
 | `GET /adjust/luts` | | `luts`: the `.cube` files taken in |
 | `POST /adjust/luts/add?name=` | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |

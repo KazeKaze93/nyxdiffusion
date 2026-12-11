@@ -8,17 +8,13 @@
 
 先生成一页便宜的草稿，挑出最好的几张，只在它们身上花昂贵的步骤：放大、细修面部和手、修正模型画错的地方、调色、加文字。整套工作方式可以保存为一份配方，交给别人使用。
 
-有三种运行方式，工作站在每种方式里都相同：
-
-- **桌面应用**（Windows），带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。这是 NyxDiffusion 的主要方向：新功能先出现在这里，有些（Turbo、提前准备的精修）只有这里有。
-- **ComfyUI 里的一个独立页面**，在节点图旁边。
-- **AUTOMATIC1111 / Forge / reForge 的扩展。** 它保持可用并会修复问题，但新功能为应用和 ComfyUI 开发；它缺少什么，会在相关的地方说明。
+它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
 它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image 和 FLUX.2 klein。
 
 ![一页八张草稿，选中了三张，其中一张已精修并修正，另一张加了文字](docs/images/hero.jpg)
 
-> **状态：开发中。** 每个工作站在应用和 ComfyUI 里都能用，在 A1111 系列中以文中说明为准，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。
+> **状态：开发中。** 每个工作站在应用里都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。
 
 ## 目录
 
@@ -48,8 +44,6 @@
 - [主题](#主题)
 - [语言](#语言)
 - [附加组件](#附加组件)
-- [ComfyUI](#comfyui)
-- [两个宿主共用一个图库](#两个宿主共用一个图库)
 - [文件存放位置](#文件存放位置)
 - [限制](#限制)
 - [常见问题](#常见问题)
@@ -66,7 +60,7 @@
 | **文字** | 标签或句子：输入时提示 booru 标签，从图中读出标签或用句子描述它，用 TIPO 把简短的提示词扩写成完整的，支持 A1111 系列的提示词语法以及 Dynamic Prompts 的变体和通配列表。 |
 | **模型** | Compose 上的模型架：大模型（Checkpoint）、LoRA 和嵌入（Embedding），带预览图、触发词、备注、收藏、大模型自己的设置，以及每个模型被用过和被选中的次数。 |
 | **采样选项与第二个模型** | 请求表单里有 Deep Shrink、HyperTile、FreeU、SAG、PAG、NAG、Detail Daemon、CFG Rescale、步骤缓存等；可以混入第二个大模型，或让它接手最后几步。 |
-| **速度** | 草稿页在一半步数时就显示，然后在后台继续完成；在应用的引擎上还有 Turbo（TensorRT），用于同一大模型和尺寸的一系列图，以及在你查看草稿页时提前准备的精修。 |
+| **速度** | 草稿页在一半步数时就显示，然后在后台继续完成；还有 Turbo（TensorRT），用于同一大模型和尺寸的一系列图，以及在你查看草稿页时提前准备的精修。 |
 | **参考图** | 让模型照着一张图来画：照它的姿势、照图里的人物，或照它的风格。 |
 | **引导** | 用参考图搭建最多四个 ControlNet 单元：线稿、边缘、深度、姿势、tile 等，并在图旁边显示模型从中看到了什么。 |
 | **分区** | 两到四个角色，各有各的词：条带、2 × 2 网格、手绘分区，或按姿势里的每个人物各分一区。 |
@@ -81,71 +75,48 @@
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
 | **图库** | 所有保留的图片，可按文字、卡片、大模型、LoRA、日期和标记搜索：放大查看、把设置带入表单、选中或送去 Fix。旧草稿页的草稿会被删除，所以它会说明还有多少张曾经匹配。 |
 | **统计** | 哪些卡片和设置常被选中，哪些从来没被选过。 |
-| **Civitai** | 搜索、模型页面、下载到宿主的文件夹、已装模型的更新，以及从托盘直接发草稿帖。 |
+| **Civitai** | 搜索、模型页面、下载到模型文件夹、已装模型的更新，以及从托盘直接发草稿帖。 |
 | **Merge** | 按每个块的比例合并 checkpoint、烘焙 LoRA、从两个 checkpoint 提取 LoRA；保存前先试出一张表。 |
 | **附加组件** | 其他人制作的卡片包、LUT、字体、调色方案、配方和采样选项：从 `.zip` 添加，无需重启即可开关。 |
-| **一个图库** | 每张图都是带生成参数的 PNG；选择在重启后仍然保留；两个宿主可以共用一个图库。 |
+| **一个图库** | 每张图都是带生成参数的 PNG；选择在重启后仍然保留。 |
 
 ## 环境要求
 
 | | |
 |---|---|
-| 宿主 | Windows 10 或 11 上的桌面应用，需要 NVIDIA 显卡（Linux 上可以构建，尚未试过；没有 macOS 应用）；或 ComfyUI；或 AUTOMATIC1111、Forge 或 reForge |
-| 模型 | 各处都支持 SD 1.5 和 SDXL 大模型。应用的引擎和 ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [ComfyUI](#comfyui) |
-| Python 包 | `numpy`、`scipy`、`opencv-python`、`Pillow` 9.2 或更新。两个宿主本身都已自带 |
+| 系统 | Windows 10 或 11，需要 NVIDIA 显卡。Linux 上可以构建应用，尚未试过；没有 macOS 应用 |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
-| 可选 | `ultralytics` 和检测模型，用于精修后细修局部：在 A1111 系列中随 ADetailer 安装，在 ComfyUI 中随 Impact Pack 安装。`onnxruntime` 供文字工具的检测器使用，没有它也能只凭外观工作。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
+| 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于精修后细修局部。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
 
 ## 安装
 
-共有三种方式；先介绍桌面应用，因为它是 NyxDiffusion 的主要方向。两个扩展在它之后。
+NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.48.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。
 
-**桌面应用。** NyxDiffusion 可以作为独立程序在自己的窗口中运行。它自带一份 ComfyUI 核心（0.48.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容。首先是用哪个 Python 运行引擎：NyxDiffusion 自己的 Python，在程序旁边安装一次，所有包都是测试过的版本（下载约 3–4 GB；目前只支持 NVIDIA 显卡），或者某个 ComfyUI 的 Python。然后是使用哪个 ComfyUI 的模型、Style Grid 包和预处理器模型（使用自己的 Python 时 ComfyUI 是可选的；那个 ComfyUI 自己的设置、节点包和输出保持不变），是否加入或只使用一个按 Stability Matrix 方式排列的模型文件夹，以及是否复制旧安装的图片、配方和笔记。安装中断后，下次启动会从中断处继续。它保存的一切都在程序旁边：`Library`（图片、配方、笔记）、`Engine`、`Logs` 和 `settings.toml`；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。在 `settings.toml` 中写 `[engine] kind = "comfyui"` 时，改用 ComfyUI 本身作为引擎，与之前的版本相同。
+第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容：
 
-**AUTOMATIC1111 / Forge / reForge。** 打开 `Extensions` → `Install from URL`，粘贴下面的地址，点击 `Install`，然后重启 web UI。
+1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……），也可以按 ComfyUI 的 `models` 文件夹排列（`checkpoints`、`loras`、`diffusion_models`……）：排列方式由文件夹本身判断。
+2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的卡包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。之后 NyxDiffusion 不再需要那个 ComfyUI。
+3. 是否复制 NyxxWorks（NyxDiffusion 以前的名字）的图片、配方和笔记。
 
-```
-https://github.com/KazeKaze93/nyxdiffusion
-```
+被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3–4 GB；目前只支持 NVIDIA 显卡。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
 
-或者在终端里：
+它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
 
-```
-cd extensions
-git clone https://github.com/KazeKaze93/nyxdiffusion.git
-```
+在 Linux 上，应用可以构建为 AppImage 和 .deb（`docs/DEVELOPMENT.md`），尚未在真实机器上试过；在那里它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`），因为安装文件夹不可写。没有 macOS 应用。
 
-**ComfyUI。**
-
-```
-cd ComfyUI/custom_nodes
-git clone https://github.com/KazeKaze93/nyxdiffusion.git
-```
-
-重启 ComfyUI。NyxDiffusion 不添加任何节点：它是工作流旁边的一个独立页面。
-
-**不用应用的独立运行。** 同样的启动方式，只是没有自己的窗口：由 ComfyUI 完成生成，它的地址打开的是 NyxDiffusion，没有节点图。为此不需要把 NyxDiffusion 安装进 ComfyUI；文件夹放在哪里都行，也可以在 web UI 的 `extensions` 里。任何 Python 3.9 或更新版本都能运行：
-
-```
-python nyxdiffusion/standalone.py --comfyui D:\ComfyUI
-```
-
-Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://127.0.0.1:8190/`。ComfyUI 使用它自己的 Python 和模型；它的节点包只加载 NyxDiffusion 用到的那些（`comfyui_controlnet_aux`、Impact Pack），其他的用 `--nodes 名称` 加上。第一次启动后会记住 ComfyUI 的文件夹，之后可以不写 `--comfyui`；不写时 NyxDiffusion 也会在自己附近查找 `ComfyUI` 文件夹。`--port`、`--listen 0.0.0.0`（局域网访问）和 `--no-browser` 改变其余设置；`--` 之后的内容原样交给 ComfyUI。在该窗口按 Ctrl+C 会同时停止两者。图片与在 ComfyUI 内使用时相同：同一个图库。
-
-**更新**：在 `nyxdiffusion` 文件夹中执行 `git pull`，然后重启宿主并刷新浏览器页面。
+**更新**：把新版本安装在旧版本之上；`Library`、`Engine`、`Logs` 和 `settings.toml` 会保留。应用暂时不会自动更新。
 
 ## 快速上手
 
-1. 打开页面。
-   - 桌面应用：从开始菜单启动。引擎启动后，它会打开 NyxDiffusion。
-   - A1111 系列：点击宿主标签栏末尾的 `NyxDiffusion`。NyxDiffusion 会在同一个浏览器标签页里盖住宿主页面；最左边的按钮可以再把它收起，下面的宿主页面保持原样。也可以在宿主地址后加 `/nyxdiffusion/ui` 作为独立页面打开；宿主以 `--nowebui` 运行时也能这样打开。
-   - ComfyUI：执行命令 `Open NyxDiffusion`（在 `Extensions` 菜单和命令搜索中），NyxDiffusion 会以同样方式盖住工作流。也可以在它的地址后加 `/nyxdiffusion/ui` 打开。
+1. 从开始菜单启动 NyxDiffusion。引擎启动后，窗口就会打开。
 2. 在 **Pick** 上，点击顶栏下方那一行左侧的请求：会打开表单。在里面写提示词，关闭表单，再点 `Make a sheet`（在提示词里按 `Ctrl+Enter` 效果相同）。
 3. 点击值得保留的草稿。它们会进入底部的托盘并一直留在那里，重启后也在。
 4. 点击托盘里的 `Finish`。每张选中的草稿都会被放大并重绘，然后在托盘里取代原来的草稿。
 5. 把鼠标移到托盘里的某张图上，在它上方的小面板里把它送到 `Fix`；如果要做成漫画格，就送到 `Letter`。顶栏的 `Keep` 会把结果放回托盘。
 
-顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare** 和 **Letter**（给需要加文字的图），磁盘上有视频模型时还有 **Video**，右侧是 `Library`、`Recipes`、`Statistics` 和 `Civitai`。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。最左边的按钮把盖在宿主页面上的 NyxDiffusion 收起，不会丢失任何东西；在作为独立页面的 `/nyxdiffusion/ui` 上，它会离开页面，如果有任务在运行或某个工具里有未保存的工作，会先询问。工具里有这样的工作时，关闭或刷新宿主页面会弹出浏览器自己的确认框。
+顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare** 和 **Letter**（给需要加文字的图），磁盘上有视频模型时还有 **Video**，右侧是 `Library`、`Recipes`、`Statistics` 和 `Civitai`。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。
 
 大多数设置都会说明自己的作用：把鼠标指向它，面板底部的那一行就会解释。
 
@@ -169,20 +140,15 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 - 磁盘上有打标器时，把图片拖到你的词上会出现 `Take its tags into the words`：读取它的 booru 标签并追加到末尾。
 - 在词里输入标签时（分区的词和负面词也一样）会给出候选：先是已选 LoRA 的触发词，然后是 booru 标签（最常用的在前），再是名称以此开头的卡片（选入请求，而不是写进词里）。上下键移动，Enter 或 Tab 选取，Escape 关闭。标签来自磁盘上打标器自带的列表，以及放在数据文件夹 `tags` 文件夹里的 a1111-sd-webui-tagcomplete 格式列表（`danbooru.csv`、`e621.csv`：名称、类别、次数、别名）。写成句子的词不受打扰；Ctrl+Space 可为正在输入的词请求标签。
 - 磁盘上有 TIPO 模型时，词下方的 `Write it out` 会把简短的词扩写：标签后补更多标签，句子后续写句子。你的词保持原样，Undo 可撤销，每按一次重新扩写。支持 TIPO 第一代（KBlueLeaf 的 TIPO-100M、TIPO-200M、TIPO-500M 及其微调版，来自 Hugging Face：`config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`），放在模型文件夹旁边的 `TIPO` 或 `PromptExpansion` 文件夹里；在 CPU 上几秒即可完成。请留意各模型的许可：TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
-- 图片在 PNG 文本里带着完整的提示词，所以在哪里都能打开。另一段 NyxDiffusion 自己的文本 `nyxdiffusion` 单独保存你的词和所用的卡片，这样另一个宿主上的 NyxDiffusion 也能认出它们。
+- 图片在 PNG 文本里带着完整的提示词，所以在哪里都能打开。另一段 NyxDiffusion 自己的文本 `nyxdiffusion` 单独保存你的词和所用的卡片，这样另一个 NyxDiffusion 也能认出它们。
 
-卡包从哪里查找：
-
-| 宿主 | 卡包 |
-|---|---|
-| A1111 系列 | 宿主的风格文件，以及宿主文件夹中它们旁边的所有 CSV，即 Style Grid 找到它们的位置；然后是 NyxDiffusion 的 `styles/` |
-| ComfyUI | ComfyUI 用户文件夹中的 `style_grid`，即 ComfyUI 版 Style Grid 存放它们的位置；然后是 NyxDiffusion 的 `styles/` |
+卡包从哪里查找：`Library/style_grid`，即首次启动时复制的 ComfyUI 版 Style Grid 的卡包和缩略图；然后是 `Library/styles`，即手动放入的卡包。
 
 卡包只读不写。截图中的卡包是一个小型演示卡包，不随 NyxDiffusion 提供。
 
 ## 模型
 
-Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹以磁贴形式打开宿主已有的模型，并有一栏显示当前选中的模型。
+Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹以磁贴形式打开模型文件夹中的模型，并有一栏显示当前选中的模型。
 
 - 可按名称、触发词和标签搜索，并可排序：按文件夹、最新文件、最近使用、使用最多、选中最多。每一类都有 `Favourites`，像卡片一样加星标。
 - 每个磁贴显示模型的预览图（如果有），以及它被使用和被选中的次数（`used 12 · picked 4`）。
@@ -190,6 +156,26 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
 - 为不同于当前大模型的底模制作的 LoRA 会被收进折叠的 `For other bases (N)`。NoobAI 和 Illustrious 算作同一系列。
 - 大模型可以有自己的设置：选中它时，这些设置会取代表单里的设置。请求表单里的 `Keep the form's settings as X's own…` 用来保存它们。
 - 请求中的 LoRA 是一个带权重的标签，位于请求面板的 `LoRAs` 下；`Browse` 打开模型架。LoRA 的权重可以随步数变化：`<lora:name:0@0,1@0.5>` 开始时不起作用，从一半步数起以全权重生效。标签中的 `Where it works` 让 LoRA 只作用于模型的部分块（SD 1.5 与 SDXL）：`Without its style` 保留它画的内容而不要它的画风，`Its style only` 则相反。标签写法与 sd-webui-lora-block-weight 扩展相同，`<lora:name:1:lbw=STYLE>`，按其顺序写的块权重列表也可用。
+
+这里的文件夹按 ComfyUI 的 `models` 命名；按 Stability Matrix 排列时用它自己的名字（`StableDiffusion` 对应 `checkpoints`，以及 `Lora`、`DiffusionModels`、`TextEncoders`、`VAE` 等）。
+
+- **大模型**：来自 `checkpoints`，SD 1.5 和 SDXL，整体加载。
+- **分部件加载的模型**，限 NyxDiffusion 知道如何组装的系列。这类模型是 `diffusion_models` 中的文件；它属于哪个系列，由文件头判断，而不是看文件名。NyxDiffusion 会在它旁边加载一个文本编码器和一个 VAE，与 ComfyUI 为该系列提供的官方工作流相同；缺少其中之一时，任务会说明缺的是哪个。
+
+  | 系列 | 文本编码器（`text_encoders`） | VAE（`vae`） | 表单初始值 |
+  |---|---|---|---|
+  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple` |
+  | Z-Image | `qwen_3_4b...` | `ae` | 25 步，CFG 4，`res_multistep`，`simple`；文件名含 `turbo` 时：8 步，CFG 1 |
+  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
+
+  全部为 1024 × 1024。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
+- **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。GGUF 模型在磁盘和内存中更小，但不更快。
+
+生成过程与 ComfyUI 自带节点不同的地方：
+
+- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。
+- 对已有图片的处理（精修、Fix 的各个工具）只运行与其强度相应比例的步数，与 A1111 系列一样：25 步、强度 0.4 就是 10 步。
+- Fix 的工具重绘某一处的方式与 A1111 系列的 “only masked” 相同：取它周围的一个正方形，放大、重绘后贴回，这一处之外什么都不变。
 
 ## 参考图
 
@@ -203,29 +189,25 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
 | 人物 | 图中是谁：头发、脸、画法。场景由词决定 |
 | 风格 | 配色和光线 |
 
-宿主和模型能跟随什么、靠什么实现：
+模型能跟随什么、靠什么实现：
 
 | | 姿势 | 人物 | 风格 |
 |---|---|---|---|
-| Forge / reForge，SD 和 SDXL | 宿主的 ControlNet 配 `openpose` 模型 | `reference_only`，无需模型 | 作用于风格层的 IP-Adapter；没有时用全保真度的 `reference_only` |
-| ComfyUI，SD 和 SDXL | DWPose（`comfyui_controlnet_aux`）配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 |
-| ComfyUI，Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 |
-| ComfyUI，Z-Image 和 FLUX.2 | 不提供 | 不提供 | 不提供 |
+| SD 和 SDXL | DWPose 配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 |
+| Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 |
+| Z-Image 和 FLUX.2 | 不提供 | 不提供 | 不提供 |
 
-宿主做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。不会下载任何东西：模型必须已在磁盘上。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
+模型做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。不会下载任何东西：模型必须已在磁盘上。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
 
 配方不保存图片：它记录所跟随的参考卡片的名称，在另一个 NyxDiffusion 上，只有存在相同卡片时才会跟随。
 
 ### 引导
 
-Compose 请求面板中的 `Add a guide`（`Guides N of 4`）把一张参考卡片变成一个 ControlNet 单元：模型跟随卡片的线稿、边缘、软边缘、涂鸦（scribble）、深度、法线、语义分割、姿势、tile、颜色，或某处周围的内容。引导会在卡片网格上方打开，卡片和模型从中看到的内容并排显示，旁边是它的设置：类型、预处理器（宿主的 preprocessor）及其设置、模型、权重、作用的步数区间、由谁主导（宿主支持平衡以外的模式时），以及把引导限制在画面某一部分的遮罩卡片。松开某项设置时会请求预览。
+Compose 请求面板中的 `Add a guide`（`Guides N of 4`）把一张参考卡片变成一个 ControlNet 单元：模型跟随卡片的线稿、边缘、软边缘、涂鸦（scribble）、深度、法线、语义分割、姿势、tile、颜色，或某处周围的内容。引导会在卡片网格上方打开，卡片和模型从中看到的内容并排显示，旁边是它的设置：类型、预处理器（preprocessor）及其设置、模型、权重、作用的步数区间，以及把引导限制在画面某一部分的遮罩卡片。松开某项设置时会请求预览。
 
-| 宿主 | 引导由什么执行 |
-|---|---|
-| A1111 系列 | 宿主自己的 ControlNet 及其预处理器 |
-| ComfyUI | ControlNet 节点配 `comfyui_controlnet_aux` 的预处理器；那里的每个引导都是平衡模式 |
+引导由核心的 ControlNet 节点执行，每个引导都是平衡模式。预处理器是 NyxDiffusion 自带的 `comfyui_controlnet_aux` 预处理器副本（DWPose、Lineart standard、Anime lineart、Depth Anything V2、Tile），以及核心自己的 Canny。只有当预处理器的模型文件在 `Engine/preprocessors` 中时才会提供它；首次启动时会从有这些文件的 ComfyUI 复制过来；不会下载任何东西。
 
-Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transformer 模型（Anima、Z-Image、FLUX.2）不接受引导。预处理器首次使用时会自行下载它们的模型文件，与宿主自己的页面一样。
+Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transformer 模型（Anima、Z-Image、FLUX.2）不接受引导。
 
 ### 分区
 
@@ -236,13 +218,13 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | 条带 | 左右并排或上下排列，两个分区之间有一条可拖动的线 |
 | 2 × 2 网格 | 四个分区；拖动网格的十字线 |
 | 手绘 | 手动画出每个分区的位置（`1`–`4` 选分区，`E` 橡皮擦，`[` `]` 调笔刷大小）。没有被任何分区覆盖的地方只有整个画面的词 |
-| 按姿势 | Pose 参考图中的每个人物各一区，由宿主的姿势估计器读取；`Show the pose` 在分区下方画出骨架 |
+| 按姿势 | Pose 参考图中的每个人物各一区，由姿势识别器（DWPose）读取；`Show the pose` 在分区下方画出骨架 |
 
 有分区时，网格上方的 `Cards go to` 指明点击的卡片会进入哪个分区的词。那里还有 `How firmly each part holds` 和 `Keep the parts apart`；扩散 Transformer 模型不需要后者。分区词中的 `<lora:…>` 只在该分区内生效，仅限 SDXL 模型；权重随步数变化的 LoRA 要写在基础词里。分区可以和 Pose 参考图同用，但不能和 Character 或 Style 参考图同用。
 
 磁盘上有打标器时，每张带分区的图都会被检查：打标器读取每个分区，查找该分区自己的词，以及其他分区的词。Pick 上的磁贴会显示结果（`2 of 2`，或出了什么问题，例如 `Part 2 took part 1's look`），大图视图则逐区说明看到了什么、哪些来自别的分区。
 
-**手动设定的姿势。** 请求中的 Pose 参考有 `Set the pose by hand`：图片上会叠加它的骨架（宿主的姿势识别器在适配画面后的图片中找到的样子），每个关节都可以拖动。拖动骨骼会移动整个人物，手腕会带着手一起移动，鼻子带着脸；双击可隐藏关节（在画面外、在身体后面），`Mirror` 把人物左右翻转，`Add a figure` 在旁边加一个站立的人物，最多四个，Ctrl+Z 撤销一步。`Keep this pose` 把它保存为一张独立的参考卡片，替换请求中原来的那张；原卡片保留。它的图片就是按 OpenPose 预处理器的画法画出的骨架，宿主直接跟随，不再识别姿势：在 ComfyUI 上只需要 `openpose` ControlNet，在 Forge 和 reForge 上单元不使用预处理器。区域 `From the pose` 直接使用设定好的人物。Anima 模型按图片的轮廓跟随姿势，而手动设定的姿势没有轮廓，所以 Anima 不提供这一功能。
+**手动设定的姿势。** 请求中的 Pose 参考有 `Set the pose by hand`：图片上会叠加它的骨架（姿势识别器在适配画面后的图片中找到的样子），每个关节都可以拖动。拖动骨骼会移动整个人物，手腕会带着手一起移动，鼻子带着脸；双击可隐藏关节（在画面外、在身体后面），`Mirror` 把人物左右翻转，`Add a figure` 在旁边加一个站立的人物，最多四个，Ctrl+Z 撤销一步。`Keep this pose` 把它保存为一张独立的参考卡片，替换请求中原来的那张；原卡片保留。它的图片就是按 OpenPose 预处理器的画法画出的骨架，直接跟随它，不再识别姿势：只需要 `openpose` ControlNet。区域 `From the pose` 直接使用设定好的人物。Anima 模型按图片的轮廓跟随姿势，而手动设定的姿势没有轮廓，所以 Anima 不提供这一功能。
 
 ## Pick: 草稿页与挑选
 
@@ -255,29 +237,29 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **磁贴** | 三种尺寸，`S` `M` `L`。草稿页标题显示时间、你的词，以及选中和淘汰的数量。 |
 | **再来几张相似的** | 在某张图上按 `M`，会生成一页与它相似的图：种子相同，每张有自己的变异种子（variation seed）。滑块决定它们可以有多大差别。 |
 | **仔细看** | `V` 或双击以大图打开：见 [托盘与大图视图](#托盘与大图视图)。 |
-| **读取图片文件** | 把图片拖到页面上会打开 `What this file says`：它的词和设置与你的请求及当前宿主逐项对照，读取来源可以是 A1111 系列的文本（PNG、JPEG、WebP）、ComfyUI 工作流（从以空白图开始的那个采样器读取），或 NyxDiffusion 自己的文本。在你做出选择之前不会写入任何东西：`Use its settings`（可撤销）、对单行点 `Take`、`Add it to the library`、`Use as a reference`、`Take its tags` 或 `Take its description`。多个文件会逐个读取，也可以作为一页导入。 |
+| **读取图片文件** | 把图片拖到页面上会打开 `What this file says`：它的词和设置与你的请求逐项对照，读取来源可以是 A1111 系列的文本（PNG、JPEG、WebP）、ComfyUI 工作流（从以空白图开始的那个采样器读取），或 NyxDiffusion 自己的文本。在你做出选择之前不会写入任何东西：`Use its settings`（可撤销）、对单行点 `Take`、`Add it to the library`、`Use as a reference`、`Take its tags` 或 `Take its description`。多个文件会逐个读取，也可以作为一页导入。 |
 | **队列** | 一次只运行一个任务，其余的排队等候。提交的草稿页会立刻出现在页面上，每张待生成的图都有一个虚线磁贴占位，所以图片到来时布局不会跳动。取消的任务会在当前这张图生成完后结束。 |
 
-每张图都以带生成参数的 PNG 保存，格式与 A1111 系列写入的相同。更换大模型也会改变宿主的大模型，就像在宿主页面上选择它一样。
+每张图都以带生成参数的 PNG 保存，格式与 A1111 系列写入的相同。
 
 ## 请求表单
 
 从 Pick 和 Compose 上的请求行打开的表单，包含提示词和负面提示词、尺寸、步数、CFG、采样器、调度器、种子和图片数量，其余的在 `More settings` 里。
 
-- **模型**：当前加载的大模型，或宿主的其他大模型，下方是它自己的设置（见 [模型](#模型)）。
-- **第二个模型**：`None`；`Mix in`，为这一页混入另一个大模型，比例为 `Its share`；或 `Go on with`，`From this share of the steps` 起改由另一个模型继续，类似 refiner。宿主有同类的另一个大模型时才提供。
+- **模型**：当前加载的大模型，或模型文件夹中的其他大模型，下方是它自己的设置（见 [模型](#模型)）。
+- **第二个模型**：`None`；`Mix in`，为这一页混入另一个大模型，比例为 `Its share`；或 `Go on with`，`From this share of the steps` 起改由另一个模型继续，类似 refiner。有同类的另一个大模型时才提供。
 - **采样选项**：每个都是一个带自己设置的开关，默认全部关闭，用于草稿页的生成和精修：
   - 引导：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon；FLUX.2 klein 在 CFG 1 时的 NAG；用于 Anima、Z-Image 和 FLUX.2 klein 的 skip-layer guidance；
   - 用于 v-pred 模型和高 CFG：CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG（一次只用一个）；
   - UNet：Deep Shrink、HyperTile、FreeU；
   - 文字：Cutoff（颜色留在它所写的东西上），用于 SD 1.5 和 SDXL；
-  - 速度：Skip late CFG；应用的引擎和 ComfyUI 上的 DeepCache、EasyCache 和 LazyCache。
+  - 速度：Skip late CFG；DeepCache、EasyCache 和 LazyCache。
 
   模型或请求无法接受的选项（扩散 Transformer 上的 FreeU、SAG 和 PAG，与分区同用时的 SAG 和 PAG）不会提供。附加组件可以带来更多。
 - **Clip skip** 和替代大模型自带 VAE 的 **VAE**，两者都记录在图片的文本里。
-- **提示词**：A1111 系列的语法在应用的引擎和 ComfyUI 上也能用：`[a:b:when]`、`[a|b]`、权重、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还有负权重 `(hat:-1)`，用来去掉某样东西（NegPiP）。
-- **Show the sheet half-way**，在 Pick 上（默认开启）：每张图在一半步数时显示，然后在后台继续完成，仅限允许这样做的采样器。在应用的引擎上，它下面的 `Turbo (TensorRT)` 为每组大模型、LoRA 和尺寸构建一次引擎，之后每步约少用 45% 的时间。
-- **Pictures at once**，在表单中，于应用的引擎和 ComfyUI 中可用：模型一次处理多张图，每张都与其种子单独生成的图相同。每张图各自抽取的词、参考、引导、区域、Turbo 和透明图片会逐张生成，表单会说明原因。半途展示的批次会逐张继续生成，每张都与其种子单独生成的图相同。显存不够的批次会以一半的数量重做。
+- **提示词**：A1111 系列的语法可以使用：`[a:b:when]`、`[a|b]`、权重、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还有负权重 `(hat:-1)`，用来去掉某样东西（NegPiP）。
+- **Show the sheet half-way**，在 Pick 上（默认开启）：每张图在一半步数时显示，然后在后台继续完成，仅限允许这样做的采样器。它下面的 `Turbo (TensorRT)` 为每组大模型、LoRA 和尺寸构建一次引擎，之后每步约少用 45% 的时间。
+- **Pictures at once**，在表单中：模型一次处理多张图，每张都与其种子单独生成的图相同。每张图各自抽取的词、参考、引导、区域、Turbo 和透明图片会逐张生成，表单会说明原因。半途展示的批次会逐张继续生成，每张都与其种子单独生成的图相同。显存不够的批次会以一半的数量重做。
 
 ## 托盘与大图视图
 
@@ -303,7 +285,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | `←` `→` | 在草稿页中翻看 |
 | `Esc` | 关闭 |
 
-草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL、Qwen3-VL 或 JoyCaption 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。JoyCaption（`fancyfeast/llama-joycaption-beta-one-hf-llava`）也会用句子描述其他模型略过的内容，包括成人图片，但它有 17 GB。没有在生成且显卡放得下时，描述模型在显卡上运行，先请宿主腾出空间，每张图之后回到内存；比显卡大的模型在处理器上运行，JoyCaption 每张图约需两分钟。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
+草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL、Qwen3-VL 或 JoyCaption 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。JoyCaption（`fancyfeast/llama-joycaption-beta-one-hf-llava`）也会用句子描述其他模型略过的内容，包括成人图片，但它有 17 GB。没有在生成且显卡放得下时，描述模型在显卡上运行，先请引擎腾出空间，每张图之后回到内存；比显卡大的模型在处理器上运行，JoyCaption 每张图约需两分钟。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
 
 已选中的图可以在其他程序里编辑：`Edit in Photoshop`（上次选的编辑器；`Another program…` 列出找到的其他程序：Photoshop、Krita、GIMP、Paint.NET、Clip Studio Paint，包括在 Steam 上购买的，以及打开 PNG 的默认程序）。当前显示的版本会保存到数据文件夹的 `edits` 文件夹并在那里打开；每次保存都会作为这张图最新的版本回来，之前的版本保留。把图片文件拖到大图上也一样，这也是从另一台电脑使用的方式：`Download it to edit`，再把保存好的文件拖回来。
 
@@ -321,7 +303,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## 精修与细节
 
-选中的图先用宿主的放大算法放大，再以图片本身为起点由模型重绘一遍。精修后的图在托盘里取代原来的草稿，并在它旁边打开。
+选中的图先用放大算法放大，再以图片本身为起点由模型重绘一遍。精修后的图在托盘里取代原来的草稿，并在它旁边打开。
 
 ![精修后的图与它的草稿并排，最新版本在右边](docs/images/finished-compare.jpg)
 
@@ -329,12 +311,12 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 - `Enlarge only` 只运行放大算法，不经过模型：几秒钟，图片内容完全不变。细节步骤照常运行。
 - `Go over it in tiles` 让模型以 1024 px 为一块逐块重绘图片，适合显存不够跑 2× 及以上的显卡。它不会让图变得更好，而且在两块不一致的地方，人物可能只画出半透明的一半。带分区、分区内有 LoRA、开了 HyperTile 或保留了姿势的图会按普通方式精修，页面会说明是哪几张以及原因。默认关闭。
-- `Keep the pose`（宿主支持姿势时）让精修再次跟随请求中的姿势参考图和姿势引导，各自带自己的设置和遮罩（行中显示 `· pose kept`）。其他类型的引导以及人物和风格参考图不再使用：它们已经体现在图里了。默认关闭；开启后精修更慢。
-- `Finish a folder…` 用这些设置精修宿主机器上某个文件夹中的每张图；这些图作为新的一页出现在 Pick 上。文件夹中的文件只读不写。
+- `Keep the pose`（可以跟随姿势时）让精修再次跟随请求中的姿势参考图和姿势引导，各自带自己的设置和遮罩（行中显示 `· pose kept`）。其他类型的引导以及人物和风格参考图不再使用：它们已经体现在图里了。默认关闭；开启后精修更慢。
+- `Finish a folder…` 用这些设置精修引擎所在机器上某个文件夹中的每张图；这些图作为新的一页出现在 Pick 上。文件夹中的文件只读不写。
 
-在 A1111 系列上，精修以你自己在那里设定的内容为起点，即保存在宿主 `ui-config.json` 中的设置（Settings → Defaults → Apply，或宿主自己保存页面的方式）：txt2img 的高清修复（hires fix）提供放大算法、放大倍数、强度、高清步数（按设定执行，与强度无关）、高清 CFG，以及在不是 "Use same" 时的高清采样器和调度器；ADetailer 的各个标签页按顺序提供 `Details` 的步骤，每一步带有它的检测器、置信度、top k（按置信度或按面积）、遮罩扩张、遮罩模糊、强度、边距、尺寸，以及标签页设定时它自己的步数、CFG、采样器和调度器，还有它自己的提示词和负面提示词（`[PROMPT]` 代表图片本身的提示词）。你在面板里改动的内容优先于这些设置并会被记住；`As at first` 恢复为宿主的设置。ComfyUI 没有这类设置：那里精修以下文 NyxDiffusion 自己的数值为起点。
+精修以下文 NyxDiffusion 自己的数值为起点。你在面板里改动的内容会被记住；`As at first` 恢复为这些数值。
 
-一张全身图里，脸或手只占寥寥几个像素，画出来就会模糊。开启 `Details` 后，每张精修后的图会再处理一遍：检测器找出这些位置，每处都用图片的词放大重画再贴回去。这就是 ADetailer 扩展在 A1111 系列页面上做的事；在这里它是精修的一部分，任何宿主都能用，不需要那个扩展。
+一张全身图里，脸或手只占寥寥几个像素，画出来就会模糊。开启 `Details` 后，每张精修后的图会再处理一遍：检测器找出这些位置，每处都用图片的词放大重画再贴回去。这就是 ADetailer 扩展在 A1111 系列页面上做的事；在这里它是精修的一部分，不需要那个扩展。
 
 ![图片如何精修：从托盘打开的面板](docs/images/details-steps.jpg)
 
@@ -344,12 +326,12 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | face | `face` | 0.3 | 6 | 0.3 |
 | hands | `hand` | 0.5 | 2 | 0.4 |
 
-- 检测器是 YOLO 模型（`.pt`、`.onnx`），通过 `ultralytics` 读取。NyxDiffusion 在宿主存放它们的地方查找：A1111 系列的 `models/adetailer`，以及 ADetailer 自带并已下载到 Hugging Face 缓存中的模型（`face_yolov8s.pt` 等）；ComfyUI 的 `ultralytics` 文件夹（`bbox`、`segm`），包括 `extra_model_paths.yaml` 指定的那些。它不会下载任何东西。没有对应文件的步骤会被跳过；完全没有文件或没有 `ultralytics` 时，就没有 `Details` 开关。
+- 检测器是 YOLO 模型（`.pt`、`.onnx`），通过 `ultralytics` 读取。NyxDiffusion 在模型的 `ultralytics` 文件夹中查找（`ultralytics`、`ultralytics/bbox`、`ultralytics/segm`；按 Stability Matrix 排列时为 `Ultralytics`）。它不会下载任何东西。没有对应文件的步骤会被跳过；完全没有文件时，就没有 `Details` 开关。
 - 检测器文件在加载时会执行代码。只把你信任的文件放进这些文件夹。
-- 面板中 `Details` 下是各个步骤：每一步都可以关闭，可以设定检测器需要多大的置信度、重画的强度。`As at first` 恢复宿主的设置；宿主没有设置时恢复上表中的数值。设定会被记住并写入配方。
+- 面板中 `Details` 下是各个步骤：每一步都可以关闭，可以设定检测器需要多大的置信度、重画的强度。`As at first` 恢复上表中的数值。设定会被记住并写入配方。
 - 每一步看到的都是前面各步处理后的图。找到了什么、做了什么，会随图片一起保存。
 - 如果检测器出错，图片保留精修后的样子，任务会说明出了什么问题。
-- 在 reForge 和 ComfyUI 上用一个 SDXL 大模型试过：远景中的小人物，原本像乱涂的线条、眼睛崩坏的脸变得干净了。对于已经占据画面相当大部分的脸，没有改善，只是脸稍微变了样。精修耗时约为原来的两倍（一张脸加两只手，15 秒对 7 秒）。
+- 用一个 SDXL 大模型试过：远景中的小人物，原本像乱涂的线条、眼睛崩坏的脸变得干净了。对于已经占据画面相当大部分的脸，没有改善，只是脸稍微变了样。精修耗时约为原来的两倍（一张脸加两只手，15 秒对 7 秒）。
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、调色
 
@@ -370,18 +352,18 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西和它的影子涂满，稍微超出边缘。这一处先用周围的内容填上：如果 `big-lama.pt` 放在模型旁边的 `inpaint` 文件夹里（comfyui-inpaint-nodes 也这样放），就用 LaMa，否则用 OpenCV；然后模型轻轻过一遍（强度 0.3）去掉接缝。文字可以不写：写它后面是什么，比如 `wooden floor`。强度为 0 时只保留填充，不用模型。在 SDXL 上试过：桌上的苹果和影子被去掉，木纹保留；在 v-pred 大模型上，强度高于 0.2 时，那一处又画出了一个圆的东西。
 
-同一组工具里的 `Click a thing` 不用画笔就能做出这一处：点一下那样东西，Segment Anything 就把它圈出来；再点一下加上一部分，Alt+点击或右键标出不属于它的地方。需要 transformers 格式的 SAM 或 SAM 2 文件夹（比如 `facebook/sam2.1-hiera-small`，176 MB），放在模型旁边的 `sams` 文件夹里；不会下载任何东西。`Find: Faces / Hands / Bodies` 把宿主检测器找到的所有东西（细化时用的那些）做成这一处。两种方式都能用于重画和去掉东西，画笔也可以在它们做出的这一处上再加。
+同一组工具里的 `Click a thing` 不用画笔就能做出这一处：点一下那样东西，Segment Anything 就把它圈出来；再点一下加上一部分，Alt+点击或右键标出不属于它的地方。需要 transformers 格式的 SAM 或 SAM 2 文件夹（比如 `facebook/sam2.1-hiera-small`，176 MB），放在模型旁边的 `sams` 文件夹里；不会下载任何东西。`Find: Faces / Hands / Bodies` 把检测器找到的所有东西（细化时用的那些）做成这一处。两种方式都能用于重画和去掉东西，画笔也可以在它们做出的这一处上再加。
 
-`Another face` 是 Repaint 的第三种方式（SD 1.5 和 SDXL 大模型，在引擎和 ComfyUI 里），把另一张图片的脸换上：选一张参考卡（查看器里的 `Use as a reference`，或用 `Add…` 加一个文件），标出要换的脸（`Find › Faces`），按 `Put the face on`。卡片上的脸由人脸检测器找到，模型在标出的地方照着它画，用这张图片的画风和光线；文字可以不写（写表情），默认取图片自己文字里的 `1girl` 之类。带过来的更多是眼睛和脸的神态，而不是确切的脸型，所以多做几个变体：四个里可能有一个在手碰到脸的地方出现色块；只框住脸的蒙版效果更好。
+`Another face` 是 Repaint 的第三种方式（SD 1.5 和 SDXL 大模型），把另一张图片的脸换上：选一张参考卡（查看器里的 `Use as a reference`，或用 `Add…` 加一个文件），标出要换的脸（`Find › Faces`），按 `Put the face on`。卡片上的脸由人脸检测器找到，模型在标出的地方照着它画，用这张图片的画风和光线；文字可以不写（写表情），默认取图片自己文字里的 `1girl` 之类。带过来的更多是眼睛和脸的神态，而不是确切的脸型，所以多做几个变体：四个里可能有一个在手碰到脸的地方出现色块；只框住脸的蒙版效果更好。
 
-查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由 ComfyUI 自己的加载器运行：应用和 ComfyUI 里能用，A1111 系列里不能用。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
+查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由核心自己的加载器运行。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
 
 旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕或书的封面上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切。这四个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）：模板是一张图片和同名的 `.json`，`corners` 是位置的四个角（图片像素，从左上角起顺时针），`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
 - 第二支画笔 `Colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
-- `Fit what is around` 在宿主有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。
+- `Fit what is around` 在磁盘上有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。
 
 用 Extend 时，拖动画框的边，或以 8 为步长设定每一边，或者选择一个比例（1:1 到 9:16），让图片居中。词描述的是扩大后的整个画面；留空时使用图片本身的词。每一边最多扩展 1024 像素，且不超过图片短边的一半，结果最大 4096；这些限制不允许的比例会变灰并说明原因。变体比原图大；`Keep` 之后各边恢复为 0。`Fit what is around` 与 Repaint 的是同一个开关。
 
@@ -395,7 +377,7 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 `Keep` 把结果放进托盘，取代它所来自的那张图；草稿页上的原图保持不变。每个保存的版本都记录了它来自哪个版本，大图视图中的“之前”显示的就是这个。`Esc` 返回 Pick；在 Adjust 中例外，那里只会收起取色器。
 
-NyxDiffusion 在自己的地址下带有这些工具的副本。不需要安装原版，也不会影响已安装的原版：各自保留自己的设置。文字工具的检测模型与已安装的 sd-text-fix 共用，因此只下载一次。
+NyxDiffusion 在自己的地址下带有这些工具的副本。不需要安装原版，也不会影响已安装的原版：各自保留自己的设置。文字工具的检测模型保存在 `Engine/textfix`：首次启动时可以从装有 sd-text-fix 的 ComfyUI 复制，也可以用工具自己的按钮下载。
 
 ## Adjust
 
@@ -414,7 +396,7 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 每个分组都可以用眼睛图标暂时隐藏，也可以重置。每次 `Keep` 都会抖动到 8 位，平滑的天空不会出现色带。
 
 - **局部。** `Add a part` 把调整限制在图片的一部分：`Brush`（涂抹，`B` 画笔，`E` 橡皮擦，`[` `]` 大小，`M` 显示遮罩）、`Gradient`（在图上拖动：起点处完全生效，终点处不生效）或 `By brightness`。
-- **预设。** `Save as a look…` 以一个名字保存设置；面板顶部的 `Look` 套用其中一个。预设的菜单可以重命名或删除它（可撤销），并把它套用到 `on every picture in work…`（每张图得到一个新版本，可撤销）或 `on a folder…`：宿主机器上某个文件夹中的每张图作为新的一页导入 Pick，并得到套用了预设的新版本。画笔绘制的局部永远不会进入预设：它们的遮罩只属于一张图。
+- **预设。** `Save as a look…` 以一个名字保存设置；面板顶部的 `Look` 套用其中一个。预设的菜单可以重命名或删除它（可撤销），并把它套用到 `on every picture in work…`（每张图得到一个新版本，可撤销）或 `on a folder…`：引擎所在机器上某个文件夹中的每张图作为新的一页导入 Pick，并得到套用了预设的新版本。画笔绘制的局部永远不会进入预设：它们的遮罩只属于一张图。
 - **前后对比。** 图片下方的 `Whole` 或 `Split`（`S`）：Split 在一条分割线两侧显示，左边是原来的样子，右边是你的调整，取色器和局部在线两侧都能用。按住 `Hold to see the picture` 或 `\` 可以看到不带调整的原图。
 
 ## Letter
@@ -436,16 +418,16 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 - Images 下的 `In work` 列出托盘中的图，每张都是最新的无文字版本：点击放进一个格子，或把它拖到格子上。`Add files…` 从磁盘添加只用于这一页的图片。
 - `Keep` 把这一页作为一张新图放进托盘，并写入数据文件夹的 `letter/comic-pages/<project>/page_NN.png`，同时保存再次打开它所需的一切；组成它的那些图保持不变。项目和页码在 Page 下设置。
 - `Pages saved with Keep` 列出这些页面。托盘中保存的页面在面板里有 `Open the page`，可以在 Letter 中再次打开。
-- `Import spec` 按 sd-comic-lettering 的说明，根据文件夹中的文本规格搭建一页；只能在运行宿主的机器上使用。
+- `Import spec` 按 sd-comic-lettering 的说明，根据文件夹中的文本规格搭建一页；只能在运行引擎的机器上使用。
 - 工作时页面会保存在浏览器中，刷新页面后还在。
 
-没有从 sd-comic-lettering 搬过来的：自动给每张新图加文字、保存到宿主的文件夹，以及 ComfyUI 节点。
+没有从 sd-comic-lettering 搬过来的：自动给每张新图加文字、它保存到 web UI 输出文件夹的功能，以及它的 ComfyUI 节点。
 
 文字工具和 Letter 工作站的字体：`fonts/bundled/` 中的字体随 NyxDiffusion 提供；你自己的 `.ttf`、`.otf` 或 `.ttc` 文件放进 `fonts/`。
 
 ## Video
 
-Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有视频模型时，它会出现在顶栏中；可在 ComfyUI 和应用自带的引擎中使用。
+Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有视频模型时，它会出现在顶栏中。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -521,10 +503,10 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 - **Save** 保存表单当前的请求，附上名称和备注。也可以在大图视图中打开草稿页里的一张图，点击 `Save as a recipe`：这会保存这张图的制作方式，包括它的种子。
 - **Use** 填好表单并转到 Pick。它本身不会生成任何东西。
 - **Download** 把配方导出为 `.nyxd.json` 文件，方便交给别人。**Open a recipe file**，或把文件拖到页面上，即可导入。
-- 卡片会完整写入文件，所以对方没有你的卡包也能用配方：对方没有的卡片，或对方那里内容不同的卡片，会直接写进提示词。对方没有的模型、采样器或放大算法，会换成对方自己的。对方没有的引导和参考卡片会被跳过，页面会列出它们的名称。另一种宿主用别的名字称呼的采样器或调度器，会以当前宿主的名字保留（`Euler a` 与 `euler_ancestral`），前提是名称对照表里有这一对；见“统计”。页面每次都会说明替换或改名了什么。
+- 卡片会完整写入文件，所以对方没有你的卡包也能用配方：对方没有的卡片，或对方那里内容不同的卡片，会直接写进提示词。对方没有的模型、采样器或放大算法，会换成对方自己的。对方没有的引导和参考卡片会被跳过，页面会列出它们的名称。按 A1111 系列方式命名的采样器或调度器，会以引擎的名字接收（`Euler a` 即 `euler_ancestral`），前提是名称对照表里有这一对；见“统计”。页面每次都会说明替换或改名了什么。
 - 配方文件是普通 JSON，只作为描述读取：导入时，配方中不该有的内容都会被丢弃。
 
-在同一个宿主上，带种子的配方会再次生成同一张图。（宿主启动后的第一张图，可能与之后同一请求生成的图有极细微的差别；这是宿主在预热，与是否用配方无关。）
+在同一台机器上，带种子的配方会再次生成同一张图。（引擎启动后的第一张图，可能与之后同一请求生成的图有极细微的差别；这是引擎在预热，与是否用配方无关。）
 
 ## 统计
 
@@ -532,7 +514,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 `Statistics` 统计草稿页上所有图片中，每张卡片和每个设置值被使用了多少次，以及之后这些图被选中或淘汰了多少次。使用了四次以上却从未被选中的卡片会列在顶部。从外部导入的图不计入，精修或修图也不算第二次选择。每个模型被使用和被选中的次数显示在 [模型](#模型) 架上它的磁贴上。
 
-统计的设置包括大模型、采样器、调度器、步数、CFG 和尺寸。某项设置在各页中有不止一个值时，会像 Cards 一样有自己的表格；只有一个值的设置列在一个框里。两个宿主共用一个图库时，大模型按文件计数，ComfyUI 用别的名字称呼的采样器或调度器按 A1111 系列的名字计数（`euler_ancestral` 计入 `Euler a`）。哪些名字相同，取自 A1111 系列宿主自己的列表，所以要在这样的宿主在该数据文件夹上运行过之后才生效；它不认识的名字按原样计数。
+统计的设置包括大模型、采样器、调度器、步数、CFG 和尺寸。某项设置在各页中有不止一个值时，会像 Cards 一样有自己的表格；只有一个值的设置列在一个框里。大模型按文件计数。在 ComfyUI 和 A1111 系列中名字不同的采样器或调度器，按 A1111 系列的名字计数（`euler_ancestral` 计入 `Euler a`），前提是数据文件夹中有以前的 A1111 系列扩展按自己的列表写下的名称对照表（`names.json`）；对照表中没有的名字按原样计数。
 
 最后的 `On disk` 在 [文件存放位置](#文件存放位置) 中说明。
 
@@ -542,14 +524,14 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 - **搜索**：关键词，或粘贴一个 Civitai 链接；`Kind`（大模型、LoRA、嵌入等）、`Made for`（底模）、`Sort` 和 `Period`。成人模型，以及被 Civitai 标为成人内容的示例图，在打开 `Adult models` 之前都会隐藏。
 - **模型页面**：它的版本、文件、触发词和示例图。注明了生成方式的示例图有 `Use these settings`，会打开填好请求的 Compose。
-- **下载**会存入宿主自己存放大模型、LoRA 和嵌入的文件夹，需要时可加 `Subfolder`：一次一个，按顺序进行，显示进度。未通过 Civitai 扫描的文件会被标出。
+- **下载**会存入模型中存放大模型、LoRA 和嵌入的文件夹，需要时可加 `Subfolder`：一次一个，按顺序进行，显示进度。未通过 Civitai 扫描的文件会被标出。
 - **你在 Civitai 上的模型**：`Look for newer versions…` 只在你点击时，把你模型文件的哈希发送给 Civitai，并列出有新版本的模型。
 - **发帖**：托盘旁边的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
-- **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在宿主运行的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
+- **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在启动应用的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
 
 ## Merge
 
-顶栏右侧的 `Merge` 把多个 checkpoint 合成一个；在应用和 ComfyUI 页面中可用（A1111 一族有自己的合并工具）。
+顶栏右侧的 `Merge` 把多个 checkpoint 合成一个。
 
 - **Mix checkpoints**：`Weighted sum`（第一个的一部分加第二个的一部分）或 `Add difference`（第二个相对第三个学到的东西，加到第一个上），带比例。`By blocks` 让模型每个部分有自己的比例：`Base`、`In`、`Middle`、`Out`，或 `Each block…`（SD 1.5 为 IN00–OUT11，SDXL 为 IN00–OUT08），并有 `The second's look, the first's composition` 等预设。`Share of the second's text encoder` 混合文本编码器；0 保留第一个的。`LoRAs baked in` 把 LoRA 永久写入结果；不选第二个 checkpoint 时，只把 LoRA 烘焙进第一个。
 - **Try on a sheet** 用 Compose 上的请求在这个合并上出一张表，不写任何文件；图片记住这个合并，精修时也用它。
@@ -562,7 +544,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 顶栏右端的齿轮打开 `Settings`（在 Fix 和 Letter 中位于 `More` 里）。`Stations` 选择顶栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和右侧的工作站各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：隐藏的工具不会出现，Fix 打开第一个显示的工具。`Request form` 对 Pick 和 Compose 上请求表单的字段做同样的事（文字始终在最前，检查点始终保留），并把数值和列表排成两列或一列。隐藏的字段保留其值，图板仍按它生成：如果它会改变图片且 Pick 上别处没有显示（反向提示词、一次多张、半程显示、Turbo、More like this 的差异程度），设置行会显示 `1 hidden setting in use`，点击即打开包含它们的表单，表单本身也可以重新显示它们。`Compose panel` 和 `Fix panel` 对 Compose 右侧栏的区块（已选卡片始终在最前）和 Fix 中 Anatomy 面板的分区做同样的事：隐藏的部分保留其内容，Compose 会提示正在使用的隐藏区块，两处都可以重新显示隐藏的部分。每次更改立即生效。
 
-`Setups` 以名称保存布局，以便再次使用，并可导出为 `.nyxd-setup.json` 文件；`Open a setup file` 或把布局文件拖到页面任意位置即可导入，扩展包也可以在其 `setups/` 文件夹中带来布局。`Back to the usual layout` 让一切回到默认位置。当前使用的布局是数据文件夹中的 `setup.json`，因此共用一个数据文件夹的桌面应用、ComfyUI 页面和 A1111 系扩展布局一致；没有这个文件时页面保持原样。旧版 NyxDiffusion 制作的布局仍然可用：之后新增的部分显示在默认位置，之后移除的部分会被忽略。
+`Setups` 以名称保存布局，以便再次使用，并可导出为 `.nyxd-setup.json` 文件；`Open a setup file` 或把布局文件拖到页面任意位置即可导入，扩展包也可以在其 `setups/` 文件夹中带来布局。`Back to the usual layout` 让一切回到默认位置。当前使用的布局是数据文件夹中的 `setup.json`；没有这个文件时页面保持原样。旧版 NyxDiffusion 制作的布局仍然可用：之后新增的部分显示在默认位置，之后移除的部分会被忽略。
 
 ## 主题
 
@@ -578,48 +560,20 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## 附加组件
 
-顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项和样机模板。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问；采样选项在应用的引擎和 ComfyUI 上可用。附加组件保存在数据文件夹的 `addons/` 中。
-
-## ComfyUI
-
-桌面应用的引擎就是 ComfyUI 的核心，所以这里关于模型的说明也适用于应用。在 ComfyUI 本身中，NyxDiffusion 是工作流旁边的一个页面。NyxDiffusion 的生成任务作为一个节点 `NyxDiffusion (internal)` 在 ComfyUI 自己的队列中排队，这个节点不用于工作流。
-
-在那里能用的：页面上的所有功能，宿主之间的差异在需要的地方已经说明（上文的参考图和引导，请求表单中的采样选项）。
-
-模型：
-
-- **大模型**：来自 ComfyUI 的 `checkpoints` 文件夹，SD 和 SDXL，整体加载。
-- **分部件加载的模型**，限 NyxDiffusion 知道如何组装的系列。这类模型是 `diffusion_models` 文件夹中的文件；它属于哪个系列，由文件头判断，而不是看文件名。NyxDiffusion 会在它旁边加载一个文本编码器和一个 VAE，与 ComfyUI 为该系列提供的官方工作流相同；缺少其中之一时，任务会说明缺的是哪个。
-
-  | 系列 | 文本编码器（`text_encoders`） | VAE（`vae`） | 表单初始值 |
-  |---|---|---|---|
-  | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple` |
-  | Z-Image | `qwen_3_4b...` | `ae` | 25 步，CFG 4，`res_multistep`，`simple`；文件名含 `turbo` 时：8 步，CFG 1 |
-  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
-
-  全部为 1024 × 1024。
-
-与 ComfyUI 自带节点不同的地方：
-
-- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA，因为 ComfyUI 不读取这类标签。
-- 对已有图片的处理（精修、Fix 的各个工具）只运行与其强度相应比例的步数，与 A1111 系列一样：25 步、强度 0.4 就是 10 步。
-- Fix 的工具重绘某一处的方式与 A1111 系列的 “only masked” 相同：取它周围的一个正方形，放大、重绘后贴回，这一处之外什么都不变。
-
-每个系列试过什么、耗时多少以及其他细节，见 [docs/COMFYUI.md](docs/COMFYUI.md)（英文）。
-
-## 两个宿主共用一个图库
-
-给两个宿主同一个数据文件夹：在启动每个宿主之前设置环境变量 `NYXDIFFUSION_DATA` 指向它，或者把扩展文件夹链接到两个宿主中。这样它们共用一个图库和一套参考卡片，并且可以同时运行：任何一方修改了索引，另一方都会重新读取，并且同一时间只有一方写入。
-
-reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另一边，同一时刻生成的两页草稿都被保存了。这里的截图是在 ComfyUI 中截取的，同时 reForge 运行在同一个图库上。
+顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项和样机模板。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问。附加组件保存在数据文件夹的 `addons/` 中。
 
 ## 文件存放位置
 
 | 内容 | 位置 |
 |---|---|
-| 图片及其索引、上次的设置、配方、参考卡片、预设、页面布局和已保存的布局 | 扩展文件夹中的 `data/`，或 `NYXDIFFUSION_DATA` 指定的文件夹 |
+| 图片及其索引、上次的设置、配方、参考卡片、预设、页面布局和已保存的布局 | 程序旁边的 `Library`，即数据文件夹（Linux 上在 `~/.local/share/NyxDiffusion` 中） |
 | 卡片的图片（选定的或生成的） | 数据文件夹的 `card_pictures/` |
-| 你自己的卡包 | NyxDiffusion 的 `styles/`，与宿主已有的卡包并列 |
+| 你自己的卡包 | `Library/styles` |
+| ComfyUI 版 Style Grid 的卡包和缩略图的副本 | `Library/style_grid` |
+| 引擎：它的 Python、核心的文件、预处理器的模型、文字工具的模型 | `Engine`，其中有 `Engine/preprocessors` 和 `Engine/textfix` |
+| 其他模型文件夹，来自复制过来的 ComfyUI 的 `extra_model_paths.yaml` | `Engine/extra_model_paths.yaml` |
+| 窗口和引擎的日志 | `Logs` |
+| 应用的设置：模型文件夹、端口 | `settings.toml` |
 | 你自己的字体 | `fonts/` |
 | 每张图在 Letter 上写的内容 | 浏览器，最近 40 张图 |
 | 在 Letter 上保存的漫画页 | 数据文件夹的 `letter/comic-pages/`；正在编辑的页面也保存在浏览器中 |
@@ -627,36 +581,33 @@ reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另
 | 你对模型的备注 | 数据文件夹的 `model-notes.json` |
 | 在页面上粘贴的 Civitai 密钥 | 数据文件夹的 `civitai-key.json` |
 
-图片以完整的 PNG 文件保存，SDXL 尺寸下每张约 1.3 MB。Pick 显示最新的 12 页，更早的草稿页中的草稿由 NyxDiffusion 自动清除，时机是宿主启动时以及每次开始新的一页时：所以文件夹里保存的是你能看到的那些页，而不是曾经生成过的每一页。你选中的图，以及由它精修、修图、调色或加文字得到的每张图，永远不会被清除，即使它所在的页已经很旧。`Statistics` 仍然会统计已清除的草稿。在 Pick 上，最早的一页会显示，当页数达到 12 时，下一页会删除它的多少张草稿；`Statistics` 末尾是 `On disk`：有多少个图片文件、占用多少空间、到目前为止删除了多少、文件夹路径及复制路径的按钮，以及在运行宿主的机器上打开页面时的 `Open folder`（以 `--hide-ui-dir-config` 启动的 A1111 系列除外）。删除扩展文件夹会连同 `data/` 一起删除：如果想让图片与扩展分开保存，请把 `NYXDIFFUSION_DATA` 指向别的文件夹。
+图片以完整的 PNG 文件保存，SDXL 尺寸下每张约 1.3 MB。Pick 显示最新的 12 页，更早的草稿页中的草稿由 NyxDiffusion 自动清除，时机是引擎启动时以及每次开始新的一页时：所以文件夹里保存的是你能看到的那些页，而不是曾经生成过的每一页。你选中的图，以及由它精修、修图、调色或加文字得到的每张图，永远不会被清除，即使它所在的页已经很旧。`Statistics` 仍然会统计已清除的草稿。在 Pick 上，最早的一页会显示，当页数达到 12 时，下一页会删除它的多少张草稿；`Statistics` 末尾是 `On disk`：有多少个图片文件、占用多少空间、到目前为止删除了多少、文件夹路径及复制路径的按钮，以及在运行引擎的机器上打开页面时的 `Open folder`。卸载程序时 `Library` 保持原样。
 
 ## 限制
 
 - Compose 不能编辑卡包。
-- AUTOMATIC1111 / Forge / reForge 只提供大模型：宿主也会列出其他程序放在其大模型文件夹里、它自己无法加载的扩散模型，NyxDiffusion 会把它们排除在外。
-- 参考图：ComfyUI 中没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
-- A1111 系列只做修复：那里没有 Turbo、提前准备的精修、步骤缓存、半步显示的草稿页、一次多张，也没有在其他模型上的 A1111 语法。
-- 应用的引擎和 ComfyUI 中不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image。它们不会被列出。
-- 视频：仅支持 MiniMax H3、Wan 2.1 文生视频、Wan 2.2 5B 和 LTX-Video 0.9.x；不支持 Wan 14B 图生视频、Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、AnimateDiff 和 LivePortrait。A1111 系列没有视频功能。
+- 参考图：没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
+- 不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image。它们不会被列出。
+- 视频：仅支持 MiniMax H3、Wan 2.1 文生视频、Wan 2.2 5B 和 LTX-Video 0.9.x；不支持 Wan 14B 图生视频、Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、AnimateDiff 和 LivePortrait。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。应用只在带 NVIDIA 显卡的 Windows 上试过。
-- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。在这两个系统上，NyxDiffusion 也可以作为 ComfyUI 里的页面、A1111 扩展或用 `./nyxdiffusion.sh` 运行；这些方式都没有在那里试过。
+- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题
 
 | 你看到的情况 | 怎么办 |
 |---|---|
-| 宿主页面上没有 `NyxDiffusion` 按钮 | 安装后重启 web UI，再强制刷新页面（Ctrl+F5）。页面本身在 `/nyxdiffusion/ui` |
 | 更新后页面看起来还是旧的 | 强制刷新页面（Ctrl+F5） |
 | 顶部的 `Fix` 和 `Letter` 是灰色的 | 它们作用于选中的图：先在草稿页上选中一张 |
-| `Finish` 旁边没有 `Details` | 没有安装 `ultralytics`，或宿主的检测器文件夹中没有文件名包含 `face`、`hand` 或 `ntd11` 的文件 |
-| A1111 系列中模型列表为空 | 宿主在其大模型文件夹中没有找到任何大模型。检查该文件夹或指向它的链接，然后重启宿主 |
+| `Finish` 旁边没有 `Details` | 模型的 `ultralytics` 文件夹中没有文件名包含 `face`、`hand` 或 `ntd11` 的文件 |
+| 模型列表为空 | 模型文件夹中没有找到任何大模型。在托盘图标的设置中检查该文件夹或其中的链接，然后重启引擎 |
 | 模型架上缺少某个 LoRA | 它是为与当前大模型不同的底模制作的：去 `For other bases` 中找，或设定大模型的系列 |
-| 某种参考方式没有提供 | 宿主或模型无法跟随它，或者所需的文件不在磁盘上：见 [docs/REFERENCES.md](docs/REFERENCES.md) |
+| 某种参考方式没有提供 | 模型无法跟随它，或者所需的文件不在磁盘上：见 [docs/REFERENCES.md](docs/REFERENCES.md) |
 | 某个采样选项没有提供 | 模型或请求无法接受它：FreeU、SAG 和 PAG 需要 UNet 模型，SAG 和 PAG 不能与分区同用 |
 | 大图视图中 `Split` 是灰色的 | 两个版本的形状不同，例如 Extend 之后：它们会并排显示 |
 | Civitai：下载或草稿帖被拒绝 | 需要 API 密钥：在 Civitai 工作站上粘贴一个 |
-| ComfyUI：任务提示缺少文本编码器或 VAE | 分部件加载的模型需要两者都在旁边：见 [ComfyUI](#comfyui) 下的表格 |
+| 任务提示缺少文本编码器或 VAE | 分部件加载的模型需要两者都在旁边：见 [模型](#模型) 下的表格 |
 
 ## 开发者文档
 
@@ -666,10 +617,9 @@ reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 分层、仓库结构、一个任务如何从点击走到生成图片、数据文件夹 |
 | [docs/API.md](docs/API.md) | 页面的 HTTP 路由 |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 构建页面、测试、约定、用临时数据运行两个宿主 |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 构建页面和应用、不用应用运行页面、测试、约定 |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | 参考图的完整说明：文件、文件夹，以及每种方式试下来的效果 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 逐项列出已完成和接下来要做的事，以及试过的内容：分区、模型、Civitai、引导、采样选项、修图工具、照片编辑 |
-| [docs/COMFYUI.md](docs/COMFYUI.md) | ComfyUI 的完整说明：模型系列、试过的内容、生成任务如何运行 |
 | [SOURCES.md](SOURCES.md) | 哪些内容复制自哪个仓库的哪个提交 |
 
 ## 许可证
