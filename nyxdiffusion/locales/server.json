@@ -426,7 +426,7 @@
  "Narration (caption) and an off-screen speaker (voice): text in a box.",
  "Needs no model; misses text on busy backgrounds.",
  "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.",
- "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its .safetensors) into a Captioners folder beside the models.",
+ "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its .safetensors) into a Captioners folder beside the models.",
  "No collage was given.",
  "No enlarging before the model's pass.",
  "No figure was found in the part of the picture this frame keeps: add one and set its pose, or make the frame the picture's shape.",

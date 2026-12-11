@@ -32,6 +32,8 @@ DATA = {
     "Mask erosion (-) / dilation (+)",
     "Mask only the top k (0 to disable)",
     "Method to filter top k masks by (confidence or area)",
+    "You are a helpful image captioner.",
+    "Write a long descriptive caption for this image in a formal tone.",
 }
 # Copied code of others: its log lines are not the page's.
 VENDORED = ("preprocess",)
