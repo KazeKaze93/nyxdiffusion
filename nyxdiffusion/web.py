@@ -3110,6 +3110,29 @@ class Works(object):
         path = self.library.sound_path(str(picture_id or ""))
         return (path, "audio/flac", "no-cache") if path else None
 
+    def answer_video_sound(self, body):
+        """A film with a sound of the Audio station in place of its own: body is {"id", "sound"}.
+        Kept as a new film on the same sheet, its pictures the same."""
+        body = body or {}
+        film_id, sound_id = str(body.get("id") or ""), str(body.get("sound") or "")
+        film, sound = self.library.video_path(film_id), self.library.sound_path(sound_id)
+        if film is None:
+            return 404, {"error": "That film is not in the library."}
+        if sound is None:
+            return 404, {"error": "That sound is not in the library."}
+        record = self.library.get(film_id) or {}
+        params = dict(record.get("params") or {}, sound_of=sound_id)
+        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+        try:
+            video.with_sound(film, sound, made)
+            cover = Image.open(self.library.path(film_id)).convert("RGB")
+            about = dict(record.get("video") or {}, sound=True)
+            added = self.library.add_video(made, cover, params, record.get("sheet") or uuid.uuid4().hex, about, video.describe(params))
+        finally:
+            if os.path.exists(made):
+                os.remove(made)
+        return 200, {"film": added}
+
     def video_file(self, picture_id):
         """(file, type, caching) of a film of the library, for its player; None when there is none.
         Both servers answer a Range header from a file, so the player can seek."""
@@ -4081,6 +4104,7 @@ def routes(works, tools):
         ("GET", "/videos", "json", works.answer_videos),
         ("POST", "/video/finish", "json", works.answer_video_finish),
         ("POST", "/video/frame", "json", works.answer_video_frame),
+        ("POST", "/video/sound", "json", works.answer_video_sound),
         ("GET", "/library/{id}/video", "file", lambda parts: works.video_file(parts["id"])),
         ("POST", "/audio", "json", works.answer_audio),
         ("GET", "/sounds", "json", works.answer_sounds),

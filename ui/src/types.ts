@@ -503,6 +503,8 @@ export interface Options {
   merge?: { can: boolean; ranks: [number, number]; rank: number; loraWeights: [number, number]; mostLoras: number; folder: string }
   /** The Video station: the video models here and what each family makes (nyxdiffusion/video.py). */
   video?: VideoOptions
+  /** The Audio station: the audio models here and what each family takes (nyxdiffusion/audio.py). */
+  audio?: AudioOptions
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
@@ -677,6 +679,10 @@ export interface Picture {
     finish?: Partial<FinishHow>
     /** A film made as a draft with the fast LoRA (its name in lora). */
     fast?: boolean
+    /** A film with a sound of the Audio station put on it: that sound. */
+    sound_of?: string
+    /** A song of the Audio station: its words. */
+    lyrics?: string
     /** A picture taken out of a film: the film and the second. */
     frame_of?: { id: string; at: number }
   }
@@ -686,6 +692,8 @@ export interface Picture {
   kind: 'draft' | 'final' | 'variant'
   /** A film of the Video station: the picture is its first frame, the film is beside it. */
   video?: { frames: number; fps: number; seconds: number; sound: boolean }
+  /** A sound of the Audio station: the picture is its waveform, the sound is beside it. */
+  audio?: { seconds: number; rate: number; channels: number }
   /** For a film on a sheet of films: its newest finished version, or ''. */
   finished?: string
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
@@ -722,6 +730,34 @@ export interface VideoOptions {
   sizes: { label: string; width: number; height: number }[]
   seconds: [number, number]
   most: number
+}
+
+export interface AudioFamily {
+  lyrics: boolean
+  seconds: [number, number]
+  defaults: { steps: number; seconds: number; bpm?: number; key?: string; language?: string; meter?: string }
+}
+
+export interface AudioOptions {
+  models: { name: string; family: string }[]
+  families: Record<string, AudioFamily>
+  keys: string[]
+  meters: string[]
+  languages: string[]
+  most: number
+}
+
+export interface AudioAsked {
+  model: string
+  prompt: string
+  seconds: number
+  count: number
+  seed: number
+  lyrics?: string
+  bpm?: number
+  key?: string
+  language?: string
+  meter?: string
 }
 
 export interface VideoAsked {
@@ -765,7 +801,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

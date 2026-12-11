@@ -93,13 +93,31 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
 }
 
 /** A film played with its sound: finish it, or take the frame shown out as a picture for Fix. */
-function Player({ film, onClose, onFinish, onFrame }: {
+function Player({ film, onClose, onFinish, onFrame, onSound }: {
   film: Picture
   onClose: () => void
   onFinish: (id: string) => void
   onFrame: (id: string, at: number) => void
+  onSound: (id: string, sound: string) => void
 }) {
   const [showing, setShowing] = useState(film.finished || film.id)
+  const [sounds, setSounds] = useState<Picture[]>([])
+  const [sound, setSound] = useState('')
+  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
+  useEffect(() => {
+    if (!hasSounds) return
+    api.sounds().then(({ sheets }) => {
+      const all = sheets.flatMap((sheet) => sheet.pictures)
+      setSounds(all)
+      setSound((was) => was || all[0]?.id || '')
+    }, () => setSounds([]))
+  }, [hasSounds])
+  const soundName = (id: string) => {
+    const found = sounds.find((one) => one.id === id)
+    if (!found) return id
+    const words = String(found.params.prompt ?? '')
+    return `${words.length > 40 ? `${words.slice(0, 40)}…` : words} · ${t('seed')} ${found.params.seed ?? ''}`
+  }
   const player = useRef<HTMLVideoElement>(null)
   const fps = film.video?.fps || 24
   const step = (frames: number) => {
@@ -157,6 +175,16 @@ function Player({ film, onClose, onFinish, onFrame }: {
               title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
               {t('Take this frame to Fix')}
             </Button>
+            {sounds.length > 0 && (
+              <>
+                <Select label={t('Sound for the film')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
+                  className="h-7 w-56 text-xs" onValueChange={setSound} />
+                <Button size="sm" variant="outline" disabled={!sound} onClick={() => onSound(showing, sound)}
+                  title={t('A new film beside this one: the same pictures, with the sound of the Audio station in place of its own')}>
+                  {t('Use this sound')}
+                </Button>
+              </>
+            )}
             <span className="flex-1" />
             {!film.finished && (
               <Button size="sm" onClick={() => onFinish(film.id)}
@@ -279,6 +307,15 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
+  const putSound = async (id: string, sound: string) => {
+    try {
+      const { film } = await api.videoSound(id, sound)
+      load()
+      setOpen(film)
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
   const frame = async (id: string, at: number) => {
     try {
       setOpen(null)
@@ -366,7 +403,8 @@ export function VideoStation() {
           </div>
         )}
       </main>
-      {open && <Player film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)} />}
+      {open && <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
+        onSound={(id, sound) => void putSound(id, sound)} />}
     </div>
   )
 }
