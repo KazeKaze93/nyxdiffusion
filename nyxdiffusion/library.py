@@ -64,6 +64,12 @@ DATABASE = "library.db"
 OLD_INDEX = "index.json"   # what the library was kept in before the database; moved in once
 KEEP_BACKUPS = 7           # daily copies of the database, in backups/
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
+SCHEMA_VERSION = 2
+COLUMNS = "id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev"
+UPSERT = ("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+          "seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, "
+          "medium=excluded.medium, picked=excluded.picked, rejected=excluded.rejected, station=excluded.station, "
+          "gone=excluded.gone, body=excluded.body, rev=excluded.rev" % COLUMNS)
 
 
 class _Guard(Guard):
@@ -79,12 +85,12 @@ class _Guard(Guard):
         return self._version()
 
 
-def _row(record, seq):
-    # type: (Dict[str, Any], int) -> Tuple[Any, ...]
+def _row(record, seq, rev=0):
+    # type: (Dict[str, Any], int, int) -> Tuple[Any, ...]
     return (record["id"], seq, str(record.get("sheet") or ""), float(record.get("created") or 0),
             str(record.get("kind") or "draft"), str(record.get("parent") or ""), medium_of(record),
             int(bool(record.get("picked"))), int(bool(record.get("rejected"))), str(record.get("station") or "pick"),
-            int(bool(record.get("gone"))), json.dumps(record, ensure_ascii=False))
+            int(bool(record.get("gone"))), json.dumps(record, ensure_ascii=False), rev)
 
 
 class Library(object):
@@ -100,6 +106,7 @@ class Library(object):
         self._records = OrderedDict()  # type: OrderedDict
         self._seq = {}  # type: Dict[str, int]
         self._last = 0
+        self._rev = None  # type: Optional[int]  # everything up to it is in memory; None: nothing yet
         self._changed = set()  # type: set
         self._removed = set()  # type: set
         os.makedirs(self.images, exist_ok=True)
@@ -154,9 +161,33 @@ class Library(object):
             if copies:
                 shutil.copyfile(copies[-1], self.index_file)
             db = self._connect()
+        self._upgrade(db)
+        return db
+
+    def _upgrade(self, db):
+        """The schema as library.sql has it. A library of version 1 gets `rev` on its rows and
+        the words of its records in records_text."""
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        columns = [row[1] for row in db.execute("PRAGMA table_info(records)")]
+        if columns and "rev" not in columns:
+            try:
+                db.execute("ALTER TABLE records ADD COLUMN rev INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass  # another program did it just now
         with io.open(SCHEMA, encoding="utf-8") as handle:
             db.executescript(handle.read())
-        return db
+        if version < SCHEMA_VERSION:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("INSERT INTO records_text (rowid, words) SELECT rowid, CASE WHEN json_valid(body) THEN "
+                           "coalesce(json_extract(body, '$.params.prompt'), '') || char(10) || "
+                           "coalesce(json_extract(body, '$.params.negative'), '') ELSE '' END FROM records "
+                           "WHERE rowid NOT IN (SELECT rowid FROM records_text)")
+                db.execute("PRAGMA user_version = %d" % SCHEMA_VERSION)
+                db.execute("COMMIT")
+            except sqlite3.Error:
+                db.execute("ROLLBACK")
+                raise
 
     def _backup_files(self):
         # type: () -> List[str]
@@ -207,37 +238,69 @@ class Library(object):
                 rows.append(_row(record, len(rows) + 1))
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            self._db.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+            self._db.executemany("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)" % COLUMNS, rows)
             self._db.execute("COMMIT")
         except sqlite3.Error:
             self._db.execute("ROLLBACK")
             raise
         os.replace(old, old + ".bak")
+        self._rev = None
         self._load()
         self._lock.saved()
 
     # ------------------------------------------------------------ the index
 
+    def _usable(self, picture_id, body):
+        """The record a row holds, or None: not a record of that id, or one whose picture is
+        missing (there is nothing to show for it; one thrown away on purpose stays, for
+        Statistics)."""
+        try:
+            record = json.loads(body)
+        except ValueError:
+            return None
+        if isinstance(record, dict) and record.get("id") == picture_id and (record.get("gone") or os.path.isfile(self._file(picture_id, False))):
+            return record
+        return None
+
     def _load(self):
-        records = OrderedDict()  # type: OrderedDict
-        seqs = {}  # type: Dict[str, int]
-        missing = set()
-        last = 0
-        for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records ORDER BY seq"):
-            last = max(last, seq)
-            try:
-                record = json.loads(body)
-            except ValueError:
+        """The records into memory: all of them the first time, after that only what another
+        program wrote or deleted since (rev); the caller holds the lock."""
+        rev = self._db.execute("SELECT rev FROM counter").fetchone()[0]
+        if self._rev is None or rev < self._rev:
+            records = OrderedDict()  # type: OrderedDict
+            seqs = {}  # type: Dict[str, int]
+            missing = set()
+            last = 0
+            for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records ORDER BY seq"):
+                last = max(last, seq)
+                record = self._usable(picture_id, body)
+                if record is None:
+                    missing.add(picture_id)
+                else:
+                    records[picture_id] = record
+                    seqs[picture_id] = seq
+            self._records, self._seq, self._last = records, seqs, last
+            self._changed, self._removed, self._rev = set(), missing, rev
+            return
+        if rev == self._rev:
+            return
+        for (picture_id,) in self._db.execute("SELECT id FROM removed WHERE rev > ?", (self._rev,)):
+            self._records.pop(picture_id, None)
+            self._seq.pop(picture_id, None)
+        for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records WHERE rev > ? ORDER BY seq", (self._rev,)):
+            self._last = max(self._last, seq)
+            record = self._usable(picture_id, body)
+            if record is None:
+                self._records.pop(picture_id, None)
+                self._seq.pop(picture_id, None)
+                self._removed.add(picture_id)
                 continue
-            # A record whose picture is missing is dropped: there is nothing to show for it. One
-            # thrown away on purpose stays, for Statistics.
-            if isinstance(record, dict) and record.get("id") == picture_id and (record.get("gone") or os.path.isfile(self._file(picture_id, False))):
-                records[picture_id] = record
-                seqs[picture_id] = seq
-            else:
-                missing.add(picture_id)
-        self._records, self._seq, self._last = records, seqs, last
-        self._changed, self._removed = set(), missing
+            moved = picture_id in self._seq and self._seq[picture_id] != seq
+            self._records[picture_id] = record
+            self._seq[picture_id] = seq
+            if moved:
+                self._records.move_to_end(picture_id)  # a new seq is the newest: it goes last
+        self._rev = rev
 
     def _touch(self, picture_id, last=False):
         """A record changed (or new): written by the next _save(). last: it goes to the end of
@@ -262,12 +325,15 @@ class Library(object):
         if rows or removed:
             self._db.execute("BEGIN IMMEDIATE")
             try:
-                self._db.executemany("INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+                self._db.execute("UPDATE counter SET rev = rev + 1")
+                rev = self._db.execute("SELECT rev FROM counter").fetchone()[0]
+                self._db.executemany(UPSERT, [row[:-1] + (rev,) for row in rows])
                 self._db.executemany("DELETE FROM records WHERE id = ?", [(picture_id,) for picture_id in removed])
                 self._db.execute("COMMIT")
             except sqlite3.Error:
                 self._db.execute("ROLLBACK")
                 raise
+            self._rev = rev
         self._lock.saved()
 
     def _file(self, picture_id, thumb):

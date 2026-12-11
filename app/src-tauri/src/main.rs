@@ -433,7 +433,13 @@ fn main() {
             let worker = nyxd_server::Worker::default();
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();
-            let config = nyxd_server::Config { code: places.code.clone(), data: places.library.clone(), worker_key: worker_key.clone() };
+            let config = nyxd_server::Config {
+                code: places.code.clone(),
+                data: places.library.clone(),
+                worker_key: worker_key.clone(),
+                styles: Some(places.styles()),
+                style_grid: Some(places.tool_folders().style_grid),
+            };
             let served = worker.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = nyxd_server::serve_std(listener, config, served).await {

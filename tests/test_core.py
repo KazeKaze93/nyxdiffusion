@@ -321,11 +321,13 @@ class DiskTest(Temp):
             web.open_folder = real
 
     def test_the_client_address_comes_from_the_server_not_the_request(self):
-        works = Works(FakeHost(), self.folder)
         # The test client is on this machine; a request that says it comes from elsewhere is not
         # believed, nor one from elsewhere that says it is here (the server's own address wins).
-        status, answer = aio_call(web.routes(works, {}), "GET", web.PREFIX + "/stats", {web.CLIENT: "192.168.1.20"})
-        self.assertEqual((status, answer["disk"]["open"]), (200, True))
+        # (/stats, which once showed it, is the app's server's now: any route that wants the
+        # client's address is given it the same way.)
+        table = [("GET", "/echo", "json", web.wants_client(lambda given: (200, {"client": given.get(web.CLIENT)})))]
+        status, answer = aio_call(table, "GET", web.PREFIX + "/echo", {web.CLIENT: "192.168.1.20"})
+        self.assertEqual((status, answer["client"]), (200, "127.0.0.1"))
 
 
 class WorksTest(Temp):
@@ -2095,8 +2097,11 @@ class RouteTableTest(Temp):
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
         self.assertEqual(by_path[("GET", "/cards/find")]({"q": "x", "offset": "5"})[0], 200)
         self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
-        self.assertIsNone(by_path[("GET", "/image/{id}/{size}")]({"id": "nope", "size": "full"}))
-        self.assertIsNone(by_path[("GET", "/image/{id}/{size}")]({"id": "nope", "size": "../x"}))
+        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "full"}))
+        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "../x"}))
+        # The library's own questions are the app's server's, not the engine's.
+        for path in ("/library", "/mark", "/picture/versions", "/library/search", "/stats", "/image/{id}/{size}", "/library/{id}/video"):
+            self.assertNotIn(path, [one for _method, one in by_path])
         self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
         self.assertEqual(by_path[("POST", "/import")](b"", {})[0], 400)
 

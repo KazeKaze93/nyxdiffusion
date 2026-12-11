@@ -4028,12 +4028,15 @@ def routes(works, tools):
     def sized(find):
         return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
 
+    # The library's own questions are the app's server's (app/server, library.rs): /library,
+    # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
+    # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
+    # the server to their answers.
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
         ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
         ("GET", "/turbo", "json", works.answer_turbo),
         ("GET", "/jobs", "json", works.answer_jobs),
-        ("GET", "/library", "json", works.answer_library),
         ("GET", "/cards", "json", works.answer_cards),
         ("GET", "/cards/find", "json", works.answer_cards_find),
         ("GET", "/cards/picture", "file", works.card_picture_file),
@@ -4051,9 +4054,6 @@ def routes(works, tools):
         ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
         ("GET", "/recipes", "json", works.answer_recipes),
-        ("GET", "/picture/versions", "json", works.answer_versions),
-        ("GET", "/stats", "json", wants_client(works.answer_stats)),
-        ("GET", "/image/{id}/{size}", "file", sized(works.image_file)),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
         ("GET", "/setup", "json", works.answer_setup),
@@ -4092,18 +4092,15 @@ def routes(works, tools):
         ("POST", "/video/finish", "json", works.answer_video_finish),
         ("POST", "/video/frame", "json", works.answer_video_frame),
         ("POST", "/video/sound", "json", works.answer_video_sound),
-        ("GET", "/library/{id}/video", "file", lambda parts: works.video_file(parts["id"])),
         ("POST", "/audio", "json", works.answer_audio),
         ("GET", "/sounds", "json", works.answer_sounds),
-        ("GET", "/library/{id}/sound", "file", lambda parts: works.sound_file(parts["id"])),
         ("POST", "/mesh", "json", works.answer_mesh),
         ("GET", "/meshes", "json", works.answer_meshes),
-        ("GET", "/library/{id}/mesh", "file", lambda parts: works.mesh_file(parts["id"])),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
-                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/library/search", works.answer_library_search), ("/gguf/install", works.answer_gguf_install),
-                           ("/mark", works.answer_mark), ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
+                           ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
+                           ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),

@@ -104,6 +104,8 @@ The library keeps the drafts of the newest `KEEP_SHEETS` sheets (12, what Pick s
 
 Every reading and change of an index goes through a `Guard` (`shared.py`): one writer at a time, and the index is read again when another process has changed the file.
 
+Two programs use `library.db`: the engine, which makes it, brings its schema up and writes the pictures it makes, and the server (`app/server/src/library.rs`), which answers the library's routes and writes marks. Both take the same lock file (`library.db.lock`) to write. Each write raises the one row of `counter` and sets that number as `rev` on the rows it writes; a deleted row leaves its id in `removed`. Each program keeps the records in memory and, before answering, reads only the rows above the last `rev` it saw; a counter lower than that (a copy put back) means everything is read again. Search uses `records_text`, an FTS5 trigram index of each record's words kept by triggers. The server opens the file only while it answers, so the engine can put a damaged one aside; it never makes the file and answers 503 until the engine has. Card titles for search and statistics are read by the server from the packs (`cards.rs`, `--styles`, `--style-grid`) the way `cards.py` reads them. `tests/test_library_rust.py` holds the two to the same answers.
+
 ## Where it is going
 
 Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.
