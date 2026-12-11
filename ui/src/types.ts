@@ -501,6 +501,8 @@ export interface Options {
   loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
   merge?: { can: boolean; ranks: [number, number]; rank: number; loraWeights: [number, number]; mostLoras: number; folder: string }
+  /** The Video station: the video models here and what each family makes (nyxdiffusion/video.py). */
+  video?: VideoOptions
   defaults: SheetRequest
   /** The request of the last sheet. */
   settings: SheetRequest
@@ -673,11 +675,19 @@ export interface Picture {
     region_check?: RegionCheck
     /** A finished picture: how it was finished. */
     finish?: Partial<FinishHow>
+    /** A film made as a draft with the fast LoRA (its name in lora). */
+    fast?: boolean
+    /** A picture taken out of a film: the film and the second. */
+    frame_of?: { id: string; at: number }
   }
   picked: boolean
   rejected: boolean
   station: Station
   kind: 'draft' | 'final' | 'variant'
+  /** A film of the Video station: the picture is its first frame, the film is beside it. */
+  video?: { frames: number; fps: number; seconds: number; sound: boolean }
+  /** For a film on a sheet of films: its newest finished version, or ''. */
+  finished?: string
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
   early?: boolean
   /** The picture this one was made from, or ''. */
@@ -694,6 +704,37 @@ export interface Picture {
   relettering?: boolean
   /** In the tray: when Adjust made the clean version, what it was graded from ('' when gone) and the grade. */
   adjusted?: { from: string; stack: unknown }
+}
+
+export interface VideoFamily {
+  fps: number
+  sound: boolean
+  firstFrame: boolean
+  lastFrame: boolean
+  defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
+  /** The LoRA that makes drafts in few steps, '' for none on disk. */
+  fast: string
+}
+
+export interface VideoOptions {
+  models: { name: string; family: string }[]
+  families: Record<string, VideoFamily>
+  sizes: { label: string; width: number; height: number }[]
+  seconds: [number, number]
+  most: number
+}
+
+export interface VideoAsked {
+  model: string
+  prompt: string
+  width: number
+  height: number
+  seconds: number
+  count: number
+  seed: number
+  fast: boolean
+  first: string
+  last: string
 }
 
 export interface Sheet {
@@ -724,7 +765,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

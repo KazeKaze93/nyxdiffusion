@@ -99,6 +99,18 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
 | `POST /folder/open` | | Open the data folder on the host's machine, only from that machine |
 
+## Video
+
+`options.video` says what the Video station has: `models` (`name`, `family`), `families` (each with `fps`, `sound`, `firstFrame`, `lastFrame`, `defaults` {`steps`, `fast_steps`, `seconds`, `width`, `height`} and `fast`, the fast LoRA on disk or `""`), `sizes`, `seconds` (the shortest and longest) and `most` (films of one sheet). No `video` models on the A1111 family.
+
+| Route | Body | What it does |
+|---|---|---|
+| `POST /video` | `model`, `prompt`, and any of `width`, `height`, `seconds`, `count`, `seed` (-1: any), `fast`, `first`, `last` (ids of pictures in the library) | A sheet of films as a job of kind `video`: `job`, `sheet`. Each film is the next seed. A picture to start on is used only by a family that takes one, a picture to end on only by MiniMax H3. 400 with no video model, an unknown one, no words, or a picture that is not in the library any more |
+| `GET /videos` | | `sheets` of films, newest first, each film with `video` {`frames`, `fps`, `seconds`, `sound`} and `finished` (the id of its newest finished version, or `""`); `keep` |
+| `POST /video/finish` | `id`: a draft film | The film made again as it was asked, with the same seed and the full steps of its model, without the fast LoRA: a job whose film is kept as its `final` version. 404 for a picture that is not a draft film |
+| `POST /video/frame` | `id`: a film; `at`: the second | The frame shown at that second as a picture of its own, picked: `picture`, its `params.frame_of` {`id`, `at`} naming the film |
+| `GET /library/{id}/video` | | The `.mp4` of a film, answered in ranges for a player |
+
 ## Cards
 
 | Route | Body or query | What it does |
