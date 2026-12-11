@@ -26,6 +26,7 @@ import type {
   Guide,
   Job,
   VideoAsked,
+  AudioAsked,
   Look,
   FileRead,
   Lut,
@@ -404,6 +405,10 @@ export const api = {
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),
   videoFrame: (id: string, at: number) => post<{ picture: Picture }>('/video/frame', { id, at }),
+  videoSound: (id: string, sound: string) => post<{ film: Picture }>('/video/sound', { id, sound }),
+  soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
+  sounds: () => get<{ sheets: Sheet[]; keep: number }>('/sounds'),
+  makeAudio: (body: AudioAsked) => post<{ job: Job; sheet: string }>('/audio', body),
   /** The host's models of a kind, with what their files say and NyxDiffusion's own note. */
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })

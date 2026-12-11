@@ -31,6 +31,7 @@ const names = (): Record<string, [string, string]> => ({
   stats: [t('Statistics'), t('Which cards and settings get picked, and which never do')],
   civitai: [t('Civitai'), t('Find models on Civitai, download them, post drafts')],
   video: [t('Video'), t('Short films from words or from a picture, with their sound')],
+  audio: [t('Audio'), t('Sounds, ambience and songs from words')],
   merge: [t('Merge'), t('Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints')],
   addons: [t('Add-ons'), t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others')],
   anatomy: [t('Anatomy'), t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool')],
@@ -123,6 +124,7 @@ function StationsSection() {
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
   const hasFilms = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
+  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const setSetup = useStore((state) => state.setSetup)
   const parts = arranged('stations', setup)
   const named = names()
@@ -143,7 +145,7 @@ function StationsSection() {
             place="stations"
             parts={parts}
             only={(id) => STATION_GROUP[id as StationId] === group}
-            absent={(id) => (id === 'merge' && !canMerge) || (id === 'video' && !hasFilms)}
+            absent={(id) => (id === 'merge' && !canMerge) || (id === 'video' && !hasFilms) || (id === 'audio' && !hasSounds)}
           />
         </section>
       ))}

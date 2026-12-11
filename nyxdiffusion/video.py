@@ -230,3 +230,31 @@ def options(models, fast):
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
             "seconds": list(SECONDS), "most": MAX_COUNT}
+
+
+def with_sound(film, sound, path):
+    # type: (str, str, str) -> None
+    """A film with a sound in place of its own: the pictures copied as they are, the sound
+    (any file PyAV reads) as AAC, cut at the film's end. Written to `path` as an .mp4."""
+    import av
+
+    with av.open(film) as source, av.open(sound) as heard, av.open(path, "w") as out:
+        pictures = source.streams.video[0]
+        copied = out.add_stream_from_template(pictures)
+        heard_stream = heard.streams.audio[0]
+        voice = out.add_stream("aac", rate=heard_stream.rate)
+        voice.layout = "stereo" if heard_stream.channels >= 2 else "mono"
+        length = float(pictures.duration * pictures.time_base) if pictures.duration else float(source.duration or 0) / 1e6
+        for packet in source.demux(pictures):
+            if packet.dts is None:
+                continue
+            packet.stream = copied
+            out.mux(packet)
+        for frame in heard.decode(heard_stream):
+            if length and frame.time is not None and frame.time >= length:
+                break
+            frame.pts = None
+            for packet in voice.encode(frame):
+                out.mux(packet)
+        for packet in voice.encode():
+            out.mux(packet)

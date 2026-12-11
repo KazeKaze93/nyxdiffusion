@@ -155,6 +155,27 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(works.library.sheets(), [])
         self.assertEqual(works.answer_library_search({})[1]["total"], 0)
 
+    def test_a_sound_is_put_on_a_film(self):
+        import av
+
+        works = self.works(FakeHost())
+        _status, asked = works.answer_video({"prompt": "circles", "model": "fake-video.safetensors", "seconds": 1, "seed": 2,
+                                             "width": 640, "height": 640})
+        self.assertEqual(self.wait(works, asked["job"]["id"]).state, "done")
+        _status, heard = works.answer_audio({"model": "fake-sounds.safetensors", "prompt": "a hum", "seed": 3})
+        self.assertEqual(self.wait(works, heard["job"]["id"]).state, "done")
+        film = works.answer_videos()[1]["sheets"][0]["pictures"][0]
+        sound = works.answer_sounds()[1]["sheets"][0]["pictures"][0]
+        self.assertEqual(works.answer_video_sound({"id": film["id"], "sound": "nothing"})[0], 404)
+        self.assertEqual(works.answer_video_sound({"id": sound["id"], "sound": sound["id"]})[0], 404)
+        status, answer = works.answer_video_sound({"id": film["id"], "sound": sound["id"]})
+        self.assertEqual(status, 200)
+        made = answer["film"]
+        self.assertEqual((made["sheet"], made["params"]["sound_of"], made["video"]["sound"]), (film["sheet"], sound["id"], True))
+        with av.open(works.library.video_path(made["id"])) as opened:
+            self.assertEqual(sorted(stream.type for stream in opened.streams), ["audio", "video"])
+        self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 2)
+
     def test_a_host_without_audio_models_says_so(self):
         host = FakeHost()
         host.sounds = False

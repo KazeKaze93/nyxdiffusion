@@ -80,7 +80,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
   /** Lay one place of the page out (lib/layout.ts): kept as the setup in use at once. */
   arrange: (place: PlaceName, parts: Arranged[]) => Promise<void>
   /** Use a setup; null: the page as it always is. */

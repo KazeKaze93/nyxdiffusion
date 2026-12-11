@@ -12,7 +12,7 @@ export const SETUP_MARK = 'nyxdiffusion-setup'
 export const SETUP_VERSION = 1
 
 export type PlaceName = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel'
-export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'video' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
+export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'video' | 'audio' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
 export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust'
 
 /** The groups of the top bar: the path a picture goes through, the stations beside it, and the
@@ -20,13 +20,13 @@ export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adj
 export type Group = 'path' | 'beside' | 'side'
 export const STATION_GROUP: Record<StationId, Group> = {
   compose: 'path', pick: 'path', fix: 'path',
-  compare: 'beside', letter: 'beside', video: 'beside',
+  compare: 'beside', letter: 'beside', video: 'beside', audio: 'beside',
   library: 'side', recipes: 'side', stats: 'side', civitai: 'side', merge: 'side', addons: 'side',
 }
 
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
-  stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'video', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
+  stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'video', 'audio', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
   fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'adjust'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
