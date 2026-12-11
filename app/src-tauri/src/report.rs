@@ -91,7 +91,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
          - System: {system}\n\
          - Graphics card: {graphics}\n\
          - Own Python {python_version}: {python_state}\n\
-         - Models: {layout} layout\n\
+         - Models: {layout}\n\
          - Engine: {phase:?}{message}\n\n\
          ### The engine's last lines\n\
          ```\n{engine}\n```\n\n\
@@ -100,7 +100,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
         system = system(),
         graphics = graphics(),
         python_version = crate::python::PYTHON_VERSION,
-        layout = settings.models.layout,
+        layout = if settings.models.layout.is_empty() { "not chosen yet".to_string() } else { format!("{} layout", settings.models.layout) },
         phase = status.phase,
         message = if status.message.is_empty() { String::new() } else { format!(": {}", status.message) },
         engine = if engine_lines.is_empty() { "(none)".to_string() } else { engine_lines.join("\n") },
