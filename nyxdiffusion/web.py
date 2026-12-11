@@ -29,8 +29,8 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import batching, detail, file_read, lora_blocks, merging, video
-from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
+from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
+from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxdiffusion"
@@ -1062,6 +1062,10 @@ class Works(object):
             return None
         if job.kind == "video":
             return self._run_video(job)
+        if job.kind == "audio":
+            return self._run_audio(job)
+        if job.kind == "mesh":
+            return self._run_mesh(job)
         if job.kind == "gguf_install":
             self.host.install_gguf(lambda line: print("gguf:", line, flush=True), lambda: job.stop)
             job.done = job.total
@@ -1576,6 +1580,8 @@ class Works(object):
                      # How the page is laid out (setups.py): None for the usual layout.
                      "setup": self.setups.current(),
                      "video": self.video_options(),
+                     "audio": audio.options(self.host.audio_models()),
+                     "mesh": mesh.options(self.host.mesh_models(), bool(self._background_model())),
                      # Run by nyxdiffusion/standalone.py: the host has no page of its own to go back to.
                      "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
@@ -2300,7 +2306,8 @@ class Works(object):
         and mark, a page at a time (nyxdiffusion.library_search)."""
         from . import library_search
 
-        return 200, library_search.search(self.library.records(), body or {}, self.cards.get)
+        pictures = [record for record in self.library.records() if medium_of(record) == "picture"]
+        return 200, library_search.search(pictures, body or {}, self.cards.get)
 
     def answer_stats(self, query=None):
         """What is picked and what never is: see recipes.statistics(). With it, in "disk", what
@@ -3013,7 +3020,7 @@ class Works(object):
 
     def answer_videos(self, _body=None):
         """The sheets of films, newest first (Library.sheets with films)."""
-        return 200, {"sheets": self.library.sheets(films=True), "keep": KEEP_SHEETS}
+        return 200, {"sheets": self.library.sheets(medium="film"), "keep": KEEP_SHEETS}
 
     def answer_video_finish(self, body):
         """A film made again as it was asked, with the full steps of its model and without the
@@ -3055,6 +3062,135 @@ class Works(object):
         record = self.library.add(frame, params, uuid.uuid4().hex, video.describe(dict(film.get("params") or {})))
         record = self.library.mark(record["id"], {"picked": True}) or record
         return 200, {"picture": record}
+
+    # ------------------------------------------------------------ the Audio station
+
+    def answer_audio(self, body):
+        """Ask for a sheet of sounds: the request of the Audio station (audio.clean), each sound
+        with the next seed."""
+        body = body or {}
+        models = self.host.audio_models()
+        name = str(body.get("model") or "")
+        if not models:
+            return 400, {"error": "There is no audio model here: put one in the diffusion_models or checkpoints folder."}
+        if name not in models:
+            return 400, {"error": "There is no audio model named %s here." % name}
+        request = audio.clean(body, models[name])
+        if not request["prompt"].strip():
+            return 400, {"error": "Write what the sound should be."}
+        request["sheet"] = uuid.uuid4().hex
+        request["label"] = "Sound"
+        count = request.pop("count")
+        return 200, {"job": self.queue.submit("audio", request, count), "sheet": request["sheet"]}
+
+    def _run_audio(self, job):
+        # type: (Job) -> None
+        request = job.request
+        for number in range(job.total):
+            if job.stop:
+                return
+            params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label", "parent"))
+            params["seed"] = int(request["seed"]) + number
+            sound = os.path.join(self.library.images, "%s.making.flac" % uuid.uuid4().hex)
+            try:
+                made = self.host.make_sound(params, sound, lambda: job.stop)
+                if made is None or job.stop:
+                    return
+                record = self.library.add_sound(sound, made["cover"], params, request["sheet"], made, audio.describe(params),
+                                                kind="final" if request.get("parent") else "draft", parent=request.get("parent"))
+            finally:
+                if os.path.exists(sound):
+                    os.remove(sound)
+            job.pictures.append(record["id"])
+            job.done += 1
+
+    # ------------------------------------------------------------ 3D
+
+    def answer_mesh(self, body):
+        """Ask for a sheet of meshes from a picture of the library (its newest version): the
+        request of mesh.clean, each mesh with the next seed."""
+        body = body or {}
+        models = self.host.mesh_models()
+        name = str(body.get("model") or "")
+        if not models:
+            return 400, {"error": "There is no 3D model here: put one in the checkpoints or diffusion_models folder."}
+        if name not in models:
+            return 400, {"error": "There is no 3D model named %s here." % name}
+        request = mesh.clean(body, models[name])
+        source = self.library.latest(request["image"]) if request["image"] else None
+        if not source or self.library.path(source) is None:
+            return 400, {"error": "The picture to make a 3D model of is not in the library any more."}
+        request["image"] = source
+        request["sheet"] = uuid.uuid4().hex
+        request["label"] = "3D model"
+        count = request.pop("count")
+        return 200, {"job": self.queue.submit("mesh", request, count), "sheet": request["sheet"]}
+
+    def _run_mesh(self, job):
+        # type: (Job) -> None
+        request = job.request
+        image = self.library.open(request["image"])
+        if image is None:
+            raise RuntimeError("The picture to make a 3D model of is not in the library any more.")
+        mask = self._figure(image)[0] if request.get("cut") else None
+        seen = mesh.prepare(image, mask, family=request["family"])
+        for number in range(job.total):
+            if job.stop:
+                return
+            params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label"))
+            params["seed"] = int(request["seed"]) + number
+            made = os.path.join(self.library.images, "%s.making.glb" % uuid.uuid4().hex)
+            try:
+                shape = self.host.make_mesh(params, seen, made, lambda: job.stop)
+                if shape is None or job.stop:
+                    return
+                record = self.library.add_mesh(made, shape["cover"], params, request["sheet"], shape, mesh.describe(params))
+            finally:
+                if os.path.exists(made):
+                    os.remove(made)
+            job.pictures.append(record["id"])
+            job.done += 1
+
+    def answer_meshes(self, _body=None):
+        """The sheets of meshes, newest first (Library.sheets of the medium "mesh")."""
+        return 200, {"sheets": self.library.sheets(medium="mesh"), "keep": KEEP_SHEETS}
+
+    def mesh_file(self, picture_id):
+        """(file, type, caching) of a mesh of the library, for the viewer; None when there is none."""
+        path = self.library.mesh_path(str(picture_id or ""))
+        return (path, "model/gltf-binary", "no-cache") if path else None
+
+    def answer_sounds(self, _body=None):
+        """The sheets of sounds, newest first (Library.sheets of the medium "sound")."""
+        return 200, {"sheets": self.library.sheets(medium="sound"), "keep": KEEP_SHEETS}
+
+    def sound_file(self, picture_id):
+        """(file, type, caching) of a sound of the library, for its player; None when there is none."""
+        path = self.library.sound_path(str(picture_id or ""))
+        return (path, "audio/flac", "no-cache") if path else None
+
+    def answer_video_sound(self, body):
+        """A film with a sound of the Audio station in place of its own: body is {"id", "sound"}.
+        Kept as a new film on the same sheet, its pictures the same."""
+        body = body or {}
+        film_id, sound_id = str(body.get("id") or ""), str(body.get("sound") or "")
+        film, sound = self.library.video_path(film_id), self.library.sound_path(sound_id)
+        if film is None:
+            return 404, {"error": "That film is not in the library."}
+        if sound is None:
+            return 404, {"error": "That sound is not in the library."}
+        record = self.library.get(film_id) or {}
+        params = dict(record.get("params") or {}, sound_of=sound_id)
+        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+        try:
+            video.with_sound(film, sound, made)
+            cover = Image.open(self.library.path(film_id)).convert("RGB")
+            about = dict(record.get("video") or {}, sound=True)
+            added = self.library.add_video(made, cover, params, record.get("sheet") or uuid.uuid4().hex, about, video.describe(params))
+        finally:
+            if os.path.exists(made):
+                os.remove(made)
+        return 200, {"film": added}
 
     def video_file(self, picture_id):
         """(file, type, caching) of a film of the library, for its player; None when there is none.
@@ -4027,7 +4163,14 @@ def routes(works, tools):
         ("GET", "/videos", "json", works.answer_videos),
         ("POST", "/video/finish", "json", works.answer_video_finish),
         ("POST", "/video/frame", "json", works.answer_video_frame),
+        ("POST", "/video/sound", "json", works.answer_video_sound),
         ("GET", "/library/{id}/video", "file", lambda parts: works.video_file(parts["id"])),
+        ("POST", "/audio", "json", works.answer_audio),
+        ("GET", "/sounds", "json", works.answer_sounds),
+        ("GET", "/library/{id}/sound", "file", lambda parts: works.sound_file(parts["id"])),
+        ("POST", "/mesh", "json", works.answer_mesh),
+        ("GET", "/meshes", "json", works.answer_meshes),
+        ("GET", "/library/{id}/mesh", "file", lambda parts: works.mesh_file(parts["id"])),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),

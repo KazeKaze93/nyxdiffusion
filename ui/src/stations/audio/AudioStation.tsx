@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Music } from 'lucide-react'
+import { api } from '@/api'
+import { jobLine } from '@/components/Shell'
+import { Button } from '@/components/ui/button'
+import { Field, Input, Select, SliderField, Textarea } from '@/components/ui/controls'
+import { t } from '@/lib/i18n'
+import { useStore } from '@/store'
+import type { AudioOptions, Picture, Sheet } from '@/types'
+
+const FORM_KEY = 'nyxdiffusion.audio.form'
+
+interface Form {
+  model: string
+  prompt: string
+  lyrics: string
+  seconds: number
+  count: number
+  seed: number
+  bpm: number
+  key: string
+  language: string
+  meter: string
+}
+
+function startForm(sound: AudioOptions): Form {
+  const model = sound.models[0]
+  const defaults = sound.families[model.family].defaults
+  const usual: Form = {
+    model: model.name, prompt: '', lyrics: '', seconds: defaults.seconds, count: 2, seed: -1,
+    bpm: defaults.bpm ?? 120, key: defaults.key ?? 'C major', language: defaults.language ?? 'en', meter: defaults.meter ?? '4',
+  }
+  try {
+    const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
+    if (!kept) return usual
+    const merged = { ...usual, ...kept }
+    if (!sound.models.some((one) => one.name === merged.model)) merged.model = usual.model
+    return merged
+  } catch {
+    return usual
+  }
+}
+
+/** One sound of a sheet: its waveform, the browser's own player, and the file. */
+function SoundRow({ sound }: { sound: Picture }) {
+  const about = sound.audio
+  return (
+    <div data-sound={sound.id} className="flex flex-col gap-1.5 rounded-md border bg-card p-2">
+      <img src={api.imageUrl(sound.id, 'thumb')} alt="" className="h-16 w-full rounded-[4px] object-fill" />
+      <div className="flex items-center gap-2">
+        <audio controls preload="none" src={api.soundUrl(sound.id)} aria-label={t('Sound of seed {0}', String(sound.params.seed ?? ''))}
+          className="h-8 min-w-0 flex-1" />
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+          {t('seed')} {sound.params.seed} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+        </span>
+        <a
+          href={api.soundUrl(sound.id)}
+          download={`sound-${sound.params.seed ?? ''}.flac`}
+          className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {t('Save the file')}
+        </a>
+      </div>
+    </div>
+  )
+}
+
+export function AudioStation() {
+  const sound = useStore((state) => state.options?.audio)
+  const jobs = useStore((state) => state.jobs)
+  const { watchJobs, cancel } = useStore.getState()
+  const [form, setFormState] = useState<Form | null>(() => (sound?.models.length ? startForm(sound) : null))
+  const [sheets, setSheets] = useState<Sheet[]>([])
+  const [error, setError] = useState('')
+  const setForm = (changes: Partial<Form>) =>
+    setFormState((was) => {
+      if (!was) return was
+      const next = { ...was, ...changes }
+      localStorage.setItem(FORM_KEY, JSON.stringify(next))
+      return next
+    })
+  const load = useCallback(() => {
+    api.sounds().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
+  }, [])
+  // The sounds are read again whenever a job of sounds makes one more or ends.
+  const soundsMade = jobs.filter((job) => job.kind === 'audio').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
+  useEffect(() => {
+    load()
+  }, [load, soundsMade])
+
+  if (!sound || !form || sound.models.length === 0) {
+    return (
+      <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        <div className="max-w-md space-y-2">
+          <Music className="mx-auto size-6" aria-hidden />
+          <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it, and open this station again.')}</p>
+          <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
+        </div>
+      </main>
+    )
+  }
+  const model = sound.models.find((one) => one.name === form.model) ?? sound.models[0]
+  const family = sound.families[model.family]
+  const [shortest, longest] = family.seconds
+  const seconds = Math.min(longest, Math.max(shortest, form.seconds))
+  const soundJobs = jobs.filter((job) => job.kind === 'audio' && (job.state === 'waiting' || job.state === 'running'))
+  const now = soundJobs.find((job) => job.state === 'running') ?? soundJobs[0]
+  const make = async () => {
+    setError('')
+    try {
+      await api.makeAudio({
+        model: model.name, prompt: form.prompt, seconds, count: form.count, seed: form.seed,
+        ...(family.lyrics ? { lyrics: form.lyrics, bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
+      })
+      watchJobs()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  return (
+    <div className="flex min-h-0 flex-1">
+      <aside aria-label={t('The sound to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
+        {sound.models.length > 1 && (
+          <Field label={t('Model')}>
+            <Select label={t('Model')} value={model.name} options={sound.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+          </Field>
+        )}
+        <Field
+          label={family.lyrics ? t('Style') : t('What it sounds like')}
+          hint={family.lyrics ? t('The kind of music, the instruments, the voice and the mood.') : t('The sound, where it is, what makes it.')}
+        >
+          <Textarea
+            aria-label={family.lyrics ? t('Style') : t('What it sounds like')}
+            value={form.prompt}
+            onChange={(event) => setForm({ prompt: event.target.value })}
+            rows={4}
+            placeholder={family.lyrics ? t('Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.') : t('Heavy rain on a tin roof, distant thunder.')}
+          />
+        </Field>
+        {family.lyrics && (
+          <Field label={t('Words of the song')} hint={t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.')}>
+            <Textarea
+              aria-label={t('Words of the song')}
+              value={form.lyrics}
+              onChange={(event) => setForm({ lyrics: event.target.value })}
+              rows={7}
+              placeholder={t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now')}
+            />
+          </Field>
+        )}
+        <SliderField label={t('Length')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
+          format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
+        {family.lyrics && (
+          <>
+            <SliderField label={t('Beats a minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
+              onChange={(bpm) => setForm({ bpm })} />
+            <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2">
+              <Field label={t('Key')}>
+                <Select label={t('Key')} value={form.key} options={sound.keys} onValueChange={(key) => setForm({ key })} />
+              </Field>
+              <Field label={t('Beats a bar')}>
+                <Select label={t('Beats a bar')} value={form.meter} options={sound.meters} onValueChange={(meter) => setForm({ meter })} />
+              </Field>
+              <Field label={t('Language')}>
+                <Select label={t('Language')} value={form.language} options={sound.languages} onValueChange={(language) => setForm({ language })} />
+              </Field>
+            </div>
+          </>
+        )}
+        <SliderField label={t('Sounds')} value={form.count} min={1} max={sound.most} step={1} format={(value) => String(value)}
+          onChange={(count) => setForm({ count })} />
+        <Field label={t('Seed')} hint={t('-1: a new one each time; each sound takes the next')}>
+          <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
+        </Field>
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || soundJobs.length > 0}>
+          {t('Make {0} {0|sound|sounds}', form.count)}
+        </Button>
+      </aside>
+      <main aria-label={t('Sounds')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
+        {now && (
+          <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
+            <span className="flex-1">{jobLine(now, jobs)}</span>
+            <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
+          </div>
+        )}
+        {sheets.length === 0 ? (
+          <p className="mt-16 text-center text-sm text-muted-foreground">{t('The sounds you make come here, newest first.')}</p>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {sheets.map((sheet) => (
+              <section key={sheet.id} aria-label={t('Sheet of sounds')} className="flex flex-col gap-2">
+                <p className="line-clamp-1 text-xs text-muted-foreground">{sheet.pictures[0]?.params.prompt}</p>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3">
+                  {sheet.pictures.map((one) => (
+                    <SoundRow key={one.id} sound={one} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}

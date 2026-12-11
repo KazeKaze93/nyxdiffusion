@@ -27,7 +27,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import batching, lora_blocks, merging, mixing, sampling, tiled, video
+from . import audio, batching, lora_blocks, merging, mesh, mixing, sampling, tiled, video
 from .host import Host
 from .shared import tensors_of
 
@@ -166,6 +166,14 @@ def made_for(name, family):
         if word in os.path.basename(name).lower():
             values.update(other)
     return values
+
+
+def _v3(node, *inputs):
+    """What a node of ComfyUI's newer kind (comfy_api IO.ComfyNode) gives for these inputs, run
+    the way ComfyUI runs it: on a clone of its class with its hidden inputs (none outside a
+    graph, so no progress text on a node), its outputs as a tuple."""
+    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs)
+    return getattr(made, "result", made)
 
 
 def part_named(files, words):
@@ -648,6 +656,8 @@ class ComfyHost(Host):
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
         self._part = 0.0            # how far the picture being made has got
         self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
+        self._sound = None          # type: Any  # (name, model, clip, vae) of the audio model used last
+        self._mesh = None           # type: Any  # (name, model, image encoder, vae) of the 3D model used last
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ what ComfyUI has
@@ -661,8 +671,28 @@ class ComfyHost(Host):
         return names[0] if names else ""
 
     def models(self):
-        """The checkpoints, then the models loaded in parts that NyxDiffusion can put together."""
-        return sorted(_files("checkpoints"), key=str.lower) + sorted(self._in_parts(), key=str.lower)
+        """The checkpoints, then the models loaded in parts that NyxDiffusion can put together.
+        A checkpoint of a video, audio or 3D model is not one: it makes no pictures."""
+        others = self._not_pictures()
+        return (sorted((name for name in _files("checkpoints") if name not in others), key=str.lower)
+                + sorted(self._in_parts(), key=str.lower))
+
+    def _not_pictures(self):
+        # type: () -> set
+        """The checkpoints of a video, audio or 3D family, by the header of each file."""
+        try:
+            import folder_paths
+        except Exception:
+            return set()
+        found = set()
+        for name in _files("checkpoints"):
+            try:
+                header = tensors_of(folder_paths.get_full_path("checkpoints", name) or "")
+            except Exception:
+                continue
+            if any(kind.family_of_names(header, checkpoint=True) for kind in (video, audio, mesh)):
+                found.add(name)
+        return found
 
     def _in_parts(self):
         # type: () -> Dict[str, str]
@@ -1164,6 +1194,8 @@ class ComfyHost(Host):
         if loaded is None or loaded[0] != name:
             self._loaded = None  # let go of the other one before this one is loaded
             self._video = None   # and of a video model: the two seldom fit on the card together
+            self._sound = None
+            self._mesh = None
             family = self.family(name)
             if family:
                 model, clip, vae = self._assembled(name, FAMILIES[family], self.gguf())
@@ -1230,6 +1262,8 @@ class ComfyHost(Host):
         if loaded is None or loaded[0] != name:
             self._video = None
             self._loaded = None
+            self._sound = None
+            self._mesh = None
             parts = video.FAMILIES[family]
 
             def beside(kind, words, what):
@@ -1372,6 +1406,306 @@ class ComfyHost(Host):
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+
+    # ------------------------------------------------------------ the Audio station
+
+    def audio_models(self):
+        # type: () -> Dict[str, str]
+        """The models of an audio family (nyxdiffusion.audio), as {name: family}, by the header of
+        each file: the diffusion models, and the checkpoints of the families made from one."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for kind in ("diffusion_models", "checkpoints"):
+            for name in _files(kind):
+                try:
+                    header = tensors_of(folder_paths.get_full_path(kind, name) or "")
+                except Exception:  # not a .safetensors file, or not one whose header can be read
+                    continue
+                family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
+                if family and name not in found:
+                    found[name] = family
+        return found
+
+    def _audio_models(self, name, family):
+        """(model, text encoder, vae) of an audio model, loaded as ComfyUI's own workflow loads
+        it. The one used last stays loaded; a picture or video model is let go of first."""
+        import nodes
+
+        with self._lock:
+            loaded = self._sound
+        if loaded is None or loaded[0] != name:
+            self._sound = None
+            self._loaded = None
+            self._video = None
+            self._mesh = None
+            parts = audio.FAMILIES[family]
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The audio model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            encoders = [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
+            if parts.get("checkpoint"):
+                model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            else:
+                vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+                model = nodes.UNETLoader().load_unet(name, "default")[0]
+            if len(encoders) == 2:
+                clip = nodes.DualCLIPLoader().load_clip(encoders[0], encoders[1], parts["clip_type"], "default")[0]
+            else:
+                clip = nodes.CLIPLoader().load_clip(encoders[0], parts["clip_type"], "default")[0]
+            loaded = (name, model, clip, vae)
+            with self._lock:
+                self._sound = loaded
+        return loaded[1:]
+
+    def make_sound(self, request, path, stopped):
+        # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One sound of a request (nyxdiffusion.audio.clean), written to `path` as a .flac: what
+        ComfyUI's own workflow for the family does. Gives {"cover": its waveform (PIL), "seconds",
+        "rate", "channels"}; None when it was stopped."""
+        def work():
+            return self._made_sound(request, path)
+
+        return self._on_queue(work, stopped)
+
+    def _made_sound(self, request, path):
+        import nodes
+        from comfy_extras import nodes_audio
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = audio.FAMILIES[family]
+        model, clip, vae = self._audio_models(request["model"], family)
+        seconds = float(request["seconds"])
+        if parts["graph"] == "stable_audio":
+            encode = nodes.CLIPTextEncode()
+            positive = encode.encode(clip, request["prompt"])[0]
+            negative = encode.encode(clip, "")[0]
+            # The length the model is told is the length asked, as Stable Audio was trained.
+            positive, negative = out(nodes_audio.ConditioningStableAudio.execute(positive, negative, 0.0, seconds))[:2]
+            latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
+        else:  # ace_step15
+            from comfy_extras import nodes_ace, nodes_model_advanced
+
+            if parts.get("shift"):
+                model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, parts["shift"])[0]
+            positive = out(nodes_ace.TextEncodeAceStepAudio15.execute(
+                clip, request["prompt"], request["lyrics"], int(request["seed"]), int(request["bpm"]), seconds, request["meter"],
+                request["language"], request["key"], True, 2.0, 0.85, 0.9, 0, 0.0))[0]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_ace.EmptyAceStep15LatentAudio.execute(seconds, 1))[0]
+        made = self._sampled(model, positive, negative, latent, parts, request["steps"], request["seed"])
+        sound = out(nodes_audio.VAEDecodeAudio.execute(vae, made))[0]
+        wave = sound["waveform"][0].float().cpu().numpy()
+        audio.write_sound(wave, int(sound["sample_rate"]), path)
+        return {"cover": audio.waveform(wave), "seconds": round(wave.shape[-1] / float(sound["sample_rate"]), 2),
+                "rate": int(sound["sample_rate"]), "channels": int(wave.shape[0])}
+
+    def _sampled(self, model, positive, negative, latent, parts, steps, seed):
+        """A latent sampled as ComfyUI's KSampler samples it, with the sampler, scheduler and CFG
+        of a family (`parts`); the progress of the job follows the steps."""
+        import comfy.model_management
+        import comfy.sample
+        import comfy.samplers
+        from comfy_extras import nodes_custom_sampler
+
+        guider = comfy.samplers.CFGGuider(model)
+        guider.set_conds(positive, negative)
+        guider.set_cfg(parts["cfg"])
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], steps).cpu()
+        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise({"samples": samples})
+        total = max(1, sigmas.shape[-1] - 1)
+
+        def step(at, *_):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            self._part = min(1.0, (at + 1) / float(total))
+
+        self._part = 0.0
+        try:
+            made = guider.sample(noise, samples, sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step,
+                                 disable_pbar=True, seed=seed)
+        finally:
+            self._part = 0.0
+        made = dict(latent, samples=made.to(comfy.model_management.intermediate_device()))
+        made.pop("noise_mask", None)
+        return made
+
+    # ------------------------------------------------------------ 3D
+
+    def mesh_models(self):
+        # type: () -> Dict[str, str]
+        """The models of a 3D family (nyxdiffusion.mesh), as {name: family}, by the header of each
+        file: the diffusion models, and the checkpoints of the families made from one."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for kind in ("diffusion_models", "checkpoints"):
+            for name in _files(kind):
+                try:
+                    header = tensors_of(folder_paths.get_full_path(kind, name) or "")
+                except Exception:
+                    continue
+                family = mesh.family_of_names(header, checkpoint=kind == "checkpoints")
+                if family and name not in found:
+                    found[name] = family
+        return found
+
+    def _mesh_models(self, name, family):
+        """The parts of a 3D model, loaded as ComfyUI's own workflow for its family loads them:
+        {"model", "encoder", "vae"} for a checkpoint (ImageOnlyCheckpointLoader), {"model",
+        "encoder", "shape_vae", "texture_vae"} for a model in parts. The one used last stays
+        loaded; any other model is let go of first."""
+        import nodes
+
+        with self._lock:
+            loaded = self._mesh
+        if loaded is None or loaded[0] != name:
+            self._mesh = None
+            self._loaded = None
+            self._video = None
+            self._sound = None
+            parts = mesh.FAMILIES[family]
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The 3D model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            if parts.get("checkpoint"):
+                from comfy_extras import nodes_video_model
+
+                model, encoder, vae = nodes_video_model.ImageOnlyCheckpointLoader().load_checkpoint(name)[:3]
+                held = {"model": model, "encoder": encoder, "vae": vae}
+            else:
+                encoder = nodes.CLIPVisionLoader().load_clip(beside("clip_vision", parts["encoder"], "an image encoder"))[0]
+                shape_vae = nodes.VAELoader().load_vae(beside("vae", parts["shape_vae"], "a VAE for its shape"))[0]
+                texture_vae = nodes.VAELoader().load_vae(beside("vae", parts["texture_vae"], "a VAE for its colours"))[0]
+                held = {"model": nodes.UNETLoader().load_unet(name, "default")[0], "encoder": encoder,
+                        "shape_vae": shape_vae, "texture_vae": texture_vae}
+            loaded = (name, held)
+            with self._lock:
+                self._mesh = loaded
+        return loaded[1]
+
+    def make_mesh(self, request, image, path, stopped):
+        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One mesh of a request (nyxdiffusion.mesh.clean) from `image` (already as the model
+        wants it: mesh.prepare), written to `path` as a .glb: what ComfyUI's own workflow for the
+        family does, then the mesh brought down to the faces asked and smoothed. Gives {"cover":
+        a picture of it (PIL), "vertices", "faces"}; None when it was stopped."""
+        def work():
+            return self._made_mesh(request, image, path)
+
+        return self._on_queue(work, stopped)
+
+    def _made_mesh(self, request, image, path):
+        import copy
+
+        import numpy as np
+        import torch
+        from comfy_extras import nodes_mesh_postprocess as post, nodes_save_3d
+        from PIL import Image
+
+        held = self._mesh_models(request["model"], request["family"])
+        pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
+        if mesh.FAMILIES[request["family"]]["graph"] == "trellis2":
+            shape = self._trellis2(request, held, pixels)
+        else:
+            shape = self._hunyuan3d(request, held, pixels)
+        glb = nodes_save_3d.mesh_item_to_glb_bytes(shape, 0)
+        if glb is None:
+            raise RuntimeError("The model made no shape from this picture: try another seed, or a picture of one object on a plain background.")
+        with open(path, "wb") as handle:
+            handle.write(glb)
+        # Its picture: seen from three quarters and a little above, as one looks at an object;
+        # with its texture when it has one.
+        turn = torch.tensor(mesh.turned(-35.0, 20.0), dtype=shape.vertices.dtype, device=shape.vertices.device)
+        shown = copy.copy(shape)
+        shown.vertices = shape.vertices @ turn.T
+        if getattr(shape, "normals", None) is not None:
+            shown.normals = shape.normals @ turn.T.to(shape.normals.dtype)
+        seen_from = _v3(post.RenderMesh, shown, "auto", 768, 768, "#202024")[0]
+        cover = Image.fromarray((seen_from[0].float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8), "RGB")
+        return {"cover": cover, "vertices": int(shape.vertices.shape[1]), "faces": int(shape.faces.shape[1])}
+
+    def _hunyuan3d(self, request, held, pixels):
+        """The mesh of ComfyUI's Hunyuan 3D 2.1 template, brought down to the faces asked and smoothed."""
+        import nodes
+        from comfy_extras import nodes_hunyuan3d, nodes_mesh_postprocess as post, nodes_model_advanced
+
+        parts = mesh.FAMILIES[request["family"]]
+        model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(held["model"], parts["shift"])[0]
+        seen = nodes.CLIPVisionEncode().encode(held["encoder"], pixels, "center")[0]
+        positive, negative = _v3(nodes_hunyuan3d.Hunyuan3Dv2Conditioning, seen)[:2]
+        latent = _v3(nodes_hunyuan3d.EmptyLatentHunyuan3Dv2, parts["latent"], 1)[0]
+        made = self._sampled(model, positive, negative, latent, parts, request["steps"], request["seed"])
+        voxels = _v3(nodes_hunyuan3d.VAEDecodeHunyuan3D, held["vae"], made, 8000, int(request["detail"]))[0]
+        shape = _v3(nodes_hunyuan3d.VoxelToMesh, voxels, "surface net", 0.6)[0]
+        if request.get("faces"):
+            shape = _v3(post.DecimateMesh, shape, int(request["faces"]), {"placement_mode": "midpoint"})[0]
+        return _v3(post.MeshSmoothNormals, shape, 180.0)[0]
+
+    def _trellis2(self, request, held, pixels):
+        """The textured mesh of ComfyUI's TRELLIS.2 template (3d_pixal3d_trellis2_image_to_model,
+        its TRELLIS.2 branch): structure, shape, the shape upsampled and its colours, each with
+        the template's sampler, steps and CFG; then remeshed, brought down to the faces asked,
+        unwrapped, and its colour, metal, roughness, normals and shading baked into textures."""
+        import nodes
+        from comfy_extras import nodes_custom_sampler, nodes_mesh_postprocess as post, nodes_model_advanced, nodes_trellis2 as trellis
+
+        seed = int(request["seed"])
+
+        def guided(cfg, scheduler):
+            return {"cfg": cfg, "sampler": "euler", "scheduler": scheduler}
+
+        def overridden(start, rescale):
+            model = _v3(nodes_custom_sampler.CFGOverride, held["model"], 1.0, start, 1.0)[0]
+            return nodes_model_advanced.RescaleCFG().patch(model, rescale)[0]
+
+        positive, negative = _v3(trellis.Trellis2Conditioning, held["encoder"], pixels)[:2]
+        structure_model = nodes_model_advanced.ModelSamplingSD3().patch(overridden(0.667, 0.7), 5.0)[0]
+        shape_model = overridden(0.769, 0.5)
+        empty = _v3(trellis.EmptyTrellis2LatentStructure, 1)[0]
+        structure = self._sampled(structure_model, positive, negative, empty, guided(7.5, "normal"), 12, seed)
+        voxels = _v3(trellis.VaeDecodeStructureTrellis2, structure, held["shape_vae"], "32")[0]
+        shape_positive, shape_negative, latent = _v3(trellis.Trellis2ShapeStage, positive, negative, voxels)[:3]
+        coarse = self._sampled(shape_model, shape_positive, shape_negative, latent, guided(7.5, "normal"), 20, seed)
+        fine_positive, fine_negative, latent = _v3(trellis.Trellis2UpsampleStage, shape_positive, shape_negative, coarse,
+                                                   held["shape_vae"], int(request["detail"]))[:3]
+        fine = self._sampled(shape_model, fine_positive, fine_negative, latent, guided(7.5, "simple"), 12, seed)
+        shape, subdivides = _v3(trellis.VaeDecodeShapeTrellis, fine, held["shape_vae"])[:2]
+        colours = None
+        if request.get("texture"):
+            texture_positive, texture_negative, latent = _v3(trellis.Trellis2TextureStage, fine_positive, fine_negative, fine)[:3]
+            painted = self._sampled(held["model"], texture_positive, texture_negative, latent, guided(1.0, "normal"), 12, seed)
+            colours = _v3(trellis.VaeDecodeTextureTrellis, painted, held["texture_vae"], subdivides)[0]
+        whole = _v3(post.RemeshMesh, shape, 768, {"sign_mode": "solid", "fill": 20.0, "qef": False}, 1, 0, False, 20, 0.01, 20000000)[0]
+        made = whole
+        if request.get("faces"):
+            made = _v3(post.DecimateMesh, made, int(request["faces"]), {"placement_mode": "midpoint"})[0]
+        made = _v3(post.MeshSmoothNormals, made, 180.0)[0]
+        if colours is None:
+            return made
+        side = mesh.TEXTURE
+        made = _v3(post.UnwrapMesh, made, "pec", side, 1, 0.0002)[0]
+        colour, metal, rough = _v3(post.BakeTextureFromVoxel, made, colours, side, shape)[:3]
+        normals = _v3(post.BakeNormalMapFromMesh, made, whole, side, 0.05, True)[0]
+        shading = _v3(post.BakeAmbientOcclusion, made, whole, side // 2, 64, 0.71, 1.0, 0.01)[0]
+        made = _v3(post.ApplyTextureToMesh, made, colour, metal, rough, shading, normals)[0]
+        return _v3(post.MeshSmoothNormals, made, 180.0)[0]
 
     # ------------------------------------------------------------ the Merge station
 

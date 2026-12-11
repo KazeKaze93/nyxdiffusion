@@ -1,0 +1,188 @@
+"""Audio: the families, the request, the sounds in the library and the routes (nyxdiffusion/audio.py)."""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxdiffusion import audio  # noqa: E402
+from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
+from nyxdiffusion.web import Works  # noqa: E402
+
+# The tensors that tell each family, as ComfyUI's model detection reads them.
+ACE15 = ["encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight", "decoder.proj_in.1.weight"]
+STABLE_AUDIO = ["model.model.transformer.rotary_pos_emb.inv_freq", "model.model.to_global_embed.0.weight",
+                "pretransform.model.decoder.layers.0.weight"]
+
+
+class FamiliesTest(unittest.TestCase):
+    def test_each_family_is_told_by_its_tensors_and_where_it_is(self):
+        self.assertEqual(audio.family_of_names(ACE15), "ace_step15")
+        self.assertEqual(audio.family_of_names(STABLE_AUDIO, checkpoint=True), "stable_audio")
+        # Stable Audio is a checkpoint, ACE-Step a diffusion model: each is looked for in its own folder.
+        self.assertIsNone(audio.family_of_names(STABLE_AUDIO))
+        self.assertIsNone(audio.family_of_names(ACE15, checkpoint=True))
+        self.assertIsNone(audio.family_of_names(["model.diffusion_model.input_blocks.0.0.weight"]))
+
+
+class RequestTest(unittest.TestCase):
+    def test_a_song_is_brought_into_range_and_sung_without_words_when_there_are_none(self):
+        made = audio.clean({"prompt": "lo-fi piano", "model": "a", "seconds": 999, "count": 50, "bpm": 9, "key": "H major",
+                            "language": "ru", "meter": "3", "lyrics": "  "}, "ace_step15", seed=5)
+        self.assertEqual((made["seconds"], made["count"], made["bpm"], made["seed"]), (240.0, audio.MAX_COUNT, 40, 5))
+        self.assertEqual((made["key"], made["language"], made["meter"]), ("C major", "ru", "3"))
+        self.assertEqual(made["lyrics"], audio.INSTRUMENTAL)
+        self.assertEqual(made["steps"], 8)
+
+    def test_a_sound_has_no_song_settings(self):
+        made = audio.clean({"prompt": "rain on a tin roof", "seconds": 0.2, "lyrics": "la la"}, "stable_audio", seed=1)
+        self.assertEqual((made["seconds"], made["steps"]), (1.0, 50))
+        for key in ("lyrics", "bpm", "key", "language", "meter"):
+            self.assertNotIn(key, made)
+        self.assertEqual(audio.clean({"seconds": 60}, "stable_audio")["seconds"], 47.0)
+
+    def test_describe_has_the_words_of_the_song(self):
+        made = audio.clean({"prompt": "folk", "lyrics": "[verse]\nhello", "seed": 3}, "ace_step15")
+        text = audio.describe(dict(made, model="ace.safetensors"))
+        self.assertTrue(text.startswith("folk\n\n[verse]\nhello\n"))
+        self.assertIn("Seed: 3", text)
+        self.assertIn("Key: C major", text)
+
+
+class SoundFileTest(unittest.TestCase):
+    def test_a_sound_is_written_as_flac_and_drawn(self):
+        import av
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, "a.flac")
+        moments = np.arange(8000, dtype=np.float32) / 8000
+        audio.write_sound(np.stack([np.sin(2 * np.pi * 300 * moments)] * 2), 8000, path)
+        with av.open(path) as sound:
+            stream = sound.streams.audio[0]
+            self.assertEqual((stream.codec_context.name, stream.rate, stream.channels), ("flac", 8000, 2))
+            self.assertAlmostEqual(float(sound.duration) / 1e6, 1.0, places=2)
+        picture = audio.waveform(np.zeros((2, 100)), 200, 50)
+        self.assertEqual(picture.size, (200, 50))
+
+    def test_options_say_what_each_family_takes(self):
+        shown = audio.options({"b.safetensors": "stable_audio", "a.safetensors": "ace_step15"})
+        self.assertEqual([model["name"] for model in shown["models"]], ["a.safetensors", "b.safetensors"])
+        self.assertEqual((shown["families"]["ace_step15"]["lyrics"], shown["families"]["stable_audio"]["seconds"]), (True, [1.0, 47.0]))
+        self.assertIn("E minor", shown["keys"])
+
+
+class LibraryTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.library = Library(os.path.join(self.root, "lib"))
+
+    def sound(self):
+        path = os.path.join(self.root, "made.flac")
+        with open(path, "wb") as handle:
+            handle.write(b"flac")
+        return path
+
+    def test_pictures_films_and_sounds_keep_their_own_sheets(self):
+        first = self.library.add_sound(self.sound(), Image.new("RGB", (8, 8)), {"prompt": "x"}, "old", {"seconds": 2, "rate": 44100, "channels": 2})
+        path = self.library.sound_path(first["id"])
+        self.assertEqual(first["audio"], {"seconds": 2.0, "rate": 44100, "channels": 2})
+        self.assertTrue(path.endswith(".flac"))
+        for number in range(KEEP_SHEETS):
+            time.sleep(0.002)
+            self.library.add(Image.new("RGB", (8, 8)), {"prompt": "y"}, "pictures-%d" % number)
+        self.assertEqual(self.library.sound_path(first["id"]), path)
+        self.assertEqual([sheet["id"] for sheet in self.library.sheets(medium="sound")], ["old"])
+        self.assertNotIn("old", [sheet["id"] for sheet in self.library.sheets()])
+        self.library.mark(first["id"], {"picked": True})
+        self.assertEqual(self.library.tray(), [])
+        for number in range(KEEP_SHEETS):
+            time.sleep(0.002)
+            self.library.add_sound(self.sound(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "sounds-%d" % number, {"seconds": 1})
+        # A picked sound survives as a picked picture does; one not picked goes with its sheet.
+        self.assertEqual(self.library.sound_path(first["id"]), path)
+        self.library.mark(first["id"], {"picked": False})
+        self.library.add_sound(self.sound(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "one-more", {"seconds": 1})
+        self.assertIsNone(self.library.sound_path(first["id"]))
+        self.assertFalse(os.path.exists(path))
+
+
+class RoutesTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def works(self, host):
+        return Works(host, os.path.join(self.root, "data"))
+
+    def wait(self, works, job_id):
+        for _ in range(200):
+            job = works.queue.get(job_id)
+            if job is not None and job.state in ("done", "failed", "cancelled"):
+                return job
+            time.sleep(0.02)
+        self.fail("the job did not end")
+
+    def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
+        works = self.works(FakeHost())
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio"])
+        self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
+        self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
+        status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",
+                                             "count": 2, "seed": 9, "seconds": 30})
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        sheets = works.answer_sounds()[1]["sheets"]
+        self.assertEqual([sheet["id"] for sheet in sheets], [answer["sheet"]])
+        sounds = sheets[0]["pictures"]
+        self.assertEqual([sound["params"]["seed"] for sound in sounds], [9, 10])
+        self.assertEqual(sounds[0]["params"]["lyrics"], "[verse]\nla")
+        self.assertEqual(sounds[0]["audio"]["channels"], 2)
+        found = works.sound_file(sounds[0]["id"])
+        self.assertEqual(found[1], "audio/flac")
+        self.assertTrue(os.path.isfile(found[0]))
+        self.assertIsNone(works.sound_file("nothing"))
+        # Not on Pick, not in the Library's search.
+        self.assertEqual(works.library.sheets(), [])
+        self.assertEqual(works.answer_library_search({})[1]["total"], 0)
+
+    def test_a_sound_is_put_on_a_film(self):
+        import av
+
+        works = self.works(FakeHost())
+        _status, asked = works.answer_video({"prompt": "circles", "model": "fake-video.safetensors", "seconds": 1, "seed": 2,
+                                             "width": 640, "height": 640})
+        self.assertEqual(self.wait(works, asked["job"]["id"]).state, "done")
+        _status, heard = works.answer_audio({"model": "fake-sounds.safetensors", "prompt": "a hum", "seed": 3})
+        self.assertEqual(self.wait(works, heard["job"]["id"]).state, "done")
+        film = works.answer_videos()[1]["sheets"][0]["pictures"][0]
+        sound = works.answer_sounds()[1]["sheets"][0]["pictures"][0]
+        self.assertEqual(works.answer_video_sound({"id": film["id"], "sound": "nothing"})[0], 404)
+        self.assertEqual(works.answer_video_sound({"id": sound["id"], "sound": sound["id"]})[0], 404)
+        status, answer = works.answer_video_sound({"id": film["id"], "sound": sound["id"]})
+        self.assertEqual(status, 200)
+        made = answer["film"]
+        self.assertEqual((made["sheet"], made["params"]["sound_of"], made["video"]["sound"]), (film["sheet"], sound["id"], True))
+        with av.open(works.library.video_path(made["id"])) as opened:
+            self.assertEqual(sorted(stream.type for stream in opened.streams), ["audio", "video"])
+        self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 2)
+
+    def test_a_host_without_audio_models_says_so(self):
+        host = FakeHost()
+        host.sounds = False
+        works = self.works(host)
+        self.assertEqual(works.answer_options()[1]["audio"]["models"], [])
+        self.assertEqual(works.answer_audio({"model": "x", "prompt": "y"})[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
