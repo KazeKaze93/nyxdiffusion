@@ -1,0 +1,171 @@
+//! A report of a problem, for an issue on GitHub: the app's version, the system, the graphics
+//! card, the own Python, the engine's state and its last lines, with the user's name taken out
+//! of paths. The page adds what the user says happened; the user sends it themselves, signed in
+//! to GitHub, so the app holds no token.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use crate::engine::Status;
+use crate::places::Places;
+
+pub const ISSUES: &str = "https://github.com/KazeKaze93/nyxdiffusion/issues/new";
+/// How long the body put into the issue's address may be, before encoding: GitHub and browsers
+/// refuse much longer addresses. A longer report is put on the clipboard whole.
+pub const MOST_IN_ADDRESS: usize = 5000;
+const ENGINE_LINES: usize = 150;
+const SHELL_LINES: usize = 40;
+
+fn quiet(command: &mut Command) -> Option<String> {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command.output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn system() -> String {
+    #[cfg(windows)]
+    let name = quiet(Command::new("cmd").args(["/c", "ver"]));
+    #[cfg(not(windows))]
+    let name = std::fs::read_to_string("/etc/os-release").ok().and_then(|text| {
+        text.lines()
+            .find_map(|line| line.strip_prefix("PRETTY_NAME=").map(|name| name.trim_matches('"').to_string()))
+    });
+    format!("{} ({})", name.unwrap_or_else(|| std::env::consts::OS.to_string()), std::env::consts::ARCH)
+}
+
+fn graphics() -> String {
+    quiet(Command::new("nvidia-smi").args(["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"]))
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "no NVIDIA card found (nvidia-smi did not answer)".into())
+}
+
+/// The user's name out of paths: their home folder becomes `~`, and their name as a folder of
+/// any other path `<user>` (only between slashes, so a word that is also their name stays).
+pub fn hide_user(text: &str) -> String {
+    let mut text = text.to_string();
+    for variable in ["USERPROFILE", "HOME"] {
+        if let Ok(home) = std::env::var(variable) {
+            if home.len() > 3 {
+                text = text.replace(&home, "~").replace(&home.replace('\\', "/"), "~");
+            }
+        }
+    }
+    for variable in ["USERNAME", "USER"] {
+        if let Ok(name) = std::env::var(variable) {
+            if name.len() > 2 {
+                for slash in ["\\", "/"] {
+                    text = text.replace(&format!("{slash}{name}{slash}"), &format!("{slash}<user>{slash}"));
+                }
+            }
+        }
+    }
+    text
+}
+
+fn tail(path: &Path, count: usize) -> Vec<String> {
+    let text = std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(count)..].iter().map(|line| line.to_string()).collect()
+}
+
+/// The report, without what happened: the page puts that first.
+pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[String]) -> String {
+    let (settings, _) = crate::settings::load(&places.settings).unwrap_or_default().migrated();
+    let python = crate::python::OwnPython::new(&places.own_engine());
+    let python_state = match places.python_lock() {
+        Some(lock) if python.is_ready(&lock) => "installed, at the app's lock",
+        Some(_) if python.python().is_file() => "installed at another lock, or not finished",
+        Some(_) => "not installed",
+        None => "the app has no lock (a build without it)",
+    };
+    let engine_lines = &engine_lines[engine_lines.len().saturating_sub(ENGINE_LINES)..];
+    let text = format!(
+        "### The app\n\
+         - NyxDiffusion {version}\n\
+         - System: {system}\n\
+         - Graphics card: {graphics}\n\
+         - Own Python {python_version}: {python_state}\n\
+         - Models: {layout} layout\n\
+         - Engine: {phase:?}{message}\n\n\
+         ### The engine's last lines\n\
+         ```\n{engine}\n```\n\n\
+         ### The shell's last lines\n\
+         ```\n{shell}\n```\n",
+        system = system(),
+        graphics = graphics(),
+        python_version = crate::python::PYTHON_VERSION,
+        layout = settings.models.layout,
+        phase = status.phase,
+        message = if status.message.is_empty() { String::new() } else { format!(": {}", status.message) },
+        engine = if engine_lines.is_empty() { "(none)".to_string() } else { engine_lines.join("\n") },
+        shell = tail(&places.logs.join("shell.log"), SHELL_LINES).join("\n"),
+    );
+    hide_user(&text)
+}
+
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// The address of a new issue with its title and body. A body longer than MOST_IN_ADDRESS is
+/// cut at a line, with a note that the whole report is on the clipboard.
+pub fn issue_address(title: &str, body: &str) -> String {
+    let body = if body.chars().count() <= MOST_IN_ADDRESS {
+        body.to_string()
+    } else {
+        let mut cut: String = body.chars().take(MOST_IN_ADDRESS).collect();
+        if let Some(at) = cut.rfind('\n') {
+            cut.truncate(at);
+        }
+        // An open code block is closed so the note is not shown as part of it.
+        if cut.matches("```").count() % 2 == 1 {
+            cut += "\n```";
+        }
+        format!("{cut}\n\n*The report was too long for the address: the whole of it is on the clipboard, paste it below.*\n")
+    };
+    format!("{ISSUES}?labels=bug&title={}&body={}", encode(title), encode(&body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_issue_address_is_encoded_and_cut() {
+        let address = issue_address("It stopped & failed", "a b\n```\nline\n```");
+        assert!(address.starts_with(ISSUES));
+        assert!(address.contains("title=It%20stopped%20%26%20failed"));
+        assert!(address.contains("body=a%20b%0A%60%60%60"));
+        let long = format!("start\n```\n{}```\n", "x\n".repeat(MOST_IN_ADDRESS));
+        let address = issue_address("t", &long);
+        assert!(address.len() < MOST_IN_ADDRESS * 3 + 600);
+        assert!(address.contains("on%20the%20clipboard"));
+        assert_eq!(address.matches("%60%60%60").count() % 2, 0, "the code block is closed");
+    }
+
+    #[test]
+    fn the_users_name_is_taken_out() {
+        let name = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
+        if name.len() > 2 {
+            let hidden = hide_user(&format!("D:/Data/{name}/models, E:\\{name}\\x and the word {name}"));
+            assert_eq!(hidden, format!("D:/Data/<user>/models, E:\\<user>\\x and the word {name}"));
+        }
+        if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+            assert_eq!(hide_user(&format!("{home}/x")), "~/x");
+        }
+    }
+}

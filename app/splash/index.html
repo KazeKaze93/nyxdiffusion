@@ -50,19 +50,65 @@
 
       <section id="start" hidden>
         <h2 id="start-title">Starting the engine</h2>
-        <div class="line" role="progressbar" aria-label="Starting" data-t-label><span></span></div>
+        <ol class="stages" id="stages" hidden>
+          <li data-stage="python"><span data-t>NyxDiffusion's own Python</span></li>
+          <li data-stage="venv"><span data-t>Its environment</span></li>
+          <li data-stage="resolve"><span data-t>Finding the packages</span></li>
+          <li data-stage="download"><span data-t>Downloading the packages</span> <span class="count" id="download-count"></span></li>
+          <li data-stage="install"><span data-t>Putting them in place</span></li>
+          <li data-stage="engine"><span data-t>Starting the engine</span></li>
+        </ol>
+        <div class="line" id="bar" role="progressbar" aria-label="Starting" data-t-label><span></span></div>
         <p class="last" id="last-line">&nbsp;</p>
-        <div class="actions"><button type="button" class="quiet" data-open-log data-t>Open the log</button></div>
+        <div class="actions">
+          <button type="button" class="quiet" id="details" aria-expanded="false" data-t>Show the details</button>
+          <button type="button" class="quiet" data-report data-t>Report a problem</button>
+        </div>
       </section>
 
       <section id="failed" hidden>
         <h2 id="failed-title">The engine stopped</h2>
         <p class="lead" id="failed-message"></p>
-        <pre id="failed-lines"></pre>
         <div class="actions">
           <button type="button" class="primary" id="again" data-t>Start again</button>
           <button type="button" class="quiet" id="to-setup" data-t>Settings</button>
-          <button type="button" class="quiet" data-open-log data-t>Open the log</button>
+          <button type="button" class="quiet" data-report data-t>Report a problem</button>
+        </div>
+      </section>
+
+      <section id="console-box" class="console-box" hidden>
+        <div class="bar">
+          <span class="label" data-t>The log</span>
+          <span class="spacer"></span>
+          <button type="button" class="quiet small" id="to-end" hidden data-t>To the end</button>
+          <button type="button" class="quiet small" id="copy-log" data-t>Copy</button>
+          <button type="button" class="quiet small" id="log-report" hidden data-report data-t>Report a problem</button>
+        </div>
+        <pre id="console" tabindex="0"></pre>
+      </section>
+
+      <section id="report" hidden>
+        <h2 data-t>Report a problem</h2>
+        <p class="lead" data-t>The report becomes an issue in NyxDiffusion's repository on GitHub. You send it yourself, from the browser and signed in to GitHub: the app sends nothing.</p>
+        <div class="field">
+          <label for="report-title" data-t>In a few words</label>
+          <input type="text" id="report-title" maxlength="120" />
+        </div>
+        <div class="field">
+          <label for="report-what" data-t>What happened, and what did you do just before?</label>
+          <textarea id="report-what" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <span class="label" data-t>What goes with it</span>
+          <pre id="report-text" class="report-text"></pre>
+          <p class="hint" data-t>Your user name is taken out of the paths. Read it before sending: take out anything you would rather not show.</p>
+        </div>
+        <p class="hint" id="report-done" hidden></p>
+        <div class="actions">
+          <button type="button" class="primary" id="send-report" data-t>Open an issue on GitHub</button>
+          <button type="button" class="quiet" id="copy-report" data-t>Copy</button>
+          <button type="button" class="quiet" id="save-report" data-t>Save to a file</button>
+          <button type="button" class="quiet" id="back-to-log" data-t>Back to the log</button>
         </div>
       </section>
     </main>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-fits"
+description = "Enables the report_fits command without any pre-configured scope."
+commands.allow = ["report_fits"]
+
+[[permission]]
+identifier = "deny-report-fits"
+description = "Denies the report_fits command without any pre-configured scope."
+commands.deny = ["report_fits"]
