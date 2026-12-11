@@ -27,7 +27,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import batching, lora_blocks, merging, mixing, sampling, tiled
+from . import batching, lora_blocks, merging, mixing, sampling, tiled, video
 from .host import Host
 from .shared import tensors_of
 
@@ -647,6 +647,7 @@ class ComfyHost(Host):
         self._patch = None          # type: Any  # (name, control patch) of the one used last
         self._adapter = None        # type: Any  # (name, Anima IP-Adapter) of the one used last
         self._part = 0.0            # how far the picture being made has got
+        self._video = None          # type: Any  # (name, model, clip, vae, audio vae) of the video model used last
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ what ComfyUI has
@@ -1162,6 +1163,7 @@ class ComfyHost(Host):
             loaded = self._loaded
         if loaded is None or loaded[0] != name:
             self._loaded = None  # let go of the other one before this one is loaded
+            self._video = None   # and of a video model: the two seldom fit on the card together
             family = self.family(name)
             if family:
                 model, clip, vae = self._assembled(name, FAMILIES[family], self.gguf())
@@ -1174,6 +1176,202 @@ class ComfyHost(Host):
         if self._merge is not None and self._merge.get("a") == name:
             model, clip = self._merged(model, clip, self._merge)
         return model, clip, self._chosen_vae(name, loaded[1], loaded[3])
+
+    # ------------------------------------------------------------ the Video station
+
+    def video_models(self):
+        # type: () -> Dict[str, str]
+        """The models of a video family (nyxdiffusion.video), as {name: family}, by the header of
+        each file: the diffusion models, and the checkpoints of the families made from one."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for kind in ("diffusion_models", "checkpoints"):
+            for name in _files(kind):
+                path = folder_paths.get_full_path(kind, name) or ""
+                try:
+                    header = tensors_of(path)
+                except Exception:  # not a .safetensors file, or not one whose header can be read
+                    continue
+                family = video.family_of_names(header, checkpoint=kind == "checkpoints")
+                if family and name not in found:
+                    found[name] = family
+        return found
+
+    def video_fast(self, family):
+        # type: (str) -> str
+        """The LoRA that makes a model of this family in few steps, "" when there is none. It is
+        looked for among the LoRAs, then among the diffusion models, where it is often put
+        beside the model it is for (ComfyUI's own LoRA loader does not look there)."""
+        return self._video_fast(family)[0]
+
+    def _video_fast(self, family):
+        # type: (str) -> Tuple[str, str]
+        """(name, the kind of folder it is in) of the fast LoRA of a family, ("", "") without one."""
+        words = video.FAMILIES[family]["fast"]
+        if not words:
+            return "", ""
+        for kind in ("loras", "diffusion_models"):
+            for name in sorted(_files(kind), key=str.lower):
+                low = os.path.basename(name).lower()
+                if all(word in low for word in words) and low.endswith(".safetensors"):
+                    return name, kind
+        return "", ""
+
+    def _video_models(self, name, family):
+        """(model, text encoder, vae, audio vae or None) of a video model, loaded as ComfyUI's own
+        workflow loads it. The one used last stays loaded; a picture model is let go of first."""
+        import nodes
+
+        with self._lock:
+            loaded = self._video
+        if loaded is None or loaded[0] != name:
+            self._video = None
+            self._loaded = None
+            parts = video.FAMILIES[family]
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The video model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            encoder = beside("text_encoders", parts["encoder"], "a text encoder")
+            audio = nodes.VAELoader().load_vae(beside("vae", parts["audio_vae"], "a VAE for its sound"))[0] if parts.get("audio_vae") else None
+            if parts.get("checkpoint"):
+                model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+            else:
+                vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+                model = nodes.UNETLoader().load_unet(name, "default")[0]
+            clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
+            loaded = (name, model, clip, vae, audio)
+            with self._lock:
+                self._video = loaded
+        return loaded[1:]
+
+    def make_video(self, request, first, last, path, stopped):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
+        sound: what ComfyUI's own workflow for the family does. `first` and `last` are pictures
+        (PIL) to start and end on, or None. Gives {"cover": the first frame (PIL), "lora": the fast
+        LoRA used or ""}; None when it was stopped."""
+        def work():
+            return self._made_video(request, first, last, path)
+
+        return self._on_queue(work, stopped)
+
+    def _made_video(self, request, first, last, path):
+        import comfy.model_management
+        import comfy.sample
+        import comfy.samplers
+        import nodes
+        import torch
+        from comfy_extras import nodes_audio, nodes_custom_sampler, nodes_video
+
+        family = request["family"]
+        parts = video.FAMILIES[family]
+        model, clip, vae, audio_vae = self._video_models(request["model"], family)
+        lora = ""
+        if request.get("fast"):
+            lora, kind = self._video_fast(family)
+            if kind == "loras":
+                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
+            elif kind:
+                import comfy.sd
+                import comfy.utils
+                import folder_paths
+
+                weights = comfy.utils.load_torch_file(folder_paths.get_full_path(kind, lora), safe_load=True)
+                model = comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0]
+
+        def tensor(picture):
+            if picture is None:
+                return None
+            import numpy as np
+
+            array = np.asarray(picture.convert("RGB"), dtype=np.float32) / 255.0
+            return torch.from_numpy(array)[None, ...]
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        width, height, length = request["width"], request["height"], request["frames"]
+        graph = parts["graph"]
+        negative = None
+        if graph == "minimax_h3":
+            from comfy_extras import nodes_minimax_h3
+
+            positive, latent = out(nodes_minimax_h3.MiniMaxH3ImageToVideo.execute(
+                clip, vae, request["prompt"], width, height, length, first_frame=tensor(first), last_frame=tensor(last)))[:2]
+        else:
+            encode = nodes.CLIPTextEncode()
+            positive = encode.encode(clip, request["prompt"])[0]
+            negative = encode.encode(clip, parts.get("negative") or "")[0]
+            if parts.get("shift"):
+                from comfy_extras import nodes_model_advanced
+
+                model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+            if graph == "wan":
+                from comfy_extras import nodes_hunyuan
+
+                latent = out(nodes_hunyuan.EmptyHunyuanLatentVideo.execute(width, height, length, 1))[0]
+            elif graph == "wan22":
+                from comfy_extras import nodes_wan
+
+                latent = out(nodes_wan.Wan22ImageToVideoLatent.execute(vae, width, height, length, 1, start_image=tensor(first)))[0]
+            else:  # ltxv
+                from comfy_extras import nodes_lt
+
+                if first is not None:
+                    positive, negative, latent = out(nodes_lt.LTXVImgToVideo.execute(positive, negative, tensor(first), vae, width, height, length, 1, 1.0))[:3]
+                else:
+                    latent = out(nodes_lt.EmptyLTXVLatentVideo.execute(width, height, length, 1))[0]
+                positive, negative = out(nodes_lt.LTXVConditioning.execute(positive, negative, parts["condition_fps"]))[:2]
+        if negative is None:
+            guider = nodes_custom_sampler.Guider_Basic(model)
+            guider.set_conds(positive)
+        else:
+            guider = comfy.samplers.CFGGuider(model)
+            guider.set_conds(positive, negative)
+            guider.set_cfg(parts.get("cfg", 1.0))
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        if graph == "ltxv":
+            from comfy_extras import nodes_lt
+
+            sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
+        else:
+            sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        samples = latent["samples"]
+        samples = comfy.sample.fix_empty_latent_channels(model, samples, latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
+        noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"]).generate_noise({"samples": samples})
+        total = max(1, sigmas.shape[-1] - 1)
+
+        def step(at, *_):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            self._part = min(1.0, (at + 1) / float(total))
+
+        self._part = 0.0
+        try:
+            made = guider.sample(noise, samples, sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step,
+                                 disable_pbar=True, seed=request["seed"])
+        finally:
+            self._part = 0.0
+        made = {"samples": made.to(comfy.model_management.intermediate_device())}
+        frames = nodes.VAEDecode().decode(vae, made)[0]
+        if frames.dim() == 5:  # a video VAE gives [batch, frames, h, w, c]
+            frames = frames.reshape(-1, *frames.shape[-3:])
+        sound = None
+        if audio_vae is not None:
+            decoded = nodes_audio.VAEDecodeAudio.execute(audio_vae, made)
+            sound = getattr(decoded, "result", decoded)[0]
+        film = nodes_video.CreateVideo.execute(frames, float(parts["fps"]), audio=sound)
+        getattr(film, "result", film)[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
 
     # ------------------------------------------------------------ the Merge station
 

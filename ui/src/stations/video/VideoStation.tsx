@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Dialog } from 'radix-ui'
+import { Film, Volume2, X } from 'lucide-react'
+import { api } from '@/api'
+import { Button } from '@/components/ui/button'
+import { Field, Input, Select, SliderField, SwitchField, Textarea } from '@/components/ui/controls'
+import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { jobLine } from '@/components/Shell'
+import { useStore } from '@/store'
+import type { Picture, Sheet, VideoOptions } from '@/types'
+
+const FORM_KEY = 'nyxdiffusion.video.form'
+
+interface Form {
+  model: string
+  prompt: string
+  size: string
+  seconds: number
+  count: number
+  seed: number
+  fast: boolean
+  last: string
+}
+
+const sizeKey = (width: number, height: number) => `${width}x${height}`
+
+function startForm(video: VideoOptions): Form {
+  const model = video.models[0]
+  const family = model ? video.families[model.family] : undefined
+  const usual: Form = {
+    model: model?.name ?? '',
+    prompt: '',
+    size: family ? sizeKey(family.defaults.width, family.defaults.height) : '',
+    seconds: family?.defaults.seconds ?? 5,
+    count: 2,
+    seed: -1,
+    fast: !!family?.fast,
+    last: '',
+  }
+  try {
+    const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
+    if (!kept) return usual
+    const merged = { ...usual, ...kept, last: '' }
+    if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
+    if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
+    return merged
+  } catch {
+    return usual
+  }
+}
+
+/** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
+function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
+  const player = useRef<HTMLVideoElement>(null)
+  const about = film.video
+  return (
+    <button
+      type="button"
+      data-film={film.id}
+      onClick={onOpen}
+      onMouseEnter={() => void player.current?.play().catch(() => undefined)}
+      onMouseLeave={() => {
+        const element = player.current
+        if (element) {
+          element.pause()
+          element.currentTime = 0
+        }
+      }}
+      aria-label={t('Film of seed {0}', String(film.params.seed ?? ''))}
+      className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
+      style={{ aspectRatio: `${film.width} / ${film.height}` }}
+    >
+      <video
+        ref={player}
+        src={api.videoUrl(film.finished || film.id)}
+        poster={api.imageUrl(film.finished || film.id, 'thumb')}
+        preload="none"
+        muted
+        loop
+        playsInline
+        className="size-full object-cover"
+      />
+      <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-[11px] text-foreground">
+        <span className="flex-1 truncate">
+          {t('seed')} {film.params.seed} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+          {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
+        </span>
+        {about?.sound && <Volume2 className="size-3" aria-label={t('with sound')} />}
+      </span>
+    </button>
+  )
+}
+
+/** A film played with its sound: finish it, or take the frame shown out as a picture for Fix. */
+function Player({ film, onClose, onFinish, onFrame }: {
+  film: Picture
+  onClose: () => void
+  onFinish: (id: string) => void
+  onFrame: (id: string, at: number) => void
+}) {
+  const [showing, setShowing] = useState(film.finished || film.id)
+  const player = useRef<HTMLVideoElement>(null)
+  const fps = film.video?.fps || 24
+  const step = (frames: number) => {
+    const element = player.current
+    if (!element) return
+    element.pause()
+    element.currentTime = Math.max(0, Math.min(element.duration || 0, element.currentTime + frames / fps))
+  }
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
+        >
+          <div className="flex items-center gap-2">
+            <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Film of seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
+            {film.finished && (
+              <div role="group" aria-label={t('Which version')} className="flex gap-1">
+                {[
+                  [film.id, t('Draft')],
+                  [film.finished, t('Finished')],
+                ].map(([id, label]) => (
+                  <Button key={id} size="sm" variant={showing === id ? 'secondary' : 'ghost'} aria-pressed={showing === id} onClick={() => setShowing(id)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <Dialog.Close aria-label={t('Close')} className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+              <X className="size-4" aria-hidden />
+            </Dialog.Close>
+          </div>
+          <video
+            key={showing}
+            ref={player}
+            src={api.videoUrl(showing)}
+            poster={api.imageUrl(showing, 'full')}
+            controls
+            autoPlay
+            loop
+            playsInline
+            className="max-h-[70vh] min-h-0 w-full rounded-md bg-black object-contain"
+          />
+          <p className="line-clamp-2 text-xs text-muted-foreground">{film.params.prompt}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => step(-1)} title={t('One frame back')}>
+              {t('◀ Frame')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => step(1)} title={t('One frame on')}>
+              {t('Frame ▶')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onFrame(showing, player.current?.currentTime ?? 0)}
+              title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
+              {t('Take this frame to Fix')}
+            </Button>
+            <span className="flex-1" />
+            {!film.finished && (
+              <Button size="sm" onClick={() => onFinish(film.id)}
+                title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
+                {t('Finish')}
+              </Button>
+            )}
+            <a
+              href={api.videoUrl(showing)}
+              download={`film-${film.params.seed ?? ''}.mp4`}
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {t('Save the file')}
+            </a>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+/** The pictures in work to start (or end) a film on. */
+function FramePicker({ label, value, tray, onChange }: { label: string; value: string; tray: Picture[]; onChange: (id: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      {tray.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('Pick a picture in Pick to start a film on it.')}</p>
+      ) : (
+        <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            aria-pressed={value === ''}
+            onClick={() => onChange('')}
+            className={cn('h-12 rounded-[5px] border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              value === '' ? 'border-foreground text-foreground' : 'text-muted-foreground hover:text-foreground')}
+          >
+            {t('None')}
+          </button>
+          {tray.map((picture) => (
+            <button
+              key={picture.id}
+              type="button"
+              aria-pressed={value === picture.id}
+              aria-label={t('Seed {0}', String(picture.params.seed ?? ''))}
+              onClick={() => onChange(picture.id)}
+              className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                value === picture.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
+            >
+              <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="size-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function VideoStation() {
+  const video = useStore((state) => state.options?.video)
+  const tray = useStore((state) => state.tray)
+  const first = useStore((state) => state.videoFirst)
+  const jobs = useStore((state) => state.jobs)
+  const { setVideoFirst, takeFrame, watchJobs, cancel } = useStore.getState()
+  const [form, setFormState] = useState<Form | null>(() => (video?.models.length ? startForm(video) : null))
+  const [sheets, setSheets] = useState<Sheet[]>([])
+  const [open, setOpen] = useState<Picture | null>(null)
+  const [error, setError] = useState('')
+  const setForm = (changes: Partial<Form>) =>
+    setFormState((was) => {
+      if (!was) return was
+      const next = { ...was, ...changes }
+      localStorage.setItem(FORM_KEY, JSON.stringify({ ...next, prompt: next.prompt }))
+      return next
+    })
+  const load = useCallback(() => {
+    api.videos().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
+  }, [])
+  // The films are read again whenever a job of films makes one more or ends.
+  const filmsMade = jobs.filter((job) => job.kind === 'video').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
+  useEffect(() => {
+    load()
+  }, [load, filmsMade])
+
+  if (!video || !form || video.models.length === 0) {
+    return (
+      <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        <div className="max-w-md space-y-2">
+          <Film className="mx-auto size-6" aria-hidden />
+          <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
+        </div>
+      </main>
+    )
+  }
+  const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
+  const family = video.families[model.family]
+  const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
+  const filmJobs = jobs.filter((job) => job.kind === 'video' && (job.state === 'waiting' || job.state === 'running'))
+  const running = filmJobs.length > 0
+  const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
+  const make = async () => {
+    setError('')
+    try {
+      await api.makeVideo({
+        model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
+        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
+      })
+      watchJobs()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  const finish = async (id: string) => {
+    setOpen(null)
+    try {
+      await api.finishVideo(id)
+      watchJobs()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  const frame = async (id: string, at: number) => {
+    try {
+      setOpen(null)
+      await takeFrame(id, at)
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  const sizeLabel = (key: string) => {
+    const found = video.sizes.find((one) => sizeKey(one.width, one.height) === key)
+    if (!found) return key
+    const shape = found.width > found.height ? t('landscape') : found.width < found.height ? t('portrait') : t('square')
+    return `${found.width}×${found.height} · ${shape}`
+  }
+  return (
+    <div className="flex min-h-0 flex-1">
+      <aside aria-label={t('The film to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
+        {video.models.length > 1 && (
+          <Field label={t('Model')}>
+            <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+          </Field>
+        )}
+        <Field label={t('What happens')} hint={t('The scene, what moves and how, the camera, and the sound: voices, noises, music.')}>
+          <Textarea
+            aria-label={t('What happens')}
+            value={form.prompt}
+            onChange={(event) => setForm({ prompt: event.target.value })}
+            rows={6}
+            placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
+          />
+        </Field>
+        {family.firstFrame ? (
+          <FramePicker label={t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
+        ) : (
+          <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
+        )}
+        {family.lastFrame && <FramePicker label={t('End on')} value={form.last} tray={tray} onChange={(id) => setForm({ last: id })} />}
+        <Field label={t('Size')}>
+          <Select label={t('Size')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
+            renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
+        </Field>
+        <SliderField label={t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
+          format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
+        <SliderField label={t('Films')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
+          onChange={(count) => setForm({ count })} />
+        <Field label={t('Seed')} hint={t('-1: a new one each time; each film takes the next')}>
+          <Input aria-label={t('Seed')} type="number" value={form.seed} onChange={(event) => setForm({ seed: Math.trunc(Number(event.target.value) || -1) })} />
+        </Field>
+        <SwitchField
+          label={t('Fast drafts')}
+          hint={family.fast ? t('With {0}: a few steps each. Finish the film you like to make it again with all of them.', family.fast) : t('No fast LoRA for this model is on disk.')}
+          checked={form.fast && !!family.fast}
+          disabled={!family.fast}
+          onChange={(fast) => setForm({ fast })}
+        />
+        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running}>
+          {t('Make {0} {0|film|films}', form.count)}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          {t('{0} frames a second{1}.', family.fps, family.sound ? t(', with sound') : '')}
+        </p>
+      </aside>
+      <main aria-label={t('Films')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
+        {now && (
+          <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
+            <span className="flex-1">{jobLine(now, jobs)}</span>
+            <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
+          </div>
+        )}
+        {sheets.length === 0 ? (
+          <p className="mt-16 text-center text-sm text-muted-foreground">{t('The films you make come here, newest first.')}</p>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {sheets.map((sheet) => (
+              <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
+                <p className="line-clamp-1 text-xs text-muted-foreground">{sheet.pictures[0]?.params.prompt}</p>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+                  {sheet.pictures.map((film) => (
+                    <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </main>
+      {open && <Player film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)} />}
+    </div>
+  )
+}

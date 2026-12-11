@@ -36,6 +36,7 @@
 - [Fix: 人体、文字、任意位置、扩展画布、重画、调色](#fix-人体文字任意位置扩展画布重画调色)
 - [Adjust](#adjust)
 - [Letter](#letter)
+- [Video](#video)
 - [Compare: 带坐标轴的草稿页](#compare-带坐标轴的草稿页)
 - [配方](#配方)
 - [统计](#统计)
@@ -71,6 +72,7 @@
 | **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、锐化、光效和颗粒，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
+| **视频** | 由文字或图片生成短影片：带声音的 MiniMax H3、Wan 2.1、Wan 2.2 5B 和 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。 |
 | **带坐标轴的草稿页** | 同一个种子，每次只改一样东西：三套服装乘三种光线，而不是九个随机种子。 |
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
 | **图库** | 所有保留的图片，可按文字、卡片、大模型、LoRA、日期和标记搜索：放大查看、把设置带入表单、选中或送去 Fix。旧草稿页的草稿会被删除，所以它会说明还有多少张曾经匹配。 |
@@ -139,7 +141,7 @@ Linux 或 macOS 上 `./nyxdiffusion.sh` 作用相同。页面地址是 `http://1
 4. 点击托盘里的 `Finish`。每张选中的草稿都会被放大并重绘，然后在托盘里取代原来的草稿。
 5. 把鼠标移到托盘里的某张图上，在它上方的小面板里把它送到 `Fix`；如果要做成漫画格，就送到 `Letter`。顶栏的 `Keep` 会把结果放回托盘。
 
-顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare** 和 **Letter**（给需要加文字的图），右侧是 `Library`、`Recipes`、`Statistics` 和 `Civitai`。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。最左边的按钮把盖在宿主页面上的 NyxDiffusion 收起，不会丢失任何东西；在作为独立页面的 `/nyxdiffusion/ui` 上，它会离开页面，如果有任务在运行或某个工具里有未保存的工作，会先询问。工具里有这样的工作时，关闭或刷新宿主页面会弹出浏览器自己的确认框。
+顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare** 和 **Letter**（给需要加文字的图），磁盘上有视频模型时还有 **Video**，右侧是 `Library`、`Recipes`、`Statistics` 和 `Civitai`。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。最左边的按钮把盖在宿主页面上的 NyxDiffusion 收起，不会丢失任何东西；在作为独立页面的 `/nyxdiffusion/ui` 上，它会离开页面，如果有任务在运行或某个工具里有未保存的工作，会先询问。工具里有这样的工作时，关闭或刷新宿主页面会弹出浏览器自己的确认框。
 
 大多数设置都会说明自己的作用：把鼠标指向它，面板底部的那一行就会解释。
 
@@ -279,7 +281,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 底部的托盘存放在制的图，按它们在流程中走到哪一步分组：`draft`、`finished`、`fixed`。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
 
-- 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
+- 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Animate`（磁盘上有视频模型时）、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
 - 托盘旁边：`Make a comic page…`、`Make a collage…`、`Post a draft to Civitai…`、说明图片如何精修的那一行，以及 `Finish N`。
 
   `Make a collage…` 把在制作中的图片摆到画布上：点一张图放上去，拖动、缩放、镜像、前移或后移；背景是一种颜色或其中一张图片。有背景移除模型（BiRefNet）时，每张图片都会抠好再放上去。`Make it and redraw` 把画布变成一张在制作中的图片，文字取各图片的文字再加背景的文字（去掉它们的 `white background` 和背景的 `no humans`），并在 Redraw 中打开：强度 0.4 到 0.5 让各块处在同一光线里。
@@ -437,6 +439,24 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 文字工具和 Letter 工作站的字体：`fonts/bundled/` 中的字体随 NyxDiffusion 提供；你自己的 `.ttf`、`.otf` 或 `.ttc` 文件放进 `fonts/`。
 
+## Video
+
+Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有视频模型时，它会出现在顶栏中；可在 ComfyUI 和应用自带的引擎中使用。
+
+| 系列 | 模型 | 旁边需要 | 生成 |
+|---|---|---|---|
+| MiniMax H3 | `diffusion_models` 中的 `minimax_h3_...` | 文本编码器 `qwen3vl_32b_minimax...`；VAE `minimax_h3_video_vae...` 和 `minimax_h3_audio_vae...` | 带声音；可指定首帧和尾帧；20 步，用 turbo LoRA 时 8 步（文件名含 `minimax_h3` 和 `turbo`，放在 `loras` 或 `diffusion_models`） |
+| Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6 |
+| Wan 2.2 5B | `diffusion_models` 中的 `wan2.2_ti2v_5B...` | `umt5_xxl...`；`wan2.2_vae` | 由文字或首帧图片生成；每秒 24 帧；20 步，CFG 5 |
+| LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
+
+- 系列由文件头判断，而不是文件名；旁边的文件按名称中的片段查找。不会下载任何东西。
+- 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 的结尾图片（从工作中的图片里选）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、影片数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。
+- 影片有自己的影片组，最新的在前；指针停在影片上时无声播放。Pick、托盘和 Library 中没有影片。保留最新的 12 组影片，与图片组分开计算。
+- 播放器带声音播放影片，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成影片，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`。
+- 工作中图片上的 `Animate` 会打开 Video，并以这张图片作为开头。
+- 在 16 GB 显卡上以 864×480 实测：带声音的 MiniMax H3（两段 3 秒草稿约 70 秒，然后完成其中一段）；Wan 2.1 1.3B，2 秒用时 67 秒；Wan 2.2 5B，2 秒用时 37 秒；LTX-Video 2B，3 秒用时 21 秒；Wan 2.2 和 LTX-Video 以另一段影片的一帧为起点生成。
+
 ## Compare: 带坐标轴的草稿页
 
 ![带坐标轴的草稿页：横向三张服装卡片，纵向三种光线，同一个种子](docs/images/compare.jpg)
@@ -581,7 +601,8 @@ reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另
 - AUTOMATIC1111 / Forge / reForge 只提供大模型：宿主也会列出其他程序放在其大模型文件夹里、它自己无法加载的扩散模型，NyxDiffusion 会把它们排除在外。
 - 参考图：ComfyUI 中没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - A1111 系列只做修复：那里没有 Turbo、提前准备的精修、步骤缓存、半步显示的草稿页、一次多张，也没有在其他模型上的 A1111 语法。
-- 应用的引擎和 ComfyUI 中不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image、视频模型。它们不会被列出。
+- 应用的引擎和 ComfyUI 中不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image。它们不会被列出。
+- 视频：仅支持 MiniMax H3、Wan 2.1 文生视频、Wan 2.2 5B 和 LTX-Video 0.9.x；不支持 Wan 14B 图生视频、Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、AnimateDiff 和 LivePortrait。A1111 系列没有视频功能。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。应用只在带 NVIDIA 显卡的 Windows 上试过。

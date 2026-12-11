@@ -80,7 +80,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
   /** Lay one place of the page out (lib/layout.ts): kept as the setup in use at once. */
   arrange: (place: PlaceName, parts: Arranged[]) => Promise<void>
   /** Use a setup; null: the page as it always is. */
@@ -210,6 +210,13 @@ name`. */
   openFix: (id: string) => void
   /** Send a picked picture to the Letter station. */
   openLetter: (id: string) => void
+  /** The picture a film of the Video station starts on, or null. */
+  videoFirst: string | null
+  setVideoFirst: (id: string | null) => void
+  /** The Video station, with a film to start on this picture. */
+  openVideo: (id: string) => void
+  /** A frame of a film taken out as a picture, picked, and opened in Fix. */
+  takeFrame: (id: string, at: number) => Promise<void>
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
   keepFix: (session: string) => Promise<void>
@@ -937,6 +944,14 @@ ${one.name}`, one])) } }))
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup), viewing: null, error: '', notice: '' }),
 
     openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
+    videoFirst: null,
+    setVideoFirst: (id) => set({ videoFirst: id }),
+    openVideo: (id) => set({ station: 'video', videoFirst: id, viewing: null, error: '', notice: '' }),
+    takeFrame: async (id, at) => {
+      const { picture } = await api.videoFrame(id, at)
+      await loadLibrary()
+      get().openFix(picture.id)
+    },
 
     closeFix: () => set({ station: 'pick' }),
 

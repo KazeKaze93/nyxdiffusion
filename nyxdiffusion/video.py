@@ -1,0 +1,232 @@
+"""Video: a request of the Video station, made into a short film by a video model of ComfyUI's
+core, the same way as ComfyUI's own workflows for that model make it.
+
+What is here does not need ComfyUI: the families of video models and how each is told, the
+request as the page sends it and as it is kept, and the frame counts each model takes. The
+pass itself is ComfyHost.make_video (comfy.py); the film is kept in the library beside a
+picture of its first frame (Library.add_video).
+
+A family:
+  graph      which of ComfyUI's workflows it is made by (ComfyHost._made_video)
+  tell       tensors whose presence tells the family, by the header of the file alone
+             (ComfyUI's model detection looks at the same ones); "without", tensors that must
+             not be there; "channels", what the second side of a tensor must be ({name: count})
+  checkpoint the model is a checkpoint (in the checkpoints folder, its VAE inside), not a
+             diffusion model
+  encoder, vae, audio_vae
+             parts of the names of the files to load beside it, the likeliest first
+  clip_type  what ComfyUI's CLIPLoader is told for that encoder
+  fast       parts of the name of a LoRA that makes it in few steps, used for drafts when it
+             is there (nothing is downloaded); None: the family has none
+  fps        the frames a second it makes; "grid" (step, plus): it takes step * k + plus frames
+  first_frame, last_frame
+             whether a film may start, and end, on a picture
+  cfg, shift, negative
+             the guidance, the shift of its sampling (ModelSamplingSD3), the negative prompt
+             of ComfyUI's workflow; no negative: guided by the prompt alone (CFG 1)
+  defaults   the request's values for it: steps without and with the fast LoRA, the length
+             and the size
+"""
+import random
+from typing import Any, Dict, List, Optional, Tuple
+
+# All the numbers are those of ComfyUI's own workflow for the model (its templates).
+# The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
+WAN_NEGATIVE = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，"
+                "残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，"
+                "三条腿，背景人很多，倒着走")
+
+FAMILIES = {
+    # MiniMax H3: video with its sound in one pass; a first and a last frame may be given.
+    "minimax_h3": {"graph": "minimax_h3", "tell": [("video_patch_proj.weight", "condition_proj.weight", "audio_patch_proj.weight")],
+                   "encoder": ("minimax_h3", "qwen3vl_32b_minimax"), "clip_type": "minimax",
+                   "vae": ("minimax_h3_video_vae",), "audio_vae": ("minimax_h3_audio_vae",),
+                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "first_frame": True, "last_frame": True,
+                   "sampler": "res_multistep", "scheduler": "simple",
+                   "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
+    # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
+    "wan_t2v": {"graph": "wan", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 16},
+                "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae"),
+                "fast": None, "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False,
+                "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                "defaults": {"steps": 30, "fast_steps": 30, "seconds": 5.0, "width": 864, "height": 480}},
+    # Wan 2.2 5B: words, or a picture to start on; 48 channels in, its own VAE.
+    "wan22_5b": {"graph": "wan22", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 48},
+                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan2.2_vae", "wan_2.2_vae"),
+                 "fast": None, "fps": 24, "grid": (4, 1), "first_frame": True, "last_frame": False,
+                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                 "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 1344, "height": 768}},
+    # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
+    "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
+             "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
+             "fast": None, "fps": 24, "condition_fps": 25.0, "grid": (8, 1), "first_frame": True, "last_frame": False,
+             "sampler": "euler", "cfg": 3.0,
+             "negative": "low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly",
+             "defaults": {"steps": 30, "fast_steps": 30, "seconds": 4.0, "width": 864, "height": 480}},
+}  # type: Dict[str, Dict[str, Any]]
+
+SECONDS = (1.0, 15.0)    # the length a request may ask for
+MAX_COUNT = 8            # films of one sheet
+MAX_TEXT = 4000
+# The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
+# multiple of 32 on both sides, which every family here takes.
+SIZES = [
+    ("768p landscape", 1344, 768),
+    ("768p portrait", 768, 1344),
+    ("768p square", 1024, 1024),
+    ("480p landscape", 864, 480),
+    ("480p portrait", 480, 864),
+    ("480p square", 640, 640),
+]
+
+
+def family_of_names(names, checkpoint=False):
+    # type: (Any, bool) -> Optional[str]
+    """The video family of a model by its tensors (the header of its file: their names, or
+    {name: {"shape": [...]}} where the shapes tell families apart), or None. With checkpoint,
+    only the families whose models are checkpoints; else only the others."""
+    shapes = names if isinstance(names, dict) else {}
+    present = set(names)
+
+    def found(one):
+        return [name for name in present if name == one or name.endswith("." + one)]
+
+    for family, parts in FAMILIES.items():
+        if bool(parts.get("checkpoint")) != checkpoint or any(found(one) for one in parts.get("without", ())):
+            continue
+        for needed in parts["tell"]:
+            if not all(found(one) for one in needed):
+                continue
+            fits = True
+            for one, count in (parts.get("channels") or {}).items():
+                shape = [(shapes.get(name) or {}).get("shape") or [] for name in found(one)]
+                fits = fits and any(len(side) > 1 and side[1] == count for side in shape)
+            if fits:
+                return family
+    return None
+
+
+def frames_for(family, seconds):
+    # type: (str, float) -> int
+    """The frames a film of so many seconds has with this family: MiniMax H3 takes 17k + 5 frames,
+    Wan 4k + 1, LTX-Video 8k + 1 (the family's grid). ComfyUI's workflows round the seconds to
+    frames and go up to the next such count, as is done here; a film has more than one frame."""
+    parts = FAMILIES[family]
+    step, plus = parts["grid"]
+    frames = max(2, int(round(float(seconds) * parts["fps"])))
+    while frames % step != plus % step:
+        frames += 1
+    return frames
+
+
+def fitted_size(width, height, side=32):
+    # type: (int, int, int) -> Tuple[int, int]
+    """A size each side of which is a multiple of `side`, the nearest to the one given."""
+    return (max(side, int(round(width / float(side))) * side), max(side, int(round(height / float(side))) * side))
+
+
+def clean(body, family, seed=None):
+    # type: (Any, str, Optional[int]) -> Dict[str, Any]
+    """The request of a sheet of films as it is made and kept, from what the page sent; each value
+    is checked and brought into its range, a missing one taken from the family's defaults."""
+    body = body if isinstance(body, dict) else {}
+    parts = FAMILIES[family]
+    defaults = parts["defaults"]
+
+    def number(key, low, high, usual, kind=float):
+        value = body.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            value = usual
+        return kind(max(low, min(high, value)))
+
+    width, height = fitted_size(number("width", 256, 2048, defaults["width"], int), number("height", 256, 2048, defaults["height"], int))
+    fast = body.get("fast") is True
+    steps = number("steps", 1, 100, defaults["fast_steps"] if fast else defaults["steps"], int)
+    given_seed = body.get("seed")
+    if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
+        given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
+    seconds = round(number("seconds", SECONDS[0], SECONDS[1], defaults["seconds"]), 2)
+    request = {
+        "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
+        "model": str(body.get("model") or ""),
+        "family": family,
+        "width": width,
+        "height": height,
+        "seconds": seconds,
+        "frames": frames_for(family, seconds),
+        "fps": parts["fps"],
+        "steps": steps,
+        "fast": fast,
+        "seed": int(given_seed),
+        "count": number("count", 1, MAX_COUNT, 1, int),
+        "first": str(body.get("first") or "") if parts.get("first_frame") else "",
+        "last": str(body.get("last") or "") if parts.get("last_frame") else "",
+    }
+    return request
+
+
+def describe(request):
+    # type: (Dict[str, Any]) -> str
+    """How a film was made, in the A1111 family's way of writing it: the prompt, then a line of
+    settings. Kept in the PNG of its first frame."""
+    settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")),
+                ("Size", "%sx%s" % (request.get("width"), request.get("height"))), ("Model", request.get("model")),
+                ("Frames", request.get("frames")), ("FPS", request.get("fps")), ("Seconds", request.get("seconds"))]
+    if request.get("fast"):
+        settings.append(("Fast LoRA", request.get("lora") or "yes"))
+    line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
+    return "%s\n%s" % (str(request.get("prompt") or ""), line)
+
+
+def seconds_of(frames, fps):
+    # type: (int, float) -> float
+    return round(frames / float(fps), 2) if fps else 0.0
+
+
+def frame_at(path, seconds):
+    # type: (str, float) -> Any
+    """The frame of a film shown at `seconds` from its start (the last one past its end), as a
+    PIL picture. Needs PyAV, which ComfyUI's Python and the A1111 family's have."""
+    import av
+
+    with av.open(path) as film:
+        stream = film.streams.video[0]
+        found = None
+        for frame in film.decode(stream):
+            if found is not None and frame.time is not None and frame.time > float(seconds) + 1e-6:
+                break
+            found = frame
+        if found is None:
+            raise RuntimeError("The film has no frames.")
+        return found.to_image().convert("RGB")
+
+
+def write_film(pictures, fps, path):
+    # type: (List[Any], int, str) -> None
+    """Pictures (PIL, all of one size) written as an H.264 .mp4 without sound: the fake host's films."""
+    import av
+
+    with av.open(path, "w") as film:
+        stream = film.add_stream("libx264", rate=int(fps))
+        stream.width, stream.height = pictures[0].size
+        stream.pix_fmt = "yuv420p"
+        for picture in pictures:
+            for packet in stream.encode(av.VideoFrame.from_image(picture.convert("RGB"))):
+                film.mux(packet)
+        for packet in stream.encode():
+            film.mux(packet)
+
+
+def options(models, fast):
+    # type: (Dict[str, str], Dict[str, str]) -> Dict[str, Any]
+    """What the page needs for the Video station: the video models there are ({name: family}),
+    each family's settings and the LoRA that makes it fast where there is one ({family: name})."""
+    families = {}
+    for family in sorted(set(models.values())):
+        parts = FAMILIES[family]
+        families[family] = {"fps": parts["fps"], "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
+                            "lastFrame": bool(parts.get("last_frame")),
+                            "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
+    return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
+            "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
+            "seconds": list(SECONDS), "most": MAX_COUNT}
