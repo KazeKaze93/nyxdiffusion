@@ -34,6 +34,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Fix: anatomy, text, any spot, a larger canvas, a new pass, colour](#fix-anatomy-text-any-spot-a-larger-canvas-a-new-pass-colour)
 - [Adjust](#adjust)
 - [Letter](#letter)
+- [Video](#video)
 - [Compare: sheets with axes](#compare-sheets-with-axes)
 - [Recipes](#recipes)
 - [Statistics](#statistics)
@@ -69,6 +70,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Adjust** | Levels, curves, white balance, colour ranges, LUTs, sharpening, light and grain, with parts drawn by brush, gradient or brightness. Saved as looks, put on every picture in work or on a folder. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
+| **Video** | Short films from words or from a picture: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video. Fast drafts first, then the one you like finished; any frame taken out as a picture. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. |
@@ -137,7 +139,7 @@ On Linux or macOS `./nyxdiffusion.sh` does the same. The page opens at `http://1
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, **Video** too when a video model is on disk, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already. The button at the far left hides NyxDiffusion over the host page and loses nothing; on `/nyxdiffusion/ui` as a page of its own it leaves, and asks first while a job runs or a tool holds work that was not kept. While a tool holds such work, closing or reloading the host page brings up the browser's own question.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
@@ -277,7 +279,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
 The tray at the bottom holds the pictures in work, in groups by how far along the path they have come: `draft`, `finished`, `fixed`. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
-- Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Take out of work`, and `Open the page` for a comic page kept from Letter.
+- Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Animate` (when a video model is on disk), `Take out of work`, and `Open the page` for a comic page kept from Letter.
 - Beside the tray: `Make a comic page…`, `Make a collage…`, `Post a draft to Civitai…`, the line saying how pictures are finished, and `Finish N`.
 
   `Make a collage…` lays pictures in work on a canvas: press one to lay it on, drag it, size it, mirror it, move it forward or back; the background is a colour or one of the pictures. With a background removal model (BiRefNet) each picture goes on cut out. `Make it and redraw` makes the canvas a picture in work, its words those of the pictures and then of the background (without their `white background` and the background's `no humans`), and opens it in Redraw: a strength of 0.4 to 0.5 puts the pieces in one light.
@@ -435,6 +437,24 @@ Not taken from sd-comic-lettering: the automatic lettering of every new image, s
 
 Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxDiffusion; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
 
+## Video
+
+The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is in the top bar when a video model is on disk, on ComfyUI and on the app's engine.
+
+| Family | The model | Beside it | Made |
+|---|---|---|---|
+| MiniMax H3 | `minimax_h3_...` in `diffusion_models` | text encoder `qwen3vl_32b_minimax...`; VAEs `minimax_h3_video_vae...` and `minimax_h3_audio_vae...` | with its sound; a first and a last picture; 20 steps, 8 with the turbo LoRA (a file with `minimax_h3` and `turbo` in its name, in `loras` or `diffusion_models`) |
+| Wan 2.1, text to video (1.3B, 14B) | `wan2.1_t2v_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae` | from words alone; 16 frames a second; 30 steps, CFG 6 |
+| Wan 2.2 5B | `wan2.2_ti2v_5B...` in `diffusion_models` | `umt5_xxl...`; `wan2.2_vae` | from words or a first picture; 24 frames a second; 20 steps, CFG 5 |
+| LTX-Video 0.9.x | `ltx-video-2b-...` in `checkpoints`, its VAE inside | `t5xxl...` | from words or a first picture; 24 frames a second; 30 steps, CFG 3 |
+
+- A family is told by the header of the file, not by its name; the files beside it are found by parts of their names. Nothing is downloaded.
+- The form: what happens (the scene, what moves, the camera, and for H3 the sound), the picture to start on and, for H3, to end on (from the pictures in work), the size, a length of 1 to 15 seconds (rounded up to a frame count the model takes), how many films, the seed, and `Fast drafts` where a fast LoRA is on disk.
+- Films come on sheets of their own, newest first; a film plays without sound while the pointer is on it. Pick, the tray and the Library have no films. The newest 12 sheets of films are kept, apart from the sheets of pictures.
+- The player plays a film with its sound and steps it frame by frame. `Finish` makes the film again with the same seed and all the steps, without the fast LoRA, and keeps it beside the draft (`Draft` and `Finished` switch between them). `Take this frame to Fix` makes the frame shown a picture of its own, picked and opened in Fix. `Save the file` saves the `.mp4`.
+- `Animate` on a picture in work opens Video with that picture to start on.
+- Tried live on a 16 GB card at 864×480: MiniMax H3 with its sound (two 3-second drafts in about 70 s, then one finished); Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s; Wan 2.2 and LTX-Video from a frame of another film.
+
 ## Compare: sheets with axes
 
 ![A sheet with axes: three outfit cards across, three kinds of light down, one seed](docs/images/compare.jpg)
@@ -579,7 +599,8 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - AUTOMATIC1111 / Forge / reForge offer only checkpoints: the host also lists the diffusion models other programs keep under its checkpoints folder, which it cannot load, and NyxDiffusion leaves those out.
 - Reference pictures: no style in ComfyUI; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - The A1111 family gets fixes only: Turbo, the finish made ready, the step caches, half-way sheets, pictures at once and the A1111 syntax on other models than its own are not there.
-- Not put together on the app's engine or in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image, video models. They are not listed.
+- Not put together on the app's engine or in ComfyUI: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image. They are not listed.
+- Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait. No video on the A1111 family.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The app is tried on Windows with an NVIDIA card only.

@@ -303,7 +303,11 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | The desktop app on Linux: an AppImage and a .deb beside the NSIS installer (`tauri.linux.conf.json`); the shell's Windows-only parts given Linux ones (the venv's `bin/python`, `uv`, the root in `$XDG_DATA_HOME`, the engine's processes in a process group ended with SIGTERM, then SIGKILL, and when the app quits; a ComfyUI in the home folder); `python-linux.lock` at the versions of the Windows lock. Built and type-checked from Windows only | in code, untried | app |
 | The desktop app on Linux tried live (WSL first, then a real machine): a build, the own Python installed from `python-linux.lock`, a sheet, Fix, Turbo, the engine ended with the app; and an engine ended when the app itself is killed | planned | app |
 | A desktop app for macOS | not planned | app |
-| Video as a station without a graph (Wan, LTX, AnimateDiff, LivePortrait by family); 3D and audio after it, each with a plan of its own | planned | core, page, app |
+| The Video station: short films from words or a first picture, by family, each made as ComfyUI's own template for it (`nyxdiffusion/video.py`, `ComfyHost.make_video`, `ui/src/stations/video`): MiniMax H3 with its sound and a last picture, its turbo LoRA for drafts; Wan 2.1 text to video; Wan 2.2 5B; LTX-Video 0.9.x. Sheets of films apart from Pick's, a player, `Finish` (same seed, full steps), a frame taken to Fix, `Animate` from the tray. Tried live at 864×480 on each family, from words and from a picture | done | core, page |
+| More video families: Wan 2.1 and 2.2 14B picture to video (with CLIP vision), the 14B pair of Wan 2.2 (high and low noise), LTX-2, HunyuanVideo, Wan VACE | later | core |
+| AnimateDiff and LivePortrait: both are node packs outside ComfyUI's core (LivePortrait also needs InsightFace, with its own licence) | later | core |
+| Smoother films: frames put between frames (`FrameInterpolation` models) | later | core, page |
+| 3D and audio, each with a plan of its own | planned | core, page, app |
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
 | A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |
