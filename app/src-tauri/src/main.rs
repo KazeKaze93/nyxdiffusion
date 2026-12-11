@@ -11,6 +11,7 @@ mod engine;
 mod job;
 mod places;
 mod python;
+mod report;
 mod settings;
 mod words;
 
@@ -232,8 +233,73 @@ fn engine_status(state: tauri::State<AppState>) -> Status {
 }
 
 #[tauri::command]
-fn open_log(app: AppHandle, state: tauri::State<AppState>) {
-    let _ = app.opener().open_path(state.places.engine_log().to_string_lossy(), None::<&str>);
+fn engine_lines(state: tauri::State<AppState>) -> Vec<String> {
+    state.engine.lines()
+}
+
+/// From the app's own page. Async: on Windows a window made in a synchronous command waits on
+/// the thread that would draw it, and stays blank.
+#[tauri::command]
+async fn open_log_window(app: AppHandle, report: bool) {
+    show_log_window(&app, report);
+}
+
+/// The log in a window of its own, the app's own page at #log (or #report, the report of a
+/// problem open). Shown again if it is open already.
+fn show_log_window(app: &AppHandle, report: bool) {
+    let step = if report { "report" } else { "log" };
+    if let Some(window) = app.get_webview_window("log") {
+        if let Ok(mut url) = window.url() {
+            url.set_fragment(Some(step));
+            let _ = window.navigate(url);
+        }
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let title = app.state::<AppState>().words.tr("NyxDiffusion: the log");
+    let built = tauri::WebviewWindowBuilder::new(app, "log", tauri::WebviewUrl::App(format!("index.html#{step}").into()))
+        .title(title)
+        .inner_size(960.0, 760.0)
+        .min_inner_size(640.0, 420.0)
+        .background_color(tauri::window::Color(0x13, 0x16, 0x1c, 0xff))
+        .build();
+    if let Err(error) = built {
+        app.state::<AppState>().places.note(&format!("the log window could not open: {error}"));
+    }
+}
+
+/// The report of a problem, without what happened: the page puts that first.
+#[tauri::command]
+fn problem_report(app: AppHandle, state: tauri::State<AppState>) -> String {
+    let version = app.package_info().version.to_string();
+    report::make(&version, &state.places, &state.engine.status(), &state.engine.lines())
+}
+
+/// A report kept as a file in Logs/reports, shown in its folder.
+#[tauri::command]
+fn save_report(app: AppHandle, state: tauri::State<AppState>, text: String) -> Result<String, String> {
+    let folder = state.places.logs.join("reports");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_secs()).unwrap_or(0);
+    let file = folder.join(format!("report-{seconds}.md"));
+    std::fs::write(&file, text).map_err(|error| error.to_string())?;
+    let _ = app.opener().reveal_item_in_dir(&file);
+    Ok(file.to_string_lossy().into_owned())
+}
+
+/// A new issue on GitHub with the report in it, in the user's browser: they send it, signed in.
+#[tauri::command]
+fn open_issue(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    app.opener().open_url(report::issue_address(&title, &body), None::<&str>).map_err(|error| error.to_string())
+}
+
+/// Whether the report is longer than an issue's address takes, so the page puts it on the
+/// clipboard whole.
+#[tauri::command]
+fn report_fits(body: String) -> bool {
+    body.chars().count() <= report::MOST_IN_ADDRESS
 }
 
 /// From the engine's page: whether a job runs and whether a tool holds work not kept.
@@ -275,6 +341,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let show = MenuItem::with_id(app, "show", words.tr("Show NyxDiffusion"), true, None::<&str>)?;
     let pictures = MenuItem::with_id(app, "pictures", words.tr("Open the pictures folder"), true, None::<&str>)?;
     let log = MenuItem::with_id(app, "log", words.tr("Open the engine's log"), true, None::<&str>)?;
+    let report = MenuItem::with_id(app, "report", words.tr("Report a problem…"), true, None::<&str>)?;
     let restart = MenuItem::with_id(app, "restart", words.tr("Restart the engine"), true, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", words.tr("Settings…"), true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", words.tr("Quit"), true, None::<&str>)?;
@@ -285,6 +352,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::separator(app)?,
             &pictures,
             &log,
+            &report,
             &PredefinedMenuItem::separator(app)?,
             &restart,
             &setup,
@@ -308,10 +376,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = std::fs::create_dir_all(&folder);
                 let _ = app.opener().open_path(folder.to_string_lossy(), None::<&str>);
             }
-            "log" => {
-                let state = app.state::<AppState>();
-                let _ = app.opener().open_path(state.places.engine_log().to_string_lossy(), None::<&str>);
-            }
+            "log" => show_log_window(app, false),
+            "report" => show_log_window(app, true),
             "restart" => {
                 show_window(app);
                 restart_engine(app, "start");
@@ -375,7 +441,8 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            // Closing the log window closes only it; closing the main one asks to quit.
+            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
                 api.prevent_close();
                 quit(window.app_handle());
             }
@@ -385,7 +452,12 @@ fn main() {
             save_setup,
             start_engine,
             engine_status,
-            open_log,
+            engine_lines,
+            open_log_window,
+            problem_report,
+            save_report,
+            open_issue,
+            report_fits,
             page_state,
             set_language,
             words

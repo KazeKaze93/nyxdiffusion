@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "splash",
   "description": "The app's own start page: setting up, starting the engine, saying why it stopped.",
-  "windows": ["main"],
+  "windows": ["main", "log"],
   "permissions": [
     "core:default",
     "dialog:allow-open",
@@ -10,7 +10,12 @@
     "allow-save-setup",
     "allow-start-engine",
     "allow-engine-status",
-    "allow-open-log",
+    "allow-engine-lines",
+    "allow-open-log-window",
+    "allow-problem-report",
+    "allow-save-report",
+    "allow-open-issue",
+    "allow-report-fits",
     "allow-words"
   ]
 }
