@@ -1,0 +1,101 @@
+"""The fixed sentences the server says to the page (errors, notes of jobs and tools, what a setting
+does), read from the Python sources, written to nyxdiffusion/locales/server.json for translation.
+
+The page translates them as they arrive (ui/src/lib/i18n.ts): a sentence that is exactly one of
+these, or one of these with its values in place of `{0}`, `{1}`… (written `%s`, `%d`, `%r`,
+`%.1f`, `{}` or `{name}` in the sources). A sentence built from pieces is not found, and stays in
+English. Run it after changing what the server says, then `node scripts/strings.mjs` in ui/.
+
+    python scripts/server_strings.py"""
+
+import ast
+import io
+import json
+import os
+import re
+import sys
+from typing import List, Set
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCES = os.path.join(ROOT, "nyxdiffusion")
+OUT = os.path.join(SOURCES, "locales", "server.json")
+
+# A sentence for a person: a capital, a space, and the end of a sentence.
+SENTENCE = re.compile(r"^[A-Z][A-Za-z’']*[ ,].*[.:!?)…]$", re.S)
+PRINTF = re.compile(r"%(?:\([a-z_]+\))?[-+#0]*\d*(?:\.\d+)?[sdirfgx]")
+FORMAT = re.compile(r"\{[a-z_0-9]*(?:![rs])?(?::[^{}]*)?\}")
+# Not for a person: paths, code, log lines.
+# Texts that are data, not said to a person: markers read from a picture's settings, the keys
+# of another program's settings, what is asked of a model. Translated, they would break.
+DATA = {
+    "Negative prompt:",
+    "Mask erosion (-) / dilation (+)",
+    "Mask only the top k (0 to disable)",
+    "Method to filter top k masks by (confidence or area)",
+}
+# Copied code of others: its log lines are not the page's.
+VENDORED = ("preprocess",)
+CODE = re.compile(r"[\\/]{2}|\w+\(\)|<[a-z]+>|\btraceback\b|^\[|=\s*%|\w+\.\w+\(", re.I)
+
+
+def _docstrings(tree):
+    # type: (ast.AST) -> Set[int]
+    found = set()  # type: Set[int]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                found.add(id(first.value))
+    return found
+
+
+def placeholders(text):
+    # type: (str) -> str
+    """The sentence as the page knows it: each value of the source a `{n}`, in order."""
+    count = [0]
+
+    def one(_match):
+        made = "{%d}" % count[0]
+        count[0] += 1
+        return made
+
+    if "%" in text and PRINTF.search(text):
+        text = PRINTF.sub(one, text).replace("%%", "%")
+    elif FORMAT.search(text):
+        text = FORMAT.sub(one, text)
+    return text
+
+
+def sentences():
+    # type: () -> List[str]
+    found = set()  # type: Set[str]
+    for folder, _names, files in os.walk(SOURCES):
+        if os.path.relpath(folder, SOURCES).replace(os.sep, "/").split("/")[0] in VENDORED:
+            continue
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            with io.open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
+                tree = ast.parse(handle.read())
+            docs = _docstrings(tree)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                    text = node.value.strip()
+                    if text in DATA or text.startswith("Describe this picture"):
+                        continue
+                    if 12 <= len(text) <= 1200 and SENTENCE.match(text) and not CODE.search(text) and "\n" not in text:
+                        found.add(placeholders(text))
+    return sorted(found, key=lambda one: one.lower())
+
+
+def main():
+    # type: () -> int
+    listed = sentences()
+    with io.open(OUT, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(listed, ensure_ascii=False, indent=1) + "\n")
+    print("%d sentences of the server: %s" % (len(listed), os.path.relpath(OUT, ROOT)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

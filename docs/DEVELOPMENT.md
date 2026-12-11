@@ -79,6 +79,7 @@ Set `NYXDIFFUSION_DATA` to an empty folder before starting the host: pictures, t
 - The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down.
 - A style is known by its pack and its name together, never by its name alone.
 - Every text the page shows goes through `t()` of `ui/src/lib/i18n.ts`, written whole in English: values as `{0}`, a word that goes by a number as `{0|picture|pictures}`, never English words glued on in code. After changing texts, `node scripts/strings.mjs` in `ui/` writes the template and says what each built-in translation lacks; `--missing ru` prints those texts to fill in.
+- What the server says to the page is written as whole sentences, values through `%s` or `{}`, not glued from pieces: the page finds and translates them that way. After changing them, run `python scripts/server_strings.py`, then `node scripts/strings.mjs`. The desktop app's tray and dialog texts go through `words.tr("…")`, its setup page's through `data-t` and `T('…')`; `strings.mjs` reads those too.
 
 ## Copied code
 

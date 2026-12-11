@@ -179,7 +179,7 @@ export function variantLine(variant: Variant, lists: Record<string, number> | nu
   }
   const high = variant.high < 0 ? options : Math.min(variant.high, options)
   const low = Math.min(variant.low, high)
-  const many = low === high ? `${high}` : `${low} to ${high}`
+  const many = low === high ? `${high}` : t('{0} to {1}', low, high)
   if (low === 1 && high === 1) return t('{0} one of {1} per picture.', variant.text, options)
   return t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options)
 }

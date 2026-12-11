@@ -97,9 +97,9 @@ export function jobLine(job: Job, jobs?: Job[]) {
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the card pictures wait') : ''
-  if (waits) return `${job.label || JOB_WORDS[job.kind] || t('Picture')}${job.label ? ':' : ''} ${Math.min(job.done + 1, job.total)} of ${job.total}${waits}`
+  if (waits) return `${job.label || JOB_WORDS[job.kind] || t('Picture')}${job.label ? ':' : ''} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${waits}`
   if (job.label) return t('{0}: {1} of {2}', job.label, Math.min(job.done + 1, job.total), job.total)
-  return `${JOB_WORDS[job.kind] ?? t('Picture')} ${Math.min(job.done + 1, job.total)} of ${job.total}${job.tiles ? t(' · in tiles') : ''}`
+  return `${JOB_WORDS[job.kind] ?? t('Picture')} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${job.tiles ? t(' · in tiles') : ''}`
 }
 
 /** The disabled look of a main button: never a dimmed orange one. */
@@ -152,10 +152,7 @@ function LeaveButton() {
       const doing =
         job.state === 'waiting'
           ? t('A job is waiting its turn.')
-          : `${jobLine(job)} is being ${job.kind === 'finish' ? 'finished' : job.kind === 'repaint' ? 'repainted' : job.kind === 'extend' ? 'extended' : job.kind === 'redraw' ? 'redrawn' : job.kind === 'adjust' ? 'adjusted' : 'made'}.`.replace(
-              /^(Finishing|Repainting|Redrawing)/,
-              'Picture',
-            )
+          : t('{0}: it is running.', jobLine(job))
       setAsking({
         title: t('A job is still running'),
         body: t('{0} It goes on without this page: the host makes the pictures and keeps them, and they are here when NyxDiffusion is opened again.', doing),

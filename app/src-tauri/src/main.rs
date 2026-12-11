@@ -12,6 +12,7 @@ mod job;
 mod places;
 mod python;
 mod settings;
+mod words;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -26,6 +27,7 @@ use tauri_plugin_opener::OpenerExt;
 use engine::{Engine, Phase, Status};
 use places::Places;
 use settings::Settings;
+use words::Words;
 
 #[derive(Default, Clone, Copy)]
 struct PageState {
@@ -38,6 +40,7 @@ pub struct AppState {
     engine: Engine,
     page: Mutex<PageState>,
     splash: Mutex<Option<Url>>,
+    words: Words,
 }
 
 /// Go to the app's own page, at the given step (setup, start or failed).
@@ -90,10 +93,11 @@ fn quit(app: &AppHandle) {
         app.exit(0);
         return;
     }
+    let words = &state.words;
     let text = if page.busy {
-        "A job is still running. Quitting stops it, and what it has not made yet is lost."
+        words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost.")
     } else {
-        "A tool holds work that was not kept. Quitting loses it."
+        words.tr("A tool holds work that was not kept. Quitting loses it.")
     };
     show_window(app);
     let handle = app.clone();
@@ -103,9 +107,9 @@ fn quit(app: &AppHandle) {
         ask = ask.parent(&window);
     }
     ask
-        .title("Quit NyxDiffusion?")
+        .title(words.tr("Quit NyxDiffusion?"))
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Quit".into(), "Stay".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom(words.tr("Quit"), words.tr("Stay")))
         .show(move |go| {
             if go {
                 handle.exit(0);
@@ -246,16 +250,42 @@ fn page_state(state: tauri::State<AppState>, unkept: bool, busy: bool) {
     state.places.note(&format!("page: busy {busy}, unkept {unkept}"));
 }
 
+/// From the engine's page: the language chosen there, for the tray, the dialogs and the app's
+/// own page. The tray menu is made again when it changes.
+#[tauri::command]
+fn set_language(app: AppHandle, state: tauri::State<AppState>, code: String) {
+    if !state.words.choose(&code) {
+        return;
+    }
+    state.places.note(&format!("language: {}", state.words.code()));
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+#[derive(Serialize)]
+struct WordsAnswer {
+    code: String,
+    strings: std::collections::HashMap<String, String>,
+}
+
+/// For the app's own page: the language chosen and its texts.
+#[tauri::command]
+fn words(state: tauri::State<AppState>) -> WordsAnswer {
+    WordsAnswer { code: state.words.code(), strings: state.words.all() }
+}
+
 // ---- tray ----------------------------------------------------------------------------------
 
-fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show NyxDiffusion", true, None::<&str>)?;
-    let pictures = MenuItem::with_id(app, "pictures", "Open the pictures folder", true, None::<&str>)?;
-    let log = MenuItem::with_id(app, "log", "Open the engine's log", true, None::<&str>)?;
-    let restart = MenuItem::with_id(app, "restart", "Restart the engine", true, None::<&str>)?;
-    let setup = MenuItem::with_id(app, "setup", "Settings…", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let words = &app.state::<AppState>().words;
+    let show = MenuItem::with_id(app, "show", words.tr("Show NyxDiffusion"), true, None::<&str>)?;
+    let pictures = MenuItem::with_id(app, "pictures", words.tr("Open the pictures folder"), true, None::<&str>)?;
+    let log = MenuItem::with_id(app, "log", words.tr("Open the engine's log"), true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, "restart", words.tr("Restart the engine"), true, None::<&str>)?;
+    let setup = MenuItem::with_id(app, "setup", words.tr("Settings…"), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", words.tr("Quit"), true, None::<&str>)?;
+    Menu::with_items(
         app,
         &[
             &show,
@@ -268,7 +298,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &quit_item,
         ],
-    )?;
+    )
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = tray_menu(app.handle())?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("NyxDiffusion")
         .menu(&menu)
@@ -317,12 +351,18 @@ fn main() {
         .setup(|app| {
             let places = Places::find(app.path().resource_dir().ok());
             places.make();
+            let words = Words::new(
+                places.code.join("nyxdiffusion").join("locales"),
+                places.library.join("locales"),
+                places.root.join("language.txt"),
+            );
             places.note(&format!("started; root {} code {}", places.root.display(), places.code.display()));
             app.manage(AppState {
                 places,
                 engine: Engine::new(),
                 page: Mutex::new(PageState::default()),
                 splash: Mutex::new(None),
+                words,
             });
             build_tray(app)?;
             Ok(())
@@ -339,7 +379,9 @@ fn main() {
             start_engine,
             engine_status,
             open_log,
-            page_state
+            page_state,
+            set_language,
+            words
         ])
         .run(tauri::generate_context!())
         .expect("NyxDiffusion could not start");
