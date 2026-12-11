@@ -1675,7 +1675,6 @@
   "No add-ons yet. An add-on brings packs of cards, LUTs, fonts, looks or recipes someone else has made. Open its .zip on the left.": "还没有附加组件。附加组件会带来别人制作的卡包、LUT、字体、色调方案或配方。在左侧打开它的 .zip 文件。",
   "No API key": "没有 API 密钥",
   "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.": "磁盘上没有去背景模型：请把 BiRefNet（例如 Comfy-Org/BiRefNet 中的 birefnet.safetensors）放进模型目录的 background_removal 文件夹。",
-  "No captioner is on disk: put a Florence-2 or Qwen-VL model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "磁盘上没有图片描述模型：请把 Florence-2 或 Qwen-VL 模型的文件夹（含 config.json 和 .safetensors）放进模型旁边的 Captioners 文件夹。",
   "No card matches. Try fewer words or another pack.": "没有匹配的卡片。试试少输几个词，或换个卡包。",
   "No chosen card is of this category any more.": "已选卡片中没有这个分类的了。",
   "No collage was given.": "没有收到拼贴图。",
@@ -3151,6 +3150,7 @@
   "{0} of {1}": "{0} / {1}",
   "{0} to {1}": "{0} 到 {1}",
   "{0}: it is running.": "{0}：正在进行。",
-  "Chosen cards: {0}": "所选卡片：{0}"
+  "Chosen cards: {0}": "所选卡片：{0}",
+  "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its .safetensors) into a Captioners folder beside the models.": "磁盘上没有图片描述模型：请把 Florence-2、Qwen-VL 或 JoyCaption 模型的文件夹（含 config.json 和 .safetensors）放进模型旁边的 Captioners 文件夹。"
  }
 }
