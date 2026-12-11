@@ -29,7 +29,7 @@ from .host import Host
 from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
-from . import batching, detail, file_read, lora_blocks, merging
+from . import batching, detail, file_read, lora_blocks, merging, video
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1060,6 +1060,8 @@ class Works(object):
             self.host.install_turbo(lambda line: print("turbo:", line, flush=True), lambda: job.stop)
             job.done = job.total
             return None
+        if job.kind == "video":
+            return self._run_video(job)
         if job.kind == "gguf_install":
             self.host.install_gguf(lambda line: print("gguf:", line, flush=True), lambda: job.stop)
             job.done = job.total
@@ -1573,6 +1575,7 @@ class Works(object):
         return 200, {"names": names, "host": host.name,
                      # How the page is laid out (setups.py): None for the usual layout.
                      "setup": self.setups.current(),
+                     "video": self.video_options(),
                      # Run by nyxdiffusion/standalone.py: the host has no page of its own to go back to.
                      "standalone": bool(os.environ.get("NYXDIFFUSION_STANDALONE")), "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
@@ -2946,6 +2949,72 @@ class Works(object):
         # The checkpoint the host has loaded goes along: a job may have changed it.
         return 200, {"jobs": self.queue.state(), "model": self.host.model()}
 
+    # ------------------------------------------------------------ the Video station
+
+    def video_options(self):
+        # type: () -> Dict[str, Any]
+        models = self.host.video_models()
+        return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())))
+
+    def answer_video(self, body):
+        """Ask for a sheet of films: the request of the Video station (video.clean), each film with
+        the next seed. A first and a last frame are pictures of the library, by id."""
+        body = body or {}
+        models = self.host.video_models()
+        name = str(body.get("model") or "")
+        if not models:
+            return 400, {"error": "There is no video model here: put one in the diffusion_models folder."}
+        if name not in models:
+            return 400, {"error": "There is no video model named %s here." % name}
+        request = video.clean(body, models[name])
+        if not request["prompt"].strip():
+            return 400, {"error": "Write what the film should show."}
+        for key in ("first", "last"):
+            if request[key] and self.library.path(request[key]) is None:
+                return 400, {"error": "The picture to %s on is not in the library any more." % ("start" if key == "first" else "end")}
+        if request["fast"] and not self.host.video_fast(request["family"]):
+            request["fast"] = False
+            request["steps"] = video.FAMILIES[request["family"]]["defaults"]["steps"]
+        request["sheet"] = uuid.uuid4().hex
+        request["label"] = "Video"
+        count = request.pop("count")
+        return 200, {"job": self.queue.submit("video", request, count), "sheet": request["sheet"]}
+
+    def _run_video(self, job):
+        # type: (Job) -> None
+        request = job.request
+        pictures = []
+        for key in ("first", "last"):
+            path = self.library.path(request[key]) if request[key] else None
+            pictures.append(Image.open(path).convert("RGB") if path else None)
+        for number in range(job.total):
+            if job.stop:
+                return
+            params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label"))
+            params["seed"] = int(request["seed"]) + number
+            film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+            try:
+                made = self.host.make_video(params, pictures[0], pictures[1], film, lambda: job.stop)
+                if made is None or job.stop:
+                    return
+                params["frames"] = made["frames"]
+                if made.get("lora"):
+                    params["lora"] = made["lora"]
+                about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),
+                         "sound": made.get("sound")}
+                record = self.library.add_video(film, made["cover"], params, request["sheet"], about, video.describe(params))
+            finally:
+                if os.path.exists(film):
+                    os.remove(film)
+            job.pictures.append(record["id"])
+            job.done += 1
+
+    def video_file(self, picture_id):
+        """(file, type, caching) of a film of the library, for its player; None when there is none.
+        Both servers answer a Range header from a file, so the player can seek."""
+        path = self.library.video_path(str(picture_id or ""))
+        return (path, "video/mp4", "no-cache") if path else None
+
     def answer_cancel(self, body):
         job = self.queue.cancel(str((body or {}).get("job") or ""))
         if job is None:
@@ -3907,6 +3976,8 @@ def routes(works, tools):
         ("POST", "/addons/remove", "json", works.answer_addon_remove),
         ("POST", "/addons/folder", "json", wants_client(works.answer_addons_folder)),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
+        ("POST", "/video", "json", works.answer_video),
+        ("GET", "/library/{id}/video", "file", lambda parts: works.video_file(parts["id"])),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
