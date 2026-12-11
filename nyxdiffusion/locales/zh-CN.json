@@ -3313,6 +3313,10 @@
   "Use this sound": "使用这个声音",
   "Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.": "温暖的原声民谣，指弹吉他，柔和人声，充满希望。",
   "What it sounds like": "听起来是什么样",
-  "Words of the song": "歌词"
+  "Words of the song": "歌词",
+  "The model made no shape from this picture: try another seed, or a picture of one object on a plain background.": "模型没有从这张图片生成形状：请换一个种子，或使用纯色背景上只有一个物体的图片。",
+  "The picture to make a 3D model of is not in the library any more.": "用于生成 3D 模型的图片已不在库中。",
+  "There is no 3D model here: put one in the checkpoints folder.": "这里没有 3D 模型：请放一个到 checkpoints 文件夹。",
+  "There is no 3D model named {0} here.": "这里没有名为 {0} 的 3D 模型。"
  }
 }

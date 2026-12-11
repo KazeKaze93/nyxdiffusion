@@ -3313,6 +3313,10 @@
   "Use this sound": "Взять этот звук",
   "Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.": "Тёплый акустический фолк, гитара перебором, мягкий вокал, светлое настроение.",
   "What it sounds like": "Как это звучит",
-  "Words of the song": "Слова песни"
+  "Words of the song": "Слова песни",
+  "The model made no shape from this picture: try another seed, or a picture of one object on a plain background.": "Модель не сделала формы по этой картинке: попробуй другой сид или картинку с одним предметом на простом фоне.",
+  "The picture to make a 3D model of is not in the library any more.": "Картинки, по которой делается 3D-модель, больше нет в библиотеке.",
+  "There is no 3D model here: put one in the checkpoints folder.": "Здесь нет 3D-модели: положи её в папку checkpoints.",
+  "There is no 3D model named {0} here.": "3D-модели {0} здесь нет."
  }
 }
