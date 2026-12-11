@@ -16,6 +16,9 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 BUILT_IN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "locales")
+# The sentences the server says, as scripts/server_strings.py found them: the page translates
+# these where they come in, not only its own texts.
+SERVER = os.path.join(BUILT_IN, "server.json")
 CODE = re.compile(r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
 MOST_BYTES = 4 * 1024 * 1024
 MOST_TEXT = 4000
@@ -97,6 +100,17 @@ def listed(folder, addon_files=()):
             made[code]["from"] = where
         texts[code].update(locale["strings"])
     return [dict(entry, count=len(texts[entry["code"]])) for entry in made.values()]
+
+
+def server_sentences():
+    # type: () -> List[str]
+    """The English sentences of the server there are translations for, in any language."""
+    try:
+        with io.open(SERVER, encoding="utf-8") as handle:
+            listed = json.load(handle)
+    except (IOError, OSError, ValueError):
+        return []
+    return [one for one in listed if isinstance(one, str)] if isinstance(listed, list) else []
 
 
 def strings_of(code, folder, addon_files=()):

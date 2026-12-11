@@ -9,6 +9,47 @@
     return document.getElementById(id)
   }
 
+  // The texts in the page's language (app/src-tauri/src/words.rs): exact, or with values put in
+  // where the English has {0}, {1}…
+  var words = {}
+  var patterns = []
+  function T(text) {
+    if (!text) return text
+    if (words[text]) return words[text]
+    for (var i = 0; i < patterns.length; i++) {
+      var found = patterns[i].match.exec(text)
+      if (found) {
+        return patterns[i].text.replace(/\{(\d+)\}/g, function (all, number) {
+          var at = patterns[i].order.indexOf(Number(number))
+          return at < 0 ? all : found[at + 1]
+        })
+      }
+    }
+    return text
+  }
+  function learn(answer) {
+    words = answer.strings || {}
+    document.documentElement.lang = answer.code || 'en'
+    Object.keys(words).forEach(function (english) {
+      if (!/\{\d+\}/.test(english)) return
+      var order = []
+      english.replace(/\{(\d+)\}/g, function (all, number) {
+        order.push(Number(number))
+        return all
+      })
+      var parts = english.split(/\{\d+\}/).map(function (part) {
+        return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      })
+      patterns.push({ match: new RegExp('^' + parts.join('(.+?)') + '$'), text: words[english], order: order })
+    })
+    Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (element) {
+      element.textContent = T(element.textContent.trim())
+    })
+    Array.prototype.forEach.call(document.querySelectorAll('[data-t-label]'), function (element) {
+      element.setAttribute('aria-label', T(element.getAttribute('aria-label')))
+    })
+  }
+
   function show(step) {
     ;['setup', 'start', 'failed'].forEach(function (name) {
       $(name).hidden = name !== step
@@ -16,13 +57,16 @@
   }
 
   var NONE = 'None: models from a Stability Matrix folder only'
+  var none = function () {
+    return T(NONE)
+  }
 
   function fill(select, values, chosen, none) {
     select.innerHTML = ''
     if (none) {
       var empty = document.createElement('option')
       empty.value = ''
-      empty.textContent = NONE
+      empty.textContent = none()
       select.appendChild(empty)
     }
     values.forEach(function (value) {
@@ -54,12 +98,12 @@
     if (own && !hasNone) {
       var empty = document.createElement('option')
       empty.value = ''
-      empty.textContent = NONE
+      empty.textContent = none()
       select.insertBefore(empty, select.firstChild)
     } else if (!own && hasNone) {
       select.removeChild(select.options[0])
     }
-    $('comfyui-label').textContent = own ? 'ComfyUI (if you have one)' : 'ComfyUI'
+    $('comfyui-label').textContent = own ? T('ComfyUI (if you have one)') : 'ComfyUI'
     comfyuiChanged()
   }
 
@@ -70,8 +114,8 @@
     $('models-comfyui').classList.toggle('off', without)
     if (without) document.querySelector('input[name=models][value=stability-matrix]').checked = true
     $('models-sm-text').textContent = without
-      ? "A folder laid out as Stability Matrix's models"
-      : "Also a folder laid out as Stability Matrix's models"
+      ? T("A folder laid out as Stability Matrix's models")
+      : T("Also a folder laid out as Stability Matrix's models")
     modelsChanged()
   }
 
@@ -99,11 +143,11 @@
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
-    $('python-size').textContent = '(downloads ' + info.python_size + ' once)'
+    $('python-size').textContent = T('(downloads {0} once)').replace('{0}', info.python_size)
     var python = info.nvidia && saved.engine.python !== 'comfyui' ? 'own' : 'comfyui'
     document.querySelector('input[name=python][value=' + python + ']').checked = true
     document.querySelector('input[name=python][value=own]').disabled = !info.nvidia
-    if (!info.nvidia) $('python-hint').textContent = 'Needs an NVIDIA graphics card, which this computer does not seem to have: the Python of a ComfyUI runs the engine instead.'
+    if (!info.nvidia) $('python-hint').textContent = T('Needs an NVIDIA graphics card, which this computer does not seem to have: the Python of a ComfyUI runs the engine instead.')
     fill($('comfyui'), info.comfyui, saved.engine.comfyui, python === 'own' && info.configured)
     fill($('models-root'), info.models, saved.models.root)
     var layout = saved.models.layout === 'stability-matrix' ? 'stability-matrix' : 'comfyui'
@@ -135,7 +179,7 @@
         start()
       })
       .catch(function (message) {
-        error.textContent = String(message)
+        error.textContent = T(String(message))
         error.hidden = false
         button.disabled = false
       })
@@ -144,7 +188,7 @@
   var watching = 0
   function start() {
     show('start')
-    $('start-title').textContent = 'Starting the engine'
+    $('start-title').textContent = T('Starting the engine')
     $('last-line').innerHTML = '&nbsp;'
     invoke('start_engine')
     watch()
@@ -159,7 +203,7 @@
           clearInterval(watching)
           failed(status)
         } else {
-          if (status.message) $('start-title').textContent = status.message
+          if (status.message) $('start-title').textContent = T(status.message)
           if (status.lines.length) $('last-line').textContent = status.lines[status.lines.length - 1]
         }
       })
@@ -169,9 +213,9 @@
   function failed(status) {
     show('failed')
     var installing = /^Installing NyxDiffusion's Python/.test(status.message || '')
-    $('failed-title').textContent = installing ? 'Installing Python stopped' : 'The engine stopped'
-    $('failed-message').textContent = status.message || 'The engine stopped.'
-    $('failed-lines').textContent = status.lines.join('\n') || 'The engine wrote nothing.'
+    $('failed-title').textContent = installing ? T('Installing Python stopped') : T('The engine stopped')
+    $('failed-message').textContent = T(status.message || 'The engine stopped.')
+    $('failed-lines').textContent = status.lines.join('\n') || T('The engine wrote nothing.')
     var pre = $('failed-lines')
     pre.scrollTop = pre.scrollHeight
   }
@@ -205,12 +249,16 @@
   })
 
   var step = window.location.hash.slice(1)
-  if (step === 'failed') {
-    invoke('engine_status').then(failed)
-  } else {
-    invoke('setup_info').then(function (info) {
-      if (step === 'setup' || !info.configured) setup(info)
-      else start()
+  invoke('words')
+    .then(learn, function () {})
+    .then(function () {
+      if (step === 'failed') {
+        invoke('engine_status').then(failed)
+      } else {
+        invoke('setup_info').then(function (info) {
+          if (step === 'setup' || !info.configured) setup(info)
+          else start()
+        })
+      }
     })
-  }
 })()

@@ -654,7 +654,7 @@ export function Viewer() {
     drag.current = null
   }
 
-  const position = viewing.ids.length > 1 ? `${viewing.index + 1} of ${viewing.ids.length}` : ''
+  const position = viewing.ids.length > 1 ? t('{0} of {1}', viewing.index + 1, viewing.ids.length) : ''
   const seed = seedOf(draft)
   const pick = () => current && void mark(id, { picked: !current.picked })
   const reject = () => current && void mark(id, { rejected: !current.rejected })
