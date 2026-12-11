@@ -2063,6 +2063,33 @@ class RouteTableTest(Temp):
         self.assertEqual(set((route.method, route.path) for route in routes),
                          set((method, "/nyxdiffusion" + path) for method, path, _kind, _handler in table))
 
+    def test_the_engine_answers_only_the_server_with_its_key(self):
+        import asyncio
+
+        from aiohttp.test_utils import TestClient, TestServer
+
+        from nyxdiffusion import web
+        from nyxdiffusion.engine import WORKER_KEY_HEADER, application
+
+        kept = web.DATA_DIR
+        web.DATA_DIR = self.folder
+        os.environ["NYXD_WORKER_KEY"] = "k" * 64
+        try:
+            app = application(FakeHost())
+        finally:
+            web.DATA_DIR = kept
+        self.assertNotIn("NYXD_WORKER_KEY", os.environ, "no process the engine starts is given the key")
+
+        async def run():
+            async with TestClient(TestServer(app)) as client:
+                said = []
+                for headers in ({}, {WORKER_KEY_HEADER: "wrong"}, {WORKER_KEY_HEADER: "k" * 64}):
+                    answer = await client.get("/nyxdiffusion/jobs", headers=headers)
+                    said.append(answer.status)
+                return said
+
+        self.assertEqual(asyncio.run(run()), [403, 403, 200])
+
     def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
         web, works, table = self.table()
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)

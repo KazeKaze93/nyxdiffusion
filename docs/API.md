@@ -4,7 +4,7 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
-- There is no authentication of its own: the page is as open as the engine's address is: by default it listens on 127.0.0.1 only.
+- The server listens on 127.0.0.1 only and answers only this computer's own page: a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` (a DNS name pointed at this computer by another site), or whose `Origin` is another page's, gets 403. The engine behind it answers only requests carrying the key the server got for this run (`x-nyxd-worker-key`, from `NYXD_WORKER_KEY`), so a page cannot go round the server to the engine's port. There is no access from other computers.
 
 ## The page
 
