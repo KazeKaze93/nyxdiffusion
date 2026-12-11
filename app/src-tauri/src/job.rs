@@ -1,5 +1,7 @@
 //! The engine's processes in one Windows job object: closing the job (when the app quits, or
 //! crashes) ends them all, ComfyUI included, which the launcher script starts as its own child.
+//! Elsewhere each process is started in a process group of its own (`own_group`), and the
+//! groups are ended together: SIGTERM, then SIGKILL to what is still there 5 seconds later.
 
 #[cfg(windows)]
 mod imp {
@@ -60,27 +62,59 @@ mod imp {
     }
 }
 
+#[cfg(windows)]
+pub fn own_group(_command: &mut std::process::Command) {}
+
 #[cfg(not(windows))]
 mod imp {
-    /// Elsewhere the launcher script's process group is not tracked yet: only it is ended.
-    pub struct Job(std::sync::Mutex<Option<u32>>);
+    use std::process::{Command, Stdio};
+
+    /// The process groups of the engine's processes: each was started with `own_group`, so its
+    /// group id is its process id, and ComfyUI, started by the launcher script, is in it too.
+    pub struct Job(std::sync::Mutex<Vec<u32>>);
+
+    fn signal(name: &str, groups: &[u32]) {
+        for group in groups {
+            // A negative id names the whole group.
+            let _ = Command::new("kill")
+                .args([name, "--", &format!("-{group}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
 
     impl Job {
         pub fn new() -> Option<Job> {
-            Some(Job(std::sync::Mutex::new(None)))
+            Some(Job(std::sync::Mutex::new(Vec::new())))
         }
 
         pub fn add(&self, child: &std::process::Child) -> bool {
-            *self.0.lock().unwrap() = Some(child.id());
+            self.0.lock().unwrap().push(child.id());
             true
         }
 
+        /// SIGTERM now; SIGKILL 5 seconds later, on a thread of its own, so the caller does not wait.
         pub fn kill(&self) {
-            if let Some(pid) = *self.0.lock().unwrap() {
-                let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+            let groups = std::mem::take(&mut *self.0.lock().unwrap());
+            if groups.is_empty() {
+                return;
             }
+            signal("-TERM", &groups);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                signal("-KILL", &groups);
+            });
         }
     }
+}
+
+/// Starts the command's process in a process group of its own, which `Job` ends as a whole.
+#[cfg(not(windows))]
+pub fn own_group(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
 }
 
 pub use imp::Job;

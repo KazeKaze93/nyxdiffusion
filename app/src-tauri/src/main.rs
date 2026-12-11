@@ -90,7 +90,7 @@ fn quit(app: &AppHandle) {
     let state = app.state::<AppState>();
     let page = *state.page.lock().unwrap();
     if state.engine.phase() != Phase::Ready || !(page.busy || page.unkept) {
-        app.exit(0);
+        exit(app);
         return;
     }
     let words = &state.words;
@@ -112,9 +112,16 @@ fn quit(app: &AppHandle) {
         .buttons(MessageDialogButtons::OkCancelCustom(words.tr("Quit"), words.tr("Stay")))
         .show(move |go| {
             if go {
-                handle.exit(0);
+                exit(&handle);
             }
         });
+}
+
+/// The engine is stopped first: on Windows closing its job object would end it anyway, elsewhere
+/// nothing else would.
+fn exit(app: &AppHandle) {
+    app.state::<AppState>().engine.stop();
+    app.exit(0);
 }
 
 fn restart_engine(app: &AppHandle, step: &str) {
