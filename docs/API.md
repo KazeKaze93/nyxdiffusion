@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
+Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` the setups, and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
@@ -222,19 +222,19 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 
 ## Settings
 
-How the page is laid out (`nyxdiffusion/setups.py`, `ui/src/lib/layout.ts`). A setup is `{"kind": "nyxdiffusion-setup", "version": 1, "name", "note", "known": [every part the page had], "places": {place: {"order": [ids], "hidden": [ids], "columns"?: 1 | 2}}, "start"?: station}`. Places now: `stations`, `fixTools`, `request` (the fields of the request form; `columns` for its numbers and lists), `compose` (the blocks of Compose's right column), `fixPanel` (the sections of the panel of Anatomy in Fix). The page leaves out ids it does not have and shows ids not in `known` in their usual place. `GET /options` says the setup in use as `setup` (null: the usual layout).
+How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setups.py` by `tests/test_setups_rust.py`; `ui/src/lib/layout.ts`). All of these are answered by the server. A setup is `{"kind": "nyxdiffusion-setup", "version": 1, "name", "note", "known": [every part the page had], "places": {place: {"order": [ids], "hidden": [ids], "columns"?: 1 | 2}}, "start"?: station}`. Places now: `stations`, `fixTools`, `request` (the fields of the request form; `columns` for its numbers and lists), `compose` (the blocks of Compose's right column), `fixPanel` (the sections of the panel of Anatomy in Fix). The page leaves out ids it does not have and shows ids not in `known` in their usual place. `GET /options` says the setup in use as `setup` (null: the usual layout).
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /setup` | | `setup`: the one in use, or null |
-| `POST /setup` | `setup` (null: the usual layout) | Use it; kept as `setup.json` of the data folder |
-| `GET /setups` | | `setups`: those kept, newest first, then those of add-ons (with `addon`) |
-| `POST /setups/save` | `setup` | Keep it under its name |
-| `POST /setups/use` | `id` | Use a kept one |
-| `POST /setups/rename` | `id`, `name`, `note` | |
-| `POST /setups/delete` | `id` | Not one of an add-on |
-| `GET /setups/{id}/file` | | The setup as a `.nyxd-setup.json` download |
-| `POST /setups/import` | a setup file (64 KB at most) | Keep it; it is not used until asked |
+| `GET /setup` *server* | | `setup`: the one in use, or null |
+| `POST /setup` *server* | `setup` (null: the usual layout) | Use it; kept as `setup.json` of the data folder |
+| `GET /setups` *server* | | `setups`: those kept, newest first, then those of add-ons (with `addon`) |
+| `POST /setups/save` *server* | `setup` | Keep it under its name |
+| `POST /setups/use` *server* | `id` | Use a kept one |
+| `POST /setups/rename` *server* | `id`, `name`, `note` | |
+| `POST /setups/delete` *server* | `id` | Not one of an add-on |
+| `GET /setups/{id}/file` *server* | | The setup as a `.nyxd-setup.json` download |
+| `POST /setups/import` *server* | a setup file (64 KB at most) | Keep it; it is not used until asked |
 
 ## Recipes and statistics
 

@@ -4028,6 +4028,8 @@ def routes(works, tools):
     def sized(find):
         return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
 
+    # The setups (/setup, /setups and what is done to them) are the app's server's too
+    # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py.
     # The library's own questions are the app's server's (app/server, library.rs): /library,
     # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
     # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
@@ -4056,10 +4058,6 @@ def routes(works, tools):
         ("GET", "/recipes", "json", works.answer_recipes),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("GET", "/recipes/{id}/file", "download", lambda parts: works.recipe_file(parts["id"])),
-        ("GET", "/setup", "json", works.answer_setup),
-        ("GET", "/setups", "json", works.answer_setups),
-        ("GET", "/setups/{id}/file", "download", lambda parts: works.setup_file(parts["id"])),
-        ("POST", "/setups/import", "bytes", lambda data, query: works.answer_setup_import(data)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
@@ -4114,9 +4112,6 @@ def routes(works, tools):
                            ("/recipes/save", works.answer_recipe_save), ("/recipes/from", works.answer_recipe_from),
                            ("/recipes/use", works.answer_recipe_use), ("/recipes/rename", works.answer_recipe_rename),
                            ("/recipes/delete", works.answer_recipe_delete),
-                           ("/setup", works.answer_setup_set), ("/setups/save", works.answer_setup_save),
-                           ("/setups/use", works.answer_setup_use), ("/setups/rename", works.answer_setup_rename),
-                           ("/setups/delete", works.answer_setup_delete),
                            ("/references/from", works.answer_reference_from),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
                            ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/looks/save", works.answer_look_save),
