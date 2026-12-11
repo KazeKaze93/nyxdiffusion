@@ -84,7 +84,12 @@
 
 | | |
 |---|---|
-| 系统 | Windows 10 或 11，需要 NVIDIA 显卡。Linux 上可以构建应用，尚未试过；没有 macOS 应用 |
+| 系统 | Windows 10 或 11，64 位。Linux 上可以构建应用，尚未试过；没有 macOS 应用 |
+| 显卡 | NVIDIA，GTX 16xx / RTX 20xx 或更新（CUDA 13 已不支持 GTX 10xx 及更早的显卡）。暂不支持 AMD、Intel 和仅用处理器 |
+| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image 和 FLUX.2 klein 最好有 12 GB 或更多，用它们的 `.gguf` 文件可以更少 |
+| 驱动 | NVIDIA 580 分支或更新的驱动 |
+| 内存 | 16 GB；较大的模型最好 32 GB |
+| 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
 | 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |

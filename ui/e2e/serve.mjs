@@ -1,11 +1,15 @@
 // Starts NyxDiffusion with the fake host for the end-to-end tests: an empty library and two small
 // packs of cards in e2e/.run, made anew on every start, so each run begins from nothing.
 // The fake host draws pictures instead of generating them: no model and no GPU are needed.
+// As in the app, the page is the app's server's (app/server, nyxd-serve, built here first),
+// with the engine behind it on the next port.
 //
 // NYXD_PYTHON names the Python to run it with (one that has aiohttp and Pillow: the engine's
-// own venv has them); `python` when it is not set.
-import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+// own venv has them); `python` when it is not set. CARGO names cargo, else it is looked for on
+// the PATH and in ~/.cargo/bin.
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,6 +17,16 @@ const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..', '..')
 const run = join(here, '.run')
 const port = process.env.NYXD_E2E_PORT ?? '7871'
+const enginePort = String(Number(port) + 1)
+
+// The app's server, built (a moment when it is built already).
+const own = join(homedir(), '.cargo', 'bin', process.platform === 'win32' ? 'cargo.exe' : 'cargo')
+const cargo = process.env.CARGO || (spawnSync('cargo', ['--version']).status === 0 ? 'cargo' : own)
+const serverDir = join(repo, 'app', 'server')
+const built = spawnSync(cargo, ['build', '--quiet', '--bin', 'nyxd-serve'], { cwd: serverDir, stdio: 'inherit' })
+if (built.status !== 0) process.exit(built.status ?? 1)
+const serve = join(serverDir, 'target', 'debug', process.platform === 'win32' ? 'nyxd-serve.exe' : 'nyxd-serve')
+if (!existsSync(serve)) process.exit(1)
 
 rmSync(run, { recursive: true, force: true })
 mkdirSync(join(run, 'data'), { recursive: true })
@@ -84,6 +98,13 @@ model('loras', 'styles/old_ink.safetensors', ['lora_te_text_model_encoder_layers
 model('embeddings', 'soft_negative.safetensors', ['clip_g', 'clip_l'])
 
 const python = process.env.NYXD_PYTHON || 'python'
-const server = spawn(python, ['-B', '-m', 'nyxdiffusion', port, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
-server.on('exit', (code) => process.exit(code ?? 0))
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill())
+const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit' })
+const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo], { stdio: 'inherit' })
+const stop = (code) => {
+  engine.kill()
+  server.kill()
+  process.exit(code ?? 0)
+}
+engine.on('exit', stop)
+server.on('exit', stop)
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop(0))
