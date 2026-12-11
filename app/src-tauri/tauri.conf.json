@@ -35,9 +35,7 @@
     "shortDescription": "Make a sheet, pick the best, finish only those",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "resources": {
-      "../../__init__.py": "__init__.py",
       "../../nyxdiffusion/": "nyxdiffusion/",
-      "../../comfy_web/": "comfy_web/",
       "../../ui/dist/": "ui/dist/",
       "../../fonts/": "fonts/",
       "../../styles/README.txt": "styles/README.txt",

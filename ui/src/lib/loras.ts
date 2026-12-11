@@ -194,10 +194,9 @@ export const shortName = (name: string) =>
     .replace(/\s*\[[0-9a-f]+\]$/i, '')
     .replace(/\.(safetensors|sft|ckpt|gguf|pt|pth|bin)$/i, '')
 
-/** How an embedding is written in the words on this host: ComfyUI reads `embedding:NAME`
- * (its path in the embeddings folder, the ending left out), the A1111 family the file's name. */
-export const embeddingWord = (entry: ModelEntry, host: string) =>
-  host === 'comfyui' ? `embedding:${entry.file.replace(/\.[^./]+$/, '')}` : entry.name
+/** How an embedding is written in the words: `embedding:NAME`, its path in the embeddings
+ * folder with the ending left out. */
+export const embeddingWord = (entry: ModelEntry) => `embedding:${entry.file.replace(/\.[^./]+$/, '')}`
 
 // ------------------------------------------------------------------ bases and lines
 

@@ -1,6 +1,6 @@
-//! The engine: nyxdiffusion/engine.py on the copy of ComfyUI's core (or ComfyUI itself, started
-//! by nyxdiffusion/standalone.py), run by NyxDiffusion's own Python or a ComfyUI's, hidden, with
-//! its output in Logs/engine.log. The own Python is installed first when it is not there yet.
+//! The engine: nyxdiffusion/engine.py on the copy of ComfyUI's core, run by NyxDiffusion's own
+//! Python, hidden, with its output in Logs/engine.log. The own Python is installed first when it
+//! is not there yet.
 //! The shell waits for the page to answer, then shows it; when the engine stops on its own, the
 //! shell says so and keeps the log's last lines.
 
@@ -8,7 +8,6 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -216,32 +215,30 @@ fn run_engine(app: AppHandle, run: u64) {
     let places: &Places = &state.places;
     let engine = &state.engine;
 
-    let settings: Settings = settings::load(&places.settings).unwrap_or_default();
-    let own = settings.engine.kind != settings::COMFYUI;
-    let own_python = settings.engine.own_python();
-    let comfyui = Some(settings.engine.comfyui.trim()).filter(|text| !text.is_empty()).map(PathBuf::from);
-    if let Some(folder) = &comfyui {
-        if !detect::is_comfyui(folder) {
-            return fail(&app, run, &format!("{} is not a ComfyUI folder any more. Choose another in Settings.", folder.display()));
+    let (settings, install): (Settings, _) = settings::load(&places.settings).unwrap_or_default().migrated();
+    if let Some(install) = install {
+        // A settings file of a version that ran on a ComfyUI install: what NyxDiffusion read
+        // there is copied once into its own folders, and the file is written anew without it.
+        engine.set(run, Phase::Starting, "Copying the Style Grid's packs and the tools' models from ComfyUI: once");
+        match detect::copy_from_comfyui(&install, &places.tool_folders()) {
+            Ok(copied) => places.note(&format!("copied {copied} files from {}", install.display())),
+            Err(error) => places.note(&format!("copying from {} failed: {error}", install.display())),
+        }
+        if let Err(error) = settings::save(&places.settings, &settings) {
+            places.note(&format!("settings not written: {error}"));
         }
     }
-    let models_root = settings.models.layout == "stability-matrix" && !settings.models.root.is_empty();
-    if comfyui.is_none() && !(own_python && models_root) {
-        return fail(&app, run, "No ComfyUI and no models folder to run with. Choose them in Settings.");
+    if !settings.has_models() {
+        return fail(&app, run, "No folder of models to run with. Choose it in Settings.");
     }
-    let core = places.core();
-    if own && core.is_none() {
+    let Some(core) = places.core() else {
         return fail(&app, run, "The copy of ComfyUI's core is missing: reinstall NyxDiffusion.");
-    }
-    let script = if own { places.own_engine() } else { places.standalone() };
+    };
+    let script = places.own_engine();
     if !script.is_file() {
         return fail(&app, run, &format!("{} is missing: reinstall NyxDiffusion.", script.display()));
     }
     let port = free_port(settings.engine.port);
-    let comfy_dirs = places.engine.join("comfy");
-    for name in ["output", "input", "temp", "user"] {
-        let _ = std::fs::create_dir_all(comfy_dirs.join(name));
-    }
 
     let log_path = places.engine_log();
     let _ = std::fs::rename(&log_path, places.logs.join("engine.previous.log"));
@@ -257,7 +254,7 @@ fn run_engine(app: AppHandle, run: u64) {
         inner.job = job.clone();
     }
 
-    let python = if own_python {
+    let python = {
         let (Some(uv), Some(lock)) = (places.uv(), places.python_lock()) else {
             return fail(&app, run, "uv or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
         };
@@ -277,18 +274,10 @@ fn run_engine(app: AppHandle, run: u64) {
             engine.set(run, Phase::Starting, "Starting the engine");
         }
         own_python.python()
-    } else {
-        let Some(python) = comfyui.as_deref().and_then(detect::find_python) else {
-            return fail(&app, run, "This ComfyUI has no Python of its own (no venv and no python_embeded).");
-        };
-        python
     };
 
     let mut command = Command::new(&python);
     command.arg("-u").arg(&script);
-    if let Some(folder) = &comfyui {
-        command.arg("--comfyui").arg(folder);
-    }
     command
         .args(["--port", &port.to_string()])
         .arg("--data")
@@ -299,26 +288,11 @@ fn run_engine(app: AppHandle, run: u64) {
     if let Some(uv) = places.uv() {
         command.arg("--uv").arg(uv);
     }
-    if settings.models.layout == "stability-matrix" && !settings.models.root.is_empty() {
-        command.arg("--models-root").arg(&settings.models.root);
-    }
-    if let (true, Some(core)) = (own, &core) {
-        // The own engine puts the core's files under Engine/comfy by itself.
-        command.arg("--core").arg(core);
-    } else {
-        // ComfyUI's own folders for this run, so the ComfyUI install keeps its own as they are.
-        command
-            .arg("--no-browser")
-            .arg("--")
-            .arg("--output-directory")
-            .arg(comfy_dirs.join("output"))
-            .arg("--input-directory")
-            .arg(comfy_dirs.join("input"))
-            .arg("--temp-directory")
-            .arg(comfy_dirs.join("temp"))
-            .arg("--user-directory")
-            .arg(comfy_dirs.join("user"));
-    }
+    let models = if settings.models.layout == settings::STABILITY_MATRIX { "--models-root" } else { "--models-dir" };
+    command.arg(models).arg(&settings.models.root);
+    command.arg("--styles").arg(places.styles()).arg("--style-grid").arg(places.tool_folders().style_grid);
+    // The engine puts the core's files under Engine/comfy by itself.
+    command.arg("--core").arg(&core);
     command
         .current_dir(&places.code)
         .env("PYTHONUNBUFFERED", "1")
@@ -334,9 +308,7 @@ fn run_engine(app: AppHandle, run: u64) {
     }
     crate::job::own_group(&mut command);
 
-    let kind = if own { "own" } else { "comfyui" };
-    let with = comfyui.as_ref().map(|folder| folder.display().to_string()).unwrap_or_else(|| "no ComfyUI".into());
-    places.note(&format!("engine: {kind}, {} with {with} on port {port}", python.display()));
+    places.note(&format!("engine: {} with the models of {} on port {port}", python.display(), settings.models.root));
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),

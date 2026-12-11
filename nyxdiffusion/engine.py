@@ -1,21 +1,25 @@
 """NyxDiffusion's own engine: ComfyUI's core as a library, NyxDiffusion's own server.
 
-    python nyxdiffusion/engine.py --core FOLDER [--comfyui FOLDER] [--models-root FOLDER]
-                                  [--data FOLDER] [--engine-dir FOLDER]
-                                  [--port 8190] [--listen 127.0.0.1] [-- ARGS FOR THE CORE]
+    python nyxdiffusion/engine.py --core FOLDER [--models-dir FOLDER] [--models-root FOLDER]
+                                  [--data FOLDER] [--engine-dir FOLDER] [--styles FOLDER]
+                                  [--style-grid FOLDER] [--port 8190] [--listen 127.0.0.1]
+                                  [-- ARGS FOR THE CORE]
 
 The core is a copy of ComfyUI kept at one version (the desktop app's Engine/comfyui): its
 model loading and sampling, the nodes NyxDiffusion calls, nothing else. ComfyUI's server, its
 queue, its page and its node packs are not started. NyxDiffusion's routes and page are served
 here, by aiohttp, and its passes run on its own job queue (nyxdiffusion/jobs.py) through
-ComfyHost(direct=True): the same calls as on ComfyUI, so the same pictures.
+ComfyHost: the same calls as ComfyUI's nodes make, so the same pictures.
 
-The Python is that of a ComfyUI install (--comfyui): its packages are the core's. That install's
-models are used, with its extra_model_paths.yaml, and --models-root adds a folder laid out as
-Stability Matrix lays out its models. Anything after -- goes to the core's own arguments
+The models: --models-dir names a folder laid out as ComfyUI's models/ (checkpoints, loras and
+the rest), --models-root one laid out as Stability Matrix lays out its models; either or both,
+and the folders an extra_model_paths.yaml in the engine folder lists.
+The models of the preprocessors are kept in the engine folder (preprocessors), those of the text
+tool too (textfix). Packs of cards put in by hand are in --styles, a copy of the ComfyUI Style
+Grid's packs and thumbnails in --style-grid. Anything after -- goes to the core's own arguments
 (--lowvram and the like).
 
-Needs the Python of a ComfyUI: torch, aiohttp and the rest of ComfyUI's requirements.
+Needs the app's own Python (app/python/python.lock): torch, aiohttp and the core's requirements.
 """
 import argparse
 import asyncio
@@ -29,6 +33,22 @@ DEFAULT_PORT = 8190
 MAX_UPLOAD = 200 * 1024 * 1024  # pictures and masks sent by the page
 # Extra nodes of the core that need ComfyUI's server, which the engine does not start.
 SERVER_ONLY = ("nodes_replacements.py",)
+# Stability Matrix's shared model folders, by ComfyUI's name for each kind (as Stability Matrix
+# writes them into ComfyUI's extra_model_paths.yaml).
+SM_LAYOUT = (
+    ("checkpoints", ("StableDiffusion",)), ("diffusers", ("Diffusers",)), ("loras", ("Lora", "LyCORIS")),
+    ("clip", ("TextEncoders",)), ("text_encoders", ("TextEncoders",)), ("clip_vision", ("ClipVision",)),
+    ("embeddings", ("Embeddings",)), ("vae", ("VAE",)), ("vae_approx", ("ApproxVAE",)),
+    ("controlnet", ("ControlNet", "T2IAdapter")), ("gligen", ("GLIGEN",)),
+    ("upscale_models", ("ESRGAN", "RealESRGAN", "SwinIR")), ("hypernetworks", ("Hypernetwork",)),
+    ("latent_upscale_models", ("LatentUpscaleModels",)), ("ipadapter", ("IpAdapter", "IpAdapters15", "IpAdaptersXl")),
+    ("prompt_expansion", ("PromptExpansion",)), ("ultralytics", ("Ultralytics",)),
+    ("ultralytics_bbox", ("Ultralytics/bbox",)), ("ultralytics_segm", ("Ultralytics/segm",)), ("sams", ("Sams",)),
+    ("diffusion_models", ("DiffusionModels",)), ("style_models", ("StyleModels",)),
+    ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
+    ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
+    ("geometry_estimation", ("GeometryEstimation",)),
+)
 
 
 def parse(argv):
@@ -40,14 +60,33 @@ def parse(argv):
         given = given[:given.index("--")]
     parser = argparse.ArgumentParser(prog="nyxdiffusion-engine", description="NyxDiffusion's own engine.")
     parser.add_argument("--core", required=True, help="the copy of ComfyUI's core (the folder with comfy/ and nodes.py)")
-    parser.add_argument("--comfyui", default="", help="a ComfyUI install whose models are used")
+    parser.add_argument("--models-dir", default="", help="a folder of models laid out as ComfyUI's models/")
     parser.add_argument("--models-root", default="", help="a folder of models laid out as Stability Matrix's")
+    parser.add_argument("--styles", default="", help="the folder of packs of cards put in by hand")
+    parser.add_argument("--style-grid", default="", help="a copy of the ComfyUI Style Grid's folder: its packs and thumbnails")
     parser.add_argument("--data", default="", help="the folder for pictures, recipes and the rest")
     parser.add_argument("--engine-dir", default="", help="the folder for the engine's own files (default: the data folder)")
     parser.add_argument("--uv", default="", help="the uv NyxDiffusion ships, for installing turbo and the GGUF loader")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--listen", default="127.0.0.1", help="the address to listen on; 0.0.0.0 for the network")
     return parser.parse_args(given), more
+
+
+def models_file(engine_dir, root):
+    # type: (str, str) -> str
+    """An extra paths file for a folder of models laid out as Stability Matrix lays them out.
+    Kinds whose folder is not there are left out."""
+    path = os.path.join(engine_dir, "models_paths.yaml")
+    os.makedirs(engine_dir, exist_ok=True)
+    lines = ["nyxdiffusion_models:"]
+    for kind, folders in SM_LAYOUT:
+        found = [os.path.join(root, folder).replace("\\", "/") for folder in folders if os.path.isdir(os.path.join(root, folder))]
+        if found:
+            lines.append("  %s: |-" % kind)
+            lines += ["    %s" % folder for folder in found]
+    with open(path, "w", encoding="utf-8") as text:
+        text.write("\n".join(lines) + "\n")
+    return path
 
 
 def search_path(path, core, repo=REPO, here=HERE):
@@ -64,7 +103,7 @@ def search_path(path, core, repo=REPO, here=HERE):
 def moved_models(folders, own, theirs):
     # type: (Dict[str, Tuple[List[str], set]], str, str) -> Dict[str, Tuple[List[str], set]]
     """ComfyUI's table of model folders with those inside the core's models/ moved to the same
-    place in another install's models/. Folders elsewhere stay as they are."""
+    place in another models/ folder. Folders elsewhere stay as they are."""
     own_key = os.path.normcase(os.path.abspath(own))
     moved = {}
     for kind, (paths, extensions) in folders.items():
@@ -149,20 +188,17 @@ def setup_core(args, more):
     import folder_paths
     import utils.extra_config
 
-    if args.comfyui:
-        theirs = os.path.join(os.path.abspath(args.comfyui), "models")
+    if args.models_dir:
+        theirs = os.path.abspath(args.models_dir)
         folder_paths.folder_names_and_paths.update(moved_models(folder_paths.folder_names_and_paths, folder_paths.models_dir, theirs))
         folder_paths.models_dir = theirs
-        # Looked at, never loaded: the Style Grid's packs and the like live in that install's
-        # node packs. No node pack is imported by the engine.
-        folder_paths.add_model_folder_path("custom_nodes", os.path.join(os.path.abspath(args.comfyui), "custom_nodes"))
-        own_paths = os.path.join(os.path.abspath(args.comfyui), "extra_model_paths.yaml")
-        if os.path.isfile(own_paths):
-            utils.extra_config.load_extra_path_config(own_paths)
     if args.models_root:
-        from nyxdiffusion import standalone
-
-        utils.extra_config.load_extra_path_config(standalone.models_file(args.engine_dir, os.path.abspath(args.models_root)))
+        utils.extra_config.load_extra_path_config(models_file(args.engine_dir, os.path.abspath(args.models_root)))
+    # Other folders of models, as ComfyUI lists them: the app copies a ComfyUI's own file here
+    # once, as a ComfyUI of Stability Matrix keeps its models elsewhere and says so only there.
+    more = os.path.join(args.engine_dir, "extra_model_paths.yaml")
+    if os.path.isfile(more):
+        utils.extra_config.load_extra_path_config(more)
     places = comfy_dirs(args.engine_dir)
     for folder in places.values():
         os.makedirs(folder, exist_ok=True)
@@ -191,11 +227,12 @@ def setup_core(args, more):
     if failed:
         print("NyxDiffusion: the core could not load %s" % ", ".join(failed))
 
-    # The ControlNet preprocessors, copied (nyxdiffusion/preprocess), with the models the
-    # ComfyUI install's comfyui_controlnet_aux keeps.
+    # The ControlNet preprocessors, copied (nyxdiffusion/preprocess), with their models in the
+    # engine folder.
     from nyxdiffusion import preprocess
 
-    ckpts = preprocess.model_folder(folder_paths.get_folder_paths("custom_nodes"))
+    ckpts = os.path.join(args.engine_dir, "preprocessors")
+    os.makedirs(ckpts, exist_ok=True)
     added = preprocess.register(nodes.NODE_CLASS_MAPPINGS, ckpts)
     print("NyxDiffusion: preprocessors %s (models in %s)" % (", ".join(added), ckpts or "no folder"))
     # reForge's samplers and schedules the core does not have (nyxdiffusion/reforge_samplers).
@@ -246,19 +283,24 @@ def main(argv=None):
     args.engine_dir = os.path.abspath(args.engine_dir) if args.engine_dir else data_dir
     # Read when the web module is imported: set before it is.
     os.environ["NYXDIFFUSION_DATA"] = data_dir
-    os.environ["NYXDIFFUSION_STANDALONE"] = "1"
     setup_core(args, more)
 
     from aiohttp import web as aio
 
     from nyxdiffusion import comfy as adapter
 
-    adapter.INSTALL = os.path.abspath(args.comfyui) if args.comfyui else ""
-    host = adapter.ComfyHost(direct=True)
+    adapter.ENGINE_DIR = args.engine_dir
+    adapter.STYLE_GRID = os.path.abspath(args.style_grid) if args.style_grid else ""
+    if args.styles:
+        from nyxdiffusion import web
+
+        web.STYLES_DIR = os.path.abspath(args.styles)
+        os.makedirs(web.STYLES_DIR, exist_ok=True)
+    host = adapter.ComfyHost()
     host.use_turbo(os.path.join(args.engine_dir, "turbo"), args.uv)
     host.use_gguf(os.path.join(args.engine_dir, "gguf"), args.uv)
     print("NyxDiffusion: own engine, core %s, Python %s" % (args.core, sys.executable))
-    print("NyxDiffusion: models of %s" % (args.comfyui or "the core's own folder"))
+    print("NyxDiffusion: models of %s" % (" and ".join(one for one in (args.models_dir, args.models_root) if one) or "the core's own folder"))
     print("NyxDiffusion: %s (Ctrl+C here stops it)" % address(args.listen, args.port), flush=True)
     try:
         aio.run_app(application(host), host=args.listen, port=args.port, print=None)

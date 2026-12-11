@@ -2,8 +2,8 @@
 // packs of cards in e2e/.run, made anew on every start, so each run begins from nothing.
 // The fake host draws pictures instead of generating them: no model and no GPU are needed.
 //
-// NYXD_PYTHON names the Python to run it with (one that has fastapi, uvicorn and Pillow: the
-// venv of any A1111-family host has them); `python` when it is not set.
+// NYXD_PYTHON names the Python to run it with (one that has aiohttp and Pillow: the engine's
+// own venv has them); `python` when it is not set.
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

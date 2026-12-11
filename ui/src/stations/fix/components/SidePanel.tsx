@@ -336,9 +336,7 @@ function RunButton() {
   const running = !!run?.run && !run.done
   const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
   const reason = !options?.canInpaint
-    ? options?.host === 'comfyui'
-      ? t('In ComfyUI the node runs the passes with the workflow\'s model: close the editor and queue the workflow. What you set here is kept in the node.')
-      : t('The pass of the model is not available in this host.')
+    ? t('The pass of the model is not available in this host.')
     : isEmpty(marks)
       ? t('Mark what to fix on the picture first.')
       : busy
@@ -371,7 +369,7 @@ function GuideSection() {
     return (
       <Section title={t('Guide')} defaultOpen={false}>
         <p className="text-xs text-muted-foreground">
-          {t('Not available: this host has no ControlNet models. The Guide uses the ControlNet built into Forge and reForge, with an SDXL ControlNet model in models/ControlNet: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.')}</p>
+          {t('Not available: there are no ControlNet models. Put an SDXL ControlNet model in the controlnet folder of the models: a union model (xinsir promax) covers depth, skeleton and outline; an OpenPose model the skeleton.')}</p>
       </Section>
     )
   }

@@ -311,8 +311,8 @@ class SamplingAddonsTest(unittest.TestCase):
         self.assertLess(order.index("slg"), order.index("soft-light:zero"))
         self.assertLess(order.index("soft-light:zero"), order.index("perpneg"))
         table = dict((entry["name"], entry) for entry in web.sampling_table())
-        self.assertEqual((table["soft-light:soft-freeu"]["label"], table["soft-light:soft-freeu"]["addon"], table["soft-light:soft-freeu"]["models"],
-                          table["soft-light:soft-freeu"]["hosts"]), ("Soft FreeU", "Calm things", "unet", "comfy"))
+        self.assertEqual((table["soft-light:soft-freeu"]["label"], table["soft-light:soft-freeu"]["addon"], table["soft-light:soft-freeu"]["models"]),
+                         ("Soft FreeU", "Calm things", "unet"))
         self.assertEqual([setting["key"] for setting in table["soft-light:soft-freeu"]["settings"]], ["b1", "b2", "s1", "s2"])
         # Held to its own limits, as the built-in ones are.
         self.assertEqual(self.sampling.clean({"soft-light:soft-freeu": {"b1": 9.0}})["soft-light:soft-freeu"]["b1"], 2.0)

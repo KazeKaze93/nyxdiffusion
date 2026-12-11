@@ -21,6 +21,6 @@ export default defineConfig({
   },
   server: {
     port: 5178,
-    proxy: { '/nyxdiffusion': 'http://127.0.0.1:7860', '/file=': 'http://127.0.0.1:7860' },
+    proxy: { '/nyxdiffusion': 'http://127.0.0.1:8190' },
   },
 })
