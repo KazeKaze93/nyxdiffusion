@@ -1,0 +1,43 @@
+//! NyxDiffusion's server alone, in front of an engine started by hand: for working on the page
+//! and for the end-to-end tests (in front of the fake host).
+//!
+//!     nyxd-serve --port 8190 --worker 8191 --data FOLDER [--code FOLDER]
+//!
+//! --code is NyxDiffusion's code (ui/dist, nyxdiffusion/locales): the repository this was built
+//! from when it is not given.
+
+use std::path::PathBuf;
+
+fn usage() -> ! {
+    eprintln!("usage: nyxd-serve --port PORT --worker PORT --data FOLDER [--code FOLDER]");
+    std::process::exit(2)
+}
+
+#[tokio::main]
+async fn main() {
+    let mut args = std::env::args().skip(1);
+    let (mut port, mut worker, mut data, mut code) = (None, None, None, None);
+    while let Some(name) = args.next() {
+        let value = args.next().unwrap_or_else(|| usage());
+        match name.as_str() {
+            "--port" => port = value.parse::<u16>().ok(),
+            "--worker" => worker = value.parse::<u16>().ok(),
+            "--data" => data = Some(PathBuf::from(value)),
+            "--code" => code = Some(PathBuf::from(value)),
+            _ => usage(),
+        }
+    }
+    let (Some(port), Some(worker_port), Some(data)) = (port, worker, data) else { usage() };
+    let code = code.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."));
+    let worker = nyxd_server::Worker::default();
+    worker.set(worker_port);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap_or_else(|error| {
+        eprintln!("nyxd-serve: port {port}: {error}");
+        std::process::exit(1)
+    });
+    println!("nyxd-serve: http://127.0.0.1:{port}/ in front of the engine on {worker_port}");
+    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, data }, worker).await {
+        eprintln!("nyxd-serve: {error}");
+        std::process::exit(1);
+    }
+}

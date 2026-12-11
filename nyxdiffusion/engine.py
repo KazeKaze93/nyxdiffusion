@@ -246,20 +246,13 @@ def setup_core(args, more):
 
 
 def application(host):
-    """The aiohttp application: NyxDiffusion's routes, and its page at /."""
+    """The aiohttp application: NyxDiffusion's routes. The page itself is served by the app's
+    server (app/server), which passes on to this what it does not answer."""
     from aiohttp import web as aio
 
     from nyxdiffusion import web
 
     table = aio.RouteTableDef()
-
-    @table.get("/")
-    async def page(request):
-        try:
-            return aio.Response(text=web.ui_html(web.STATIC), content_type="text/html", headers={"Cache-Control": "no-store"})
-        except (IOError, OSError):
-            return aio.Response(text=web.MISSING_PAGE, content_type="text/html", status=500)
-
     web.register_aiohttp(table, host)
     app = aio.Application(client_max_size=MAX_UPLOAD)
     app.add_routes(table)

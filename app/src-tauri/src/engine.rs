@@ -1,6 +1,7 @@
 //! The engine: nyxdiffusion/engine.py on the copy of ComfyUI's core, run by NyxDiffusion's own
 //! Python, hidden, with its output in Logs/engine.log. The own Python is installed first when it
-//! is not there yet.
+//! is not there yet. It listens on a port of its own; the page is served by the app's server
+//! (nyxd-server), which passes on to the engine what it does not answer itself.
 //! The shell waits for the page to answer, then shows it; when the engine stops on its own, the
 //! shell says so and keeps the log's last lines.
 
@@ -57,13 +58,19 @@ struct Inner {
 pub struct Engine {
     inner: Mutex<Inner>,
     lines: Arc<Mutex<VecDeque<String>>>,
+    /// Where the app's server passes on what it does not answer itself.
+    worker: nyxd_server::Worker,
+    /// The port of the app's server: the page's address.
+    page_port: u16,
 }
 
 impl Engine {
-    pub fn new() -> Engine {
+    pub fn new(worker: nyxd_server::Worker, page_port: u16) -> Engine {
         Engine {
             inner: Mutex::new(Inner { phase: Phase::Stopped, message: String::new(), url: String::new(), run: 0, job: None }),
             lines: Arc::new(Mutex::new(VecDeque::new())),
+            worker,
+            page_port,
         }
     }
 
@@ -103,6 +110,7 @@ impl Engine {
 
     /// Stop the engine and everything it started. It is not said to have failed.
     pub fn stop(&self) {
+        self.worker.clear();
         let mut inner = self.inner.lock().unwrap();
         inner.run += 1;
         inner.phase = Phase::Stopped;
@@ -128,7 +136,7 @@ impl Engine {
     }
 }
 
-fn free_port(wanted: u16) -> u16 {
+pub fn free_port(wanted: u16) -> u16 {
     if wanted != 0 && TcpListener::bind(("127.0.0.1", wanted)).is_ok() {
         return wanted;
     }
@@ -206,6 +214,7 @@ fn fail(app: &AppHandle, run: u64, message: &str) {
     let state = app.state::<crate::AppState>();
     state.places.note(&format!("engine failed: {message}"));
     if state.engine.set(run, Phase::Failed, message) {
+        state.engine.worker.clear();
         crate::show_splash(app, "failed");
     }
 }
@@ -238,7 +247,8 @@ fn run_engine(app: AppHandle, run: u64) {
     if !script.is_file() {
         return fail(&app, run, &format!("{} is missing: reinstall NyxDiffusion.", script.display()));
     }
-    let port = free_port(settings.engine.port);
+    // A port of its own: the page's port is the app's server's.
+    let port = free_port(0);
 
     let log_path = places.engine_log();
     let _ = std::fs::rename(&log_path, places.logs.join("engine.previous.log"));
@@ -293,6 +303,7 @@ fn run_engine(app: AppHandle, run: u64) {
     command.arg("--styles").arg(places.styles()).arg("--style-grid").arg(places.tool_folders().style_grid);
     // The engine puts the core's files under Engine/comfy by itself.
     command.arg("--core").arg(&core);
+    crate::python::clean_environment(&mut command);
     command
         .current_dir(&places.code)
         .env("PYTHONUNBUFFERED", "1")
@@ -359,7 +370,7 @@ fn run_engine(app: AppHandle, run: u64) {
 
     // Wait for the page to answer, or for the engine to end first.
     let began = Instant::now();
-    let url = format!("http://127.0.0.1:{port}/");
+    let url = format!("http://127.0.0.1:{}/", engine.page_port);
     loop {
         if !engine.is_current(run) {
             return;
@@ -397,7 +408,8 @@ fn run_engine(app: AppHandle, run: u64) {
         inner.message.clear();
         inner.url = url.clone();
     }
-    places.note(&format!("engine ready at {url}"));
+    engine.worker.set(port);
+    places.note(&format!("engine ready on port {port}, the page at {url}"));
     crate::show_page(&app, &url);
 
     let status = child.wait();

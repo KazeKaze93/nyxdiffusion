@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the app's engine, `http://127.0.0.1:8190/nyxdiffusion/...` by default (`nyxdiffusion/engine.py`, `--port` and `--listen`). The table is `routes()` in `nyxdiffusion/web.py`; each route is answered by a plain function of `Works` that returns `(status, body)`.
+Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales` and `/locale` are answered by the server itself (`app/server`, Rust); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.

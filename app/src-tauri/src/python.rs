@@ -19,6 +19,19 @@ pub const PYTHON_VERSION: &str = "3.12.12";
 /// What the first install downloads, said before it starts.
 pub const DOWNLOAD_SIZE: &str = "about 3–4 GB";
 
+/// Takes out of a command the variables a Python or a uv installed elsewhere may have left in
+/// the user's environment (PYTHONPATH, PYTHONHOME, UV_INDEX_URL, VIRTUAL_ENV, ...): with them the
+/// engine would load someone else's modules, or uv would install from somewhere else.
+pub fn clean_environment(command: &mut Command) {
+    for (name, _) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        if upper.starts_with("PYTHON") || upper.starts_with("UV_") || upper == "VIRTUAL_ENV" || upper == "CONDA_PREFIX" {
+            command.env_remove(&name);
+        }
+    }
+    command.env("PYTHONNOUSERSITE", "1");
+}
+
 pub struct OwnPython {
     folder: PathBuf,
 }
@@ -76,13 +89,13 @@ impl OwnPython {
     fn uv(&self, uv: &Path, job: Option<&Arc<Job>>, say: &(dyn Fn(String) + Sync), args: &[&str]) -> Result<(), String> {
         say(format!("uv {}", args.join(" ")));
         let mut command = Command::new(uv);
+        clean_environment(&mut command);
         command
             .args(args)
             .arg("--no-config")
             .env("UV_PYTHON_INSTALL_DIR", self.folder.join("interpreters"))
             .env("UV_CACHE_DIR", self.folder.join("cache"))
             .env("UV_NO_PROGRESS", "1")
-            .env_remove("VIRTUAL_ENV")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -158,5 +171,25 @@ mod tests {
         std::fs::write(&lock, "torch==2\n").unwrap();
         assert!(!own.is_ready(&lock), "a changed lock makes it again");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_foreign_python_environment_is_left_out() {
+        std::env::set_var("PYTHONPATH", "C:/elsewhere");
+        std::env::set_var("uv_index_url", "https://example.invalid/simple");
+        std::env::set_var("NYXD_UNRELATED", "kept");
+        let mut command = Command::new("python");
+        clean_environment(&mut command);
+        let set: Vec<(String, Option<String>)> = command
+            .get_envs()
+            .map(|(name, value)| (name.to_string_lossy().to_ascii_uppercase(), value.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        assert!(set.contains(&("PYTHONPATH".into(), None)));
+        assert!(set.contains(&("UV_INDEX_URL".into(), None)));
+        assert!(set.contains(&("PYTHONNOUSERSITE".into(), Some("1".into()))));
+        assert!(!set.iter().any(|(name, _)| name == "NYXD_UNRELATED"));
+        std::env::remove_var("PYTHONPATH");
+        std::env::remove_var("uv_index_url");
+        std::env::remove_var("NYXD_UNRELATED");
     }
 }

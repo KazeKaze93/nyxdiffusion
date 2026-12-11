@@ -99,11 +99,9 @@ class AddonsTest(unittest.TestCase):
         self.assertEqual([(recipe["name"], recipe.get("addon")) for recipe in recipes], [("Quiet park", "Calm things")])
         self.assertIsNotNone(self.works.recipe_file(recipes[0]["id"]))
         self.assertEqual(self.works.addon_cover_picture("calm-things")[2], "image/png")
-        themes = self.works.answer_themes()[1]["themes"]
-        self.assertEqual([(theme["id"], theme["name"], theme["from"]) for theme in themes], [("calm-things/dusk", "Dusk", "Calm things")])
-        languages = self.works.answer_locales()[1]["languages"]
-        self.assertIn({"code": "eo", "name": "Esperanto", "from": "Calm things", "count": 1}, languages)
-        self.assertEqual(self.works.answer_locale({"code": "eo"})[1]["strings"], {"Save": "Konservi"})
+        # The add-on's themes and translations are read by the app's server (app/server).
+        self.assertEqual([path.replace("\\", "/").rsplit("/", 2)[1:] for path, _id, _name in self.works.addons.files("themes")], [["themes", "dusk.json"]])
+        self.assertEqual([(addon_id, name) for _path, addon_id, name in self.works.addons.files("locales")], [("calm-things", "Calm things")])
         self.assertIn("locales/empty.json", self.refused(dict(self.whole, **{"locales/empty.json": json.dumps({"code": "de", "strings": {}})})))
         # A file in themes/ that sets no colour is no theme: the add-on is refused.
         self.assertIn("themes/plain.json", self.refused(dict(self.whole, **{"themes/plain.json": json.dumps({"name": "Plain"})})))
