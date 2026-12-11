@@ -8,7 +8,7 @@ The core is a copy of ComfyUI kept at one version (the desktop app's Engine/comf
 model loading and sampling, the nodes NyxDiffusion calls, nothing else. ComfyUI's server, its
 queue, its page and its node packs are not started. NyxDiffusion's routes and page are served
 here, by aiohttp, and its passes run on its own job queue (nyxdiffusion/jobs.py) through
-ComfyHost(direct=True): the same calls as on ComfyUI, so the same pictures.
+ComfyHost: the same calls as ComfyUI's nodes make, so the same pictures.
 
 The Python is that of a ComfyUI install (--comfyui): its packages are the core's. That install's
 models are used, with its extra_model_paths.yaml, and --models-root adds a folder laid out as
@@ -29,6 +29,22 @@ DEFAULT_PORT = 8190
 MAX_UPLOAD = 200 * 1024 * 1024  # pictures and masks sent by the page
 # Extra nodes of the core that need ComfyUI's server, which the engine does not start.
 SERVER_ONLY = ("nodes_replacements.py",)
+# Stability Matrix's shared model folders, by ComfyUI's name for each kind (as Stability Matrix
+# writes them into ComfyUI's extra_model_paths.yaml).
+SM_LAYOUT = (
+    ("checkpoints", ("StableDiffusion",)), ("diffusers", ("Diffusers",)), ("loras", ("Lora", "LyCORIS")),
+    ("clip", ("TextEncoders",)), ("text_encoders", ("TextEncoders",)), ("clip_vision", ("ClipVision",)),
+    ("embeddings", ("Embeddings",)), ("vae", ("VAE",)), ("vae_approx", ("ApproxVAE",)),
+    ("controlnet", ("ControlNet", "T2IAdapter")), ("gligen", ("GLIGEN",)),
+    ("upscale_models", ("ESRGAN", "RealESRGAN", "SwinIR")), ("hypernetworks", ("Hypernetwork",)),
+    ("latent_upscale_models", ("LatentUpscaleModels",)), ("ipadapter", ("IpAdapter", "IpAdapters15", "IpAdaptersXl")),
+    ("prompt_expansion", ("PromptExpansion",)), ("ultralytics", ("Ultralytics",)),
+    ("ultralytics_bbox", ("Ultralytics/bbox",)), ("ultralytics_segm", ("Ultralytics/segm",)), ("sams", ("Sams",)),
+    ("diffusion_models", ("DiffusionModels",)), ("style_models", ("StyleModels",)),
+    ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
+    ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
+    ("geometry_estimation", ("GeometryEstimation",)),
+)
 
 
 def parse(argv):
@@ -48,6 +64,23 @@ def parse(argv):
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--listen", default="127.0.0.1", help="the address to listen on; 0.0.0.0 for the network")
     return parser.parse_args(given), more
+
+
+def models_file(engine_dir, root):
+    # type: (str, str) -> str
+    """An extra paths file for a folder of models laid out as Stability Matrix lays them out.
+    Kinds whose folder is not there are left out."""
+    path = os.path.join(engine_dir, "models_paths.yaml")
+    os.makedirs(engine_dir, exist_ok=True)
+    lines = ["nyxdiffusion_models:"]
+    for kind, folders in SM_LAYOUT:
+        found = [os.path.join(root, folder).replace("\\", "/") for folder in folders if os.path.isdir(os.path.join(root, folder))]
+        if found:
+            lines.append("  %s: |-" % kind)
+            lines += ["    %s" % folder for folder in found]
+    with open(path, "w", encoding="utf-8") as text:
+        text.write("\n".join(lines) + "\n")
+    return path
 
 
 def search_path(path, core, repo=REPO, here=HERE):
@@ -160,9 +193,7 @@ def setup_core(args, more):
         if os.path.isfile(own_paths):
             utils.extra_config.load_extra_path_config(own_paths)
     if args.models_root:
-        from nyxdiffusion import standalone
-
-        utils.extra_config.load_extra_path_config(standalone.models_file(args.engine_dir, os.path.abspath(args.models_root)))
+        utils.extra_config.load_extra_path_config(models_file(args.engine_dir, os.path.abspath(args.models_root)))
     places = comfy_dirs(args.engine_dir)
     for folder in places.values():
         os.makedirs(folder, exist_ok=True)
@@ -246,7 +277,6 @@ def main(argv=None):
     args.engine_dir = os.path.abspath(args.engine_dir) if args.engine_dir else data_dir
     # Read when the web module is imported: set before it is.
     os.environ["NYXDIFFUSION_DATA"] = data_dir
-    os.environ["NYXDIFFUSION_STANDALONE"] = "1"
     setup_core(args, more)
 
     from aiohttp import web as aio
@@ -254,7 +284,7 @@ def main(argv=None):
     from nyxdiffusion import comfy as adapter
 
     adapter.INSTALL = os.path.abspath(args.comfyui) if args.comfyui else ""
-    host = adapter.ComfyHost(direct=True)
+    host = adapter.ComfyHost()
     host.use_turbo(os.path.join(args.engine_dir, "turbo"), args.uv)
     host.use_gguf(os.path.join(args.engine_dir, "gguf"), args.uv)
     print("NyxDiffusion: own engine, core %s, Python %s" % (args.core, sys.executable))
