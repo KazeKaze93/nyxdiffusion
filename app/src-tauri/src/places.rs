@@ -3,7 +3,9 @@
 //!
 //! - code: the Python package, the page and the rest the engine loads (the repository while
 //!   developing, the install folder once installed);
-//! - root: settings.toml and the folders below (NYXDIFFUSION_ROOT names another one).
+//! - root: settings.toml and the folders below (NYXDIFFUSION_ROOT names another one). On
+//!   Linux the install folder cannot be written (an AppImage is mounted read-only, a .deb puts
+//!   it under /usr), so the root is $XDG_DATA_HOME/NyxDiffusion, ~/.local/share by default.
 
 use std::path::{Path, PathBuf};
 
@@ -29,6 +31,21 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
+/// The name of the uv the app ships, in uv/.
+pub const UV: &str = if cfg!(windows) { "uv.exe" } else { "uv" };
+/// The lock of the own Python for this system: Windows and Linux each have their own.
+pub const PYTHON_LOCK: &str = if cfg!(windows) { "python.lock" } else { "python-linux.lock" };
+
+/// $XDG_DATA_HOME/NyxDiffusion, or ~/.local/share/NyxDiffusion when it is not set (or not an
+/// absolute path, which the XDG rules say to ignore).
+fn data_home(xdg: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let base = match xdg.map(PathBuf::from) {
+        Some(path) if path.is_absolute() => path,
+        _ => PathBuf::from(home.filter(|home| !home.is_empty())?).join(".local").join("share"),
+    };
+    Some(base.join("NyxDiffusion"))
+}
+
 impl Places {
     pub fn find(resource_dir: Option<PathBuf>) -> Places {
         let exe_dir = std::env::current_exe()
@@ -49,7 +66,8 @@ impl Places {
         let root = match std::env::var_os("NYXDIFFUSION_ROOT") {
             Some(value) if !value.is_empty() => PathBuf::from(value),
             _ if cfg!(debug_assertions) => code.clone(),
-            _ => exe_dir,
+            _ if cfg!(windows) => exe_dir,
+            _ => data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")).unwrap_or(exe_dir),
         };
         Places {
             library: root.join("Library"),
@@ -86,14 +104,14 @@ impl Places {
     /// The uv the app ships: uv/ beside the code once installed (app/scripts/uv.mjs puts it
     /// there for the build), app/uv of the repository while developing.
     pub fn uv(&self) -> Option<PathBuf> {
-        [self.code.join("uv").join("uv.exe"), self.code.join("app").join("uv").join("uv.exe")]
+        [self.code.join("uv").join(UV), self.code.join("app").join("uv").join(UV)]
             .into_iter()
             .find(|path| path.is_file())
     }
 
     /// The lock of the own Python's packages (app/python/python.lock).
     pub fn python_lock(&self) -> Option<PathBuf> {
-        [self.code.join("python.lock"), self.code.join("app").join("python").join("python.lock")]
+        [self.code.join(PYTHON_LOCK), self.code.join("app").join("python").join(PYTHON_LOCK)]
             .into_iter()
             .find(|path| path.is_file())
     }
@@ -120,5 +138,22 @@ impl Places {
         {
             let _ = writeln!(file, "{seconds} {what}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_home_follows_xdg() {
+        let home = std::env::temp_dir().join("home-of-someone");
+        let xdg = std::env::temp_dir().join("xdg-data");
+        assert_eq!(data_home(None, Some(home.clone().into())), Some(home.join(".local").join("share").join("NyxDiffusion")));
+        assert_eq!(data_home(Some(xdg.clone().into()), Some(home.clone().into())), Some(xdg.join("NyxDiffusion")));
+        // A relative XDG_DATA_HOME is ignored, as the XDG rules say.
+        assert_eq!(data_home(Some("relative".into()), Some(home.clone().into())), Some(home.join(".local").join("share").join("NyxDiffusion")));
+        assert_eq!(data_home(None, None), None);
+        assert_eq!(data_home(None, Some("".into())), None);
     }
 }

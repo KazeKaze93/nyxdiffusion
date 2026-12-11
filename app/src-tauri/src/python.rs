@@ -33,7 +33,11 @@ impl OwnPython {
     }
 
     pub fn python(&self) -> PathBuf {
-        self.venv().join("Scripts").join("python.exe")
+        if cfg!(windows) {
+            self.venv().join("Scripts").join("python.exe")
+        } else {
+            self.venv().join("bin").join("python")
+        }
     }
 
     fn stamp(&self) -> PathBuf {
@@ -88,6 +92,7 @@ impl OwnPython {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
+        crate::job::own_group(&mut command);
         let mut child = command.spawn().map_err(|error| format!("uv could not be started: {error}"))?;
         if let Some(job) = job {
             job.add(&child);

@@ -84,7 +84,7 @@
 
 | | |
 |---|---|
-| 宿主 | Windows 10 或 11 上的桌面应用，需要 NVIDIA 显卡（Linux 和 macOS 暂无）；或 ComfyUI；或 AUTOMATIC1111、Forge 或 reForge |
+| 宿主 | Windows 10 或 11 上的桌面应用，需要 NVIDIA 显卡（Linux 上可以构建，尚未试过；没有 macOS 应用）；或 ComfyUI；或 AUTOMATIC1111、Forge 或 reForge |
 | 模型 | 各处都支持 SD 1.5 和 SDXL 大模型。应用的引擎和 ComfyUI 上还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [ComfyUI](#comfyui) |
 | Python 包 | `numpy`、`scipy`、`opencv-python`、`Pillow` 9.2 或更新。两个宿主本身都已自带 |
 | Node.js | 不需要。页面以构建好的形式发布 |
@@ -585,7 +585,7 @@ reForge 和 ComfyUI 同时运行时试过：在一边做的标记会出现在另
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。应用只在带 NVIDIA 显卡的 Windows 上试过。
-- 目前还没有 Linux 和 macOS 的桌面应用（[ROADMAP](docs/ROADMAP.md)，第 6 波）。在这些系统上，NyxDiffusion 可以作为 ComfyUI 里的页面、A1111 扩展或用 `./nyxdiffusion.sh` 运行；这些方式都没有在这些系统上试过。
+- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。在这两个系统上，NyxDiffusion 也可以作为 ComfyUI 里的页面、A1111 扩展或用 `./nyxdiffusion.sh` 运行；这些方式都没有在那里试过。
 
 ## 常见问题
 

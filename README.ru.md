@@ -84,7 +84,7 @@ NyxDiffusion рассчитан на любое семейство моделе�
 
 | | |
 |---|---|
-| Хост | Приложение на Windows 10 или 11 с видеокартой NVIDIA (на Linux и macOS пока нет); или ComfyUI; или AUTOMATIC1111, Forge или reForge |
+| Хост | Приложение на Windows 10 или 11 с видеокартой NVIDIA (на Linux собирается, не проверено; для macOS приложения нет); или ComfyUI; или AUTOMATIC1111, Forge или reForge |
 | Модели | Чекпоинты SD 1.5 и SDXL везде. На движке приложения и в ComfyUI также Anima, Z-Image и FLUX.2 klein 4B, файлами `.safetensors` или квантованными `.gguf` (загрузчик GGUF ставится из формы), см. [ComfyUI](#comfyui) |
 | Пакеты Python | `numpy`, `scipy`, `opencv-python`, `Pillow` 9.2 или новее. Оба хоста уже их ставят |
 | Node.js | Не нужен. Страница поставляется собранной |
@@ -585,7 +585,7 @@ Adjust делает цветокоррекцию без модели: превь
 - С моделями, загружаемыми по частям, у направляющей (Guide) инструмента анатомии нет ControlNet, которому следовать, а LoRA, сделанные для SDXL, ничего не делают.
 - До и после: линия только вертикальная; режима разницы нет, и у Compare нет «до».
 - Проверено с чекпоинтами SDXL линии NoobAI (eps и v-pred), чекпоинтом SD 1.5, двумя моделями Anima, Z-Image Turbo и FLUX.2 klein 4B. Приложение проверено только на Windows с картой NVIDIA.
-- Приложения для Linux и macOS пока нет ([ROADMAP](docs/ROADMAP.md), волна 6). Там NyxDiffusion работает страницей внутри ComfyUI, расширением A1111 или через `./nyxdiffusion.sh`; ни один из этих способов на этих системах не проверялся.
+- Приложение для Linux собирается из этого репозитория (AppImage и .deb, `docs/DEVELOPMENT.md`) и ещё не проверялось на настоящей машине ([ROADMAP](docs/ROADMAP.md), волна 6); готового AppImage или .deb нет. Там всё хранится в `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`). Приложения для macOS нет. На обеих системах NyxDiffusion работает и страницей внутри ComfyUI, расширением A1111 или через `./nyxdiffusion.sh`; ни один из этих способов там не проверялся.
 
 ## Если что-то не так
 
