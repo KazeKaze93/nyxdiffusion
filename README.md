@@ -35,6 +35,8 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Adjust](#adjust)
 - [Letter](#letter)
 - [Video](#video)
+- [Audio](#audio)
+- [3D](#3d)
 - [Compare: sheets with axes](#compare-sheets-with-axes)
 - [Recipes](#recipes)
 - [Statistics](#statistics)
@@ -71,6 +73,8 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
 | **Video** | Short films from words or from a picture: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video. Fast drafts first, then the one you like finished; any frame taken out as a picture. |
+| **Audio** | Sounds and songs from words: Stable Audio Open and ACE-Step 1.5, with words or instrumental; a sound put under a film. |
+| **3D** | A model of an object from one picture: Hunyuan 3D 2.1 (the shape) and TRELLIS.2 (with textures), shown in a viewer that turns, saved as `.glb`. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
 | **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. |
@@ -454,6 +458,36 @@ The Video station makes short films from words, or from a picture to start on, w
 - The player plays a film with its sound and steps it frame by frame. `Finish` makes the film again with the same seed and all the steps, without the fast LoRA, and keeps it beside the draft (`Draft` and `Finished` switch between them). `Take this frame to Fix` makes the frame shown a picture of its own, picked and opened in Fix. `Save the file` saves the `.mp4`.
 - `Animate` on a picture in work opens Video with that picture to start on.
 - Tried live on a 16 GB card at 864×480: MiniMax H3 with its sound (two 3-second drafts in about 70 s, then one finished); Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s; Wan 2.2 and LTX-Video from a frame of another film.
+
+## Audio
+
+The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. It is in the top bar when an audio model is on disk.
+
+| Family | The model | Beside it | Made |
+|---|---|---|---|
+| Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
+| ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae` | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
+
+- The form: what it should sound like, the words of the song (empty: an instrumental), the length, how many, the seed; for ACE-Step also tempo, key, metre and language.
+- Sounds come as rows with a player and a picture of their wave, newest first; `Save the file` saves the `.flac`. The newest 12 sheets of sounds are kept, apart from pictures and films.
+- In the Video station's player, `Use this sound` puts a sound under a film: a new film beside it, with the sound cut where the film ends.
+- Tried live on a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s.
+
+## 3D
+
+The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. It is in the top bar when a 3D model is on disk.
+
+| Family | The model | Beside it | Made |
+|---|---|---|---|
+| Hunyuan 3D 2.1 | `hunyuan_3d_v2.1` in `checkpoints`, its image encoder and VAE inside | | the shape alone; 30 steps; detail 192 to 512 |
+| TRELLIS.2 | `trellis_2_...` in `diffusion_models` | `dino_v3_L...` in `clip_vision`; `trellis_2_shape_vae...` and `trellis_2_texture_vae...` in `vae` | the shape with textures (colour, metal and roughness, normals, shading); detail 1024 to 2048 |
+
+- `Make 3D` on a picture in work opens 3D with that picture. The background is cut off first (BiRefNet, when it is on disk), and the object is put in the middle as the model wants it.
+- The form: the model, the cut, `Colours from the picture` (TRELLIS.2; off, the shape alone, sooner), the detail, the most faces (the model is brought down to them), how many, the seed.
+- Models come as tiles with a picture of each; the viewer turns the model with the pointer, zooms with the wheel, shows its wires, and `Save the file` saves the `.glb`, which Blender and most 3D programs open.
+- Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see).
+
+Each model has a licence of its own, and NyxDiffusion downloads none of them: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
 
 ## Compare: sheets with axes
 

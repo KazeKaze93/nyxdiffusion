@@ -311,6 +311,30 @@ class Host(object):
 
         return video.frame_at(path, seconds)
 
+    def audio_models(self):
+        # type: () -> Dict[str, str]
+        """The audio models this host can make sounds with, as {name: family}
+        (nyxdiffusion.audio). None on a host without ComfyUI's core."""
+        return {}
+
+    def make_sound(self, request, path, stopped):
+        # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One sound, written to `path` as a .flac: {"cover", "seconds", "rate", "channels"};
+        None when it was stopped."""
+        raise RuntimeError("Sounds are made only on ComfyUI and in NyxDiffusion's own app.")
+
+    def mesh_models(self):
+        # type: () -> Dict[str, str]
+        """The 3D models this host can make meshes with, as {name: family} (nyxdiffusion.mesh).
+        None on a host without ComfyUI's core."""
+        return {}
+
+    def make_mesh(self, request, image, path, stopped):
+        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One mesh from a picture, written to `path` as a .glb: {"cover", "vertices", "faces"};
+        None when it was stopped."""
+        raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
+
     def want_turbo(self, on):
         # type: (bool) -> None
         """The turbo switch as the last request sent it: the tools with a page of their own
@@ -519,6 +543,47 @@ class FakeHost(Host):
         video.write_film(frames, request["fps"], path)
         return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
                 "frames": int(request["frames"]), "sound": False}
+
+    # A 3D model of the fake host: its meshes are a box as tall as the seed says.
+    shapes = True
+
+    def mesh_models(self):
+        return {"fake-3d.safetensors": "hunyuan3d21"} if self.shapes else {}
+
+    def make_mesh(self, request, image, path, stopped):
+        from . import mesh
+
+        if stopped():
+            return None
+        if self.delay:
+            time.sleep(self.delay)
+        tall = 1.0 + int(request["seed"]) % 3
+        corners = [[x, y * tall, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]
+        sides = [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]]
+        mesh.write_glb(corners, sides, path)
+        return {"cover": image.resize((96, 96)), "vertices": 8, "faces": 12}
+
+    # Audio models of the fake host: a tone of its seed's pitch, a second long whatever was asked.
+    sounds = True
+
+    def audio_models(self):
+        return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio"} if self.sounds else {}
+
+    def make_sound(self, request, path, stopped):
+        import numpy as np
+
+        from . import audio
+
+        if stopped():
+            return None
+        if self.delay:
+            time.sleep(self.delay)
+        rate = 16000
+        moments = np.arange(rate, dtype=np.float32) / rate
+        tone = 0.4 * np.sin(2 * np.pi * (220 + int(request["seed"]) % 220) * moments)
+        wave = np.stack([tone, tone * 0.5])
+        audio.write_sound(wave, rate, path)
+        return {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
 
     def control_types(self):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],

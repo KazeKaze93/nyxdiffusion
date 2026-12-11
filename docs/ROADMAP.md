@@ -307,7 +307,25 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | More video families: Wan 2.1 and 2.2 14B picture to video (with CLIP vision), the 14B pair of Wan 2.2 (high and low noise), LTX-2, HunyuanVideo, Wan VACE | later | core |
 | AnimateDiff and LivePortrait: both are node packs outside ComfyUI's core (LivePortrait also needs InsightFace, with its own licence) | later | core |
 | Smoother films: frames put between frames (`FrameInterpolation` models) | later | core, page |
-| 3D and audio, each with a plan of its own | planned | core, page, app |
+| 3D and audio: the Audio station (Stable Audio Open 1.0, ACE-Step 1.5 with words of songs, a sound put under a film) and the 3D station (Hunyuan 3D 2.1, TRELLIS.2 with baked textures; the picture cut and centred, the faces brought down, a three.js viewer, `.glb`), each made as ComfyUI's own template for its model (`nyxdiffusion/audio.py`, `nyxdiffusion/mesh.py`, `ComfyHost.make_sound`, `ComfyHost.make_mesh`, `ui/src/stations/audio`, `ui/src/stations/mesh`) | built | core, page |
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
 | A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |
+
+## 12. More of the work in Rust
+
+Asked for on 2026-12-11: the repository was 1.2% Rust. The engine has to run inside ComfyUI and the A1111 family too, where there is no Rust, and its heavy work is GPU sampling (torch) and numpy, cv2, PIL and ffmpeg, already C. So Rust fits where the app alone does the work, or as one core that all three hosts install. Items 1 to 8 come from a survey of the code (2026-12-11); A and B are the two ways to give Rust a large share, and the choice between them is still open.
+
+| Item | Status | Layers |
+|---|---|---|
+| 1. Linux: the engine ends when the app itself is killed (`PR_SET_PDEATHSIG` or a pidfd watch in `app/src-tauri/src/job.rs`; Windows already has its job object), so no Python is left holding the GPU | planned | app |
+| 2. The app updates itself (`tauri-plugin-updater`, signed releases; a new `python.lock` brings a new venv through `python.rs` as now). Needs a signing key: the user's call | planned | app |
+| 3. sha256 of models with no `.json` beside them, worked out by the app in the background, in parallel and cached by path, size and time, and handed to the engine; `model_index.py` reads it when it is there, so models put in by hand are found on Civitai too. The hosts keep the `.json` way | planned | app, core |
+| 4. The graphics card found by maker and memory (DXGI on Windows, `/sys/class/drm` on Linux) instead of `nvidia-smi -L` in `python.rs`: picks the Python for AMD and for the CPU, warns of too little memory at setup | planned | app |
+| 5. The engine started again after a crash, with a pause that grows, and several logs kept (`engine.rs`) | planned | app |
+| 6. Folders watched by the app (`notify`): the model, tag, wildcard and add-on lists read again only when something changed in them, instead of walking the folders on each request; for big libraries and network drives | planned | app, core |
+| 7. A Rust PNG writer as an optional wheel for the own Python (PIL everywhere else), after measuring PIL's `compress_level=1` first | later | core |
+| 8. Downloads that go on after a break: Range requests in `civitai.py` first (all hosts); a Rust download manager in the app only if a download must outlive a restart of the engine | planned | core, app |
+| Python, not Rust, but first: the library's `index.json` written whole on every add, to a format written in parts (SQLite); the models' header cache kept on disk | planned | core |
+| A. One core in Rust for all three hosts: the logic that is not GPU work (the library and its index, the job line, recipes, search, wildcards, prompt parsing, tags, the model index, hashes, metadata) moved to Rust piece by piece, built as one Python wheel (PyO3, abi3) that the app, ComfyUI and the A1111 family all install; one copy of the code. Needs wheels built for Windows, Linux and macOS, and a plan of its own | to decide | core, app |
+| B. The app's own server in Rust (axum in place of aiohttp), with Python kept as a worker for torch only: the app gets faster, but ComfyUI's and the A1111 family's page would need the same logic kept in Python as well, two copies of it. Not advised | to decide | app |

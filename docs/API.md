@@ -111,6 +111,27 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /video/frame` | `id`: a film; `at`: the second | The frame shown at that second as a picture of its own, picked: `picture`, its `params.frame_of` {`id`, `at`} naming the film |
 | `GET /library/{id}/video` | | The `.mp4` of a film, answered in ranges for a player |
 
+## Audio
+
+`options.audio` says what the Audio station has: `models` (`name`, `family`), `families` (each with `lyrics`, whether it takes words of a song, `seconds`, the shortest and longest, and `defaults` {`steps`, `seconds`}), `keys`, `meters`, `languages` and `most` (sounds of one sheet).
+
+| Route | Body | What it does |
+|---|---|---|
+| `POST /audio` | `model`, `prompt`, and any of `seconds`, `count`, `seed` (-1: any), `steps`; for ACE-Step `lyrics` (empty: an instrumental), `bpm`, `key`, `meter`, `language` | A sheet of sounds as a job of kind `audio`: `job`, `sheet`. Each sound is the next seed. 400 with no audio model, an unknown one or no words |
+| `GET /sounds` | | `sheets` of sounds, newest first, each with `audio` {`seconds`, `rate`, `channels`}; `keep` |
+| `GET /library/{id}/sound` | | The `.flac` of a sound |
+| `POST /video/sound` | `id`: a film; `sound`: a sound | The film with that sound under it (the picture copied as it is, the sound cut where the film ends): a new film on the same sheet, its `params.sound_of` naming the sound. 404 for a film or a sound not in the library |
+
+## 3D
+
+`options.mesh` says what the 3D station has: `models` (`name`, `family`), `families` (each with `defaults` {`steps`, `detail`, `faces`}, `details`, the detail levels it takes, and `texture`, whether it paints the model), `mostFaces`, `most` (models of one sheet) and `cut` (a background cutter on disk).
+
+| Route | Body | What it does |
+|---|---|---|
+| `POST /mesh` | `model`, `image` (a picture in the library), and any of `detail`, `faces` (0: all), `cut`, `texture`, `count`, `seed` (-1: any), `steps` | A sheet of 3D models as a job of kind `mesh`: `job`, `sheet`. Each model is the next seed; its cover is the model seen from three quarters. 400 with no 3D model, an unknown one, or a picture that is not in the library any more |
+| `GET /meshes` | | `sheets` of 3D models, newest first, each with `mesh` {`vertices`, `faces`} and `params.image`, the picture it was made from; `keep` |
+| `GET /library/{id}/mesh` | | The `.glb` of a 3D model |
+
 ## Cards
 
 | Route | Body or query | What it does |

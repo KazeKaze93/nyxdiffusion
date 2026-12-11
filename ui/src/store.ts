@@ -80,7 +80,7 @@ interface State {
   versions: Record<string, Version[]>
   loadVersions: (id: string) => Promise<void>
   /** The station on the page. */
-  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
+  station: 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge' | 'settings'
   /** Lay one place of the page out (lib/layout.ts): kept as the setup in use at once. */
   arrange: (place: PlaceName, parts: Arranged[]) => Promise<void>
   /** Use a setup; null: the page as it always is. */
@@ -215,6 +215,11 @@ name`. */
   setVideoFirst: (id: string | null) => void
   /** The Video station, with a film to start on this picture. */
   openVideo: (id: string) => void
+  /** The picture a 3D model of the 3D station is made from, or null. */
+  meshFrom: string | null
+  setMeshFrom: (id: string | null) => void
+  /** The 3D station, with this picture to make a 3D model of. */
+  openMesh: (id: string) => void
   /** A frame of a film taken out as a picture, picked, and opened in Fix. */
   takeFrame: (id: string, at: number) => Promise<void>
   closeFix: () => void
@@ -947,6 +952,9 @@ ${one.name}`, one])) } }))
     videoFirst: null,
     setVideoFirst: (id) => set({ videoFirst: id }),
     openVideo: (id) => set({ station: 'video', videoFirst: id, viewing: null, error: '', notice: '' }),
+    meshFrom: null,
+    setMeshFrom: (id) => set({ meshFrom: id }),
+    openMesh: (id) => set({ station: 'mesh', meshFrom: id, viewing: null, error: '', notice: '' }),
     takeFrame: async (id, at) => {
       const { picture } = await api.videoFrame(id, at)
       await loadLibrary()
