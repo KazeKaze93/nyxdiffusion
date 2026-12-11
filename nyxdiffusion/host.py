@@ -287,6 +287,23 @@ class Host(object):
         """Whether this host has turbo (nyxdiffusion.turbo): NyxDiffusion's own engine only."""
         return False
 
+    def video_models(self):
+        # type: () -> Dict[str, str]
+        """The video models this host can make films with, as {name: family} (nyxdiffusion.video).
+        None on a host without ComfyUI's core."""
+        return {}
+
+    def video_fast(self, family):
+        # type: (str) -> str
+        """The LoRA that makes a video model of this family in few steps, "" when there is none."""
+        return ""
+
+    def make_video(self, request, first, last, path, stopped):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
+        when it was stopped."""
+        raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
+
     def want_turbo(self, on):
         # type: (bool) -> None
         """The turbo switch as the last request sent it: the tools with a page of their own
