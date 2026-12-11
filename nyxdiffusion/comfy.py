@@ -2299,15 +2299,15 @@ class ComfyHost(Host):
         """Refuse sampling options this request cannot have: some work on the UNet's blocks,
         which a diffusion transformer has not, and some not with what replaces self-attention
         or places masks on the whole frame (nyxdiffusion.sampling.conflict). A negative weight
-        in the words (NegPiP, nyxdiffusion.prompt_syntax) on a CLIP model changes every
-        conditioning's context, which regions and Perp-Neg build their own way."""
+        in the words (NegPiP, nyxdiffusion.prompt_syntax) on a CLIP model, Anima or Z-Image
+        changes every conditioning's context, which regions and Perp-Neg build their own way."""
         from . import prompt_syntax
 
         words = [request.get("prompt"), request.get("negative")]
         regions = request.get("regions") or {}
         words += list(regions.get("prompts") or []) + list(regions.get("negatives") or [])
         if any(prompt_syntax.has_negative_weights(one) for one in words) \
-                and not self.family(self._checkpoint_for(request.get("model"))):
+                and self.family(self._checkpoint_for(request.get("model"))) in (None, "anima", "zimage"):
             if regions:
                 raise RuntimeError("A negative weight in the words (NegPiP) does not work together with regions yet: "
                                    "take the regions off or write the tag without a negative weight.")

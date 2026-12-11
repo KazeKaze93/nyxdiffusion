@@ -26,7 +26,20 @@ its weight; its tokens are added to the cross-attention's context with the key a
 the value turned over, so the picture moves away from what the tag shows while the tag is
 still attended to. The context carries keys and values side by side, row by row (as
 ComfyUI-ppm's port does), so a batch that ComfyUI joins keeps them paired; ControlNet gets
-the plain context. On other models a negative weight is ComfyUI's.
+the plain context.
+
+NegPiP on the models whose text encoder is a language model (ComfyUI-ppm's and
+sd-webui-negpip's ways): the tag's tokens are attended to with their values turned over and
+scaled, which the model's own weighting cannot do. On Anima the weight goes to its adapter
+as its size and the tag's tokens get their values turned over in the cross-attention
+(ComfyUI-ppm); on Z-Image, which has no weights, the tag is encoded on its own and put into
+the text before the chat template's end, its tokens' values multiplied by the weight times
+a gain in the attention of text and picture together, not in the text's own refiner,
+where it would be taken away twice and turn round (sd-webui-negpip); there only the
+picture's queries read it turned, so the text the next blocks get stays as it is. Each conditioning carries
+one factor per text token (VALUES_KEY); the model gets it as a conditioning of its own, so
+a batch of positive and negative keeps each its own. On other models a negative weight is
+ComfyUI's.
 
 Cutoff (hnmr293's sd-webui-cutoff, MIT), on the same CLIP models: a colour word is kept on
 the thing it is written for. The words are read in parts between commas; for the tokens of
@@ -49,6 +62,15 @@ NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight t
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
 FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
 LAST_TEXT_KEY = "nyxdiffusion_last_text"      # transformer_options: a finish, on the last texts
+VALUES_KEY = "nyxdiffusion_negpip_values"     # language-model encoders: each text token's factor
+VALUES_COND = "c_nyxdiffusion_negpip_values"  # the same, as the model's conditioning
+JOINT_KEY = "nyxdiffusion_negpip_joint"       # transformer_options: Z-Image's (text, picture) tokens
+# Z-Image's chat template around the words: "<|im_start|>user\n" and
+# "<|im_end|>\n<|im_start|>assistant\n", kept in its conditioning.
+ZIMAGE_HEAD, ZIMAGE_TAIL = 3, 5
+# How far a weight of -1 goes on each, measured so that -1 takes the tag away and does not yet
+# give its opposite (docs/ROADMAP.md).
+GAIN = {"anima": 1.0, "zimage": 3.0}
 CHUNK = 75
 COMMA_BACKTRACK = 20
 
@@ -598,8 +620,9 @@ def encode(clip, text, steps, cutoff=None):
     when it is on; it works on CLIP models only."""
     spans = ranges(text or "", steps)
     parts = None if "embedding:" in (text or "") else _clip_parts(clip)
-    targets = [negative_targets(one) if parts is not None else [] for one, _, _ in spans]
-    if parts is not None:
+    llm = _llm_kind(clip) if parts is None else None
+    targets = [negative_targets(one) if parts is not None or llm == "zimage" else [] for one, _, _ in spans]
+    if parts is not None or llm == "zimage":
         spans = [(NEGATIVE_WEIGHT.sub("", one), start, stop) for one, start, stop in spans]
         text = NEGATIVE_WEIGHT.sub("", text or "")
     texts = [one for one, _, _ in spans]
@@ -642,7 +665,11 @@ def encode(clip, text, steps, cutoff=None):
             encoded[number] = done[one]
     assert len(encoded) == len(spans) == len(targets)
     for conditioning, (_, start, stop), tags in zip(encoded, spans, targets):
-        rows = _negpip_rows(clip, parts, tags) if tags else None
+        rows = _negpip_rows(clip, parts, tags) if tags and parts is not None else None
+        if llm == "anima":
+            conditioning = _anima_values(conditioning)
+        elif llm == "zimage" and tags:
+            conditioning = _zimage_values(clip, conditioning, tags)
         for tensor, extra in conditioning:
             extra = dict(extra)
             if len(spans) > 1:
@@ -661,6 +688,154 @@ def has_steps(conditioning):
 def has_negpip(conditioning):
     # type: (Any) -> bool
     return any(NEGPIP_KEY in one[1] for one in (conditioning or []))
+
+
+def has_values(conditioning):
+    # type: (Any) -> bool
+    return any(VALUES_KEY in one[1] for one in (conditioning or []))
+
+
+def _llm_kind(clip):
+    # type: (Any) -> Optional[str]
+    """'anima' or 'zimage' for their text encoders (by their tokenizers), else None."""
+    tokenizer = getattr(clip, "tokenizer", None)
+    if tokenizer is None:
+        return None
+    if hasattr(tokenizer, "t5xxl") and hasattr(tokenizer, "qwen3_06b"):
+        return "anima"
+    if type(tokenizer).__name__.startswith("ZImage"):
+        return "zimage"
+    return None
+
+
+def _anima_values(conditioning):
+    """Anima: a negative weight's size to the adapter, its sign to the tag's values."""
+    import torch
+
+    made = []
+    for tensor, extra in conditioning:
+        weights = extra.get("t5xxl_weights")
+        if weights is not None and bool((weights < 0).any()):
+            extra = dict(extra)
+            extra["t5xxl_weights"] = weights.abs()
+            extra[VALUES_KEY] = torch.where(weights < 0, torch.full_like(weights, -GAIN["anima"]),
+                                            torch.ones_like(weights)).float()
+        made.append([tensor, extra])
+    return made
+
+
+def _zimage_values(clip, conditioning, tags):
+    """Z-Image: each tag encoded alone, its tokens put before the template's end, with the
+    weight times the gain as their factor."""
+    import nodes
+    import torch
+
+    rows, factors = [], []
+    for words, weight in tags:
+        alone = nodes.CLIPTextEncode().encode(clip, _plain(words))[0][0][0]
+        found = alone[:, ZIMAGE_HEAD:alone.shape[1] - ZIMAGE_TAIL]
+        rows.append(found)
+        factors.extend([weight * GAIN["zimage"]] * found.shape[1])
+    added = torch.cat(rows, 1)
+    made = []
+    for tensor, extra in conditioning:
+        extra = dict(extra)
+        end = tensor.shape[1] - ZIMAGE_TAIL
+        tensor = torch.cat([tensor[:, :end], added.to(tensor), tensor[:, end:]], 1)
+        mask = extra.get("attention_mask")
+        if mask is not None:
+            mask = mask.reshape(1, -1)
+            extra["attention_mask"] = torch.cat([mask[:, :end], torch.ones((1, added.shape[1]), dtype=mask.dtype, device=mask.device),
+                                                 mask[:, end:]], 1)
+        values = torch.ones(tensor.shape[1])
+        values[end:end + added.shape[1]] = torch.tensor(factors)
+        extra[VALUES_KEY] = values
+        made.append([tensor, extra])
+    return made
+
+
+def _values_extra_conds(previous):
+    """The model's extra_conds, with a conditioning's factors passed on as one of the model's."""
+    def extra_conds(**kwargs):
+        import comfy.conds
+
+        values = kwargs.pop(VALUES_KEY, None)
+        out = previous(**kwargs)
+        if values is not None:
+            out[VALUES_COND] = comfy.conds.CONDRegular(values.reshape(1, -1, 1))
+        return out
+    return extra_conds
+
+
+def _values_to_options(executor, *args, **kwargs):
+    """ComfyUI's DIFFUSION_MODEL wrapper: the factors of this call's batch where the
+    attention finds them; for Z-Image also how many text and picture tokens it has."""
+    values = kwargs.pop(VALUES_COND, None)
+    if values is None:
+        return executor(*args, **kwargs)
+    options = dict(kwargs.get("transformer_options") or {})
+    options[VALUES_KEY] = values
+    if options.get(JOINT_KEY) is not None:
+        model = executor.class_obj
+        multiple = int(getattr(model, "pad_tokens_multiple", None) or 1)
+        size = int(getattr(model, "patch_size", None) or 2)
+        x = args[0]
+        picture = int(math.ceil(x.shape[-2] / float(size)) * math.ceil(x.shape[-1] / float(size)))
+        text = int(values.shape[1])
+        options[JOINT_KEY] = (text + (-text) % multiple, picture + (-picture) % multiple)
+    kwargs["transformer_options"] = options
+    return executor(*args, **kwargs)
+
+
+def _scaled(v, values, length_axis):
+    """`v` with its first text tokens multiplied by `values` (batch, tokens, 1)."""
+    import torch
+
+    if values.shape[0] not in (1, v.shape[0]) or values.shape[1] > v.shape[length_axis]:
+        return v
+    scale = torch.ones((values.shape[0], v.shape[length_axis]), device=v.device, dtype=v.dtype)
+    scale[:, :values.shape[1]] = values[:, :, 0].to(device=v.device, dtype=v.dtype)
+    shape = [scale.shape[0]] + [1] * (v.ndim - 1)
+    shape[length_axis] = scale.shape[1]
+    return v * scale.reshape(shape)
+
+
+def values_attn2(q, k, v, pe=None, attn_mask=None, extra_options=None):
+    """Anima's attn2 patch: the text's values (before their projection, which has no bias)
+    times each token's factor."""
+    values = (extra_options or {}).get(VALUES_KEY)
+    if values is None:
+        return {"q": q, "k": k, "v": v, "pe": pe}
+    return {"q": q, "k": k, "v": _scaled(v, values, 1), "pe": pe}
+
+
+def _values_attention(previous):
+    """ComfyUI's optimized_attention_override for Z-Image: in an attention of the text
+    then the picture, the text's values times each token's factor. The text's own refiner
+    is left alone: turned there too, the tag is taken away from its neighbours before the
+    joint attention takes it away again, and the picture moves towards it."""
+    def override(func, q, k, v, heads, mask=None, **kwargs):
+        options = kwargs.get("transformer_options") or {}
+        values, joint = options.get(VALUES_KEY), options.get(JOINT_KEY)
+        if values is not None and joint:
+            text, picture = joint
+            axis = 2 if kwargs.get("skip_reshape") else 1
+            length = v.shape[axis]
+            if length == text + picture and axis == 2 and mask is None and not kwargs.get("skip_output_reshape"):
+                # The picture reads the tag turned over; the text reads it as it is, so that
+                # the text the next blocks get is not turned too.
+                import torch
+
+                picture_out = attend(func, q[:, :, text:], k, _scaled(v, values, axis), heads, mask=mask, **kwargs)
+                text_out = attend(func, q[:, :, :text], k, v, heads, mask=mask, **kwargs)
+                return torch.cat([text_out, picture_out], 1)
+        return attend(func, q, k, v, heads, mask=mask, **kwargs)
+
+    def attend(func, q, k, v, heads, mask=None, **kwargs):
+        if previous is not None:
+            return previous(func, q, k, v, heads, mask=mask, **kwargs)
+        return func(q, k, v, heads, mask=mask, **kwargs)
+    return override
 
 
 def _side_by_side(cond):
@@ -749,7 +924,8 @@ def with_steps(model, positive, negative, full_sigmas=None, last=False):
     """`model`, or a clone that places the marked conditionings' steps and puts NegPiP on
     when the words have either."""
     negpip = has_negpip(positive) or has_negpip(negative)
-    if not (has_steps(positive) or has_steps(negative) or negpip):
+    values = has_values(positive) or has_values(negative)
+    if not (has_steps(positive) or has_steps(negative) or negpip or values):
         return model
     import comfy.patcher_extension
 
@@ -759,6 +935,14 @@ def with_steps(model, positive, negative, full_sigmas=None, last=False):
     if negpip:
         model.set_model_attn2_patch(negpip_attn2)
         options[NEGPIP_KEY] = True
+    if values:
+        model.add_object_patch("extra_conds", _values_extra_conds(model.get_model_object("extra_conds")))
+        model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, "nyxdiffusion_negpip_values", _values_to_options)
+        if any("t5xxl_ids" in one[1] for one in list(positive or []) + list(negative or [])):
+            model.set_model_attn2_patch(values_attn2)
+        else:
+            options[JOINT_KEY] = True
+            options["optimized_attention_override"] = _values_attention(options.get("optimized_attention_override"))
     if full_sigmas is not None:
         options[FULL_SIGMAS_KEY] = [float(one) for one in full_sigmas]
     if last:
