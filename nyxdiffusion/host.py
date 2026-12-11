@@ -311,6 +311,18 @@ class Host(object):
 
         return video.frame_at(path, seconds)
 
+    def audio_models(self):
+        # type: () -> Dict[str, str]
+        """The audio models this host can make sounds with, as {name: family}
+        (nyxdiffusion.audio). None on a host without ComfyUI's core."""
+        return {}
+
+    def make_sound(self, request, path, stopped):
+        # type: (Dict[str, Any], str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """One sound, written to `path` as a .flac: {"cover", "seconds", "rate", "channels"};
+        None when it was stopped."""
+        raise RuntimeError("Sounds are made only on ComfyUI and in NyxDiffusion's own app.")
+
     def want_turbo(self, on):
         # type: (bool) -> None
         """The turbo switch as the last request sent it: the tools with a page of their own
@@ -519,6 +531,28 @@ class FakeHost(Host):
         video.write_film(frames, request["fps"], path)
         return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
                 "frames": int(request["frames"]), "sound": False}
+
+    # Audio models of the fake host: a tone of its seed's pitch, a second long whatever was asked.
+    sounds = True
+
+    def audio_models(self):
+        return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio"} if self.sounds else {}
+
+    def make_sound(self, request, path, stopped):
+        import numpy as np
+
+        from . import audio
+
+        if stopped():
+            return None
+        if self.delay:
+            time.sleep(self.delay)
+        rate = 16000
+        moments = np.arange(rate, dtype=np.float32) / rate
+        tone = 0.4 * np.sin(2 * np.pi * (220 + int(request["seed"]) % 220) * moments)
+        wave = np.stack([tone, tone * 0.5])
+        audio.write_sound(wave, rate, path)
+        return {"cover": audio.waveform(wave, 256, 64), "seconds": 1.0, "rate": rate, "channels": 2}
 
     def control_types(self):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],

@@ -3281,6 +3281,11 @@
   "There is no video model named {0} here.": "这里没有名为 {0} 的视频模型。",
   "Write what the film should show.": "写出影片应该表现的内容。",
   "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.": "这里支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2 5B 和 LTX-Video。",
-  "This model makes a film from words alone.": "这个模型只能由文字生成影片。"
+  "This model makes a film from words alone.": "这个模型只能由文字生成影片。",
+  "Sounds are made only on ComfyUI and in NyxDiffusion's own app.": "声音只能在 ComfyUI 和 NyxDiffusion 自己的应用中生成。",
+  "The audio model {0} needs {1} named {2}, in the {3} folder.": "音频模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
+  "There is no audio model here: put one in the diffusion_models or checkpoints folder.": "这里没有音频模型：请放一个到 diffusion_models 或 checkpoints 文件夹。",
+  "There is no audio model named {0} here.": "这里没有名为 {0} 的音频模型。",
+  "Write what the sound should be.": "写出声音应该是什么样的。"
  }
 }

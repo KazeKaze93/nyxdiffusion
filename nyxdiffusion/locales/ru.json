@@ -3281,6 +3281,11 @@
   "There is no video model named {0} here.": "Видеомодели {0} здесь нет.",
   "Write what the film should show.": "Напиши, что должно быть в ролике.",
   "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.": "Здесь делаются: MiniMax H3 со звуком, Wan 2.1, Wan 2.2 5B и LTX-Video.",
-  "This model makes a film from words alone.": "Эта модель делает ролик только из слов."
+  "This model makes a film from words alone.": "Эта модель делает ролик только из слов.",
+  "Sounds are made only on ComfyUI and in NyxDiffusion's own app.": "Звуки делаются только в ComfyUI и в собственном приложении NyxDiffusion.",
+  "The audio model {0} needs {1} named {2}, in the {3} folder.": "Аудиомодели {0} нужен {1} с именем {2} в папке {3}.",
+  "There is no audio model here: put one in the diffusion_models or checkpoints folder.": "Здесь нет аудиомодели: положи её в папку diffusion_models или checkpoints.",
+  "There is no audio model named {0} here.": "Аудиомодели {0} здесь нет.",
+  "Write what the sound should be.": "Напиши, каким должен быть звук."
  }
 }
