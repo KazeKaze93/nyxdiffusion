@@ -14,6 +14,7 @@ pub mod addons;
 pub mod adjust;
 pub mod cards;
 pub mod civitai;
+pub mod downloads;
 pub mod host;
 pub mod request;
 pub mod settings;
@@ -159,6 +160,7 @@ struct Shared {
     model_index: Arc<models::ModelIndex>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
+    downloads: Arc<downloads::Downloads>,
 }
 
 impl Shared {
@@ -184,7 +186,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()) };
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -238,6 +240,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
         .route(&format!("{PREFIX}/civitai/installed"), axum::routing::post(civitai_installed))
+        .route(&format!("{PREFIX}/civitai/download"), axum::routing::post(civitai_download))
+        .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
+        .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
         .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
@@ -611,6 +616,34 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
     let entries = on_files(move || index.list(&listed, &models::folders_of(&facts, &listed), "")).await;
     let (status, answer) = civitai::answer_installed(&shared.config.data, &kind, &entries).await;
     answered(status, answer)
+}
+
+/// A download from Civitai into the host's folder for the version's kind (downloads.rs).
+async fn civitai_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let Some(version) = civitai::decimal(&civitai::text_or(given.get("version"))) else {
+        return answered(400, json!({"error": "Which version? Give its id."}));
+    };
+    let file = civitai::decimal(&civitai::text_or(given.get("file")));
+    let folder = civitai::text_or(given.get("folder"));
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder).await {
+        Ok(job) => (200, job),
+        Err(trouble) => trouble.answer(),
+    };
+    answered(status, answer)
+}
+
+async fn civitai_downloads(State(shared): State<Shared>) -> Response {
+    answered(200, json!({"jobs": shared.downloads.list()}))
+}
+
+async fn civitai_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let id = civitai::text_or(object_of(&body).get("id"));
+    answered(200, json!({"cancelled": shared.downloads.cancel(&id)}))
 }
 
 /// A model's preview picture, kept for an hour: it can be swapped for a new one under the same
