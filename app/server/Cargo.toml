@@ -56,5 +56,6 @@ mozjpeg = { version = "0.10.13", default-features = false, features = ["parallel
 libwebp-sys = { version = "0.14.5", default-features = false, features = ["std", "parallel"] }
 # Local time, as Python's time.localtime writes it into records.
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+unicode-general-category = "0.6"
 
 [dev-dependencies]
