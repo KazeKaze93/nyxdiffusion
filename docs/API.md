@@ -140,16 +140,16 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /cards` *server* | | `packs` with their categories, and `total` |
 | `GET /cards/find` *server* | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
 | `POST /cards/compose` *server* | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
-| `POST /cards/favourite` | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
+| `POST /cards/favourite` *server* | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
 | `GET /cards/picture` *server* | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
 | `POST /cards/pictures/about` *server* | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
 | `GET /cards/made-with` *server* | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
 | `POST /cards/picture/choose` | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
-| `POST /cards/picture/use-style-grid` | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
-| `POST /cards/picture/remove` | `source`, `name` | Drop the chosen or made picture on show. Undoable |
-| `POST /cards/picture/hide` | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
-| `POST /cards/picture/show` | `source`, `name` | Show Style Grid's picture again. Undoable |
-| `POST /cards/picture/undo` | | Put back what the last choose, use-style-grid, remove, hide or show changed |
+| `POST /cards/picture/use-style-grid` *server* | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
+| `POST /cards/picture/remove` *server* | `source`, `name` | Drop the chosen or made picture on show. Undoable |
+| `POST /cards/picture/hide` *server* | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
+| `POST /cards/picture/show` *server* | `source`, `name` | Show Style Grid's picture again. Undoable |
+| `POST /cards/picture/undo` *server* | | Put back what the last choose, use-style-grid, remove, hide or show changed |
 | `GET /cards/pictures/settings` | `model` | Kept base words and negative, `model` (the kept model for card pictures: `checkpoint`, `sampler`, `scheduler`, `steps`, `cfg`; `null` before the first run) and `missing` (its checkpoint is no longer on the host), the size for `model` or else the kept checkpoint, seconds measured per size |
 | `POST /cards/pictures/make` | `cards`, `category`, `label`, `base`, `negative`, `seed`, `model`, `request` | A `card_pictures` job: one picture per card, the card alone over the base words, with `model` (else the kept one, else the request's), one seed for all. The base words and the model are kept as the next defaults. 409 when the checkpoint is not on the host. The job is named `Card pictures · <label or category>` and shows `current`, `currentCategory`, `each` (mean seconds per card so far) and `cards` |
 
