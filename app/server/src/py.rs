@@ -305,6 +305,17 @@ pub fn float_repr(x: f64) -> String {
     }
 }
 
+/// `str.isprintable()` of one character (Unicode 15.0, Python 3.12's): not a control, format,
+/// surrogate, private-use or unassigned character, nor a separator other than the space.
+fn printable(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    c == ' '
+        || !matches!(
+            get_general_category(c),
+            G::Control | G::Format | G::Surrogate | G::PrivateUse | G::Unassigned | G::LineSeparator | G::ParagraphSeparator | G::SpaceSeparator
+        )
+}
+
 /// `repr(text)`: in single quotes unless it holds one and no double quote.
 fn str_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
@@ -319,7 +330,11 @@ fn str_repr(text: &str) -> String {
                 out.push('\\');
                 out.push(c);
             }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if !printable(c) => out.push_str(&match c as u32 {
+                code @ 0..=0xff => format!("\\x{code:02x}"),
+                code @ 0x100..=0xffff => format!("\\u{code:04x}"),
+                code => format!("\\U{code:08x}"),
+            }),
             c => out.push(c),
         }
     }
@@ -473,5 +488,18 @@ mod tests {
         assert_eq!(file_name(Some(&json!("  My look: дом!")), "setup", ".nyxd-setup.json"), "My-look.nyxd-setup.json");
         assert_eq!(file_name(Some(&json!("дом")), "setup", ".nyxd-setup.json"), "setup.nyxd-setup.json");
         assert_eq!(file_name(None, "recipe", ".nyxd.json"), "recipe.nyxd.json");
+    }
+}
+
+#[cfg(test)]
+mod printable_tests {
+    use serde_json::json;
+
+    #[test]
+    fn repr_escapes_what_python_does_not_print() {
+        // Held to Python 3.12 (Unicode 15.0) over every code point once; these are its kinds.
+        assert_eq!(super::repr(&json!(["\u{3000}\u{200b}\u{85}"])), "['\\u3000\\u200b\\x85']");
+        assert_eq!(super::repr(&json!("a b\u{a0}\u{e000}\u{2028}\u{10ffff}\u{1f600}é\u{378}")), "'a b\\xa0\\ue000\\u2028\\U0010ffff\u{1f600}é\\u0378'");
+        assert_eq!(super::repr(&json!("it's")), "\"it's\"");
     }
 }
