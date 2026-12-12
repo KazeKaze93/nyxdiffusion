@@ -4199,8 +4199,6 @@ def routes(works, tools):
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
-                           ("/adjust/every", works.answer_adjust_every),
-                           ("/adjust/take-back", works.answer_adjust_take_back),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read)):
         found.append(("POST", path, "json", function))

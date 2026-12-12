@@ -413,11 +413,9 @@ class AdjustRoutesTest(unittest.TestCase):
 
     def test_the_routes_are_there(self):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
-        for path in ("/adjust/every", "/adjust/take-back"):
-            self.assertEqual(found[("POST", path)], "json", path)
-        # The pictures of Adjust are the app's server's (app/server/src/grade.rs).
+        # The pictures of Adjust and its job of a look on many are the app's server's (app/server/src/grade.rs).
         for path in ("/adjust/preview", "/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/colours",
-                     "/adjust/colours/file", "/adjust/luts/add"):
+                     "/adjust/colours/file", "/adjust/luts/add", "/adjust/every", "/adjust/take-back"):
             self.assertNotIn(("POST", path), found)
         # Listing, deleting and putting back LUTs are the server's (app/server/src/luts.rs).
         for method, path in (("GET", "/adjust/luts"), ("POST", "/adjust/luts/delete"), ("POST", "/adjust/luts/restore")):

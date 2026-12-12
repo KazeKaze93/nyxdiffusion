@@ -457,5 +457,83 @@ class EngineJobTest(Both):
             server_works.library.close()
 
 
+
+class EveryPictureTest(Both):
+    """POST /adjust/every and /adjust/take-back on the server, the job run by an engine that
+    takes it from the server's line, against the engine's own line doing the same."""
+
+    def wait(self, check, what):
+        end = time.time() + 120
+        while time.time() < end:
+            found = check()
+            if found:
+                return found
+            time.sleep(0.1)
+        self.fail(what)
+
+    def test_a_look_on_every_picture_and_taking_it_back(self):
+        look = {"name": "  Warm  ", "stack": stack(step("white_balance", temperature=30, tint=0), step("grain", amount=15, size=1.0, colour=0),
+                                                   parts=[{"name": "b", "mask": {"kind": "brush", "map": brush()}, "adjust": {"brightness": 50}}])}
+        # Refusals first: they submit nothing.
+        for body in ({}, {"look": "Warm"}, {"look": {"name": "", "stack": stack(step("clarity", amount=10))}},
+                     {"look": {"name": "x" * 41, "stack": stack(step("clarity", amount=10))}},
+                     {"look": {"name": "N", "stack": stack()}}, {"look": {"name": "N", "stack": {"v": 9}}},
+                     {"look": {"name": "N", "stack": stack(parts=look["stack"]["parts"])}},
+                     {"look": {"name": "N", "stack": stack(step("lut", lut="2" * 16, name="Gone", strength=80))}}):
+            self.assertEqual(self.ask("/adjust/every", body), self.works.answer_adjust_every(json.loads(json.dumps(body))), body)
+        for body in ({}, {"job": "nope"}, {"job": 5}):
+            self.assertEqual(self.ask("/adjust/take-back", body), self.works.answer_adjust_take_back(body), body)
+
+        engine_answer = self.works.answer_adjust_every(json.loads(json.dumps({"look": look})))
+        server_answer = self.ask("/adjust/every", {"look": look})
+        self.assertEqual((server_answer[0], engine_answer[0]), (200, 200))
+        own = ("id",)
+        self.assertEqual(dict((k, v) for k, v in server_answer[1]["job"].items() if k not in own),
+                         dict((k, v) for k, v in engine_answer[1]["job"].items() if k not in own))
+        # The engine's own line runs its job in this process.
+        engine_job = self.wait(lambda: (lambda job: job if job and job.state == "done" else None)(self.works.queue.get(engine_answer[1]["job"]["id"])),
+                               "the engine's job did not end")
+        # An engine whose line is the server's takes the server's job, grades each picture there
+        # and says how it ended.
+        server_works = web.Works(FakeHost(), STATE["server"])
+        try:
+            server_works.queue = jobs.ServerQueue("http://127.0.0.1:%d" % STATE["port"], KEY, server_works._run)
+            server_works.queue.start()
+            job_id = server_answer[1]["job"]["id"]
+            said = self.wait(lambda: next((one for one in server_works.queue.state() if one["id"] == job_id and one["state"] == "done"), None),
+                             "the server's job did not end")
+            self.assertEqual((said["done"], len(said["pictures"])), (engine_job.done, len(engine_job.pictures)))
+            self.assertGreater(len(said["pictures"]), 3)
+            for one, other in zip(engine_job.pictures, said["pictures"]):
+                engine_record, server_record = self.works.library.get(one), server_works.library.get(other)
+                self.close_pixels(self.pixels(STATE["engine"], engine_record), self.pixels(STATE["server"], server_record), one)
+                self.same_record(engine_record, server_record, one)
+                self.assertEqual(server_record["params"]["adjust"]["look"], "Warm")
+                self.assertEqual(server_record["params"]["adjust"]["stack"]["parts"], [])
+            # One picture is graded again by hand: its version from the job is no longer the
+            # newest, so it is left; the others are taken back. A second take-back takes nothing.
+            first = self.works.library.get(engine_job.pictures[0])["parent"]
+            again = {"id": first, "source": first, "stack": stack(step("clarity", amount=5))}
+            self.assertEqual(self.works.answer_adjust_keep(json.loads(json.dumps(again)))[0], 200)
+            self.assertEqual(self.ask("/adjust/keep", again)[0], 200)
+            for _ in range(2):
+                engine_back = self.works.answer_adjust_take_back({"job": engine_job.id})
+                server_back = self.ask("/adjust/take-back", {"job": job_id})
+                self.assertEqual(server_back[0], engine_back[0])
+                self.assertEqual((server_back[1]["taken"], server_back[1]["left"]), (engine_back[1]["taken"], engine_back[1]["left"]))
+                self.assertEqual([one["id"] for one in server_back[1]["tray"]], [one["id"] for one in engine_back[1]["tray"]])
+            # What the job still holds is the version left.
+            left = next(one for one in self.ask_jobs() if one["id"] == job_id)["pictures"]
+            self.assertEqual(len(left), len(engine_job.pictures))
+        finally:
+            server_works.queue.close()
+            server_works.library.close()
+
+    def ask_jobs(self):
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/jobs" % STATE["port"])
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return json.loads(answer.read().decode("utf-8"))["jobs"]
+
+
 if __name__ == "__main__":
     unittest.main()

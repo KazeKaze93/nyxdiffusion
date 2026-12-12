@@ -308,6 +308,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
+        .route(&format!("{PREFIX}/adjust/every"), axum::routing::post(adjust_every).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/take-back"), axum::routing::post(adjust_take_back))
         .route(&format!("{PREFIX}/adjust/colours"), axum::routing::post(adjust_colours))
         .route(
             &format!("{PREFIX}/adjust/colours/file"),
@@ -1627,6 +1629,97 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
     .await;
     match answer {
         Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// `_look_to_put`: the name and the checked stack, without brush parts, of a look to put on
+/// many pictures (a brush was painted on one picture), or the refusal.
+fn look_to_put(look: Option<&Value>, luts: &luts::Luts) -> Result<(String, Value), String> {
+    let Some(look @ Value::Object(_)) = look else { return Err("Choose a look first.".into()) };
+    let name = looks::name(look.get("name")).map_err(|why| why.0)?;
+    let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack")).map_err(|why| why.0)?);
+    if grade::changes_nothing(&stack) {
+        return Err("Nothing is changed yet.".into());
+    }
+    if let Some(missing) = grade::lut_missing(&stack, luts) {
+        return Err(missing);
+    }
+    Ok((name, stack))
+}
+
+/// POST /adjust/every (Works.answer_adjust_every): a look, body["look"] {name, stack}, put on
+/// every picture in work but kept comic pages, as a job of kind "adjust" the engine runs: each
+/// picture gets a new version graded from its newest version without lettering, or from what
+/// that one was graded from.
+async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let luts = shared.luts.clone();
+    let line = shared.line.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let (name, stack) = match look_to_put(given.get("look"), &luts) {
+            Ok(found) => found,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let mut pictures = Vec::new();
+        for record in library.tray()? {
+            if library::truthy(record.get("params").and_then(|params| params.get("page"))) {
+                continue;
+            }
+            let id = importing::text_or_empty(record.get("id"));
+            pictures.push(json!([id, adjust_source(library, &importing::text_or_empty(record.get("clean")))?.0]));
+        }
+        if pictures.is_empty() {
+            return Ok((400, json!({"error": "There are no pictures in work."})));
+        }
+        let count = pictures.len();
+        let label = format!("Putting the look {name} on {count} picture{}", if count == 1 { "" } else { "s" });
+        let mut request = serde_json::Map::new();
+        request.insert("look".into(), json!(name));
+        request.insert("stack".into(), stack);
+        request.insert("pictures".into(), Value::Array(pictures));
+        request.insert("label".into(), json!(label));
+        Ok((200, json!({"job": line.submit("adjust", request, count as i64)})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/take-back (Works.answer_adjust_take_back): take back what a job of kind
+/// "adjust" made, each version only while it is still the newest of its picture; the others are
+/// left and counted.
+async fn adjust_take_back(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let line = shared.line.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("job"));
+        let Some(job) = line.get(&id).filter(|job| job.kind == "adjust") else {
+            return Ok((404, json!({"error": "There is no such job."})));
+        };
+        let made: Vec<Value> = job.said.as_ref().and_then(|said| said.get("pictures")).and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut kept = made.clone();
+        let (mut taken, mut left) = (0, 0);
+        for version in &made {
+            let version = importing::text_or_empty(Some(version));
+            let Some(record) = library.record(&version)? else { continue };
+            if library.take_back(&version, &importing::text_or_empty(record.get("parent")))? {
+                taken += 1;
+                if let Some(at) = kept.iter().position(|one| one.as_str() == Some(version.as_str())) {
+                    kept.remove(at);
+                }
+                line.set_pictures(&id, kept.clone());
+            } else {
+                left += 1;
+            }
+        }
+        Ok((200, json!({"taken": taken, "left": left, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
 }

@@ -273,6 +273,21 @@ impl Line {
         self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "waiting" | "running" | "paused")))
     }
 
+    /// A remembered job by its id (`Queue.get`), as it is now.
+    pub fn get(&self, id: &str) -> Option<Job> {
+        self.with(|jobs| jobs.iter().find(|job| job.id == id).cloned())
+    }
+
+    /// The pictures a job made, changed here (a take-back), as the engine's `Queue.changed`
+    /// would say them.
+    pub fn set_pictures(&self, id: &str, pictures: Vec<Value>) {
+        self.with(|jobs| {
+            if let Some(said) = jobs.iter_mut().find(|job| job.id == id).and_then(|job| job.said.as_mut()) {
+                said.insert("pictures".into(), Value::Array(pictures));
+            }
+        });
+    }
+
     /// Whether a job is in the engine's hands now.
     pub fn held(&self) -> bool {
         self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "running" | "paused")))
