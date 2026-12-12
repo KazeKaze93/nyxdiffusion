@@ -370,9 +370,56 @@ pub fn open(data: &[u8]) -> Option<Opened> {
     Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() })
 }
 
+/// Whether a JPEG's data reaches its end marker (EOI) after its first scan. libjpeg reading a
+/// file cut short makes up an end and fills the rest grey (a warning); Pillow refuses it, "image
+/// file is truncated". The marker segments are walked by their lengths (an EXIF thumbnail's
+/// markers stay inside its APP1), and the entropy-coded data after each SOS up to the next
+/// marker that is not a stuffed 0xFF00 or a restart marker.
+pub fn jpeg_whole(data: &[u8]) -> bool {
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    let mut at = 2;
+    let mut scanned = false;
+    loop {
+        // Fill bytes (0xFF) may come before a marker.
+        while at < data.len() && data[at] == 0xFF && data.get(at + 1) == Some(&0xFF) {
+            at += 1;
+        }
+        let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) else { return false };
+        at += 2;
+        match marker {
+            0xD9 => return scanned,
+            0xD0..=0xD7 | 0x01 => continue,
+            _ => {}
+        }
+        let Some(length) = data.get(at..at + 2).map(|two| usize::from(u16::from_be_bytes([two[0], two[1]]))) else { return false };
+        if length < 2 {
+            return false;
+        }
+        at += length;
+        if marker == 0xDA {
+            scanned = true;
+            // The scan's data: to the next real marker.
+            loop {
+                let Some(found) = data.get(at..).and_then(|rest| rest.iter().position(|byte| *byte == 0xFF)) else { return false };
+                at += found;
+                match data.get(at + 1) {
+                    None => return false,
+                    Some(0x00) | Some(0xD0..=0xD7) | Some(0xFF) => at += 1,
+                    Some(_) => break,
+                }
+            }
+        }
+    }
+}
+
 /// A JPEG by libjpeg (mozjpeg's, libjpeg-turbo's code), as Pillow decodes it: the same IDCT
 /// and the same fancy upsampling, so the same pixels.
 fn open_jpeg(data: &[u8]) -> Option<Opened> {
+    if !jpeg_whole(data) {
+        return None;
+    }
     let decoded = std::panic::catch_unwind(|| -> Option<(usize, usize, Vec<u8>)> {
         let decompress = mozjpeg::Decompress::new_mem(data).ok()?;
         let (width, height) = decompress.size();

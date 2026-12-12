@@ -317,7 +317,7 @@ fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)
                 }
                 remove_files(folder, id);
                 let mut record = whole(rec);
-                record.remove("early");
+                record.shift_remove("early");
                 record.insert("gone".into(), Value::Bool(true));
                 rows.push((id.clone(), rec.seq, record));
             }
