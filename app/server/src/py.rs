@@ -267,7 +267,18 @@ pub fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     temp.push(".tmp");
     let text = if cfg!(windows) { text.replace('\n', "\r\n") } else { text.to_string() };
     std::fs::write(&temp, text)?;
-    std::fs::rename(&temp, path)
+    // On Windows a file someone has open without letting it be deleted (the engine reading it
+    // with Python's open()) cannot be replaced for that moment: try again, for up to 2 s.
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&temp, path) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied && tries < 100 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
 }
 
 /// `repr(x)` of a float: the shortest text that reads back, as Python writes it
@@ -378,6 +389,34 @@ pub fn seconds_now() -> f64 {
 
 #[cfg(test)]
 mod tests {
+    /// A file held open as Python opens it (no sharing of delete) is replaced once let go; one
+    /// held for longer than the tries gives the error.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_file_is_replaced_once_let_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        let folder = std::env::temp_dir().join(format!("nyxd-py-held-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("held.json");
+        std::fs::write(&path, "old").unwrap();
+        let open = || std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&path).unwrap();
+        let held = open();
+        let letting = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        write_whole(&path, "new\n").unwrap();
+        letting.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\r\n");
+        let held = open();
+        let refused = write_whole(&path, "newer");
+        drop(held);
+        assert_eq!(refused.map_err(|error| error.kind()), Err(std::io::ErrorKind::PermissionDenied));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     use super::*;
     use serde_json::json;
 
