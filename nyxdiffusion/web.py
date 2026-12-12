@@ -26,7 +26,7 @@ from .card_pictures import CardPictures, StyleGrid
 from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
-from .jobs import Job, Queue
+from .jobs import Job, make_queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
@@ -333,7 +333,7 @@ class Works(object):
         self.downloads = civitai.Downloads(self.civitai, host.model_folders, refreshed=host.refresh_models)
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
-        self.queue =Queue(self._run, host.progress, host.interrupt)
+        self.queue = make_queue(self._run, host.progress, host.interrupt)
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
@@ -2953,8 +2953,18 @@ class Works(object):
         return 200, found
 
     def answer_jobs(self, _body=None):
-        # The checkpoint the host has loaded goes along: a job may have changed it.
+        # The checkpoint the host has loaded goes along: a job may have changed it. In the app the
+        # server answers /jobs (app/server/src/jobs.rs) from its line and answer_worker_live.
         return 200, {"jobs": self.queue.state(), "model": self.host.model()}
+
+    def answer_worker_live(self, _body=None):
+        """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
+        return 200, {"jobs": self.queue.live(), "model": self.host.model()}
+
+    def answer_worker_stop(self, body):
+        """For the app's server: a job this engine runs was cancelled on the page."""
+        body = body if isinstance(body, dict) else {}
+        return 200, {"job": self.queue.stop(str(body.get("job") or ""), body.get("interrupt") is True)}
 
     # ------------------------------------------------------------ the Video station
 
@@ -4033,6 +4043,7 @@ class Works(object):
             if self.library.take_back(version_id, record.get("parent") or ""):
                 taken += 1
                 job.pictures.remove(version_id)
+                self.queue.changed(job)
             else:
                 left += 1
         return 200, {"taken": taken, "left": left, "tray": self.library.tray()}
@@ -4115,7 +4126,9 @@ def routes(works, tools):
         ("GET", "/turbo", "json", works.answer_turbo),
         # For the app's server only (it answers /host/facts itself, from what it asked here).
         ("GET", "/host/facts", "json", works.answer_host_facts),
-        ("GET", "/jobs", "json", works.answer_jobs),
+        # The job line is the app's server's (app/server/src/jobs.rs, tests/test_jobs_rust.py):
+        # it asks here what the jobs being run have made, and tells a cancelled one to stop.
+        ("GET", "/worker/jobs/live", "json", works.answer_worker_live),
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
@@ -4163,7 +4176,7 @@ def routes(works, tools):
         ("GET", "/meshes", "json", works.answer_meshes),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
-    for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
+    for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
