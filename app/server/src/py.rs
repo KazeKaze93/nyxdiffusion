@@ -131,19 +131,26 @@ pub fn id_text(value: Option<&Value>) -> String {
 
 /// `json.dumps(value, ensure_ascii=False, indent=2)`.
 pub fn dumps(value: &Value) -> String {
-    write_json(value, true)
+    write_json(value, true, b"  ")
+}
+
+/// `json.dumps(value, ensure_ascii=False, indent=1)`.
+pub fn dumps_indent_one(value: &Value) -> String {
+    write_json(value, true, b" ")
 }
 
 /// `json.dumps(value, ensure_ascii=False)`: on one line, ", " and ": " between, floats as
 /// Python writes them (`1e-07`).
 pub fn dumps_line(value: &Value) -> String {
-    write_json(value, false)
+    write_json(value, false, b"")
 }
 
 /// JSON as Python's json module writes it, without escaping what is not ASCII: with an indent
 /// of 2 (",\n" between) or on one line (", " between); ": " after a key; floats by repr.
 struct PyFormatter {
     indented: bool,
+    /// What one level of the indent is.
+    step: &'static [u8],
     level: usize,
     has_value: bool,
 }
@@ -154,14 +161,14 @@ impl PyFormatter {
             return if first { Ok(()) } else { writer.write_all(b", ") };
         }
         writer.write_all(if first { b"\n" } else { b",\n" })?;
-        (0..self.level).try_for_each(|_| writer.write_all(b"  "))
+        (0..self.level).try_for_each(|_| writer.write_all(self.step))
     }
 
     fn close<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, mark: &[u8]) -> std::io::Result<()> {
         self.level -= 1;
         if self.indented && self.has_value {
             writer.write_all(b"\n")?;
-            (0..self.level).try_for_each(|_| writer.write_all(b"  "))?;
+            (0..self.level).try_for_each(|_| writer.write_all(self.step))?;
         }
         writer.write_all(mark)
     }
@@ -206,9 +213,9 @@ impl serde_json::ser::Formatter for PyFormatter {
     }
 }
 
-fn write_json(value: &Value, indented: bool) -> String {
+fn write_json(value: &Value, indented: bool, step: &'static [u8]) -> String {
     let mut out = Vec::new();
-    let mut writer = serde_json::Serializer::with_formatter(&mut out, PyFormatter { indented, level: 0, has_value: false });
+    let mut writer = serde_json::Serializer::with_formatter(&mut out, PyFormatter { indented, step, level: 0, has_value: false });
     serde::Serialize::serialize(value, &mut writer).expect("a value always serialises");
     String::from_utf8(out).expect("serde_json writes UTF-8")
 }

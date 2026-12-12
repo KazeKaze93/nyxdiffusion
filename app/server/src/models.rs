@@ -6,9 +6,11 @@
 //!
 //! The folders of each kind are the engine's (ComfyUI's own, extra_model_paths.yaml's
 //! included): they come with the host's facts ("modelFolders"). NyxDiffusion's own notes on a
-//! model (model-notes.json, model_notes.py) are read here as well. GET /models and
-//! GET /models/{kind}/picture answer as Works.answer_models and Works.model_picture did;
-//! tests/test_models_read_rust.py holds the two to one answer.
+//! model (model-notes.json, model_notes.py) are read and changed here as well, under the lock
+//! file the engine's ModelNotes holds. GET /models, GET /models/{kind}/picture and
+//! POST /models/note answer as Works.answer_models, Works.model_picture and
+//! Works.answer_model_note did; tests/test_models_read_rust.py and
+//! tests/test_models_notes_rust.py hold the two to one answer.
 
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -363,6 +365,8 @@ struct Cached {
 pub struct ModelIndex {
     path: PathBuf,
     cached: Mutex<Option<Cached>>,
+    /// Held while model-notes.json is read and changed.
+    notes_lock: Mutex<()>,
 }
 
 fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
@@ -372,7 +376,7 @@ fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
 
 impl ModelIndex {
     pub fn new(data: &Path) -> ModelIndex {
-        ModelIndex { path: data.join("models-index.json"), cached: Mutex::new(None) }
+        ModelIndex { path: data.join("models-index.json"), cached: Mutex::new(None), notes_lock: Mutex::new(()) }
     }
 
     fn read(&self) -> Map<String, Value> {
@@ -490,10 +494,155 @@ pub fn notes(data: &Path) -> Map<String, Value> {
     }
 }
 
+const FIELDS: [&str; 5] = ["favourite", "weight", "triggers", "note", "defaults"];
+const WEIGHT: (f64, f64) = (-2.0, 2.0);
+const MOST_TRIGGERS: usize = 50;
+const MOST_TRIGGER: usize = 200;
+const MOST_NOTE: usize = 2000;
+const MOST_NAME: usize = 80;
+const LINE_NAMES: [&str; 4] = ["NoobAI", "Illustrious", "Pony", "Animagine"];
+
+/// `model_notes._number`: a number that is no bool and no NaN, or None.
+fn usable(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(number)) => number.as_f64().filter(|one| !one.is_nan()),
+        _ => None,
+    }
+}
+
+/// `text[:most]`, counted in characters.
+fn cut(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
+}
+
+/// `clean_defaults`: a checkpoint's own starting settings, each only when usable; sizes are
+/// multiples of 8.
+fn clean_defaults(given: Option<&Value>) -> Map<String, Value> {
+    let mut made = Map::new();
+    let Some(Value::Object(given)) = given else { return made };
+    for (key, low, high) in [("steps", 1.0, 150.0), ("cfg", 1.0, 30.0), ("width", 256.0, 2048.0), ("height", 256.0, 2048.0), ("scale", 1.0, 4.0), ("denoise", 0.05, 1.0)] {
+        let Some(value) = usable(given.get(key)) else { continue };
+        let value: f64 = f64::max(low, f64::min(high, value));
+        let kept = match key {
+            "cfg" | "scale" | "denoise" => json!(py::round_to(value, 2)),
+            "width" | "height" => json!(i64::max(low as i64, py::round_whole(value / 8.0) * 8)),
+            _ => json!(py::round_whole(value)),
+        };
+        made.insert(key.into(), kept);
+    }
+    for key in ["sampler", "scheduler", "upscaler"] {
+        if let Some(Value::String(text)) = given.get(key) {
+            if !py::strip(text).is_empty() {
+                made.insert(key.into(), json!(cut(py::strip(text), MOST_NAME)));
+            }
+        }
+    }
+    if let Some(Value::String(line)) = given.get("line") {
+        if LINE_NAMES.contains(&line.as_str()) {
+            made.insert("line".into(), json!(line));
+        }
+    }
+    made
+}
+
+/// `clean_change`: what a change sets, checked, in the order the engine sets it; None takes
+/// the field away.
+fn clean_change(given: &Map<String, Value>) -> Vec<(&'static str, Option<Value>)> {
+    let mut made = Vec::new();
+    if given.contains_key("favourite") {
+        made.push(("favourite", (given["favourite"] == json!(true)).then(|| json!(true))));
+    }
+    if given.contains_key("weight") {
+        made.push(("weight", usable(given.get("weight")).map(|value| json!(py::round_to(f64::max(WEIGHT.0, f64::min(WEIGHT.1, value)), 2)))));
+    }
+    if given.contains_key("triggers") {
+        let mut words: Vec<String> = Vec::new();
+        for word in given["triggers"].as_array().into_iter().flatten() {
+            let Value::String(word) = word else { continue };
+            let word = cut(py::strip(word), MOST_TRIGGER);
+            if !py::strip(&word).is_empty() && !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        words.truncate(MOST_TRIGGERS);
+        made.push(("triggers", (!words.is_empty()).then(|| json!(words))));
+    }
+    if given.contains_key("note") {
+        let text = cut(py::strip(given["note"].as_str().unwrap_or("")), MOST_NOTE);
+        made.push(("note", (!text.is_empty()).then(|| json!(text))));
+    }
+    if given.contains_key("defaults") {
+        let defaults = clean_defaults(given.get("defaults"));
+        made.push(("defaults", (!defaults.is_empty()).then(|| Value::Object(defaults))));
+    }
+    made
+}
+
+impl ModelIndex {
+    /// `ModelNotes.change`: what given says set on a model's note, and the note given back. A
+    /// note with nothing left in it is taken away; one kept under the file's old place (by
+    /// its sha256) moves with it.
+    pub fn change_note(&self, data: &Path, kind: &str, file: &str, given: &Map<String, Value>, sha256: &str) -> Result<Value, String> {
+        let _inside = self.notes_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let path = data.join("model-notes.json");
+        let mut lock = path.clone().into_os_string();
+        lock.push(".lock");
+        let _held = Held::take(PathBuf::from(lock));
+        let change = clean_change(given);
+        let mut notes = notes(data);
+        let key = note_key(kind, file);
+        let sha = sha256.to_lowercase();
+        if !notes.contains_key(&key) && !sha256.is_empty() {
+            let old = notes.iter().find(|(name, note)| name.starts_with(&format!("{kind}/")) && note.get("sha256") == Some(&json!(sha))).map(|(name, _)| name.clone());
+            if let Some(old) = old {
+                let moved = notes.shift_remove(&old).unwrap_or(Value::Null);
+                notes.insert(key.clone(), moved);
+            }
+        }
+        let mut note = notes.get(&key).and_then(Value::as_object).cloned().unwrap_or_default();
+        for (field, value) in change {
+            match value {
+                None => {
+                    note.shift_remove(field);
+                }
+                Some(value) => {
+                    note.insert(field.to_string(), value);
+                }
+            }
+        }
+        if !sha256.is_empty() {
+            note.insert("sha256".into(), json!(sha));
+        }
+        if FIELDS.iter().any(|field| note.contains_key(*field)) {
+            notes.insert(key, Value::Object(note.clone()));
+        } else {
+            notes.shift_remove(&key);
+        }
+        py::write_whole(&path, &py::dumps_indent_one(&json!({"notes": notes}))).map_err(|_| "The note could not be saved.".to_string())?;
+        Ok(Value::Object(FIELDS.iter().filter_map(|field| note.get(*field).map(|value| (field.to_string(), value.clone()))).collect()))
+    }
+}
+
+/// POST /models/note (Works.answer_model_note): body kind, file, and any of the fields.
+pub fn answer_note(index: &ModelIndex, data: &Path, facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+    let text = |key: &str| body.get(key).filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
+    let (kind, file) = (text("kind"), text("file"));
+    if !KINDS.contains(&kind.as_str()) {
+        return (400, json!({"error": format!("There is no such kind of model: {kind}.")}));
+    }
+    let entry = index.list(&kind, &folders_of(facts, &kind), "").into_iter().find(|one| one.get("file") == Some(&json!(file)));
+    let Some(entry) = entry else { return (404, json!({"error": "There is no such model here."})) };
+    let given: Map<String, Value> = FIELDS.iter().filter_map(|field| body.get(*field).map(|value| (field.to_string(), value.clone()))).collect();
+    let sha = entry.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
+    match index.change_note(data, &kind, &file, &given, &sha) {
+        Ok(note) => (200, json!({"kind": kind, "file": file, "mine": note})),
+        Err(error) => (500, json!({"error": error})),
+    }
+}
+
 /// The note of a model, by its file, else by its sha256 (a file that was moved); {}
 /// (ModelNotes.find).
 pub fn note_of(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str) -> Value {
-    const FIELDS: [&str; 5] = ["favourite", "weight", "triggers", "note", "defaults"];
     let mut found = notes.get(&note_key(kind, file));
     if found.is_none() && !sha256.is_empty() {
         let wanted = json!(sha256.to_lowercase());
