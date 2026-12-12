@@ -112,6 +112,8 @@ What the server knows of the engine's host comes from the engine (`host.rs`, `GE
 
 `request.rs` is that check: `Works.clean` and `Works.clean_finish` with what they call (the cards and reference cards a request names, ControlNet units, regions and their painted maps, sampling options, the Merge station's recipe, the steps of detailing), against the host's facts. The sampling options and their settings are not written twice: the facts carry them (`samplingOptions`). `tests/test_request_rust.py` holds it to the engine's code on thousands of generated requests against hosts of four kinds, with the facts the engine itself gives; the painted maps are read as Pillow reads them (grey of 2 and 4 bits stretched, palettes by number, interlaced ones, a cut or a broken checksum refused).
 
+`settings.json` holds the last request of a sheet and, under `finish`, the last way of finishing. The engine writes the request when a sheet starts (`Works._remember`); the server keeps the way of finishing the finishing panel has (`settings.rs`, `POST /finish/settings`, cleaned by `request.rs`). Both hold `settings.json.lock` while they read and write it, as for `looks.json`, so neither puts back what the other has just changed; `/options` stays with the engine and reads the file as before (`tests/test_settings_rust.py`, a sheet and the finishing panel at once among them).
+
 ## Where it is going
 
 Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.

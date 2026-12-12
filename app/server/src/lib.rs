@@ -15,6 +15,7 @@ pub mod adjust;
 pub mod cards;
 pub mod host;
 pub mod request;
+pub mod settings;
 pub mod library;
 pub mod lockfile;
 pub mod looks;
@@ -140,6 +141,7 @@ struct Shared {
     looks: Arc<looks::Looks>,
     recipes: Arc<recipes::Recipes>,
     host: Arc<host::HostFacts>,
+    settings: Arc<settings::Settings>,
 }
 
 impl Shared {
@@ -160,7 +162,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let looks = Arc::new(looks::Looks::new(config.data.clone()));
     let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
     let host = Arc::new(host::HostFacts::default());
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host };
+    let settings = Arc::new(settings::Settings::new(config.data.clone()));
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -186,6 +189,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/setups/import"), axum::routing::post(setups_import))
         .route(&format!("{PREFIX}/setups/{{id}}/file"), get(setups_file))
         .route(&format!("{PREFIX}/host/facts"), get(host_facts))
+        .route(&format!("{PREFIX}/finish/settings"), axum::routing::post(finish_settings))
         .route(&format!("{PREFIX}/recipes"), get(recipes_list))
         .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
         .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
@@ -356,12 +360,34 @@ async fn setups_file(State(shared): State<Shared>, axum::extract::Path(id): axum
 
 // ------------------------------------------------------------------ the host
 
-async fn host_facts(State(shared): State<Shared>) -> Response {
+async fn facts_of(shared: &Shared) -> Result<Value, Response> {
     match shared.host.get(&shared.client, shared.worker.port(), &shared.config.worker_key).await {
-        Ok(facts) => answered(200, facts),
-        Err(host::NoFacts::NoEngine) => error(StatusCode::SERVICE_UNAVAILABLE, "The engine is not running."),
-        Err(host::NoFacts::Unanswered) => error(StatusCode::BAD_GATEWAY, "The engine did not answer."),
+        Ok(facts) => Ok(facts),
+        Err(host::NoFacts::NoEngine) => Err(error(StatusCode::SERVICE_UNAVAILABLE, "The engine is not running.")),
+        Err(host::NoFacts::Unanswered) => Err(error(StatusCode::BAD_GATEWAY, "The engine did not answer.")),
     }
+}
+
+async fn host_facts(State(shared): State<Shared>) -> Response {
+    match facts_of(&shared).await {
+        Ok(facts) => answered(200, facts),
+        Err(response) => response,
+    }
+}
+
+/// Keep how pictures are finished, as the finishing panel has it now: body["how"], cleaned as a
+/// finish cleans it (Works.answer_finish_settings). No job: the next finish and the next start
+/// read it back.
+async fn finish_settings(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let how = request::clean_finish(given.get("how").unwrap_or(&Value::Null), &facts);
+    let kept = how.clone();
+    on_files(move || shared.settings.remember_finish(kept)).await;
+    answered(200, json!({"finish": how}))
 }
 
 // ------------------------------------------------------------------ recipes
