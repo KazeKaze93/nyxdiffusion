@@ -47,8 +47,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # Add-ons come as .zip files (addons.rs); deflate only, as almost every zip is.
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Pictures: the sizes of add-ons' mock-up templates, and Adjust, collage and mock-ups.
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "ico", "tga", "pnm"] }
 # Whether an add-on's font can be read.
 ttf-parser = "0.25.1"
+jpeg-encoder = "0.7.1"
 
 [dev-dependencies]

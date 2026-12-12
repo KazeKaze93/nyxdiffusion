@@ -11,6 +11,10 @@
 //! nyxd-check merge    {"given", "models", "loras"}: {"ok": the recipe} or {"refused": the sentence}
 //! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
 //! nyxd-check lut  {"data": [bytes]}: {"ok": luts::content_id or null}
+//! nyxd-check pixels  {"width", "height", "channels", "data": base64, "op": "resize" | "reduce" |
+//!                     "thumbnail" | "white", and "size", "filter", "box", "gap", "factor",
+//!                     "side", "alpha" (base64) as each takes}: {"ok": base64 pixels, "width",
+//!                     "height"}
 //! nyxd-check folders  {"data", "styles", "style_grid", "facts", "given", "keys": [[source, name], ...]}:
 //!                     {"ok": request::clean_here, "cards": the whole card or null for each key,
 //!                     "refs": references::kept, "names": references::names}
@@ -18,6 +22,33 @@
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
+
+fn pixels(given: &Value) -> Value {
+    use base64::Engine;
+    use nyxd_server::pictures::{self, Filter, Pixels};
+    let engine = base64::engine::general_purpose::STANDARD;
+    let number = |key: &str| given[key].as_u64().unwrap_or(0) as u32;
+    let data = engine.decode(given["data"].as_str().unwrap_or("")).unwrap_or_default();
+    let picture = Pixels::new(number("width"), number("height"), number("channels") as usize, data);
+    let filter = match given["filter"].as_str() {
+        Some("bilinear") => Filter::Bilinear,
+        Some("bicubic") => Filter::Bicubic,
+        _ => Filter::Lanczos,
+    };
+    let size = |key: &str, at: usize| given[key][at].as_u64().unwrap_or(0) as u32;
+    let made = match given["op"].as_str() {
+        Some("resize") => {
+            let area = [0, 1, 2, 3].map(|at| given["box"][at].as_f64().unwrap_or(0.0));
+            pictures::resize(&picture, size("size", 0), size("size", 1), filter, area)
+        }
+        Some("gap") => pictures::resize_gap(&picture, size("size", 0), size("size", 1), filter, given["gap"].as_f64()),
+        Some("reduce") => pictures::reduce(&picture, size("factor", 0), size("factor", 1)),
+        Some("thumbnail") => pictures::thumbnail(&picture, number("side")),
+        Some("white") => pictures::on_white(&picture, &engine.decode(given["alpha"].as_str().unwrap_or("")).unwrap_or_default()),
+        _ => return json!({"unread": true}),
+    };
+    json!({"ok": engine.encode(&made.data), "width": made.width, "height": made.height})
+}
 
 fn main() {
     let what = std::env::args().nth(1).unwrap_or_default();
@@ -28,6 +59,7 @@ fn main() {
         let answer = match serde_json::from_str::<Value>(&line) {
             Err(_) => json!({"unread": true}),
             Ok(given) => match what.as_str() {
+                "pixels" => pixels(&given),
                 "stack" => match nyxd_server::adjust::clean_stack(Some(&given)) {
                     Ok(stack) => json!({"ok": stack, "plain": nyxd_server::adjust::without_brushes(&stack)}),
                     Err(refused) => json!({"refused": refused.0}),
