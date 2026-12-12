@@ -598,6 +598,17 @@ fn not_the_engine() -> Response {
     error(StatusCode::FORBIDDEN, "Only NyxDiffusion's engine may use this.")
 }
 
+/// The engine session a worker request comes from (`x-nyxd-engine`).
+fn engine_session(headers: &axum::http::HeaderMap) -> String {
+    headers.get("x-nyxd-engine").and_then(|value| value.to_str().ok()).unwrap_or("").chars().take(64).collect()
+}
+
+/// The engine's port as it is now, for the line: when it has just gone (the app cleared it, the
+/// engine stopped or failed), the jobs the engine held fail.
+fn engine_gone(shared: &Shared) {
+    shared.line.port_there(shared.worker.port().is_some());
+}
+
 /// A question to the engine, with the worker key; None when it does not answer in `wait`.
 async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, body: Option<Value>, wait: std::time::Duration) -> Option<Value> {
     use http_body_util::BodyExt;
@@ -624,6 +635,7 @@ async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, bod
 /// GET /jobs (Works.answer_jobs): every remembered job, oldest first, those in the engine's
 /// hands as it says now, and the checkpoint it has loaded (a job may have changed it).
 async fn jobs_list(State(shared): State<Shared>) -> Response {
+    engine_gone(&shared);
     if let Some(live) = ask_engine(&shared, axum::http::Method::GET, "/worker/jobs/live", None, std::time::Duration::from_secs(2)).await {
         shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
         if let Some(model) = live.get("model") {
@@ -639,6 +651,7 @@ async fn jobs_list(State(shared): State<Shared>) -> Response {
 async fn jobs_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let id = given.get("job").filter(|value| library::truthy(Some(value))).map(py::py_str).unwrap_or_default();
+    engine_gone(&shared);
     match shared.line.cancel(&id) {
         jobs::Cancelled::Unknown => answered(404, json!({"error": "There is no such job."})),
         jobs::Cancelled::Here(job) => answered(200, json!({"job": job})),
@@ -676,6 +689,10 @@ async fn worker_next(State(shared): State<Shared>, headers: axum::http::HeaderMa
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();
     }
+    // An engine starts by asking for work: a session other than the last one asking means that
+    // engine stopped, and the jobs it held fail. (A late word from it changes nothing.)
+    engine_gone(&shared);
+    shared.line.seen(&engine_session(&headers));
     answered(200, json!({"job": shared.line.next(jobs::NEXT_WAIT).await}))
 }
 
@@ -1029,6 +1046,68 @@ pub mod tests {
         assert_eq!((status, kind.as_str(), said.as_str()), (StatusCode::CREATED, "application/json", "k1 POST /nyxdiffusion/sheet?x=1 {\"a\":1}"));
         worker.clear();
         assert_eq!(ask(app, "GET", "/nyxdiffusion/options", "").await.0, StatusCode::SERVICE_UNAVAILABLE);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    async fn ask_engine_side(app: &Router, method: &str, path: &str, body: &str, session: &str) -> Value {
+        let request = Request::builder().method(method).uri(format!("/nyxdiffusion{path}")).header("x-nyxd-engine", session).body(Body::from(body.to_string())).unwrap();
+        let answer = app.clone().oneshot(request).await.unwrap();
+        let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    }
+
+    /// The jobs an engine held fail when it is gone (the app cleared its port) or when a new
+    /// engine asks for work; waiting jobs stay for the next engine; a late word from the one
+    /// that stopped changes nothing.
+    #[tokio::test]
+    async fn jobs_an_engine_held_fail_when_it_stops_and_waiting_ones_stay() {
+        let root = scratch("jobs-gone");
+        let worker = Worker::default();
+        worker.set(9);
+        let app = router(config(&root), worker.clone());
+        let mut ids = Vec::new();
+        for label in ["a", "b", "c", "d"] {
+            let made = ask_engine_side(&app, "POST", "/worker/jobs", &json!({"kind": "sheet", "request": {"label": label}, "total": 2}).to_string(), "one").await;
+            ids.push(made["job"]["id"].as_str().unwrap().to_string());
+        }
+        let line = |answer: &Value| answer["jobs"].as_array().unwrap().iter().map(|job| (job["label"].as_str().unwrap().to_string(), job["state"].as_str().unwrap().to_string(), job["error"].as_str().unwrap().to_string())).collect::<Vec<_>>();
+        let row = |label: &str, state: &str, error: &str| (label.to_string(), state.to_string(), error.to_string());
+        let first = ask_engine_side(&app, "GET", "/worker/jobs/next", "", "one").await;
+        assert_eq!(first["job"]["id"], json!(ids[0]));
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed)[0], row("a", "running", ""));
+        // The app cleared the port: the engine stopped. Its job fails; the others wait.
+        worker.clear();
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed), vec![row("a", "failed", jobs::STOPPED), row("b", "waiting", ""), row("c", "waiting", ""), row("d", "waiting", "")]);
+        // A new engine starts and takes the next one before the app sets its port: the page
+        // asking meanwhile fails nothing more.
+        let second = ask_engine_side(&app, "GET", "/worker/jobs/next", "", "two").await;
+        assert_eq!(second["job"]["id"], json!(ids[1]));
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed)[1], row("b", "running", ""), "a starting engine's job is not failed");
+        worker.set(9);
+        // The old engine's late word: nothing changes, and the new engine's job is not touched.
+        let late = json!({"job": {"id": ids[0], "state": "done", "done": 2, "error": "", "pictures": ["p"]}}).to_string();
+        ask_engine_side(&app, "POST", &format!("/worker/jobs/{}/said", ids[0]), &late, "one").await;
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed)[..2], [row("a", "failed", jobs::STOPPED), row("b", "running", "")]);
+        // A sheet lets the next go first: it is paused, the other runs, both in engine two's hands.
+        let handed = ask_engine_side(&app, "POST", &format!("/worker/jobs/{}/yield", ids[1]), "{}", "two").await;
+        assert_eq!(handed["job"]["id"], json!(ids[2]));
+        let yielding = ask_engine_side(&app, "POST", "/worker/jobs", &json!({"kind": "card_pictures", "request": {"label": "e"}, "total": 2}).to_string(), "two").await;
+        assert_eq!(yielding["job"]["state"], json!("waiting"));
+        // An engine asking with no session is no new engine: nothing fails.
+        let none = ask_engine_side(&app, "GET", "/worker/jobs/next", "", "").await;
+        assert_eq!(none["job"]["id"], json!(ids[3]));
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed)[1..4], [row("b", "paused", ""), row("c", "running", ""), row("d", "running", "")]);
+        // Engine three: every job another engine held fails, the paused one with the one it let go.
+        let third = ask_engine_side(&app, "GET", "/worker/jobs/next", "", "three").await;
+        assert_eq!(third["job"]["label"], json!(null));
+        assert_eq!(third["job"]["request"]["label"], json!("e"));
+        let listed = ask_engine_side(&app, "GET", "/jobs", "", "").await;
+        assert_eq!(line(&listed), vec![row("a", "failed", jobs::STOPPED), row("b", "failed", jobs::STOPPED), row("c", "failed", jobs::STOPPED), row("d", "failed", jobs::STOPPED), row("e", "running", "")]);
         let _ = std::fs::remove_dir_all(root);
     }
 }
