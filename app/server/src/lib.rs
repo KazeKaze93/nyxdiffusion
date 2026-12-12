@@ -162,6 +162,7 @@ struct Shared {
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
     downloads: Arc<downloads::Downloads>,
+    luts: Arc<luts::Luts>,
 }
 
 impl Shared {
@@ -187,7 +188,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)) };
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        luts: Arc::new(luts::Luts::new(data_folder.clone())) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -263,6 +265,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/looks/rename"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_rename)))
         .route(&format!("{PREFIX}/adjust/looks/delete"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_delete)))
         .route(&format!("{PREFIX}/adjust/looks/restore"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_restore)))
+        .route(&format!("{PREFIX}/adjust/luts"), get(luts_list))
+        .route(&format!("{PREFIX}/adjust/luts/delete"), axum::routing::post(luts_delete))
+        .route(&format!("{PREFIX}/adjust/luts/restore"), axum::routing::post(luts_restore))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -986,6 +991,23 @@ type LookAnswer = fn(&looks::Looks, &serde_json::Map<String, Value>) -> (u16, Va
 async fn looks_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: LookAnswer) -> Response {
     let given = object_of(&body);
     let (status, answer) = on_files(move || answer(&shared.looks, &given)).await;
+    answered(status, answer)
+}
+
+async fn luts_list(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.luts.answer_list()).await;
+    answered(status, answer)
+}
+
+async fn luts_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.luts.answer_delete(&shared.looks, &given)).await;
+    answered(status, answer)
+}
+
+async fn luts_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.luts.answer_restore(&given)).await;
     answered(status, answer)
 }
 

@@ -337,7 +337,7 @@ class Works(object):
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
-        self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"))
+        self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"), clean=False)
         self.addons.changed.append(self.luts.forget)
         # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
         self.addons.changed.append(self.load_addon_sampling)
@@ -4157,7 +4157,6 @@ def routes(works, tools):
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/fix/keep", "json", keep),
-        ("GET", "/adjust/luts", "json", works.answer_luts),
         ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
         ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
@@ -4188,7 +4187,7 @@ def routes(works, tools):
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
                            ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),
                            ("/adjust/take-back", works.answer_adjust_take_back),
-                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore), ("/adjust/colours", works.answer_colours),
+                           ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
                            ("/pose/save", works.answer_pose_save),
