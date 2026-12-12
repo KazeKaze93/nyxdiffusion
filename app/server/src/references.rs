@@ -1,7 +1,9 @@
-//! The reference cards of the data folder (references/: index.json and <id>.png each), read
-//! only, as nyxdiffusion/references.py reads them: which cards there are, for checking a
-//! request, and what each is called, for recipes. Taking a picture in and deleting a card stay
-//! with the engine. tests/test_cards_rust.py holds the two to one answer.
+//! The reference cards of the data folder (references/: index.json and <id>.png each), as
+//! nyxdiffusion/references.py reads them: which cards there are, for checking a request, and
+//! what each is called, for recipes; a card's pictures (`/reference/{id}/{size}`) and deleting
+//! one (`/references/delete`) under the engine's lock file, which reads the index again when it
+//! changes. Taking a picture in stays with the engine. tests/test_cards_rust.py holds the two
+//! to one answer.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -40,6 +42,46 @@ pub fn kept(data: &Path) -> Vec<Map<String, Value>> {
         }
     }
     cards
+}
+
+/// `References.list`: newest first, a card with no time it was made last.
+pub fn listed(data: &Path) -> Vec<Value> {
+    let mut cards = kept(data);
+    cards.sort_by(|a, b| {
+        let made = |card: &Map<String, Value>| match card.get("created") {
+            Some(Value::Number(number)) => -number.as_f64().unwrap_or(0.0),
+            _ => 0.0,
+        };
+        made(a).total_cmp(&made(b))
+    });
+    cards.into_iter().map(Value::Object).collect()
+}
+
+/// `References.path`: the picture of a card there is (its small JPEG with `thumb`), never a
+/// path made of what was asked.
+pub fn file(data: &Path, id: &str, thumb: bool) -> Option<PathBuf> {
+    if !ids(data).contains(id) {
+        return None;
+    }
+    let path = folder(data).join(format!("{id}{}", if thumb { "-thumb.jpg" } else { ".png" }));
+    path.is_file().then_some(path)
+}
+
+/// `References.delete`: false for a card that is not there.
+pub fn delete(data: &Path, id: &str) -> bool {
+    let index = folder(data).join("index.json");
+    let mut lock = index.clone().into_os_string();
+    lock.push(".lock");
+    let _held = crate::lockfile::Held::take(PathBuf::from(lock));
+    let mut cards = kept(data);
+    let Some(at) = cards.iter().position(|card| card.get("id").and_then(Value::as_str) == Some(id)) else { return false };
+    cards.remove(at);
+    for thumb in [false, true] {
+        let _ = std::fs::remove_file(folder(data).join(format!("{id}{}", if thumb { "-thumb.jpg" } else { ".png" })));
+    }
+    let listed: Vec<Value> = cards.into_iter().map(Value::Object).collect();
+    let _ = py::write_whole(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": listed})));
+    true
 }
 
 /// The ids of the cards there are.
