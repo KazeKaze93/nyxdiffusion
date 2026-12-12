@@ -4089,7 +4089,9 @@ def routes(works, tools):
     # Reading the cards is the server's too (cards.rs, card_pictures.rs, card_answers.rs,
     # composing.rs): /cards, /cards/find, /cards/picture, /cards/made-with,
     # /cards/pictures/about and /cards/compose, held to the Works methods that answered them by
-    # tests/test_cards_read_rust.py. Marking favourites and changing card pictures stay here.
+    # tests/test_cards_read_rust.py. So are marking favourites and hiding, showing, removing,
+    # going back to Style Grid's and undoing (held by tests/test_cards_write_rust.py); choosing
+    # a library picture for a card, making card pictures and their settings stay here.
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
         ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
@@ -4148,16 +4150,11 @@ def routes(works, tools):
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
-                           ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
+                           ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
-                           ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
-                           ("/cards/picture/remove", works.answer_card_picture_remove),
-                           ("/cards/picture/undo", works.answer_card_picture_undo),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
-                           ("/cards/picture/hide", works.answer_card_picture_hide),
-                           ("/cards/picture/show", works.answer_card_picture_show),
                            ("/references/from", works.answer_reference_from),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
                            ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),

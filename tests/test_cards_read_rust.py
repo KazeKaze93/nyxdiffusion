@@ -88,7 +88,10 @@ class GridHost(Host):
         return comfy.ComfyHost.stylegrid(None)
 
 
-class CardsReadTest(unittest.TestCase):
+class Folders(unittest.TestCase):
+    """The folders both read, the engine's Works on one copy of the data folder and nyxd-serve on
+    the other (no tests of its own: tests/test_cards_write_rust.py builds on it too)."""
+
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-cards-read-")
         self.styles = os.path.join(self.root, "styles")
@@ -209,10 +212,12 @@ class CardsReadTest(unittest.TestCase):
         finally:
             library.close()
 
-    # ------------------------------------------------------------ the checks
-
     def same_json(self, found, expected, what):
         self.assertEqual(json.dumps(found, ensure_ascii=False), json.dumps(expected, ensure_ascii=False), what)
+
+
+class CardsReadTest(Folders):
+    # ------------------------------------------------------------ the checks
 
     def find(self, query):
         path = "/cards/find?" + urllib.parse.urlencode(query)
@@ -369,8 +374,7 @@ class CardsReadTest(unittest.TestCase):
         for gone in (("GET", "/cards"), ("GET", "/cards/find"), ("GET", "/cards/picture"), ("GET", "/cards/made-with"),
                      ("POST", "/cards/pictures/about"), ("POST", "/cards/compose")):
             self.assertNotIn(gone, paths)
-        for kept in (("POST", "/cards/favourite"), ("POST", "/cards/picture/choose"), ("POST", "/cards/pictures/make"),
-                     ("GET", "/cards/pictures/settings"), ("POST", "/cards/picture/undo")):
+        for kept in (("POST", "/cards/picture/choose"), ("POST", "/cards/pictures/make"), ("GET", "/cards/pictures/settings")):
             self.assertIn(kept, paths)
 
 

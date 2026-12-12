@@ -414,10 +414,12 @@ class CardPictures(object):
         """Hide Style Grid's picture of a card, or show it again. It is the step Undo takes
         back. Nothing is written into Style Grid's folder. Returns whether anything changed."""
         with self._lock:
-            key, entry = self._entry(source, name)
-            was = bool(entry.get("hidden"))
+            key = key_of(source, name)
+            # Nothing changed, nothing made: no empty entry is left in memory to be written later.
+            was = bool((self._data["cards"].get(key) or {}).get("hidden"))
             if was == bool(hidden):
                 return False
+            key, entry = self._entry(source, name)
             shutil.rmtree(self.removed_folder, ignore_errors=True)
             self._note_step([{"key": key, "source": source, "name": name, "hidden": was}])
             if hidden:

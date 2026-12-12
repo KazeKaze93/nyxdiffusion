@@ -150,6 +150,8 @@ struct Shared {
     host: Arc<host::HostFacts>,
     settings: Arc<settings::Settings>,
     card_pictures: Arc<card_pictures::CardPictures>,
+    /// Held while card-favourites.json is read and written.
+    favourites: Arc<std::sync::Mutex<()>>,
 }
 
 impl Shared {
@@ -172,7 +174,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let host = Arc::new(host::HostFacts::default());
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures };
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
+        favourites: Arc::new(std::sync::Mutex::new(())) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -212,6 +215,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/made-with"), get(cards_made_with))
         .route(&format!("{PREFIX}/cards/pictures/about"), axum::routing::post(cards_pictures_about))
         .route(&format!("{PREFIX}/cards/compose"), axum::routing::post(cards_compose))
+        .route(&format!("{PREFIX}/cards/favourite"), axum::routing::post(cards_favourite))
+        .route(&format!("{PREFIX}/cards/picture/hide"), axum::routing::post(|state, body| cards_hide(state, body, true)))
+        .route(&format!("{PREFIX}/cards/picture/show"), axum::routing::post(|state, body| cards_hide(state, body, false)))
+        .route(&format!("{PREFIX}/cards/picture/remove"), axum::routing::post(cards_remove))
+        .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
+        .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -512,6 +521,42 @@ async fn cards_compose(State(shared): State<Shared>, body: axum::body::Bytes) ->
     let given = object_of(&body);
     let answer = on_files(move || composing::answer_compose(&shared.library.cards, &shared.packs(), &given)).await;
     answered(200, answer)
+}
+
+/// A card marked a favourite or not (Works.answer_card_favourite).
+async fn cards_favourite(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || card_answers::answer_favourite(&shared.library.cards, &shared.packs(), &shared.favourites, &given)).await;
+    answered(status, answer)
+}
+
+/// Style Grid's picture of a card hidden or shown again (Works.answer_card_picture_hide).
+async fn cards_hide(State(shared): State<Shared>, body: axum::body::Bytes, hidden: bool) -> Response {
+    let given = object_of(&body);
+    let (status, answer) =
+        on_files(move || card_answers::answer_hide(&shared.library.cards, &shared.card_pictures, &shared.packs(), &given, hidden)).await;
+    answered(status, answer)
+}
+
+/// The picture of NyxDiffusion's own on show taken off (Works.answer_card_picture_remove).
+async fn cards_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || card_answers::answer_remove(&shared.library.cards, &shared.card_pictures, &shared.packs(), &given)).await;
+    answered(status, answer)
+}
+
+/// Chosen and made taken off so Style Grid's shows (Works.answer_card_picture_use_stylegrid).
+async fn cards_use_style_grid(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) =
+        on_files(move || card_answers::answer_use_style_grid(&shared.library.cards, &shared.card_pictures, &shared.packs(), &given)).await;
+    answered(status, answer)
+}
+
+/// The last change of a card's picture put back (Works.answer_card_picture_undo).
+async fn cards_undo(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || card_answers::answer_undo(&shared.library.cards, &shared.card_pictures, &shared.packs())).await;
+    answered(status, answer)
 }
 
 /// A recipe made ready for this host, with notes of what it does not have (Works.answer_recipe_use).
