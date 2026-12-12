@@ -1,0 +1,228 @@
+//! The job line (nyxdiffusion/jobs.py, Queue and Job): one thing at a time on the graphics card,
+//! the rest waiting in order. The server keeps the line; the engine takes the oldest waiting job
+//! (`GET /worker/jobs/next`), runs it and says how it ended. A yielding job (card pictures, go
+//! on, prepare, turbo) asks between two of its steps whether a job asked meanwhile goes first
+//! (`/worker/jobs/{id}/yield`), and is "paused" while that runs on the engine's same thread.
+//!
+//! While a job is in the engine's hands, what it has made so far (done, pictures, notes, the
+//! card being made) is the engine's to say: `GET /jobs` asks the engine for its held jobs
+//! (`/worker/jobs/live`) and keeps the last answer for when the engine does not answer.
+//! tests/test_jobs_rust.py holds the line to the engine's own Queue.
+
+use std::time::Duration;
+
+use serde_json::{json, Map, Value};
+use tokio::sync::Notify;
+
+
+/// Finished jobs remembered, for the page to show what happened.
+pub const KEEP: usize = 30;
+/// Kinds that let the jobs asked meanwhile go first.
+pub const YIELDING: [&str; 4] = ["card_pictures", "go_on", "prepare", "turbo"];
+/// How long the engine's question for the next job is held when there is none.
+pub const NEXT_WAIT: Duration = Duration::from_secs(25);
+
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub id: String,
+    pub kind: String,
+    pub request: Map<String, Value>,
+    pub total: i64,
+    /// waiting, running, paused, done, failed, cancelled
+    pub state: String,
+    pub stop: bool,
+    /// The engine's own description, last said: for a job in its hands or ended by it.
+    pub said: Option<Map<String, Value>>,
+}
+
+impl Job {
+    /// `Job.describe()`: the engine's own word for a job it holds or ended, else (a job not yet
+    /// in its hands) as Job.describe gives it with nothing made yet.
+    pub fn describe(&self) -> Value {
+        if let Some(said) = &self.said {
+            let mut said = said.clone();
+            said.insert("state".into(), json!(self.state));
+            return Value::Object(said);
+        }
+        // Nothing made yet: the engine says what a job made once it holds it.
+        let progress = if self.state == "done" { 1.0 } else { 0.0 };
+        let text = |key: &str| self.request.get(key).cloned().unwrap_or(json!(""));
+        let tiles = self.kind == "finish" && self.request.get("how").and_then(|how| how.get("tiles")).is_some_and(|tiles| crate::library::truthy(Some(tiles)));
+        let cards = if self.kind == "card_pictures" {
+            self.request.get("cards").filter(|cards| crate::library::truthy(Some(cards))).cloned().unwrap_or(json!([]))
+        } else {
+            json!([])
+        };
+        json!({"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": 0,
+               "progress": progress, "error": "", "pictures": [],
+               "sheet": text("sheet"), "label": text("label"), "current": text("current"),
+               "currentCategory": text("current_category"), "each": self.request.get("each").cloned().unwrap_or(json!(0)),
+               "notes": {}, "tiles": tiles, "cards": cards})
+    }
+
+    fn finished(&self) -> bool {
+        matches!(self.state.as_str(), "done" | "failed" | "cancelled")
+    }
+
+    /// What the engine needs to run it.
+    fn handed(&self) -> Value {
+        json!({"id": self.id, "kind": self.kind, "request": self.request, "total": self.total})
+    }
+}
+
+/// What a cancel did.
+pub enum Cancelled {
+    /// No such job.
+    Unknown,
+    /// Done with here: a waiting job dropped, a finished one left as it was.
+    Here(Value),
+    /// The engine holds it and must be told: `interrupt` for a running one.
+    Tell { describe: Value, interrupt: bool },
+}
+
+#[derive(Default)]
+pub struct Line {
+    jobs: std::sync::Mutex<Vec<Job>>,
+    wake: Notify,
+    /// The checkpoint the host had loaded, as the engine last said.
+    pub model: std::sync::Mutex<Option<Value>>,
+}
+
+impl Line {
+    fn with<T>(&self, work: impl FnOnce(&mut Vec<Job>) -> T) -> T {
+        let mut jobs = self.jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        work(&mut jobs)
+    }
+
+    /// `Queue.submit`.
+    pub fn submit(&self, kind: &str, request: Map<String, Value>, total: i64) -> Value {
+        let job = Job {
+            id: crate::new_id(),
+            kind: kind.to_string(),
+            request,
+            total,
+            state: "waiting".into(),
+            stop: false,
+            said: None,
+        };
+        let described = job.describe();
+        self.with(|jobs| {
+            jobs.push(job);
+            let finished: Vec<String> = jobs.iter().filter(|one| one.finished()).map(|one| one.id.clone()).collect();
+            let over = finished.len().saturating_sub(KEEP);
+            for id in &finished[..over] {
+                jobs.retain(|one| &one.id != id);
+            }
+        });
+        self.wake.notify_waiters();
+        self.wake.notify_one();
+        described
+    }
+
+    /// The oldest waiting job, marked running; None when there is none.
+    fn take_next(&self) -> Option<Value> {
+        self.with(|jobs| {
+            let job = jobs.iter_mut().find(|one| one.state == "waiting")?;
+            job.state = "running".into();
+            Some(job.handed())
+        })
+    }
+
+    /// The oldest waiting job for the engine, waiting up to `wait` for one.
+    pub async fn next(&self, wait: Duration) -> Option<Value> {
+        let until = tokio::time::Instant::now() + wait;
+        loop {
+            let woken = self.wake.notified();
+            if let Some(job) = self.take_next() {
+                return Some(job);
+            }
+            if tokio::time::timeout_at(until, woken).await.is_err() {
+                return self.take_next();
+            }
+        }
+    }
+
+    /// `Queue.let_others_go`, one step: the job asked meanwhile that runs now while this one is
+    /// paused, or None (this one runs again). With it, whether this one was told to stop.
+    pub fn yield_to(&self, id: &str) -> Option<(Option<Value>, bool)> {
+        self.with(|jobs| {
+            let at = jobs.iter().position(|one| one.id == id)?;
+            let stop = jobs[at].stop;
+            let other = if stop { None } else { jobs.iter().position(|one| one.state == "waiting" && !YIELDING.contains(&one.kind.as_str())) };
+            match other {
+                None => {
+                    if jobs[at].state == "paused" {
+                        jobs[at].state = "running".into();
+                    }
+                    Some((None, stop))
+                }
+                Some(other) => {
+                    jobs[at].state = "paused".into();
+                    jobs[other].state = "running".into();
+                    Some((Some(jobs[other].handed()), stop))
+                }
+            }
+        })
+    }
+
+    /// The engine's word on a job: how it ended (`state` done, failed or cancelled) or what it
+    /// has made since (a take-back). Its description is kept as said. Whether the job is known.
+    pub fn said(&self, id: &str, described: &Map<String, Value>) -> bool {
+        self.with(|jobs| {
+            let Some(job) = jobs.iter_mut().find(|one| one.id == id) else { return false };
+            if let Some(state) = described.get("state").and_then(Value::as_str) {
+                if matches!(state, "done" | "failed" | "cancelled") {
+                    job.state = state.to_string();
+                }
+            }
+            job.said = Some(described.clone());
+            true
+        })
+    }
+
+    /// The live descriptions of the jobs the engine holds, as it gave them.
+    pub fn live(&self, held: &[Value]) {
+        self.with(|jobs| {
+            for one in held {
+                let Some(said) = one.as_object() else { continue };
+                let Some(id) = said.get("id").and_then(Value::as_str) else { continue };
+                if let Some(job) = jobs.iter_mut().find(|job| job.id == id && matches!(job.state.as_str(), "running" | "paused")) {
+                    job.said = Some(said.clone());
+                }
+            }
+        });
+    }
+
+    /// `Queue.cancel`.
+    pub fn cancel(&self, id: &str) -> Cancelled {
+        self.with(|jobs| {
+            let Some(job) = jobs.iter_mut().find(|one| one.id == id) else { return Cancelled::Unknown };
+            match job.state.as_str() {
+                "waiting" => {
+                    job.state = "cancelled".into();
+                    Cancelled::Here(job.describe())
+                }
+                "paused" | "running" => {
+                    job.stop = true;
+                    Cancelled::Tell { describe: job.describe(), interrupt: job.state == "running" }
+                }
+                _ => Cancelled::Here(job.describe()),
+            }
+        })
+    }
+
+    /// `Queue.state`: every remembered job, oldest first.
+    pub fn state(&self) -> Vec<Value> {
+        self.with(|jobs| jobs.iter().map(|job| job.describe()).collect())
+    }
+
+    /// `Queue.busy`.
+    pub fn busy(&self) -> bool {
+        self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "waiting" | "running" | "paused")))
+    }
+
+    /// Whether a job is in the engine's hands now.
+    pub fn held(&self) -> bool {
+        self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "running" | "paused")))
+    }
+}

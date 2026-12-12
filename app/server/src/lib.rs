@@ -20,6 +20,7 @@ pub mod library;
 pub mod lockfile;
 pub mod making;
 pub mod models;
+pub mod jobs;
 pub mod luts;
 pub mod card_answers;
 pub mod card_pictures;
@@ -154,6 +155,7 @@ struct Shared {
     /// Held while card-favourites.json is read and written.
     favourites: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
+    line: Arc<jobs::Line>,
 }
 
 impl Shared {
@@ -178,7 +180,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)) };
+        favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+        line: Arc::new(jobs::Line::default()) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -227,6 +230,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
+        .route(&format!("{PREFIX}/jobs"), get(jobs_list))
+        .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
+        .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
+        .route(&format!("{PREFIX}/worker/jobs/next"), get(worker_next))
+        .route(&format!("{PREFIX}/worker/jobs/{{id}}/yield"), axum::routing::post(worker_yield))
+        .route(&format!("{PREFIX}/worker/jobs/{{id}}/said"), axum::routing::post(worker_said))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -577,6 +586,124 @@ async fn models_note(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     let given = object_of(&body);
     let (status, answer) = on_files(move || models::answer_note(&shared.model_index, &shared.config.data, &facts, &given)).await;
     answered(status, answer)
+}
+
+/// Whether a request carries this run's worker key: only the engine may use the worker routes.
+fn from_the_engine(shared: &Shared, headers: &axum::http::HeaderMap) -> bool {
+    let key = &shared.config.worker_key;
+    key.is_empty() || headers.get(WORKER_KEY).and_then(|value| value.to_str().ok()).is_some_and(|given| given.len() == key.len() && given.bytes().zip(key.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0)
+}
+
+fn not_the_engine() -> Response {
+    error(StatusCode::FORBIDDEN, "Only NyxDiffusion's engine may use this.")
+}
+
+/// A question to the engine, with the worker key; None when it does not answer in `wait`.
+async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, body: Option<Value>, wait: std::time::Duration) -> Option<Value> {
+    use http_body_util::BodyExt;
+    let port = shared.worker.port()?;
+    let mut request = Request::builder().method(method).uri(format!("http://127.0.0.1:{port}{PREFIX}{path}")).header(header::HOST, format!("127.0.0.1:{port}"));
+    if !shared.config.worker_key.is_empty() {
+        request = request.header(WORKER_KEY, &shared.config.worker_key);
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let answer = tokio::time::timeout(wait, shared.client.request(request.body(body).ok()?)).await.ok()?.ok()?;
+    if !answer.status().is_success() {
+        return None;
+    }
+    let bytes = tokio::time::timeout(wait, answer.into_body().collect()).await.ok()?.ok()?.to_bytes();
+    serde_json::from_slice::<Value>(&bytes).ok()
+}
+
+/// GET /jobs (Works.answer_jobs): every remembered job, oldest first, those in the engine's
+/// hands as it says now, and the checkpoint it has loaded (a job may have changed it).
+async fn jobs_list(State(shared): State<Shared>) -> Response {
+    if let Some(live) = ask_engine(&shared, axum::http::Method::GET, "/worker/jobs/live", None, std::time::Duration::from_secs(2)).await {
+        shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
+        if let Some(model) = live.get("model") {
+            *shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(model.clone());
+        }
+    }
+    let model = shared.line.model.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or(json!(""));
+    answered(200, json!({"jobs": shared.line.state(), "model": model}))
+}
+
+/// POST /jobs/cancel (Works.answer_cancel): a waiting job is dropped; one the engine holds is
+/// told to stop, a running one interrupted.
+async fn jobs_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let id = given.get("job").filter(|value| library::truthy(Some(value))).map(py::py_str).unwrap_or_default();
+    match shared.line.cancel(&id) {
+        jobs::Cancelled::Unknown => answered(404, json!({"error": "There is no such job."})),
+        jobs::Cancelled::Here(job) => answered(200, json!({"job": job})),
+        jobs::Cancelled::Tell { describe, interrupt } => {
+            let told = ask_engine(&shared, axum::http::Method::POST, "/worker/jobs/stop", Some(json!({"job": id, "interrupt": interrupt})), std::time::Duration::from_secs(5)).await;
+            let job = told.and_then(|told| told.get("job").filter(|job| job.is_object()).cloned()).unwrap_or(describe);
+            answered(200, json!({"job": job}))
+        }
+    }
+}
+
+/// GET /worker/jobs: the line as the engine's own Queue.state() and busy() gave it.
+async fn worker_jobs(State(shared): State<Shared>, headers: axum::http::HeaderMap) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    answered(200, json!({"jobs": shared.line.state(), "busy": shared.line.busy()}))
+}
+
+/// POST /worker/jobs {kind, request, total}: a job asked for (Queue.submit).
+async fn worker_submit(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let given = object_of(&body);
+    let (Some(kind), Some(Value::Object(request))) = (given.get("kind").and_then(Value::as_str), given.get("request")) else {
+        return error(StatusCode::BAD_REQUEST, "A job has a kind and a request.");
+    };
+    let total = given.get("total").and_then(Value::as_f64).unwrap_or(0.0) as i64;
+    answered(200, json!({"job": shared.line.submit(kind, request.clone(), total)}))
+}
+
+/// GET /worker/jobs/next: the oldest waiting job, now running, or none after a while.
+async fn worker_next(State(shared): State<Shared>, headers: axum::http::HeaderMap) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    answered(200, json!({"job": shared.line.next(jobs::NEXT_WAIT).await}))
+}
+
+/// POST /worker/jobs/{id}/yield: the job asked meanwhile that goes first, or none.
+async fn worker_yield(State(shared): State<Shared>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    match shared.line.yield_to(&id) {
+        Some((job, stop)) => answered(200, json!({"job": job, "stop": stop})),
+        None => answered(404, json!({"error": "There is no such job."})),
+    }
+}
+
+/// POST /worker/jobs/{id}/said {job: describe}: how a job ended, or what it holds now.
+async fn worker_said(State(shared): State<Shared>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let given = object_of(&body);
+    let Some(Value::Object(described)) = given.get("job") else {
+        return error(StatusCode::BAD_REQUEST, "Say the job's description.");
+    };
+    if shared.line.said(&id, described) {
+        answered(200, json!({}))
+    } else {
+        answered(404, json!({"error": "There is no such job."}))
+    }
 }
 
 /// A card marked a favourite or not (Works.answer_card_favourite).

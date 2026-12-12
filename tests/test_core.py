@@ -2086,11 +2086,32 @@ class RouteTableTest(Temp):
             async with TestClient(TestServer(app)) as client:
                 said = []
                 for headers in ({}, {WORKER_KEY_HEADER: "wrong"}, {WORKER_KEY_HEADER: "k" * 64}):
-                    answer = await client.get("/nyxdiffusion/jobs", headers=headers)
+                    answer = await client.get("/nyxdiffusion/worker/jobs/live", headers=headers)
                     said.append(answer.status)
                 return said
 
         self.assertEqual(asyncio.run(run()), [403, 403, 200])
+
+    def test_the_engine_takes_its_jobs_from_the_server_it_is_given(self):
+        from nyxdiffusion import jobs, web
+        from nyxdiffusion.engine import application
+
+        kept = web.DATA_DIR
+        web.DATA_DIR = self.folder
+        os.environ["NYXD_WORKER_KEY"] = "k" * 64
+        os.environ["NYXD_SERVER"] = "http://127.0.0.1:9"
+        try:
+            application(FakeHost())
+            self.assertEqual(jobs.SERVER, ("http://127.0.0.1:9", "k" * 64))
+            self.assertNotIn("NYXD_SERVER", os.environ, "no process the engine starts is given it")
+            made = jobs.make_queue(lambda job: None)
+            self.assertIsInstance(made, jobs.ServerQueue)
+            made.close()
+        finally:
+            web.DATA_DIR = kept
+            jobs.SERVER = None
+            os.environ.pop("NYXD_SERVER", None)
+        self.assertIsInstance(jobs.make_queue(lambda job: None), jobs.Queue)
 
     def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
         web, works, table = self.table()
@@ -2102,6 +2123,11 @@ class RouteTableTest(Temp):
         # The library's own questions are the app's server's, not the engine's.
         for path in ("/library", "/mark", "/picture/versions", "/library/search", "/stats", "/image/{id}/{size}", "/library/{id}/video"):
             self.assertNotIn(path, [one for _method, one in by_path])
+        # So is the job line: the engine answers the server's two questions about its jobs.
+        for path in ("/jobs", "/jobs/cancel"):
+            self.assertNotIn(path, [one for _method, one in by_path])
+        self.assertIn(("GET", "/worker/jobs/live"), by_path)
+        self.assertIn(("POST", "/worker/jobs/stop"), by_path)
         # So is reading the cards (tests/test_cards_read_rust.py).
         for path in ("/cards", "/cards/find", "/cards/picture", "/cards/made-with", "/cards/pictures/about", "/cards/compose"):
             self.assertNotIn(path, [one for _method, one in by_path])

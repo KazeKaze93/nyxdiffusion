@@ -264,6 +264,11 @@ def application(host):
     from nyxdiffusion import web
 
     key = os.environ.pop("NYXD_WORKER_KEY", "")
+    # The app's server keeps the job line: the engine takes its jobs from there, with the same key.
+    server = os.environ.pop("NYXD_SERVER", "")
+    if server:
+        from nyxdiffusion import jobs
+        jobs.SERVER = (server, key)
 
     @aio.middleware
     async def only_the_server(request, handler):

@@ -6,15 +6,28 @@ after the picture being made.
 
 A yielding job (a run of card pictures) lets the jobs asked meanwhile go first: between two of
 its steps it calls Queue.let_others_go(), is "paused" while they run, and then goes on.
+
+In the app the line is kept by the app's server (app/server/src/jobs.rs): ServerQueue has the
+same methods, asks the server for the next job and tells it how each ended. Queue, the line in
+this process, is for the engine run alone (tests, scripts).
 """
+import json
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.request
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 KEEP = 30  # finished jobs remembered, for the page to show what happened
 YIELDING = ("card_pictures", "go_on", "prepare", "turbo")  # kinds that let the jobs asked meanwhile go first
+# The app's server that keeps the line, and the key it takes: (address, key), set by the engine
+# from NYXD_SERVER before the routes are made; None runs the line in this process.
+SERVER = None  # type: Optional[Tuple[str, str]]
+WORKER_KEY_HEADER = "x-nyxd-worker-key"
+# The server is on this machine: no proxy of the environment stands between.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class Job(object):
@@ -113,6 +126,20 @@ class Queue(object):
         with self._lock:
             return any(job.state in ("waiting", "running", "paused") for job in self._jobs)
 
+    def changed(self, job):
+        # type: (Job) -> None
+        """A finished job's pictures changed (a take-back): nothing to tell here."""
+
+    def live(self):
+        # type: () -> List[Dict[str, Any]]
+        """The jobs being run now, as they are."""
+        return [job for job in self.state() if job["state"] in ("running", "paused")]
+
+    def stop(self, job_id, interrupt):
+        # type: (str, bool) -> Optional[Dict[str, Any]]
+        """The server's cancel of a job this process runs: told to stop, interrupted when running."""
+        return self.cancel(job_id)
+
     def _next(self):
         """The oldest waiting job, marked as running; waits for one. None ends the worker."""
         with self._wake:
@@ -163,3 +190,173 @@ class Queue(object):
             if job is None:
                 return
             self._do(job)
+
+
+def make_queue(run, part=None, interrupt=None):
+    """The line the engine uses: the app's server's when SERVER is set, else its own."""
+    if SERVER:
+        return ServerQueue(SERVER[0], SERVER[1], run, part, interrupt)
+    return Queue(run, part, interrupt)
+
+
+class ServerQueue(object):
+    """Queue's methods over the line the app's server keeps. One thread takes the jobs from the
+    server one at a time and runs them; the jobs it holds are kept here, as Job objects the
+    runs change, and their descriptions go to the server when asked and when they end."""
+
+    def __init__(self, address, key, run, part=None, interrupt=None):
+        # type: (str, str, Callable[[Job], None], Optional[Callable[[], float]], Optional[Callable[[], None]]) -> None
+        self._address = address.rstrip("/") + "/nyxdiffusion"
+        self._key = key
+        self._run = run
+        self._part = part or (lambda: 0.0)
+        self._interrupt = interrupt or (lambda: None)
+        self._lock = threading.Lock()
+        self._held = []      # type: List[Job]  # taken and not ended, the oldest first
+        self._ended = []     # type: List[Job]  # ended here, for get() (a take-back)
+        self._closed = False
+        self._worker = None  # type: Optional[threading.Thread]
+
+    def start(self):
+        """The thread that takes the jobs, from the first job asked on."""
+        with self._lock:
+            if self._worker is None and not self._closed:
+                self._worker = threading.Thread(target=self._work, name="nyxdiffusion-queue", daemon=True)
+                self._worker.start()
+
+    def close(self):
+        self._closed = True
+
+    def _ask(self, method, path, body=None, timeout=30.0):
+        # type: (str, str, Any, float) -> Dict[str, Any]
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(self._address + path, data=data, method=method)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        if self._key:
+            request.add_header(WORKER_KEY_HEADER, self._key)
+        with _OPENER.open(request, timeout=timeout) as answer:
+            return json.loads(answer.read().decode("utf-8"))
+
+    def submit(self, kind, request, total):
+        # type: (str, Dict[str, Any], int) -> Dict[str, Any]
+        self.start()
+        return self._ask("POST", "/worker/jobs", {"kind": kind, "request": request, "total": int(total)})["job"]
+
+    def cancel(self, job_id):
+        # type: (str) -> Optional[Dict[str, Any]]
+        try:
+            return self._ask("POST", "/jobs/cancel", {"job": job_id})["job"]
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+
+    def get(self, job_id):
+        # type: (str) -> Optional[Job]
+        """A job this engine ran or runs, by its id, or None."""
+        with self._lock:
+            return next((entry for entry in self._held + self._ended if entry.id == job_id), None)
+
+    def state(self):
+        # type: () -> List[Dict[str, Any]]
+        return self._ask("GET", "/worker/jobs")["jobs"]
+
+    def busy(self):
+        with self._lock:
+            if self._held:
+                return True
+        try:
+            return bool(self._ask("GET", "/worker/jobs", timeout=5.0)["busy"])
+        except Exception:
+            return False
+
+    def changed(self, job):
+        # type: (Job) -> None
+        self._say(job)
+
+    def live(self):
+        # type: () -> List[Dict[str, Any]]
+        with self._lock:
+            held = list(self._held)
+        part = self._part() if any(job.state == "running" for job in held) else 0.0
+        return [job.describe(part if job.state == "running" else 0.0) for job in held]
+
+    def stop(self, job_id, interrupt):
+        # type: (str, bool) -> Optional[Dict[str, Any]]
+        with self._lock:
+            job = next((entry for entry in self._held if entry.id == job_id), None)
+            if job is None:
+                return None
+            job.stop = True
+        if interrupt and job.state == "running":
+            self._interrupt()
+        return job.describe()
+
+    def _take(self, given):
+        # type: (Dict[str, Any]) -> Job
+        job = Job(given["kind"], given["request"], given["total"])
+        job.id = given["id"]
+        job.state = "running"
+        with self._lock:
+            self._held.append(job)
+        return job
+
+    def _say(self, job):
+        # type: (Job) -> None
+        """The job's description to the server: a few tries, as a run's end must not be lost."""
+        for attempt in range(5):
+            try:
+                self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": job.describe()})
+                return
+            except urllib.error.HTTPError:
+                return  # the server no longer remembers it
+            except Exception:
+                time.sleep(0.5 * (attempt + 1))
+
+    def _do(self, job):
+        # type: (Job) -> None
+        try:
+            self._run(job)
+            job.state = "cancelled" if job.stop and job.done < job.total else "done"
+        except Exception as error:  # a failed job must not take the queue down with it
+            traceback.print_exc()
+            job.error = "%s: %s" % (type(error).__name__, error)
+            job.state = "failed"
+        with self._lock:
+            if job in self._held:
+                self._held.remove(job)
+            self._ended.append(job)
+            del self._ended[:-KEEP]
+        self._say(job)
+
+    def let_others_go(self, job):
+        # type: (Job) -> bool
+        """Called by a yielding job between two of its steps: the server names each job asked
+        meanwhile that goes first, and it runs here while this one is "paused"."""
+        ran = False
+        while True:
+            try:
+                answer = self._ask("POST", "/worker/jobs/%s/yield" % job.id, {})
+            except Exception:
+                return ran  # no word from the server: this one goes on
+            if answer.get("stop"):
+                job.stop = True
+            other = answer.get("job")
+            if not other:
+                if job.state == "paused":
+                    job.state = "running"
+                return ran
+            job.state = "paused"
+            self._do(self._take(other))
+            ran = True
+
+    def _work(self):
+        while not self._closed:
+            try:
+                given = self._ask("GET", "/worker/jobs/next", timeout=40.0).get("job")
+            except Exception:
+                time.sleep(1.0)
+                continue
+            if given and not self._closed:
+                self._do(self._take(given))

@@ -317,6 +317,8 @@ fn run_engine(app: AppHandle, run: u64) {
         .current_dir(&places.code)
         .env("PYTHONUNBUFFERED", "1")
         .env("NYXD_WORKER_KEY", &engine.worker_key)
+        // The server keeps the job line; the engine takes its jobs from there.
+        .env("NYXD_SERVER", format!("http://127.0.0.1:{}", engine.page_port))
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
