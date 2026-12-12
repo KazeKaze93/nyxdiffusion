@@ -33,6 +33,7 @@ pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
+pub mod importing;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
@@ -208,6 +209,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/folder/open"), axum::routing::post(open_data_folder))
         .route(&format!("{PREFIX}/addons/folder"), axum::routing::post(open_addons_folder))
         .route(&format!("{PREFIX}/mark"), axum::routing::post(library_mark))
+        .route(
+            &format!("{PREFIX}/import"),
+            axum::routing::post(library_import).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
+        )
+        .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
@@ -1171,6 +1177,51 @@ fn download(name: &str, bytes: Vec<u8>) -> Response {
         bytes,
     )
         .into_response()
+}
+
+/// A picture from outside taken into the library (Works.answer_import): "name" and "sheet" in
+/// the query, the file as the body.
+async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let settings = shared.settings.clone();
+    let name = query.get("name").cloned().unwrap_or_default();
+    let sheet = query.get("sheet").cloned().unwrap_or_default();
+    let answer = ask_library(&shared, move |library, packs| {
+        let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
+        importing::answer_import(library, &body, &name, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), count, &|source, name| library.cards.get(&packs, source, name))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// A variant of a tool chosen (Works.answer_promote): body["variant"] becomes the newest
+/// version of body["id"], which goes on to the Letter station.
+async fn library_promote(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let variant = importing::text_or_empty(given.get("variant"));
+        let Some(record) = library.promote(&variant, &id)? else {
+            return Ok((404, json!({"error": "That variant is no longer there. Make the variants again."})));
+        };
+        let mut mark = serde_json::Map::new();
+        mark.insert("id".into(), json!(id));
+        mark.insert("station".into(), json!("letter"));
+        library.answer_mark(&mark)?;
+        Ok((200, json!({"picture": record, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

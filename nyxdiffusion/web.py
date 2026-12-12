@@ -4077,13 +4077,6 @@ class Works(object):
         return path, "image/jpeg" if size == "thumb" else "image/png"
 
 
-def sheet_of(value):
-    # type: (str) -> Optional[str]
-    """A sheet named by the page for a picture taken in (Add all to the library as one sheet): a
-    sheet's own id, or None for a sheet of its own."""
-    return value if re.match(r"^[0-9a-f]{32}$", value or "") else None
-
-
 def routes(works, tools):
     """Everything NyxDiffusion answers, as a list of (method, path, kind, handler), free of any
     web framework: the A1111 family serves them through FastAPI, ComfyUI through aiohttp.
@@ -4155,7 +4148,6 @@ def routes(works, tools):
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
@@ -4183,7 +4175,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/pictures/make", works.answer_card_pictures_make),

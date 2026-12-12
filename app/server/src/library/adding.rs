@@ -1,0 +1,450 @@
+//! Writing pictures into the library as the engine does (library.py: `Library.add`, `_write`,
+//! `_prune`, `promote`, `_drop`, `describe`, `read_parameters`; file_read.py: `chunk_of`): the
+//! PNG with its words and NyxDiffusion's own text, the small JPEG, and the row, in one
+//! transaction under library.db.lock, the sheets older than the newest KEEP_SHEETS thrown away
+//! when a new one begins.
+
+use std::path::Path;
+
+use regex::Regex;
+use rusqlite::params;
+use serde_json::{json, Map, Value};
+
+use super::{newest_first, medium_of, picture_file, truthy, whole, Library, Rec, State, Trouble, KEEP_SHEETS};
+use crate::lockfile::Held;
+use crate::pictures::{self, Pixels};
+use crate::py;
+
+/// The longer side of a sheet picture's JPEG (library.THUMB_SIDE).
+pub const THUMB_SIDE: u32 = 448;
+const THUMB_QUALITY: u8 = 88;
+/// NyxDiffusion's own text chunk in a PNG (file_read.CHUNK), and its version.
+pub const CHUNK: &str = "nyxdiffusion";
+const CHUNK_VERSION: i64 = 1;
+const KINDS: [&str; 3] = ["draft", "final", "variant"];
+const MEDIA: [&str; 4] = ["picture", "film", "sound", "mesh"];
+const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET \
+     seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, \
+     medium=excluded.medium, picked=excluded.picked, rejected=excluded.rejected, station=excluded.station, \
+     gone=excluded.gone, body=excluded.body, rev=excluded.rev";
+
+/// A picture to keep: its colours, and its alpha channel when it has one (kept in its PNG).
+pub struct Made {
+    pub rgb: Pixels,
+    pub alpha: Option<Vec<u8>>,
+}
+
+/// A card of the packs by (source, name), whole, or None.
+pub type CardOf<'a> = &'a dyn Fn(&str, &str) -> Option<Value>;
+
+// ------------------------------------------------------------------ the words of a picture
+
+fn param() -> Regex {
+    Regex::new(r#"\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)"#).expect("a fixed pattern")
+}
+
+/// `unquoted`: a value of the A1111 line as written, one in quotes without them and with its
+/// escapes read.
+pub fn unquoted(value: &str) -> String {
+    let value = py::strip(value);
+    if value.chars().count() > 1 && value.starts_with('"') && value.ends_with('"') {
+        if let Ok(Value::String(read)) = serde_json::from_str::<Value>(value) {
+            return read;
+        }
+        return value[1..value.len() - 1].to_string();
+    }
+    value.to_string()
+}
+
+/// `read_parameters(text)`: what a PNG of the A1111 family says of how it was made.
+pub fn read_parameters(text: &str) -> Map<String, Value> {
+    let cleaned = text.replace('\r', "");
+    let mut lines: Vec<&str> = py::strip(&cleaned).split('\n').collect();
+    let mut found = Map::new();
+    let steps = Regex::new(r"^\s*Steps: \d").expect("a fixed pattern");
+    let size = Regex::new(r"^\d+x\d+$").expect("a fixed pattern");
+    if lines.last().is_some_and(|last| steps.is_match(last)) {
+        let last = lines.pop().unwrap_or_default();
+        for captures in param().captures_iter(last) {
+            let name = &captures[1];
+            let value = unquoted(&captures[2]);
+            if name == "Size" && size.is_match(&value) {
+                let (width, height) = value.split_once('x').unwrap_or_default();
+                if let (Some(width), Some(height)) = (py::int(width), py::int(height)) {
+                    found.insert("width".into(), json!(width));
+                    found.insert("height".into(), json!(height));
+                }
+                continue;
+            }
+            let read = match name {
+                "Steps" => py::int(&value).map(|n| ("steps", json!(n))),
+                "Seed" => py::int(&value).map(|n| ("seed", json!(n))),
+                "Clip skip" => py::int(&value).map(|n| ("clipSkip", json!(n))),
+                "CFG scale" => py::float(py::strip(&value)).and_then(serde_json::Number::from_f64).map(|n| ("cfg", Value::Number(n))),
+                "Sampler" => Some(("sampler", json!(value))),
+                "Schedule type" => Some(("scheduler", json!(value))),
+                "Model" => Some(("model", json!(value))),
+                "VAE" => Some(("vae", json!(value))),
+                _ => None,
+            };
+            if let Some((key, value)) = read {
+                found.insert(key.into(), value);
+            }
+        }
+    }
+    let (mut prompt, mut negative, mut in_negative) = (Vec::new(), Vec::new(), false);
+    for line in lines {
+        let mut line = line;
+        if let Some(rest) = line.strip_prefix("Negative prompt:") {
+            in_negative = true;
+            line = rest.trim_start_matches(py::is_space);
+        }
+        if in_negative { negative.push(line) } else { prompt.push(line) }
+    }
+    found.insert("prompt".into(), json!(py::strip(&prompt.join("\n"))));
+    found.insert("negative".into(), json!(py::strip(&negative.join("\n"))));
+    found
+}
+
+/// `describe(params, size)`: the parameters as the A1111 family writes them into a PNG.
+pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
+    let get = |key: &str| params.get(key).cloned().unwrap_or(Value::Null);
+    let or_none = |key: &str| if truthy(params.get(key)) { get(key) } else { Value::Null };
+    let parts = [
+        ("Steps", get("steps")),
+        ("Sampler", get("sampler")),
+        ("Schedule type", get("scheduler")),
+        ("CFG scale", get("cfg")),
+        ("Seed", get("seed")),
+        ("Size", json!(format!("{}x{}", size.0, size.1))),
+        ("Model", get("model")),
+        ("Clip skip", or_none("clipSkip")),
+        ("VAE", or_none("vae")),
+    ];
+    let line: Vec<String> = parts
+        .iter()
+        .filter(|(_, value)| !matches!(value, Value::Null) && value.as_str() != Some(""))
+        .map(|(name, value)| format!("{name}: {}", py::py_str(value)))
+        .collect();
+    let mut text = if truthy(params.get("prompt")) { py::py_str(&params["prompt"]) } else { String::new() };
+    if truthy(params.get("negative")) {
+        text.push_str(&format!("\nNegative prompt: {}", py::py_str(&params["negative"])));
+    }
+    format!("{text}\n{}", line.join(", "))
+}
+
+fn text_or_empty(value: Option<&Value>) -> String {
+    if truthy(value) { py::py_str(value.unwrap_or(&Value::Null)) } else { String::new() }
+}
+
+/// `chunk_of(params, card_of)`: NyxDiffusion's own text for a picture, or None for one with no
+/// words of its own, no cards and no regions.
+pub fn chunk_of(params: &Map<String, Value>, card_of: CardOf) -> Option<String> {
+    let whole_card = |card: &Map<String, Value>| -> Value {
+        let source = text_or_empty(card.get("source"));
+        let name = py::py_str(&card["name"]);
+        let mut kept = Map::new();
+        kept.insert("source".into(), json!(source));
+        kept.insert("name".into(), json!(name));
+        if let Some(Value::Object(found)) = card_of(&source, &name) {
+            kept.insert("title".into(), if truthy(found.get("title")) { found["title"].clone() } else { json!(name) });
+            kept.insert("prompt".into(), if truthy(found.get("prompt")) { found["prompt"].clone() } else { json!("") });
+            kept.insert("negative".into(), if truthy(found.get("negative")) { found["negative"].clone() } else { json!("") });
+        }
+        Value::Object(kept)
+    };
+    let named = |card: &&Value| card.as_object().is_some_and(|card| truthy(card.get("name")));
+    let own = params.get("own").and_then(Value::as_object);
+    let cards: Vec<Value> = match params.get("cards") {
+        Some(Value::Array(cards)) => cards.iter().filter(named).map(|card| whole_card(card.as_object().expect("named"))).collect(),
+        _ => Vec::new(),
+    };
+    let regions = params.get("regions").filter(|regions| regions.is_object());
+    if own.is_none() && cards.is_empty() && regions.is_none() {
+        return None;
+    }
+    let (words, negative) = match own {
+        Some(own) => (own.get("prompt"), own.get("negative")),
+        None => (params.get("prompt"), params.get("negative")),
+    };
+    let regions = regions.map(|regions| {
+        let mut regions = crate::making::regions_as_written(Some(regions));
+        if let Some(Value::Array(parts)) = regions.get("cards") {
+            let parts: Vec<Value> = parts
+                .iter()
+                .map(|part| match part {
+                    Value::Array(part) => Value::Array(part.iter().filter(named).map(|card| whole_card(card.as_object().expect("named"))).collect()),
+                    _ => json!([]),
+                })
+                .collect();
+            regions["cards"] = Value::Array(parts);
+        }
+        regions
+    });
+    let kept = json!({"v": CHUNK_VERSION, "words": text_or_empty(words), "negative": text_or_empty(negative),
+                      "cards": cards, "regions": regions.unwrap_or(Value::Null)});
+    Some(py::dumps_line(&kept))
+}
+
+// ------------------------------------------------------------------ the files
+
+fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
+    let images = folder.join("images");
+    vec![
+        picture_file(folder, id, false),
+        picture_file(folder, id, true),
+        images.join(format!("{id}.early")),
+        images.join(format!("{id}.mp4")),
+        images.join(format!("{id}.flac")),
+        images.join(format!("{id}.glb")),
+    ]
+}
+
+fn remove_files(folder: &Path, id: &str) {
+    for path in files_of(folder, id) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// `_write`: the PNG (with its alpha channel when it has one) and its small JPEG, on white.
+fn write_files(folder: &Path, id: &str, made: &Made, texts: &[(&str, &str)]) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder.join("images"))?;
+    let rgb = &made.rgb;
+    let png = match &made.alpha {
+        Some(alpha) => {
+            let mut rgba = Vec::with_capacity(alpha.len() * 4);
+            for (colour, a) in rgb.data.chunks(3).zip(alpha) {
+                rgba.extend_from_slice(colour);
+                rgba.push(*a);
+            }
+            pictures::png(&Pixels::new(rgb.width, rgb.height, 4, rgba), texts)
+        }
+        None => pictures::png(rgb, texts),
+    };
+    std::fs::write(picture_file(folder, id, false), png)?;
+    let base = match &made.alpha {
+        Some(alpha) => pictures::on_white(rgb, alpha),
+        None => rgb.clone(),
+    };
+    let thumb = pictures::thumbnail(&base, THUMB_SIDE);
+    std::fs::write(picture_file(folder, id, true), pictures::jpeg(&thumb, THUMB_QUALITY))
+}
+
+// ------------------------------------------------------------------ the rows
+
+fn upsert(transaction: &rusqlite::Transaction, id: &str, seq: i64, record: &Map<String, Value>, rev: i64) -> Result<(), Trouble> {
+    let text = serde_json::to_string(record).map_err(|error| Trouble::Database(error.to_string()))?;
+    let created = record.get("created").and_then(Value::as_f64).filter(|_| truthy(record.get("created"))).unwrap_or(0.0);
+    let or = |key: &str, usual: &str| if truthy(record.get(key)) { py::py_str(&record[key]) } else { usual.to_string() };
+    transaction.execute(
+        UPSERT,
+        params![
+            id,
+            seq,
+            or("sheet", ""),
+            created,
+            or("kind", "draft"),
+            or("parent", ""),
+            medium_of(record),
+            truthy(record.get("picked")),
+            truthy(record.get("rejected")),
+            or("station", "pick"),
+            truthy(record.get("gone")),
+            text,
+            rev
+        ],
+    )?;
+    Ok(())
+}
+
+/// Writes `rows` and deletes `dropped` in one transaction (`_save`), and keeps them in memory.
+fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>)>, dropped: &[String]) -> Result<(), Trouble> {
+    let db = state.db.as_mut().expect("open while a question is answered");
+    let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
+    let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+    for (id, seq, record) in &rows {
+        upsert(&transaction, id, *seq, record, rev)?;
+    }
+    for id in dropped {
+        transaction.execute("DELETE FROM records WHERE id = ?1", [id])?;
+    }
+    transaction.commit()?;
+    if rev == state.rev + 1 {
+        state.rev = rev;
+    }
+    for id in dropped {
+        state.drop_id(id);
+    }
+    for (id, seq, record) in rows {
+        state.put(id, Rec::of(seq, record));
+    }
+    Ok(())
+}
+
+/// The next place in the order of making: after every row, those this program cannot use too.
+fn next_seq(state: &State) -> Result<i64, Trouble> {
+    let most: i64 = state.db().query_row("SELECT COALESCE(MAX(seq), 0) FROM records", [], |row| row.get(0))?;
+    Ok(most.max(state.order.keys().next_back().copied().unwrap_or(0)) + 1)
+}
+
+/// `_prune`: the drafts of the sheets older than the newest KEEP_SHEETS of each medium, not
+/// picked and not a parent of anything, lose their files and are marked gone.
+fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
+    let parents = state.parents();
+    let mut rows = Vec::new();
+    for medium in MEDIA {
+        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && rec.medium == medium).collect();
+        for (_, pictures) in newest_first(drafts).into_iter().skip(KEEP_SHEETS) {
+            for (id, rec) in pictures {
+                if rec.picked || parents.contains(id) {
+                    continue;
+                }
+                remove_files(folder, id);
+                let mut record = whole(rec);
+                record.remove("early");
+                record.insert("gone".into(), Value::Bool(true));
+                rows.push((id.clone(), rec.seq, record));
+            }
+        }
+    }
+    rows
+}
+
+/// `_checked_from`: made_from when it is the draft `parent` or a live final of it, else "".
+fn checked_from(state: &State, made_from: &str, parent: &str) -> String {
+    let Some(found) = state.live(made_from) else { return String::new() };
+    if parent.is_empty() {
+        return String::new();
+    }
+    if made_from == parent && found.is_draft() {
+        return parent.to_string();
+    }
+    if found.kind == "final" && found.parent == parent {
+        return made_from.to_string();
+    }
+    String::new()
+}
+
+/// 32 hex digits, as `uuid.uuid4().hex`.
+pub fn token() -> String {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// What a picture is kept as: `kind` "draft", "final" or "variant", the picture it was made from
+/// and, for a final or a variant, the version it was made from.
+pub struct Keep<'a> {
+    pub sheet: &'a str,
+    pub infotext: &'a str,
+    pub kind: &'a str,
+    pub parent: &'a str,
+    pub made_from: &'a str,
+}
+
+impl Library {
+    /// `Library.add`: keeps a picture and answers with its record.
+    pub fn add(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
+        let id = token();
+        let (width, height) = (made.rgb.width, made.rgb.height);
+        let text = if !keep.infotext.is_empty() {
+            keep.infotext.to_string()
+        } else if !py::strip(&text_or_empty(params.get("prompt"))).is_empty() {
+            describe(&params, (width, height))
+        } else {
+            String::new()
+        };
+        let mine = chunk_of(&params, card_of);
+        let mut texts: Vec<(&str, &str)> = Vec::new();
+        if !text.is_empty() {
+            texts.push(("parameters", &text));
+        }
+        if let Some(mine) = &mine {
+            texts.push((CHUNK, mine));
+        }
+        write_files(&self.folder, &id, made, &texts).map_err(|error| Trouble::Database(error.to_string()))?;
+        let kind = if KINDS.contains(&keep.kind) { keep.kind } else { "draft" };
+        let mut record = Map::new();
+        record.insert("id".into(), json!(id));
+        record.insert("sheet".into(), json!(keep.sheet));
+        record.insert("created".into(), json!(py::seconds_now()));
+        record.insert("width".into(), json!(width));
+        record.insert("height".into(), json!(height));
+        record.insert("params".into(), Value::Object(params));
+        record.insert("picked".into(), json!(false));
+        record.insert("rejected".into(), json!(false));
+        record.insert("station".into(), json!("pick"));
+        record.insert("kind".into(), json!(kind));
+        record.insert("parent".into(), json!(keep.parent));
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        let added = self.with(|state| {
+            if kind != "draft" {
+                record.insert("from".into(), json!(checked_from(state, keep.made_from, keep.parent)));
+            }
+            let sheet = json!(keep.sheet);
+            let new_sheet = kind == "draft" && !state.in_order().any(|(_, rec)| rec.sheet == sheet);
+            let seq = next_seq(state)?;
+            state.put(id.clone(), Rec::of(seq, record.clone()));
+            let mut rows = if new_sheet { pruned(state, &self.folder) } else { Vec::new() };
+            rows.insert(0, (id.clone(), seq, record.clone()));
+            save(state, rows, &[])?;
+            Ok(record.clone())
+        });
+        if added.is_err() {
+            remove_files(&self.folder, &id);
+        }
+        added
+    }
+
+    /// `Library.promote`: a variant chosen becomes the newest final of its parent; the other
+    /// variants of that parent are thrown away. None when it is not a variant of that parent.
+    pub fn promote(&self, variant: &str, parent: &str) -> Result<Option<Map<String, Value>>, Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let Some(rec) = state.live(variant) else { return Ok(None) };
+            if rec.kind != "variant" || rec.parent != parent {
+                return Ok(None);
+            }
+            let mut record = whole(rec);
+            record.insert("kind".into(), json!("final"));
+            let seq = next_seq(state)?;
+            let dropped: Vec<String> = state
+                .in_order()
+                .filter(|(id, rec)| id.as_str() != variant && rec.kind == "variant" && rec.parent == parent)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &dropped {
+                remove_files(&self.folder, id);
+            }
+            save(state, vec![(variant.to_string(), seq, record.clone())], &dropped)?;
+            Ok(Some(record))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_a1111_words_are_read_as_the_engine_reads_them() {
+        let found = read_parameters("a cat\nNegative prompt:  ugly\nSteps: 20, Sampler: Euler a, CFG scale: 7, Seed: 5, Size: 512x768, Model: \"m, 1\"");
+        assert_eq!(found["prompt"], "a cat");
+        assert_eq!(found["negative"], "ugly");
+        assert_eq!(found["steps"], 20);
+        assert_eq!(found["cfg"], 7.0);
+        assert_eq!(found["width"], 512);
+        assert_eq!(found["model"], "m, 1");
+        assert_eq!(read_parameters("just words")["prompt"], "just words");
+    }
+
+    #[test]
+    fn a_description_leaves_out_what_is_not_there() {
+        let params = json!({"prompt": "p", "steps": 20, "cfg": 5.0, "seed": 1, "sampler": "", "clipSkip": 0});
+        assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 5.0, Seed: 1, Size: 8x9");
+    }
+}

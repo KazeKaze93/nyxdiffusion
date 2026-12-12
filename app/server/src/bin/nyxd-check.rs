@@ -12,7 +12,7 @@
 //! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
 //! nyxd-check lut  {"data": [bytes]}: {"ok": luts::content_id or null}
 //! nyxd-check pixels  {"width", "height", "channels", "data": base64, "op": "resize" | "reduce" |
-//!                     "thumbnail" | "white", and "size", "filter", "box", "gap", "factor",
+//!                     "thumbnail" | "white" | "jpeg" (q88) | "decode" (pictures::open), and "size", "filter", "box", "gap", "factor",
 //!                     "side", "alpha" (base64) as each takes}: {"ok": base64 pixels, "width",
 //!                     "height"}
 //! nyxd-check folders  {"data", "styles", "style_grid", "facts", "given", "keys": [[source, name], ...]}:
@@ -23,10 +23,22 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
+fn data_of(given: &Value) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(given["data"].as_str().unwrap_or("")).unwrap_or_default()
+}
+
 fn pixels(given: &Value) -> Value {
     use base64::Engine;
     use nyxd_server::pictures::{self, Filter, Pixels};
     let engine = base64::engine::general_purpose::STANDARD;
+    if given["op"] == "decode" {
+        return match pictures::open(&data_of(given)) {
+            Some(opened) => json!({"ok": engine.encode(&opened.rgb.data), "width": opened.rgb.width, "height": opened.rgb.height,
+                                   "alpha": opened.alpha.map(|alpha| engine.encode(alpha))}),
+            None => json!({"none": true}),
+        };
+    }
     let number = |key: &str| given[key].as_u64().unwrap_or(0) as u32;
     let data = engine.decode(given["data"].as_str().unwrap_or("")).unwrap_or_default();
     let picture = Pixels::new(number("width"), number("height"), number("channels") as usize, data);
@@ -44,6 +56,7 @@ fn pixels(given: &Value) -> Value {
         Some("gap") => pictures::resize_gap(&picture, size("size", 0), size("size", 1), filter, given["gap"].as_f64()),
         Some("reduce") => pictures::reduce(&picture, size("factor", 0), size("factor", 1)),
         Some("thumbnail") => pictures::thumbnail(&picture, number("side")),
+        Some("jpeg") => return json!({"ok": engine.encode(pictures::jpeg(&picture, 88))}),
         Some("white") => pictures::on_white(&picture, &engine.decode(given["alpha"].as_str().unwrap_or("")).unwrap_or_default()),
         _ => return json!({"unread": true}),
     };
