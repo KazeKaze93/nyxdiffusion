@@ -10,6 +10,7 @@
 //!                     request::regions_problem of given's regions}
 //! nyxd-check merge    {"given", "models", "loras"}: {"ok": the recipe} or {"refused": the sentence}
 //! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
+//! nyxd-check lut  {"data": [bytes]}: {"ok": luts::content_id or null}
 //! nyxd-check folders  {"data", "styles", "style_grid", "facts", "given", "keys": [[source, name], ...]}:
 //!                     {"ok": request::clean_here, "cards": the whole card or null for each key,
 //!                     "refs": references::kept, "names": references::names}
@@ -60,6 +61,10 @@ fn main() {
                     }
                 }
                 "constants" => json!({"ok": nyxd_server::request::constants()}),
+                "lut" => {
+                    let bytes: Vec<u8> = given["data"].as_array().into_iter().flatten().filter_map(|b| b.as_u64().map(|b| b as u8)).collect();
+                    json!({"ok": nyxd_server::luts::content_id(&bytes)})
+                }
                 "folders" => {
                     let folder = |key: &str| given[key].as_str().map(std::path::PathBuf::from);
                     let places = nyxd_server::cards::Places { styles: folder("styles"), style_grid: folder("style_grid"), data: folder("data").unwrap_or_default() };

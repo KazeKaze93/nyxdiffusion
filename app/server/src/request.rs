@@ -135,7 +135,7 @@ fn str_of(value: Option<&Value>) -> String {
 }
 
 /// `a == b` as Python has it for values read from JSON: 1 == 1.0 == True.
-fn py_eq(a: &Value, b: &Value) -> bool {
+pub(crate) fn py_eq(a: &Value, b: &Value) -> bool {
     fn scalar(value: &Value) -> Option<f64> {
         match value {
             Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
