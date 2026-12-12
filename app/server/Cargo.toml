@@ -39,5 +39,8 @@ crc32fast = "1"
 caseless = "0.2"
 tower-http = { version = "0.6", features = ["fs"] }
 tower = { version = "0.5", features = ["util"] }
+# HTTPS to Civitai: rustls with its own roots (no OpenSSL, no system store).
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
