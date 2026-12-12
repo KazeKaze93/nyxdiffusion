@@ -588,6 +588,15 @@ class PictureRead(unittest.TestCase):
             self.same("jpeg cut at %d of %d" % (cut, len(jpeg)), jpeg[:cut])
         # Junk after the end marker is still a picture to both.
         self.same("jpeg with a tail", jpeg + b"tail" * 10)
+        # Restart markers in the scan (0xFFD0..D7) are not its end; a file of markers with an
+        # end and no scan is not a picture.
+        out = io.BytesIO()
+        Image.effect_noise((64, 48), 60).convert("RGB").save(out, "JPEG", quality=80, restart_marker_blocks=1)
+        restarted = out.getvalue()
+        self.assertIn(b"\xff\xd3", restarted[restarted.index(b"\xff\xda"):])
+        self.assertEqual(self.same("jpeg with restart markers", restarted)[0], 200)
+        self.same("jpeg cut inside its restarts", restarted[:len(restarted) * 2 // 3])
+        self.same("jpeg with no scan", restarted[:restarted.index(b"\xff\xda")] + b"\xff\xd9")
 
 if __name__ == "__main__":
     unittest.main()
