@@ -272,7 +272,11 @@ class FilesTest(Both):
                 self.assertEqual(data, handle.read())
         status, headers, _data = self.ask("GET", "/image/%s/full" % ids["early"])
         self.assertEqual((status, headers.get("cache-control")), (200, "no-store"), "shown early: not kept")
-        for path in ("/image/%s/huge" % draft, "/image/nope/full", "/image/..%%2Flibrary.db/full", "/image/%s/full" % ids["drafts"][0].replace("a", "b"),
+        # An id of the right shape that is not kept: its first character changed (replacing a
+        # letter it may not have would leave it the same).
+        first = ids["drafts"][0]
+        other = ("1" if first[0] == "0" else "0") + first[1:]
+        for path in ("/image/%s/huge" % draft, "/image/nope/full", "/image/..%%2Flibrary.db/full", "/image/%s/full" % other,
                      "/library/%s/video" % draft, "/library/%s/sound" % ids["media"]["video"][0], "/library/nope/mesh"):
             status, headers, data = self.ask("GET", path)
             self.assertEqual((status, json.loads(data.decode("utf-8"))), (404, {"error": "There is no such thing here."}), path)

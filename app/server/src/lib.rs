@@ -19,6 +19,8 @@ pub mod settings;
 pub mod library;
 pub mod lockfile;
 pub mod making;
+pub mod luts;
+pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
@@ -198,6 +200,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import))
         .route(&format!("{PREFIX}/recipes/save"), axum::routing::post(recipes_save))
         .route(&format!("{PREFIX}/recipes/from"), axum::routing::post(recipes_from))
+        .route(&format!("{PREFIX}/recipes/use"), axum::routing::post(recipes_use))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -445,6 +448,22 @@ async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// A recipe made ready for this host, with notes of what it does not have (Works.answer_recipe_use).
+async fn recipes_use(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let packs = shared.packs();
+    let (status, answer) = on_files(move || {
+        let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
+        using::answer_use(&shared.recipes, &shared.looks, &given, &here)
+    })
+    .await;
+    answered(status, answer)
 }
 
 async fn recipes_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
