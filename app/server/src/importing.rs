@@ -59,7 +59,7 @@ pub fn answer_import(
         request["seed"] = json!(-1);
     }
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
-    params.remove("count");
+    params.shift_remove("count");
     params.insert("model".into(), json!(text_or_empty(found.get("model"))));
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
     let sheet = match sheet_of(sheet) {

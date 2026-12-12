@@ -433,7 +433,7 @@ impl CardPictures {
         if hidden {
             entry.insert("hidden".into(), json!(true));
         } else {
-            entry.remove("hidden");
+            entry.shift_remove("hidden");
         }
         let _ = self.save(&data);
         true
@@ -459,7 +459,7 @@ impl CardPictures {
                 if truthy(item.get("hidden")) {
                     entry.insert("hidden".into(), json!(true));
                 } else {
-                    entry.remove("hidden");
+                    entry.shift_remove("hidden");
                 }
                 put.push(if truthy(item.get("hidden")) { "hidden" } else { "shown" }.into());
                 card = Some((source, name));
