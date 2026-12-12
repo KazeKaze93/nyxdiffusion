@@ -399,6 +399,24 @@ impl Library {
         self.with(|state| Ok(tray(state)))
     }
 
+    /// `Library.get`: the record of a picture that is still there, whole.
+    pub fn record(&self, id: &str) -> Result<Option<Map<String, Value>>, Trouble> {
+        self.with(|state| Ok(state.live(id).map(whole)))
+    }
+
+    /// `Library.final_of`: the record of what was finished from a picture last by the model
+    /// (enlarged and gone over), gone or not, or None: how it was finished is in its
+    /// params["finish"].
+    pub fn final_of(&self, id: &str) -> Result<Option<Map<String, Value>>, Trouble> {
+        self.with(|state| {
+            Ok(state
+                .in_order()
+                .filter(|(_, rec)| rec.kind == "final" && rec.parent == id && rec.params().is_some_and(|params| params.contains_key("finish")))
+                .last()
+                .map(|(_, rec)| whole(rec)))
+        })
+    }
+
     /// GET /library.
     pub fn answer_library(&self) -> Result<Value, Trouble> {
         self.with(|state| Ok(json!({"sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state), "keep": KEEP_SHEETS})))
