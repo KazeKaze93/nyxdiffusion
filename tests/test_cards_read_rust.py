@@ -372,9 +372,9 @@ class CardsReadTest(Folders):
     def test_the_engine_no_longer_answers_them(self):
         paths = [(route[0], route[1]) for route in web.routes(self.works, {})]
         for gone in (("GET", "/cards"), ("GET", "/cards/find"), ("GET", "/cards/picture"), ("GET", "/cards/made-with"),
-                     ("POST", "/cards/pictures/about"), ("POST", "/cards/compose")):
+                     ("POST", "/cards/pictures/about"), ("POST", "/cards/compose"), ("POST", "/cards/picture/choose")):
             self.assertNotIn(gone, paths)
-        for kept in (("POST", "/cards/picture/choose"), ("POST", "/cards/pictures/make"), ("GET", "/cards/pictures/settings")):
+        for kept in (("POST", "/cards/pictures/make"), ("GET", "/cards/pictures/settings")):
             self.assertIn(kept, paths)
 
 

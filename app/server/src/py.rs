@@ -378,6 +378,17 @@ pub fn round_whole(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
+/// `time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(seconds))`: the local time, the seconds
+/// floored as Python takes a float.
+pub fn local_time_text(seconds: f64) -> String {
+    use chrono::TimeZone;
+    let whole = seconds.floor() as i64;
+    match chrono::Local.timestamp_opt(whole, 0) {
+        chrono::LocalResult::Single(when) | chrono::LocalResult::Ambiguous(when, _) => when.format("%Y-%m-%dT%H:%M:%S").to_string(),
+        chrono::LocalResult::None => String::new(),
+    }
+}
+
 /// `text.casefold()`.
 pub fn casefold(text: &str) -> String {
     caseless::default_case_fold_str(text)

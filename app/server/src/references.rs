@@ -84,6 +84,42 @@ pub fn delete(data: &Path, id: &str) -> bool {
     true
 }
 
+/// `References.MAX_SIDE`, `THUMB_SIDE`, `MAX_NAME`, `MAX_BYTES`.
+const MAX_SIDE: u32 = 2048;
+const THUMB_SIDE: u32 = 320;
+const MAX_NAME: usize = 80;
+pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// `References.add`: a picture kept as a reference card, made smaller when larger than
+/// MAX_SIDE; `pose` a pose set by hand. The card.
+pub fn add(data: &Path, picture: &crate::pictures::Pixels, name: &str, pose: Option<Value>) -> std::io::Result<Map<String, Value>> {
+    use crate::pictures;
+    let picture = if picture.width.max(picture.height) > MAX_SIDE { pictures::thumbnail(picture, MAX_SIDE) } else { picture.clone() };
+    let id = crate::library::token();
+    let mut card = Map::new();
+    card.insert("id".into(), Value::String(id.clone()));
+    card.insert("name".into(), Value::String(name.chars().take(MAX_NAME).collect()));
+    card.insert("width".into(), picture.width.into());
+    card.insert("height".into(), picture.height.into());
+    card.insert("created".into(), serde_json::json!(py::seconds_now()));
+    if let Some(pose) = pose {
+        card.insert("pose".into(), pose);
+    }
+    std::fs::create_dir_all(folder(data))?;
+    let index = folder(data).join("index.json");
+    let mut lock = index.clone().into_os_string();
+    lock.push(".lock");
+    let _held = crate::lockfile::Held::take(PathBuf::from(lock));
+    std::fs::write(folder(data).join(format!("{id}.png")), pictures::png(&picture, &[]))?;
+    let thumb = pictures::thumbnail(&picture, THUMB_SIDE);
+    std::fs::write(folder(data).join(format!("{id}-thumb.jpg")), pictures::jpeg(&thumb, 88))?;
+    let mut cards = kept(data);
+    cards.push(card.clone());
+    let listed: Vec<Value> = cards.into_iter().map(Value::Object).collect();
+    py::write_whole(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": listed})))?;
+    Ok(card)
+}
+
 /// The ids of the cards there are.
 pub fn ids(data: &Path) -> HashSet<String> {
     kept(data).iter().filter_map(|card| card.get("id").and_then(Value::as_str).map(str::to_string)).collect()

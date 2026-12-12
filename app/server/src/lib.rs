@@ -250,6 +250,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/remove"), axum::routing::post(cards_remove))
         .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
+        .route(&format!("{PREFIX}/cards/picture/choose"), axum::routing::post(cards_choose))
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
@@ -290,6 +291,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/addons/remove"), axum::routing::post(addon_remove))
         .route(&format!("{PREFIX}/reference/{{id}}/{{size}}"), get(reference_file))
         .route(&format!("{PREFIX}/references/delete"), axum::routing::post(reference_delete))
+        .route(
+            &format!("{PREFIX}/references/add"),
+            axum::routing::post(reference_add).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024 * 1024)),
+        )
+        .route(&format!("{PREFIX}/references/from"), axum::routing::post(reference_from))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -952,6 +958,17 @@ async fn cards_hide(State(shared): State<Shared>, body: axum::body::Bytes, hidde
     answered(status, answer)
 }
 
+/// A picture of the library chosen as a card's own (Works.answer_card_picture_choose).
+async fn cards_choose(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let pictures = shared.card_pictures.clone();
+    let answer = ask_library(&shared, move |library, packs| card_answers::answer_choose(&library.cards, &pictures, &packs, library, &given)).await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
 /// The picture of NyxDiffusion's own on show taken off (Works.answer_card_picture_remove).
 async fn cards_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
@@ -1132,6 +1149,56 @@ async fn reference_file(
     match on_files(move || references::file(&data, &id, thumb)).await {
         Some(path) => send_file(path, if thumb { "image/jpeg" } else { "image/png" }, FOREVER, request).await,
         None => not_here(),
+    }
+}
+
+/// A picture from outside kept as a reference card (Works.answer_reference_add): the file as
+/// the body, "name" in the query.
+async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let data = shared.config.data.clone();
+    let name = query.get("name").cloned().unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        if body.is_empty() {
+            return (400, json!({"error": "no image"}));
+        }
+        if body.len() > references::MAX_BYTES {
+            return (400, json!({"error": "That file is too large."}));
+        }
+        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let named = py::splitext(request::basename(&name)).0.to_string();
+        match references::add(&data, &opened.rgb, &named, None) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        }
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A picture of the library kept as a reference card (Works.answer_reference_from): body["id"].
+async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let record = library.record(&id)?;
+        let picture = if record.is_some() { library.open(&id)? } else { None };
+        let (Some(record), Some(picture)) = (record, picture) else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let seed = params.get("subseed").or_else(|| params.get("seed")).cloned().unwrap_or_else(|| json!(""));
+        let name = if seed == json!("") { String::new() } else { format!("Seed {}", py::py_str(&seed)) };
+        Ok(match references::add(&data, &picture, &name, None) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        })
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
     }
 }
 

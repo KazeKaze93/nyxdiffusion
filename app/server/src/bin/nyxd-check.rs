@@ -12,7 +12,7 @@
 //! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
 //! nyxd-check lut  {"data": [bytes]}: {"ok": luts::content_id or null}
 //! nyxd-check pixels  {"width", "height", "channels", "data": base64, "op": "resize" | "reduce" |
-//!                     "thumbnail" | "white" | "jpeg" (q88) | "decode" (pictures::open), and "size", "filter", "box", "gap", "factor",
+//!                     "thumbnail" | "white" | "jpeg" (q88) | "webp" (lossy, "quality") | "decode" (pictures::open), and "size", "filter", "box", "gap", "factor",
 //!                     "side", "alpha" (base64) as each takes}: {"ok": base64 pixels, "width",
 //!                     "height"}
 //! nyxd-check folders  {"data", "styles", "style_grid", "facts", "given", "keys": [[source, name], ...]}:
@@ -56,6 +56,7 @@ fn pixels(given: &Value) -> Value {
         Some("gap") => pictures::resize_gap(&picture, size("size", 0), size("size", 1), filter, given["gap"].as_f64()),
         Some("reduce") => pictures::reduce(&picture, size("factor", 0), size("factor", 1)),
         Some("thumbnail") => pictures::thumbnail(&picture, number("side")),
+        Some("webp") => return json!({"ok": engine.encode(pictures::webp(&picture, given["quality"].as_f64().unwrap_or(85.0) as f32))}),
         Some("jpeg") => return json!({"ok": engine.encode(pictures::jpeg(&picture, 88))}),
         Some("white") => pictures::on_white(&picture, &engine.decode(given["alpha"].as_str().unwrap_or("")).unwrap_or_default()),
         _ => return json!({"unread": true}),

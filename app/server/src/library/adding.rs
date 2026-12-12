@@ -400,6 +400,14 @@ impl Library {
         added
     }
 
+    /// `Library.open`: the colours of a picture still there, or None (no file, or one that
+    /// cannot be read).
+    pub fn open(&self, id: &str) -> Result<Option<Pixels>, Trouble> {
+        let Some(_) = self.record(id)? else { return Ok(None) };
+        let Ok(data) = std::fs::read(picture_file(&self.folder, id, false)) else { return Ok(None) };
+        Ok(pictures::open(&data).map(|opened| opened.rgb))
+    }
+
     /// `Library.promote`: a variant chosen becomes the newest final of its parent; the other
     /// variants of that parent are thrown away. None when it is not a variant of that parent.
     pub fn promote(&self, variant: &str, parent: &str) -> Result<Option<Map<String, Value>>, Trouble> {
