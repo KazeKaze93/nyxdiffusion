@@ -2095,12 +2095,15 @@ class RouteTableTest(Temp):
     def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
         web, works, table = self.table()
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
-        self.assertEqual(by_path[("GET", "/cards/find")]({"q": "x", "offset": "5"})[0], 200)
+        self.assertEqual(by_path[("GET", "/cards/pictures/settings")]({"model": "x"})[0], 200)
         self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
         self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "full"}))
         self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "../x"}))
         # The library's own questions are the app's server's, not the engine's.
         for path in ("/library", "/mark", "/picture/versions", "/library/search", "/stats", "/image/{id}/{size}", "/library/{id}/video"):
+            self.assertNotIn(path, [one for _method, one in by_path])
+        # So is reading the cards (tests/test_cards_read_rust.py).
+        for path in ("/cards", "/cards/find", "/cards/picture", "/cards/made-with", "/cards/pictures/about", "/cards/compose"):
             self.assertNotIn(path, [one for _method, one in by_path])
         self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
         self.assertEqual(by_path[("POST", "/import")](b"", {})[0], 400)
