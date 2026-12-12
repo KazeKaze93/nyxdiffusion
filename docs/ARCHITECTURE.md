@@ -108,6 +108,8 @@ Two programs use `library.db`: the engine, which makes it, brings its schema up 
 
 Adjust's looks (`looks.json`) are kept by the server (`looks.rs`, with `adjust.rs` checking a stack as `adjust.clean_stack` does), but the engine still adds a look when a recipe brings one (`Looks.take_in`): both hold `looks.json.lock` (`lockfile.rs`, `shared.Guard`) while they read and write the file. Kept recipes are listed, renamed, deleted, taken in and handed out by the server too (`recipes.rs`, with `recipes.clean` ported); the engine makes them (save, from a picture) and makes one ready for its host (use). Both write files as Python writes them (`py.rs`: its JSON, its floats, `\r\n` on Windows). `tests/test_adjust_rust.py` and the clean tests of `tests/test_recipes_rust.py` hold the ports to the engine's on thousands of generated stacks and recipes, through `nyxd-check`, a small tool of the server's crate made for that; `tests/test_looks_rust.py` and `tests/test_recipes_rust.py` hold the routes and files.
 
+What the server knows of the engine's host comes from the engine (`host.rs`, `GET /host/facts`): its lists, what it can do and `rev`, a hash of all of it. The server keeps the facts two seconds and then asks again by their rev, so an unchanged host costs one small answer; a model dropped into a folder is seen within that time. They are what a request will be checked against in the server, as `Works.clean` checks it (`tests/test_host_facts.py`).
+
 ## Where it is going
 
 Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.
