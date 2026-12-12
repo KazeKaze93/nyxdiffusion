@@ -251,6 +251,17 @@ CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name],
 CLIENT = "\u0000client"
 
 
+def model_folders_of(host):
+    # type: (Any) -> Dict[str, List[str]]
+    """The folders each kind of model is kept in, as the host says them, for the server's index
+    of them (app/server/src/models.rs); none for a host that cannot say."""
+    try:
+        found = host.model_folders() or {}
+    except Exception:
+        found = {}
+    return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in model_index.KINDS)
+
+
 def is_loopback(address):
     # type: (str) -> bool
     """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
@@ -1000,6 +1011,8 @@ class Works(object):
                  "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
                  "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
+                 # Where each kind of model is kept, for the server's index of them (models.rs).
+                 "modelFolders": model_folders_of(self.host),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -4086,6 +4099,9 @@ def routes(works, tools):
     # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
     # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
     # the server to their answers.
+    # The models' list and their previews are the server's (models.rs): /models and
+    # /models/{kind}/picture, from the folders host_facts gives it ("modelFolders"), held to
+    # Works.answer_models and Works.model_picture by tests/test_models_read_rust.py.
     # Reading the cards is the server's too (cards.rs, card_pictures.rs, card_answers.rs,
     # composing.rs): /cards, /cards/find, /cards/picture, /cards/made-with,
     # /cards/pictures/about and /cards/compose, held to the Works methods that answered them by
@@ -4101,7 +4117,6 @@ def routes(works, tools):
         ("GET", "/jobs", "json", works.answer_jobs),
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
-        ("GET", "/models", "json", works.answer_models),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
@@ -4110,7 +4125,6 @@ def routes(works, tools):
         ("GET", "/civitai/search", "json", works.answer_civitai_search),
         ("GET", "/civitai/model", "json", works.answer_civitai_model),
         ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
-        ("GET", "/models/{kind}/picture", "file", lambda parts: works.model_picture(parts["kind"], parts.get("file", ""))),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
