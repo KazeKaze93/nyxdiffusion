@@ -434,7 +434,9 @@ impl Luts {
     pub fn delete(&self, id: &str) -> Result<Value, Refused> {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let entries = self.read();
-        let Some(entry) = entries.iter().find(|entry| is_id(id) && entry["id"] == id).cloned() else {
+        // The first entry of that id only, as the engine's `other is not entry` does with an
+        // index edited by hand that names one id twice.
+        let Some(at) = entries.iter().position(|entry| is_id(id) && entry["id"] == id) else {
             if let Some(added) = self.added(&mut state).into_iter().find(|other| other["id"] == id) {
                 return Err(Refused(format!(
                     "This LUT comes with the add-on “{}”: switch the add-on off to take it away.",
@@ -446,7 +448,8 @@ impl Luts {
         let folder = self.folder();
         std::fs::rename(folder.join(format!("{id}.npy")), folder.join(format!("{id}{DELETED}")))
             .map_err(|_| Refused("There is no such LUT.".into()))?;
-        let kept: Vec<Map<String, Value>> = entries.into_iter().filter(|other| other["id"] != id).collect();
+        let mut kept = entries;
+        let entry = kept.remove(at);
         if self.write(&kept).is_err() {
             let _ = std::fs::rename(folder.join(format!("{id}{DELETED}")), folder.join(format!("{id}.npy")));
             return Err(Refused("The LUTs could not be saved.".into()));

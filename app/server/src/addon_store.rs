@@ -112,7 +112,11 @@ pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
         _ => return refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit."),
     };
     let api = match given.get("api") {
-        Some(Value::Number(number)) if number.is_i64() || number.is_u64() => number.as_i64().unwrap_or(i64::MAX),
+        Some(Value::Number(number)) if number.is_i64() => number.as_i64().unwrap_or_default(),
+        // Past i64 but within u64: newer, named as given (Python keeps every digit).
+        Some(Value::Number(number)) if number.is_u64() => {
+            return refused(format!("It is made for a newer NyxDiffusion (add-on api {number}; this one has {API})."));
+        }
         _ => return refused(format!("Its manifest does not say which api it is made for (\"api\": {API}).")),
     };
     if api > API {
