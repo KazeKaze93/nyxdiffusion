@@ -273,8 +273,9 @@ class CardsWriteTest(Folders):
         asked = set((method, path) for method, path, _kind, _handler in table)
         for path in ENGINE:
             self.assertNotIn(("POST", path), asked)
-        for kept in ("/cards/picture/choose", "/cards/pictures/make"):
-            self.assertIn(("POST", kept), asked)
+        # Choosing a picture of the library is the server's too (tests/test_import_rust.py).
+        self.assertNotIn(("POST", "/cards/picture/choose"), asked)
+        self.assertIn(("POST", "/cards/pictures/make"), asked)
 
     def test_a_page_of_another_site_is_refused(self):
         import urllib.request

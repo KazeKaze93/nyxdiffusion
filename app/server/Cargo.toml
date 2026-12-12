@@ -53,5 +53,8 @@ ttf-parser = "0.25.1"
 # JPEG through libjpeg (mozjpeg's copy of libjpeg-turbo, built by cc: no cmake, no nasm), as Pillow
 # reads and writes it: the same pixels both ways.
 mozjpeg = { version = "0.10.13", default-features = false, features = ["parallel"] }
+libwebp-sys = { version = "0.14.5", default-features = false, features = ["std", "parallel"] }
+# Local time, as Python's time.localtime writes it into records.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]

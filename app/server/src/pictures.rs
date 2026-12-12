@@ -24,6 +24,17 @@ impl Pixels {
     }
 }
 
+/// `crop((left, top, left + width, top + height))` of a box inside the picture.
+pub fn crop(picture: &Pixels, left: u32, top: u32, width: u32, height: u32) -> Pixels {
+    let channels = picture.channels;
+    let mut out = Vec::with_capacity(width as usize * height as usize * channels);
+    for y in top..top + height {
+        let row = picture.row(y as usize);
+        out.extend_from_slice(&row[left as usize * channels..(left + width) as usize * channels]);
+    }
+    Pixels::new(width, height, channels, out)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
     Bilinear,
@@ -401,6 +412,47 @@ pub fn jpeg(picture: &Pixels, quality: u8) -> Vec<u8> {
     match made {
         Ok(Ok(bytes)) => bytes,
         _ => Vec::new(),
+    }
+}
+
+/// A lossy WebP of RGB pixels as Pillow's `save(..., "WEBP", quality=q)` makes it (_webp.c of
+/// Pillow 13: the default config at that quality, method 4, the pixels given as ARGB), by the
+/// same libwebp, 1.6.0. Empty when it cannot be made.
+pub fn webp(picture: &Pixels, quality: f32) -> Vec<u8> {
+    use libwebp_sys as webp;
+    let Ok(mut config) = webp::WebPConfig::new() else { return Vec::new() };
+    config.lossless = 0;
+    config.quality = quality;
+    config.alpha_quality = 100;
+    config.method = 4;
+    config.exact = 0;
+    let Ok(mut frame) = webp::WebPPicture::new() else { return Vec::new() };
+    frame.width = picture.width as i32;
+    frame.height = picture.height as i32;
+    frame.use_argb = 1;
+    // SAFETY: the picture and the writer live on this stack until freed below; the ARGB plane
+    // libwebp allocates is width × height at argb_stride, filled row by row within it.
+    unsafe {
+        if webp::WebPValidateConfig(&config) == 0 || webp::WebPPictureAlloc(&mut frame) == 0 {
+            return Vec::new();
+        }
+        let stride = frame.argb_stride as usize;
+        let argb = std::slice::from_raw_parts_mut(frame.argb, stride * picture.height as usize);
+        for (y, row) in picture.data.chunks(picture.width as usize * picture.channels).enumerate() {
+            for (x, pixel) in row.chunks(picture.channels).enumerate() {
+                let (r, g, b) = if picture.channels >= 3 { (pixel[0], pixel[1], pixel[2]) } else { (pixel[0], pixel[0], pixel[0]) };
+                argb[y * stride + x] = u32::from(b) | (u32::from(g) << 8) | (u32::from(r) << 16) | (0xff << 24);
+            }
+        }
+        let mut writer = std::mem::zeroed::<webp::WebPMemoryWriter>();
+        webp::WebPMemoryWriterInit(&mut writer);
+        frame.writer = Some(webp::WebPMemoryWrite);
+        frame.custom_ptr = (&mut writer as *mut webp::WebPMemoryWriter).cast();
+        let done = webp::WebPEncode(&config, &mut frame);
+        webp::WebPPictureFree(&mut frame);
+        let bytes = if done != 0 && !writer.mem.is_null() { std::slice::from_raw_parts(writer.mem, writer.size).to_vec() } else { Vec::new() };
+        webp::WebPMemoryWriterClear(&mut writer);
+        bytes
     }
 }
 
