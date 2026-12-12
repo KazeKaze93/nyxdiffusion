@@ -110,6 +110,8 @@ Adjust's looks (`looks.json`) are kept by the server (`looks.rs`, with `adjust.r
 
 What the server knows of the engine's host comes from the engine (`host.rs`, `GET /host/facts`): its lists, what it can do and `rev`, a hash of all of it. The server keeps the facts two seconds and then asks again by their rev, so an unchanged host costs one small answer; a model dropped into a folder is seen within that time. They are what a request will be checked against in the server, as `Works.clean` checks it (`tests/test_host_facts.py`).
 
+`request.rs` is that check: `Works.clean` and `Works.clean_finish` with what they call (the cards and reference cards a request names, ControlNet units, regions and their painted maps, sampling options, the Merge station's recipe, the steps of detailing), against the host's facts. The sampling options and their settings are not written twice: the facts carry them (`samplingOptions`). `tests/test_request_rust.py` holds it to the engine's code on thousands of generated requests against hosts of four kinds, with the facts the engine itself gives; the painted maps are read as Pillow reads them (grey of 2 and 4 bits stretched, palettes by number, interlaced ones, a cut or a broken checksum refused).
+
 ## Where it is going
 
 Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.

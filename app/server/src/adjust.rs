@@ -398,13 +398,7 @@ fn read_map(text: Option<&Value>) -> Checked<()> {
         _ => return sorry(),
     };
     let encoded = text.split_once(',').map_or(text.as_str(), |(_, rest)| rest);
-    let engine = base64::engine::GeneralPurpose::new(
-        &base64::alphabet::STANDARD,
-        base64::engine::GeneralPurposeConfig::new()
-            .with_decode_allow_trailing_bits(true)
-            .with_decode_padding_mode(base64::engine::DecodePaddingMode::RequireCanonical),
-    );
-    let Ok(data) = engine.decode(encoded.as_bytes()) else { return sorry() };
+    let Some(data) = strict_base64(encoded) else { return sorry() };
     if data.len() > MAP_BYTES {
         return sorry();
     }
@@ -415,11 +409,20 @@ fn read_map(text: Option<&Value>) -> Checked<()> {
     }
 }
 
-/// Whether Pillow opens these bytes as a PNG of at most MAP_SIDE a side and reads all its
-/// rows. Pillow checks the chunks before the picture's data (their checksums too), then reads
-/// rows until it has them all: what comes after them (the data's own checksums, the end
-/// chunk) is never looked at.
-fn readable_png(data: &[u8]) -> bool {
+/// `base64.b64decode(text, validate=True)`.
+pub(crate) fn strict_base64(text: &str) -> Option<Vec<u8>> {
+    let engine = base64::engine::GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        base64::engine::GeneralPurposeConfig::new()
+            .with_decode_allow_trailing_bits(true)
+            .with_decode_padding_mode(base64::engine::DecodePaddingMode::RequireCanonical),
+    );
+    engine.decode(text.as_bytes()).ok()
+}
+
+/// Whether Pillow opens these bytes as a PNG: the signature, then whole chunks with right
+/// checksums up to the picture's data.
+pub(crate) fn png_opens(data: &[u8]) -> bool {
     if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
         return false;
     }
@@ -429,7 +432,7 @@ fn readable_png(data: &[u8]) -> bool {
         let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = &head[4..8];
         if kind == b"IDAT" {
-            break;
+            return true;
         }
         let Some(body) = data.get(at + 4..at + 8 + length) else { return false };
         let Some(sum) = data.get(at + 8 + length..at + 12 + length) else { return false };
@@ -440,6 +443,16 @@ fn readable_png(data: &[u8]) -> bool {
             return false;
         }
         at += 12 + length;
+    }
+}
+
+/// Whether Pillow opens these bytes as a PNG of at most MAP_SIDE a side and reads all its
+/// rows. Pillow checks the chunks before the picture's data (their checksums too), then reads
+/// rows until it has them all: what comes after them (the data's own checksums, the end
+/// chunk) is never looked at.
+fn readable_png(data: &[u8]) -> bool {
+    if !png_opens(data) {
+        return false;
     }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
     decoder.ignore_checksums(true);

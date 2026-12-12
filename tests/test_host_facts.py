@@ -62,7 +62,8 @@ class EngineSideTest(unittest.TestCase):
     def test_what_they_hold(self):
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "vaes", "samplers", "schedulers", "upscalers", "defaults", "batches",
-                                                "transparent", "merges", "detail", "detectors", "controls", "references", "sampling", "rev"]))
+                                                "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
+                                                "samplingOptions", "rev"]))
         self.assertEqual(facts["models"], self.host.models())
         self.assertEqual(facts["samplers"], self.host.samplers())
         self.assertEqual(facts["controls"], self.works._control_types())
@@ -70,6 +71,10 @@ class EngineSideTest(unittest.TestCase):
         self.assertEqual(sorted(facts["references"]), sorted([""] + self.host.models()))
         self.assertEqual(facts["references"][""], self.host.references(None))
         self.assertEqual(len(facts["rev"]), 32)
+        # Every sampling option in the order they go on, each setting as [name, default, lowest, highest].
+        self.assertEqual([option["name"] for option in facts["samplingOptions"]], sampling.order())
+        freeu = next(option for option in facts["samplingOptions"] if option["name"] == "freeu")
+        self.assertEqual(freeu["settings"][0], ["b1", 1.3, 0.0, 10.0])
         json.dumps(facts)  # all of it is JSON
 
     def test_the_rev_changes_with_any_fact_and_with_nothing_else(self):
