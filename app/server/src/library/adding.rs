@@ -59,6 +59,13 @@ pub fn unquoted(value: &str) -> String {
 
 /// `read_parameters(text)`: what a PNG of the A1111 family says of how it was made.
 pub fn read_parameters(text: &str) -> Map<String, Value> {
+    read_parameters_with_other(text).0
+}
+
+/// `read_parameters(text, other)`: and every other key of the last line, in order, as
+/// {"key", "value"}, a quoted value without its quotes.
+pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>) {
+    let mut other = Vec::new();
     let cleaned = text.replace('\r', "");
     let mut lines: Vec<&str> = py::strip(&cleaned).split('\n').collect();
     let mut found = Map::new();
@@ -69,6 +76,13 @@ pub fn read_parameters(text: &str) -> Map<String, Value> {
         for captures in param().captures_iter(last) {
             let name = &captures[1];
             let value = unquoted(&captures[2]);
+            const READ: [&str; 8] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Seed", "Model", "Clip skip", "VAE"];
+            if (name != "Size" || !size.is_match(&value)) && !READ.contains(&name) {
+                if !py::strip(name).is_empty() {
+                    other.push(json!({"key": py::strip(name), "value": value}));
+                }
+                continue;
+            }
             if name == "Size" && size.is_match(&value) {
                 let (width, height) = value.split_once('x').unwrap_or_default();
                 if let (Some(width), Some(height)) = (py::int(width), py::int(height)) {
@@ -104,7 +118,7 @@ pub fn read_parameters(text: &str) -> Map<String, Value> {
     }
     found.insert("prompt".into(), json!(py::strip(&prompt.join("\n"))));
     found.insert("negative".into(), json!(py::strip(&negative.join("\n"))));
-    found
+    (found, other)
 }
 
 /// `describe(params, size)`: the parameters as the A1111 family writes them into a PNG.

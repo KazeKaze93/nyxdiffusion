@@ -316,6 +316,8 @@ pub fn on_white(colours: &Pixels, alpha: &[u8]) -> Pixels {
 /// A picture opened as Pillow's `Image.open` and `load` open it: its colours as `convert("RGB")`
 /// gives them, its alpha channel when Pillow's picture is RGBA or LA, and the texts of a PNG.
 pub struct Opened {
+    /// Pillow's name of the format, in lower case: "png", "jpeg", "webp", "gif", "bmp", ...
+    pub format: &'static str,
     pub rgb: Pixels,
     pub alpha: Option<Vec<u8>>,
     pub texts: crate::png_read::Texts,
@@ -332,7 +334,7 @@ pub fn open(data: &[u8]) -> Option<Opened> {
         let (texts, _) = crate::png_read::texts_of(data)?;
         let decoded = crate::png_read::pixels(data)?;
         let rgb = Pixels::new(decoded.width, decoded.height, 3, decoded.rgb);
-        return Some(Opened { rgb, alpha: decoded.alpha, texts });
+        return Some(Opened { format: "png", rgb, alpha: decoded.alpha, texts });
     }
     if data.starts_with(&[0xFF, 0xD8]) {
         return open_jpeg(data);
@@ -350,7 +352,17 @@ pub fn open(data: &[u8]) -> Option<Opened> {
     let alpha = (picture.color().has_alpha() && format != image::ImageFormat::Gif)
         .then(|| picture.to_rgba8().pixels().map(|pixel| pixel.0[3]).collect());
     let rgb = picture.to_rgb8();
-    Some(Opened { rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() })
+    let format = match format {
+        image::ImageFormat::WebP => "webp",
+        image::ImageFormat::Gif => "gif",
+        image::ImageFormat::Bmp => "bmp",
+        image::ImageFormat::Tiff => "tiff",
+        image::ImageFormat::Ico => "ico",
+        image::ImageFormat::Tga => "tga",
+        image::ImageFormat::Pnm => "ppm",
+        _ => "",
+    };
+    Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() })
 }
 
 /// A JPEG by libjpeg (mozjpeg's, libjpeg-turbo's code), as Pillow decodes it: the same IDCT
@@ -393,7 +405,7 @@ fn open_jpeg(data: &[u8]) -> Option<Opened> {
     })
     .ok()??;
     let (width, height, rgb) = decoded;
-    (rgb.len() == width * height * 3).then(|| Opened { rgb: Pixels::new(width as u32, height as u32, 3, rgb), alpha: None, texts: Default::default() })
+    (rgb.len() == width * height * 3).then(|| Opened { format: "jpeg", rgb: Pixels::new(width as u32, height as u32, 3, rgb), alpha: None, texts: Default::default() })
 }
 
 /// A JPEG of L or RGB pixels at `quality` by libjpeg with libjpeg-turbo's settings (baseline,
