@@ -35,6 +35,8 @@ sha2 = "0.10"
 sha1 = "0.10"
 base64 = "0.22"
 png = "0.17"
+# Compressed text in PNGs, as zlib reads it (already under png).
+miniz_oxide = "0.8"
 crc32fast = "1"
 caseless = "0.2"
 tower-http = { version = "0.6", features = ["fs"] }

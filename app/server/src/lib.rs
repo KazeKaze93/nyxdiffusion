@@ -15,6 +15,7 @@ pub mod adjust;
 pub mod cards;
 pub mod civitai;
 pub mod downloads;
+pub mod posts;
 pub mod host;
 pub mod request;
 pub mod settings;
@@ -243,6 +244,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/download"), axum::routing::post(civitai_download))
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
+        .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
+        .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
         .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
@@ -632,6 +635,48 @@ async fn civitai_download(State(shared): State<Shared>, body: axum::body::Bytes)
     };
     let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder).await {
         Ok(job) => (200, job),
+        Err(trouble) => trouble.answer(),
+    };
+    answered(status, answer)
+}
+
+fn halted(halt: posts::Halt) -> Response {
+    match halt {
+        posts::Halt::Said(said) => {
+            let (status, answer) = said.answer();
+            answered(status, answer)
+        }
+        posts::Halt::Library(why) => trouble(why),
+    }
+}
+
+/// What a draft on Civitai would be: sends nothing.
+async fn civitai_post_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let asked = posts::clean(&object_of(&body));
+    let library = shared.library.clone();
+    match on_files(move || posts::draft(&library, &asked)).await {
+        Ok((shown, _)) => answered(200, shown),
+        Err(halt) => halted(halt),
+    }
+}
+
+/// Make the draft that was shown: the same request with its token. Only ever a draft.
+async fn civitai_post(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let token = given.get("token").filter(|token| civitai::truthy(Some(token))).map(py::py_str).unwrap_or_default();
+    let asked = posts::clean(&given);
+    let (library, data) = (shared.library.clone(), shared.config.data.clone());
+    let (asked, drafted, key) = on_files(move || {
+        let drafted = posts::draft(&library, &asked);
+        (asked, drafted, civitai::key_of(&data))
+    })
+    .await;
+    let (shown, sent) = match drafted {
+        Ok(drafted) => drafted,
+        Err(halt) => return halted(halt),
+    };
+    let (status, answer) = match posts::send(asked, shown, sent, &token, key).await {
+        Ok(made) => (200, made),
         Err(trouble) => trouble.answer(),
     };
     answered(status, answer)
