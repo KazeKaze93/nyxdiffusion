@@ -3,6 +3,10 @@
 folder's "tags" folder in the format of a1111-sd-webui-tagcomplete (name, category, count,
 "aliases", no header), Danbooru's and e621's lists as that extension ships them. Read again only
 when a file changes. Plain Python, nothing of a host.
+
+GET /tags/list is the app's server's (app/server/src/tags.rs reads the same files the same
+way; tests/test_tag_list_rust.py holds it to Works.answer_tag_list). The engine keeps this
+copy for the categories its wildcards are expanded with.
 """
 import csv
 import io
@@ -18,7 +22,7 @@ def _number(text):
     # type: (Any) -> int
     try:
         return int(float(str(text).strip() or 0))
-    except ValueError:
+    except (ValueError, OverflowError):   # not a number, nan, or inf (1e400 too)
         return 0
 
 

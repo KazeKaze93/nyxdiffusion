@@ -43,6 +43,13 @@ class TagListTest(unittest.TestCase):
         write(os.path.join(self.folder, "danbooru.csv"), "smile,0,7000\nblush,0,8000,blushing\n")
         self.assertEqual([tag[0] for tag in listed.get(self.tagger, self.folder)["tags"]], ["blush", "smile", "1girl", "hatsune_miku", "red_hair"])
 
+    def test_a_count_past_a_float_is_zero_not_a_failure(self):
+        write(self.tagger, "name,category,count\nhuge,0,1e400\ninf,0,inf\nnan,0,nan\nfine,0,3\n")
+        # In a tagcomplete list such a count is not digits: the row is skipped.
+        write(os.path.join(self.folder, "a.csv"), "big,0,1e400\n")
+        made = tag_list.TagList().get(self.tagger, self.folder)
+        self.assertEqual(made["tags"], [["fine", 0, 3, ""], ["huge", 0, 0, ""], ["inf", 0, 0, ""], ["nan", 0, 0, ""]])
+
     def test_the_route_answers_with_no_tagger_and_no_lists(self):
         works = Works(FakeHost(), os.path.join(self.root, "data2"))
         status, made = works.answer_tag_list()
