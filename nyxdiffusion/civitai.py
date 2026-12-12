@@ -15,6 +15,7 @@ Plain Python and the standard library; the network is reached through one functi
 tests run against a stand-in server.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -34,6 +35,7 @@ MOST_PAGE = 100
 MOST_BATCH = 100
 
 # Civitai's model types to the host's folders (model_index.KINDS).
+UNREADABLE = "Civitai's answer could not be read."
 KINDS = {"Checkpoint": "checkpoints", "LORA": "loras", "LoCon": "loras", "DoRA": "loras", "TextualInversion": "embeddings"}
 SORTS = ("Highest Rated", "Most Downloaded", "Newest")
 PERIODS = ("AllTime", "Year", "Month", "Week", "Day")
@@ -121,7 +123,7 @@ class Client(object):
     def _json(self, request):
         try:
             with self.opener(request) as answer:
-                return json.loads(answer.read().decode("utf-8"))
+                data = answer.read()
         except urllib.error.HTTPError as error:
             error.close()   # its answer holds the connection open otherwise
             if error.code == 401:
@@ -133,6 +135,13 @@ class Client(object):
             raise RuntimeError("Civitai answered %s." % error.code)
         except urllib.error.URLError as error:
             raise RuntimeError("Civitai cannot be reached: %s." % getattr(error, "reason", error))
+        except (OSError, http.client.HTTPException) as error:
+            # A timeout or a dropped connection while the answer was being read.
+            raise RuntimeError("Civitai cannot be reached: %s." % error)
+        try:
+            return json.loads(data.decode("utf-8"), parse_constant=_no_constant)
+        except ValueError:
+            raise RuntimeError(UNREADABLE)
 
     # -------------------------------------------------------- reading
 
@@ -151,7 +160,7 @@ class Client(object):
             "tag": str(given.get("tag") or "").strip()[:80] or None,
             "username": str(given.get("username") or "").strip()[:80] or None,
             "nsfw": _yes_no(given.get("nsfw")),
-            "limit": max(1, min(MOST_PAGE, int(given.get("limit") or 20))) if str(given.get("limit") or "20").isdigit() else 20,
+            "limit": max(1, min(MOST_PAGE, int(given.get("limit") or 20))) if str(given.get("limit") or "20").isdecimal() else 20,
             "cursor": str(given.get("cursor") or "").strip()[:200] or None,
         }
         found = self.get("/models", params)
@@ -209,6 +218,20 @@ class Client(object):
         return found
 
 
+def _no_constant(name):
+    """NaN and Infinity are not JSON: an answer with them is not read."""
+    raise ValueError(name)
+
+
+def _size(kb):
+    # type: (Any) -> int
+    """A file's size in bytes from Civitai's sizeKB; 0 where it says none that can be read."""
+    try:
+        return int(float(kb or 0) * 1024)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _yes_no(value):
     # type: (Any) -> Optional[str]
     """A yes or no as Civitai takes it, from JSON (true/false) or a GET query ("true"/"false",
@@ -251,7 +274,7 @@ def version_of(version, model):
     # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
     files = []
     for file in version.get("files") or []:
-        files.append({"id": file.get("id"), "name": str(file.get("name") or ""), "size": int(float(file.get("sizeKB") or 0) * 1024),
+        files.append({"id": file.get("id"), "name": str(file.get("name") or ""), "size": _size(file.get("sizeKB")),
                       "type": file.get("type"), "format": (file.get("metadata") or {}).get("format"),
                       "sha256": str((file.get("hashes") or {}).get("SHA256") or "").lower(), "primary": bool(file.get("primary")),
                       "url": file.get("downloadUrl"),

@@ -13,6 +13,7 @@
 pub mod addons;
 pub mod adjust;
 pub mod cards;
+pub mod civitai;
 pub mod host;
 pub mod request;
 pub mod settings;
@@ -233,6 +234,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
+        .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
+        .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
+        .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
+        .route(&format!("{PREFIX}/civitai/installed"), axum::routing::post(civitai_installed))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
         .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
@@ -566,6 +571,46 @@ async fn tags_list(State(shared): State<Shared>) -> Response {
     };
     let body = on_files(move || shared.tags.answer(&facts, &shared.config.data)).await;
     ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], body).into_response()
+}
+
+/// What may be shown of the Civitai key (civitai.rs, Works.answer_civitai_key).
+async fn civitai_key(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || civitai::shown(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn civitai_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || civitai::answer_key_set(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+/// Civitai's models by the page's filters, or the one a pasted link names.
+async fn civitai_search(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = civitai::answer_search(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn civitai_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = civitai::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+/// The installed models of a kind that Civitai knows by their sha256 (sent only when the page
+/// asks), from the folders the engine's host facts give.
+async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let kind = match civitai::installed_kind(&object_of(&body)) {
+        Ok(kind) => kind,
+        Err((status, answer)) => return answered(status, answer),
+    };
+    let (index, listed) = (shared.model_index.clone(), kind.clone());
+    let entries = on_files(move || index.list(&listed, &models::folders_of(&facts, &listed), "")).await;
+    let (status, answer) = civitai::answer_installed(&shared.config.data, &kind, &entries).await;
+    answered(status, answer)
 }
 
 /// A model's preview picture, kept for an hour: it can be swapped for a new one under the same

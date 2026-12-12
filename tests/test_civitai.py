@@ -270,5 +270,87 @@ class CivitaiTest(unittest.TestCase):
         self.assertEqual(works.answer_civitai_search({"query": "x"})[0], 502)
 
 
+class Answer(object):
+    """What an opener gives back: these bytes, or a failure while they are read."""
+
+    def __init__(self, data=b"{}", fails=None):
+        self.data, self.fails = data, fails
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self):
+        if self.fails is not None:
+            raise self.fails
+        return self.data
+
+
+class UnreadableAnswersTest(unittest.TestCase):
+    """Civitai's answer when it is not what its API gives: said as one plain 502, never a crash."""
+
+    def works(self, answers):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        works = Works(FakeHost(), folder=root)
+        asked = []
+
+        def opener(request, timeout=None):
+            asked.append(request.full_url)
+            answer = answers(request.full_url)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer if isinstance(answer, Answer) else Answer(json.dumps(answer).encode("utf-8"))
+
+        works.civitai.opener = opener
+        return works, asked
+
+    def test_an_answer_that_is_not_json(self):
+        for data in (b"<html>busy</html>", b"\xff\xfe", b'{"items": NaN}', b'{"items": [Infinity]}', b"\xef\xbb\xbf{}", b""):
+            works, _asked = self.works(lambda url: Answer(data))
+            self.assertEqual(works.answer_civitai_search({"query": "x"}), (502, {"error": civitai.UNREADABLE}), data)
+
+    def test_a_connection_lost_while_reading(self):
+        import socket
+
+        for failure in (socket.timeout("timed out"), ConnectionResetError("reset"), http_client_incomplete()):
+            works, _asked = self.works(lambda url: Answer(fails=failure))
+            status, answer = works.answer_civitai_search({"query": "x"})
+            self.assertEqual(status, 502, failure)
+            self.assertTrue(answer["error"].startswith("Civitai cannot be reached: "), answer)
+
+    def test_answers_of_the_wrong_shape(self):
+        for answer in ([1, 2], {"items": 5}, {"items": [{"modelVersions": "abc"}]}, {"items": [{"modelVersions": {"a": 1}}]},
+                       {"items": [{"type": ["LORA"]}]}, {"items": [{"creator": "maker"}]}, {"items": [], "metadata": [1]},
+                       {"items": [{"tags": 7}]}, {"items": [{"modelVersions": [{"images": [5]}]}]}):
+            works, _asked = self.works(lambda url: answer)
+            self.assertEqual(works.answer_civitai_search({"query": "x"}), (502, {"error": civitai.UNREADABLE}), answer)
+        # What Python reads leniently stays read: a string of tags is its letters, an odd size is 0.
+        works, _asked = self.works(lambda url: {"items": [{"id": 1, "tags": "ab", "stats": 0}]})
+        self.assertEqual(works.answer_civitai_search({"query": "x"})[1]["items"][0]["tags"], ["a", "b"])
+        works, _asked = self.works(lambda url: {"id": 7, "modelVersions": [{"id": 1}]} if url.endswith("/models/7") else
+                                   {"id": 1, "files": [{"sizeKB": "lots"}, {"sizeKB": "1e400"}, {"sizeKB": [1]}, {"sizeKB": " 2 "}]})
+        status, answer = works.answer_civitai_model({"id": "7"})
+        self.assertEqual((status, [file["size"] for file in answer["versions"][0]["files"]]), (200, [0, 0, 0, 2048]))
+
+    def test_digits_that_are_not_decimal_are_no_number(self):
+        works, asked = self.works(lambda url: {"items": []})
+        self.assertEqual(works.answer_civitai_search({"query": "x", "limit": "\u00b2"})[0], 200)
+        self.assertIn("limit=20", asked[-1])
+        works.answer_civitai_search({"query": "x", "limit": "\u0665"})
+        self.assertIn("limit=5", asked[-1])
+        self.assertEqual(works.answer_civitai_model({"id": "\u00b2"}), (400, {"error": "Which model? Give its id or its link."}))
+        works, asked = self.works(lambda url: {"id": 3, "modelVersions": []})
+        self.assertEqual(works.answer_civitai_model({"id": "\u0663"})[0], 200)
+        self.assertTrue(asked[-1].endswith("/models/3"), asked)
+
+
+def http_client_incomplete():
+    import http.client
+    return http.client.IncompleteRead(b"par")
+
+
 if __name__ == "__main__":
     unittest.main()
