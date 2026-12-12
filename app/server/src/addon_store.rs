@@ -343,6 +343,21 @@ pub fn picture_size(path: &Path) -> Option<(u32, u32)> {
 
 /// `mockups.read_template`, as far as checking goes: why a template is refused.
 pub fn check_template(path: &Path) -> Result<(), String> {
+    read_template(path).map(|_| ())
+}
+
+/// A mock-up template as its .json says, checked against the picture beside it.
+pub struct Template {
+    pub name: String,
+    pub picture: PathBuf,
+    pub size: (u32, u32),
+    pub corners: Vec<(f64, f64)>,
+    pub light: f64,
+    pub mask: Option<PathBuf>,
+}
+
+/// `mockups.read_template`: a template's .json read and checked; Err with why it is refused.
+pub fn read_template(path: &Path) -> Result<Template, String> {
     let name = base(path);
     if std::fs::metadata(path).map_or(0, |meta| meta.len()) > TEMPLATE_FILE {
         return Err(format!("{name} is too large for a template."));
@@ -368,18 +383,24 @@ pub fn check_template(path: &Path) -> Result<(), String> {
         return Err(format!("The place of {name} is too small, or its corners are not in order."));
     }
     let light = given.get("light").cloned().unwrap_or(json!(1.0));
-    if !number(Some(&light)).is_some_and(|light| (0.0..=1.0).contains(&light)) {
+    let Some(light) = number(Some(&light)).filter(|light| (0.0..=1.0).contains(light)) else {
         return Err(format!("\"light\" of {name} is from 0 to 1."));
-    }
-    if let Some(mask) = given.get("mask").filter(|mask| !mask.is_null()) {
-        let fits = mask.as_str().is_some_and(|mask| {
+    };
+    let mut mask = None;
+    if let Some(given) = given.get("mask").filter(|mask| !mask.is_null()) {
+        let fits = given.as_str().filter(|mask| {
             !not_a_bare_name(mask) && ends_with_any(&mask.to_lowercase(), &PICTURES) && folder.join(mask).is_file()
         });
-        if !fits {
+        let Some(fits) = fits else {
             return Err(format!("\"mask\" of {name} is a picture beside it."));
-        }
+        };
+        mask = Some(folder.join(fits));
     }
-    Ok(())
+    let shown = match given.get("name") {
+        Some(Value::String(text)) if !py::strip(text).is_empty() => py::strip(text).chars().take(80).collect(),
+        _ => stem,
+    };
+    Ok(Template { name: shown, picture, size: (width, height), corners, light, mask })
 }
 
 /// Whether a font file can be read: one face at least.

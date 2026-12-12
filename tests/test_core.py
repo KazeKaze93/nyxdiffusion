@@ -2190,7 +2190,7 @@ class RouteTableTest(Temp):
         # Taking a picture in and choosing a variant are the server's (tests/test_import_rust.py).
         for method, path in (("POST", "/import"), ("POST", "/fix/promote"), ("POST", "/references/add"), ("POST", "/references/from"),
                              ("POST", "/cards/picture/choose"), ("POST", "/picture/read"),
-                             ("POST", "/collage")):
+                             ("POST", "/collage"), ("GET", "/mockups"), ("GET", "/mockups/thumb"), ("POST", "/mockup")):
             self.assertNotIn((method, path), by_path)
 
 

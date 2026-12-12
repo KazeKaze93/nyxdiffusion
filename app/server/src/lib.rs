@@ -36,6 +36,7 @@ pub mod page;
 pub mod importing;
 pub mod picture_read;
 pub mod collage;
+pub mod mockups;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
@@ -217,6 +218,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
+        .route(&format!("{PREFIX}/mockups"), get(mockups_list))
+        .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
+        .route(&format!("{PREFIX}/mockup"), axum::routing::post(mockup_make))
         .route(
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
@@ -1297,7 +1301,8 @@ async fn picture_read(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
 /// sheet of one, picked, its words those of the pieces, its settings those of the first piece.
 /// The figures of the pieces to be cut out come from the worker (`/worker/figure`).
 async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    let given = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    // As the engine read a POST: a body that is not an object is an empty one.
+    let given = Value::Object(object_of(&body));
     let asked = match collage::clean(&given) {
         Ok(asked) => asked,
         Err(why) => return answered(400, json!({"error": why})),
@@ -1386,6 +1391,50 @@ async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     .await;
     match answer {
         Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// GET /mockups (Works.answer_mockups): the templates of mock-ups, the app's own and those of
+/// the add-ons that are on.
+async fn mockups_list(State(shared): State<Shared>) -> Response {
+    let data = shared.config.data.clone();
+    answered(200, json!({"templates": on_files(move || mockups::list(&data)).await}))
+}
+
+/// GET /mockups/thumb?id= (Works.mockup_thumb): a small JPEG of a template.
+async fn mockup_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let id = card_answers::query_of(pairs).get("id").cloned().unwrap_or_default();
+    let data = shared.config.data.clone();
+    let made = on_files(move || mockups::get(&data, &id).map(|template| pictures::jpeg(&pictures::thumbnail(&template.picture, mockups::THUMB), 85))).await;
+    match made {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        None => not_here(),
+    }
+}
+
+/// POST /mockup (Works.answer_mockup): the newest version of a picture (body["id"]) put on a
+/// template (body["template"]): a PNG as large as the template.
+async fn mockup_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let source = library.latest(&id)?;
+        let image = match &source {
+            Some(source) => library.open(source)?,
+            None => None,
+        };
+        let Some(image) = image else { return Ok(Err((404, "That picture is not in the library.".to_string()))) };
+        let Some(template) = mockups::get(&data, &importing::text_or_empty(given.get("template"))) else {
+            return Ok(Err((404, "That template is not here: its add-on may be off.".to_string())));
+        };
+        Ok(mockups::place(&image, &template).map(|made| pictures::png(&made, &[])).map_err(|why| (400, why)))
+    })
+    .await;
+    match answer {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(Err((status, why))) => answered(status, json!({"error": why})),
         Err(response) => response,
     }
 }
