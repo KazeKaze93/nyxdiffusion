@@ -117,6 +117,10 @@ class Host(object):
     def loras(self):
         return list(self.spec["loras"])
 
+    def lora_aliases(self):
+        # Host's own default: the request cleaner does not read the aliases.
+        return {}
+
     def vaes(self):
         return list(self.spec["vaes"])
 
