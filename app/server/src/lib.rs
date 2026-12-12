@@ -196,6 +196,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/locales"), get(locales))
         .route(&format!("{PREFIX}/locale"), get(locale))
         .route(&format!("{PREFIX}/library"), get(library_sheets))
+        .route(&format!("{PREFIX}/videos"), get(|state| medium_sheets(state, "film")))
+        .route(&format!("{PREFIX}/sounds"), get(|state| medium_sheets(state, "sound")))
+        .route(&format!("{PREFIX}/meshes"), get(|state| medium_sheets(state, "mesh")))
+        .route(&format!("{PREFIX}/folder/open"), axum::routing::post(open_data_folder))
+        .route(&format!("{PREFIX}/addons/folder"), axum::routing::post(open_addons_folder))
         .route(&format!("{PREFIX}/mark"), axum::routing::post(library_mark))
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
@@ -371,6 +376,51 @@ async fn library_sheets(State(shared): State<Shared>) -> Response {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+/// The sheets of films, sounds or meshes, newest first (`Works.answer_videos` and its kin).
+async fn medium_sheets(State(shared): State<Shared>, medium: &'static str) -> Response {
+    match ask_library(&shared, move |library, _| library.sheets(medium)).await {
+        Ok(sheets) => answered(200, json!({"sheets": sheets, "keep": library::KEEP_SHEETS})),
+        Err(response) => response,
+    }
+}
+
+/// Opens a folder in the file manager of this machine (`web.open_folder`). The server takes
+/// requests from this machine only (it listens on 127.0.0.1), so `Works.may_open` holds for
+/// every request. NYXD_OPENED_LOG, when set, names a file the folder is written to instead (the
+/// tests open no windows).
+fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path)?;
+    let shown = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    if let Some(log) = std::env::var_os("NYXD_OPENED_LOG").filter(|log| !log.is_empty()) {
+        use std::io::Write;
+        return writeln!(std::fs::OpenOptions::new().create(true).append(true).open(log)?, "{shown}");
+    }
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program).arg(shown).spawn().map(|_| ())
+}
+
+fn opened(done: std::io::Result<()>) -> Response {
+    match done {
+        Ok(()) => answered(200, json!({})),
+        Err(_) => answered(500, json!({"error": "The folder could not be opened."})),
+    }
+}
+
+/// Opens the data folder, and only it: nothing in the request names a path.
+async fn open_data_folder(State(shared): State<Shared>) -> Response {
+    opened(on_files(move || open_folder(&shared.config.data)).await)
+}
+
+/// Opens the folder of the add-ons, made first when there is none.
+async fn open_addons_folder(State(shared): State<Shared>) -> Response {
+    opened(on_files(move || {
+        let folder = shared.config.data.join("addons");
+        std::fs::create_dir_all(&folder)?;
+        open_folder(&folder)
+    })
+    .await)
 }
 
 // ------------------------------------------------------------------ setups
