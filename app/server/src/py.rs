@@ -23,6 +23,72 @@ pub fn is_space(c: char) -> bool {
     space(c)
 }
 
+/// The first character of each block of ten decimal digits (Unicode 15.0, category Nd, as
+/// Python 3.12's unicodedata has them): `float` reads a digit of any script.
+const DIGIT_ZEROS: [u32; 68] = [
+    0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6, 0xE50, 0xED0, 0xF20,
+    0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900,
+    0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0,
+    0x11650, 0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x11F50, 0x16A60, 0x16AC0, 0x16B50, 0x1D7CE,
+    0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E950, 0x1FBF0,
+];
+
+/// A decimal digit of any script as its ASCII digit.
+pub fn ascii_digit(c: char) -> Option<char> {
+    let code = c as u32;
+    DIGIT_ZEROS.iter().find(|zero| (**zero..**zero + 10).contains(&code)).and_then(|zero| char::from_digit(code - zero, 10))
+}
+
+/// `float(word)` of one word (no space around it): digits of any script and underscores
+/// between digits allowed, as Python allows them.
+pub fn float(word: &str) -> Option<f64> {
+    let word: String = word.chars().map(|c| if c.is_ascii() { Some(c) } else { ascii_digit(c) }).collect::<Option<_>>()?;
+    if !underscores_right(&word) {
+        return None;
+    }
+    word.replace('_', "").parse::<f64>().ok()
+}
+
+/// Underscores only between two digits, as Python's `int()` and `float()` allow them.
+fn underscores_right(word: &str) -> bool {
+    let chars: Vec<char> = word.chars().collect();
+    chars.iter().enumerate().all(|(at, c)| {
+        *c != '_' || (at > 0 && chars[at - 1].is_ascii_digit() && chars.get(at + 1).is_some_and(char::is_ascii_digit))
+    })
+}
+
+/// `int(text)` of a string, None where Python raises: space around it, a sign, digits of any
+/// script, underscores between digits. A number past i64 is held at its end (a slice of a list
+/// by it gives what the whole number would).
+pub fn int(text: &str) -> Option<i64> {
+    let word = strip(text);
+    let word: String = word.chars().map(|c| if c.is_ascii() { Some(c) } else { ascii_digit(c) }).collect::<Option<_>>()?;
+    if !underscores_right(&word) {
+        return None;
+    }
+    let word = word.replace('_', "");
+    let (negative, digits) = match word.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, word.strip_prefix('+').unwrap_or(&word)),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let held = digits.parse::<i64>().unwrap_or(i64::MAX);
+    Some(if negative { -held } else { held })
+}
+
+/// `os.path.splitext(name)`: (root, extension); a dot that only begins the name is no extension.
+pub fn splitext(name: &str) -> (&str, &str) {
+    let start = name.rfind(['/', '\\']).map_or(0, |at| at + 1);
+    let base = &name[start..];
+    let leading = base.len() - base.trim_start_matches('.').len();
+    match base[leading..].rfind('.') {
+        Some(at) => name.split_at(start + leading + at),
+        None => (name, ""),
+    }
+}
+
 /// `text.strip()`.
 pub fn strip(text: &str) -> &str {
     text.trim_matches(space)
@@ -307,6 +373,29 @@ pub fn seconds_now() -> f64 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn numbers_and_names_read_as_python_reads_them() {
+        assert_eq!(float("1_0"), Some(10.0));
+        assert_eq!(float("_1"), None);
+        assert_eq!(float("1__0"), None);
+        assert_eq!(float("-Infinity"), Some(f64::NEG_INFINITY));
+        assert_eq!(float("0x10"), None);
+        assert_eq!(float("\u{661}\u{FF15}"), Some(15.0));
+        assert_eq!(float("1\u{e9}"), None);
+        assert_eq!(int(" +1_2 "), Some(12));
+        assert_eq!(int("-3"), Some(-3));
+        assert_eq!(int("\u{663}"), Some(3));
+        assert_eq!(int("99999999999999999999999"), Some(i64::MAX));
+        assert_eq!(int("-99999999999999999999999"), Some(-i64::MAX));
+        for bad in ["", " ", "5.0", "1e3", "0x1", "--1", "+", "1_", "_1", "1 2"] {
+            assert_eq!(int(bad), None, "{bad}");
+        }
+        assert_eq!(splitext("a/b.c.WebP"), ("a/b.c", ".WebP"));
+        assert_eq!(splitext(".webp"), (".webp", ""));
+        assert_eq!(splitext("..x.png"), ("..x", ".png"));
+        assert_eq!(splitext("dir.d\\name"), ("dir.d\\name", ""));
+    }
 
     #[test]
     fn as_python_does() {

@@ -270,7 +270,9 @@ class CardPictures(object):
         stylegrid = self.stylegrid.find(name, path) if self.stylegrid else None
         for kind in KINDS:
             if entry.get(kind) and os.path.isfile(self._file(key, kind)):
-                return kind, self._file(key, kind), entry[kind], stylegrid
+                # A record that is no object (a file written by hand) says nothing more.
+                record = entry[kind] if isinstance(entry[kind], dict) else {}
+                return kind, self._file(key, kind), record, stylegrid
         # A hidden card does not show Style Grid's picture: it is a name tile.
         if stylegrid and not entry.get("hidden"):
             return "stylegrid", stylegrid, {}, stylegrid

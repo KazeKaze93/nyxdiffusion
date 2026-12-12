@@ -80,40 +80,8 @@ fn words(text: &str) -> Vec<&str> {
     text.split(py::is_space).filter(|word| !word.is_empty()).collect()
 }
 
-/// The first character of each block of ten decimal digits (Unicode 15.0, category Nd, as
-/// Python 3.12's unicodedata has them): `float` reads a digit of any script.
-const DIGIT_ZEROS: [u32; 68] = [
-    0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6, 0xE50, 0xED0, 0xF20,
-    0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900,
-    0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0,
-    0x11650, 0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x11F50, 0x16A60, 0x16AC0, 0x16B50, 0x1D7CE,
-    0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E950, 0x1FBF0,
-];
-
-/// A decimal digit of any script as its ASCII digit.
-fn ascii_digit(c: char) -> Option<char> {
-    let code = c as u32;
-    DIGIT_ZEROS.iter().find(|zero| (**zero..**zero + 10).contains(&code)).and_then(|zero| char::from_digit(code - zero, 10))
-}
-
-/// `float(word)` of one word: digits of any script and underscores between digits allowed, as
-/// Python allows them.
-fn number(word: &str) -> Option<f64> {
-    let word: String = word.chars().map(|c| if c.is_ascii() { Some(c) } else { ascii_digit(c) }).collect::<Option<_>>()?;
-    let chars: Vec<char> = word.chars().collect();
-    for (at, c) in chars.iter().enumerate() {
-        if *c == '_' {
-            let digit = |place: Option<&char>| place.is_some_and(char::is_ascii_digit);
-            if at == 0 || !digit(chars.get(at - 1)) || !digit(chars.get(at + 1)) {
-                return None;
-            }
-        }
-    }
-    word.replace('_', "").parse::<f64>().ok()
-}
-
 fn three(given: &[&str]) -> Option<[f64; 3]> {
-    let values: Vec<f64> = given.iter().map(|word| number(word)).collect::<Option<_>>()?;
+    let values: Vec<f64> = given.iter().map(|word| py::float(word)).collect::<Option<_>>()?;
     (values.len() == 3 && values.iter().all(|value| value.is_finite())).then(|| [values[0], values[1], values[2]])
 }
 
@@ -138,7 +106,7 @@ pub fn content_id(data: &[u8]) -> Option<String> {
         match *head {
             "LUT_3D_SIZE" | "LUT_1D_SIZE" => {
                 let (kind, limit) = if *head == "LUT_3D_SIZE" { ("3d", MAX_3D) } else { ("1d", MAX_1D) };
-                let value = if said.len() == 2 { number(said[1])? } else { f64::NAN };
+                let value = if said.len() == 2 { py::float(said[1])? } else { f64::NAN };
                 if !(value.is_finite() && value == value.trunc() && (2.0..=limit).contains(&value)) {
                     return None;
                 }
@@ -150,7 +118,7 @@ pub fn content_id(data: &[u8]) -> Option<String> {
             "DOMAIN_MIN" => low = three(&said[1..])?,
             "DOMAIN_MAX" => high = three(&said[1..])?,
             "LUT_3D_INPUT_RANGE" | "LUT_1D_INPUT_RANGE" => {
-                let pair: Vec<f64> = said[1..].iter().map(|word| number(word)).collect::<Option<_>>().unwrap_or_default();
+                let pair: Vec<f64> = said[1..].iter().map(|word| py::float(word)).collect::<Option<_>>().unwrap_or_default();
                 if pair.len() != 2 || !pair.iter().all(|value| value.is_finite()) {
                     return None;
                 }
@@ -166,7 +134,7 @@ pub fn content_id(data: &[u8]) -> Option<String> {
     let mut values: Vec<f64> = Vec::new();
     for line in &all[start..] {
         for word in words(line.split('#').next().unwrap_or("")) {
-            values.push(number(word)?);
+            values.push(py::float(word)?);
         }
     }
     if !values.len().is_multiple_of(3) || !values.iter().all(|value| value.is_finite()) {
@@ -197,12 +165,5 @@ mod tests {
         assert_eq!(lines("a\r\nb\rc\nd\u{2028}e\n"), ["a", "b", "c", "d", "e"]);
         assert_eq!(lines("a\n\nb"), ["a", "", "b"]);
         assert_eq!(words(" a\t b\u{1f}c "), ["a", "b", "c"]);
-        assert_eq!(number("1_0"), Some(10.0));
-        assert_eq!(number("_1"), None);
-        assert_eq!(number("1__0"), None);
-        assert_eq!(number("-Infinity"), Some(f64::NEG_INFINITY));
-        assert_eq!(number("0x10"), None);
-        assert_eq!(number("\u{661}\u{FF15}"), Some(15.0));
-        assert_eq!(number("1\u{e9}"), None);
     }
 }
