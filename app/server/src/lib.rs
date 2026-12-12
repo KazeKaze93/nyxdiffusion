@@ -10,6 +10,7 @@
 //! another page's origin is refused (guard()). The worker takes requests only with the key this
 //! server sends it, so a page cannot go round the server to the worker's port.
 
+pub mod addon_store;
 pub mod addons;
 pub mod adjust;
 pub mod cards;
@@ -163,6 +164,7 @@ struct Shared {
     tags: Arc<tags::TagList>,
     downloads: Arc<downloads::Downloads>,
     luts: Arc<luts::Luts>,
+    addons: Arc<addon_store::Store>,
 }
 
 impl Shared {
@@ -189,7 +191,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
-        luts: Arc::new(luts::Luts::new(data_folder.clone())) };
+        luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -268,6 +270,16 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/luts"), get(luts_list))
         .route(&format!("{PREFIX}/adjust/luts/delete"), axum::routing::post(luts_delete))
         .route(&format!("{PREFIX}/adjust/luts/restore"), axum::routing::post(luts_restore))
+        .route(&format!("{PREFIX}/addons"), get(addons_list))
+        .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
+        .route(
+            &format!("{PREFIX}/addons/stage"),
+            axum::routing::post(addon_stage).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
+        )
+        .route(&format!("{PREFIX}/addons/confirm"), axum::routing::post(addon_confirm))
+        .route(&format!("{PREFIX}/addons/cancel"), axum::routing::post(addon_cancel))
+        .route(&format!("{PREFIX}/addons/switch"), axum::routing::post(addon_switch))
+        .route(&format!("{PREFIX}/addons/remove"), axum::routing::post(addon_remove))
         .route(&format!("{PREFIX}/reference/{{id}}/{{size}}"), get(reference_file))
         .route(&format!("{PREFIX}/references/delete"), axum::routing::post(reference_delete))
         .fallback(pass_on)
@@ -994,6 +1006,109 @@ async fn looks_post(State(shared): State<Shared>, body: axum::body::Bytes, answe
     let given = object_of(&body);
     let (status, answer) = on_files(move || answer(&shared.looks, &given)).await;
     answered(status, answer)
+}
+
+/// What the page may send up at most (a .zip of an add-on), as the engine took (`MAX_UPLOAD`).
+const MAX_UPLOAD: usize = 200 * 1024 * 1024;
+
+/// Why each add-on that is on could not be loaded, as the engine says; none without an engine.
+async fn addons_failed(shared: &Shared) -> serde_json::Map<String, Value> {
+    let said = ask_engine(shared, axum::http::Method::GET, "/worker/addons/failed", None, std::time::Duration::from_secs(5)).await;
+    said.and_then(|said| said.get("failed").and_then(Value::as_object).cloned()).unwrap_or_default()
+}
+
+/// The engine is told the add-ons changed: it loads their sampling options and code again.
+async fn addons_changed(shared: &Shared) {
+    let _ = ask_engine(shared, axum::http::Method::POST, "/worker/addons/changed", Some(json!({})), std::time::Duration::from_secs(60)).await;
+}
+
+async fn addons_listed(shared: &Shared) -> Value {
+    let failed = addons_failed(shared).await;
+    let store = shared.addons.clone();
+    Value::Array(on_files(move || store.list(&failed)).await)
+}
+
+fn addon_said(said: addon_store::Said) -> Response {
+    match said {
+        addon_store::Said::Refused(why) => answered(400, json!({"error": why})),
+        addon_store::Said::Trust(why) => answered(409, json!({"error": why, "trust": true})),
+    }
+}
+
+async fn addons_list(State(shared): State<Shared>) -> Response {
+    answered(200, json!({"addons": addons_listed(&shared).await}))
+}
+
+async fn addon_cover(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let store = shared.addons.clone();
+    let found = on_files(move || store.cover(&id).and_then(|path| std::fs::read(&path).ok().map(|bytes| (path, bytes)))).await;
+    let Some((path, bytes)) = found else { return not_here() };
+    let kind = match path.extension().and_then(|ending| ending.to_str()).map(str::to_lowercase).as_deref() {
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        _ => "image/jpeg",
+    };
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
+}
+
+async fn addon_stage(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let failed = addons_failed(&shared).await;
+    let store = shared.addons.clone();
+    match on_files(move || store.stage(&body, &failed)).await {
+        Ok(staged) => answered(200, staged),
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_confirm(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let token = py::id_text(given.get("token"));
+    let trusting = given.get("trust") == Some(&json!(true));
+    let store = shared.addons.clone();
+    match on_files(move || store.confirm(&token, trusting)).await {
+        Ok(about) => {
+            addons_changed(&shared).await;
+            answered(200, json!({"addon": about, "addons": addons_listed(&shared).await}))
+        }
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let token = py::id_text(object_of(&body).get("token"));
+    let store = shared.addons.clone();
+    on_files(move || store.cancel(&token)).await;
+    answered(200, json!({"addons": addons_listed(&shared).await}))
+}
+
+async fn addon_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let id = py::id_text(given.get("id"));
+    let (on, trusting) = (given.get("on") == Some(&json!(true)), given.get("trust") == Some(&json!(true)));
+    let store = shared.addons.clone();
+    match on_files(move || store.switch(&id, on, trusting)).await {
+        Ok(()) => {
+            addons_changed(&shared).await;
+            answered(200, json!({"addons": addons_listed(&shared).await}))
+        }
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let id = py::id_text(object_of(&body).get("id"));
+    let store = shared.addons.clone();
+    let taken = {
+        let id = id.clone();
+        on_files(move || store.take_off(&id)).await
+    };
+    if let Err(said) = taken {
+        return addon_said(said);
+    }
+    addons_changed(&shared).await;
+    let store = shared.addons.clone();
+    let gone = on_files(move || store.delete(&id)).await;
+    answered(200, json!({"gone": gone, "addons": addons_listed(&shared).await}))
 }
 
 async fn reference_file(

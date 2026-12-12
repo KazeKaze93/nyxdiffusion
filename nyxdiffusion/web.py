@@ -26,6 +26,7 @@ from .card_pictures import CardPictures, StyleGrid
 from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
+from . import jobs as jobs_module
 from .jobs import Job, make_queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
@@ -304,7 +305,9 @@ class Works(object):
         self.folder = folder or DATA_DIR
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, looks, recipes) switched on (addons.py).
-        self.addons = Addons(os.path.join(self.folder, "addons"))
+        # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
+        # change (answer_worker_addons_changed) and asks why one could not be loaded.
+        self.addons = Addons(os.path.join(self.folder, "addons"), clean=jobs_module.SERVER is None)
         self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
@@ -2964,6 +2967,16 @@ class Works(object):
         """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
         return 200, {"jobs": self.queue.live(), "model": self.host.model()}
 
+    def answer_worker_addons_changed(self, _body=None):
+        """For the app's server: an add-on was switched, added or removed: load again what the
+        add-ons give (their sampling options and code, LUTs, fonts)."""
+        self.addons._tell()
+        return 200, {"failed": dict(self.addons.failed)}
+
+    def answer_worker_addons_failed(self, _query=None):
+        """For the app's server: why each add-on that is on could not be loaded."""
+        return 200, {"failed": dict(self.addons.failed)}
+
     def answer_worker_stop(self, body):
         """For the app's server: a job this engine runs was cancelled on the page."""
         body = body if isinstance(body, dict) else {}
@@ -4156,13 +4169,8 @@ def routes(works, tools):
         ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
         ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
         ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
-        ("GET", "/addons", "json", works.answer_addons),
-        ("GET", "/addons/{id}/cover", "picture", lambda parts: works.addon_cover_picture(parts["id"])),
-        ("POST", "/addons/stage", "bytes", lambda data, query: works.answer_addon_stage(data)),
-        ("POST", "/addons/confirm", "json", works.answer_addon_confirm),
-        ("POST", "/addons/cancel", "json", works.answer_addon_cancel),
-        ("POST", "/addons/switch", "json", works.answer_addon_switch),
-        ("POST", "/addons/remove", "json", works.answer_addon_remove),
+        ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
+        ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/video", "json", works.answer_video),
         ("POST", "/video/finish", "json", works.answer_video_finish),

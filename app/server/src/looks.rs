@@ -43,7 +43,7 @@ fn named(look: &Look) -> &str {
 }
 
 /// A look as given, checked: its name, its stack, when it was made (now, when it does not say).
-fn clean(given: &Value) -> Result<Look, Refused> {
+pub(crate) fn clean(given: &Value) -> Result<Look, Refused> {
     let Value::Object(look) = given else { return Err(Refused("The look could not be read.".into())) };
     let name = name(look.get("name"))?;
     let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack"))?);
@@ -55,7 +55,7 @@ fn clean(given: &Value) -> Result<Look, Refused> {
 }
 
 /// The looks a file of an add-on's looks/ holds, as given: {"looks": [...]} or one look.
-fn looks_in(path: &std::path::Path) -> Vec<Value> {
+pub(crate) fn looks_in(path: &std::path::Path) -> Vec<Value> {
     let Ok(raw) = std::fs::read(path) else { return Vec::new() };
     let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
     let Ok(given) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(&text)) else { return Vec::new() };
