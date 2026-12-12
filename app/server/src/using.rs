@@ -5,7 +5,6 @@
 //! made; a look the recipe carries is taken into Adjust's Looks. tests/test_recipes_use_rust.py
 //! holds the two to one answer.
 
-use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::library::{model_file, py_str, truthy};
@@ -13,15 +12,10 @@ use crate::looks::Looks;
 use crate::making::Here;
 use crate::recipes::Recipes;
 use crate::request::{self, py_eq};
+use crate::composing::{join, PLACEHOLDER};
 use crate::{adjust, luts, py};
 
-/// cards.PLACEHOLDER: where a card's words take the prompt in.
-const PLACEHOLDER: &str = "{prompt}";
 
-fn ends_sentence() -> &'static Regex {
-    static END: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    END.get_or_init(|| Regex::new(r#"[.!?:;…]['")\]]*$"#).expect("the pattern is right"))
-}
 
 /// `str(value or "")`.
 fn text_of(value: Option<&Value>) -> String {
@@ -30,25 +24,6 @@ fn text_of(value: Option<&Value>) -> String {
     } else {
         String::new()
     }
-}
-
-/// `words.join`: words put one after another, after a sentence's end with a space, else ", ".
-fn join(parts: &[&str]) -> String {
-    let mut made = String::new();
-    for part in parts {
-        let part = py::strip(py::strip(part).trim_matches(','));
-        if part.is_empty() {
-            continue;
-        }
-        if made.is_empty() {
-            made = part.to_string();
-        } else if ends_sentence().is_match(&made) {
-            made = format!("{made} {part}");
-        } else {
-            made = format!("{made}, {part}");
-        }
-    }
-    made
 }
 
 /// `Works._recipe_cards`: a recipe's cards made ready for this host, as (prompt, negative,
@@ -321,19 +296,5 @@ fn pairs_in_order(data: &std::path::Path, key: &str) -> Vec<(String, String)> {
     match read.get(key) {
         Some(Value::Object(table)) => table.iter().map(|(name, label)| (name.clone(), py_str(label))).collect(),
         _ => Vec::new(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_joined_as_the_engine_joins_them() {
-        assert_eq!(join(&["a cat", "ink"]), "a cat, ink");
-        assert_eq!(join(&["A cat.", "ink"]), "A cat. ink");
-        assert_eq!(join(&["\"Hi!\"", "x"]), "\"Hi!\" x");
-        assert_eq!(join(&[" , a ,", "", ",,", "b"]), "a, b");
-        assert_eq!(join(&["a…", "b"]), "a… b");
     }
 }

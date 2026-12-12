@@ -20,6 +20,9 @@ pub mod library;
 pub mod lockfile;
 pub mod making;
 pub mod luts;
+pub mod card_answers;
+pub mod card_pictures;
+pub mod composing;
 pub mod using;
 pub mod looks;
 pub mod locales;
@@ -146,6 +149,7 @@ struct Shared {
     recipes: Arc<recipes::Recipes>,
     host: Arc<host::HostFacts>,
     settings: Arc<settings::Settings>,
+    card_pictures: Arc<card_pictures::CardPictures>,
 }
 
 impl Shared {
@@ -167,7 +171,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
     let host = Arc::new(host::HostFacts::default());
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings };
+    let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -201,6 +206,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/recipes/save"), axum::routing::post(recipes_save))
         .route(&format!("{PREFIX}/recipes/from"), axum::routing::post(recipes_from))
         .route(&format!("{PREFIX}/recipes/use"), axum::routing::post(recipes_use))
+        .route(&format!("{PREFIX}/cards"), get(cards_packs))
+        .route(&format!("{PREFIX}/cards/find"), get(cards_find))
+        .route(&format!("{PREFIX}/cards/picture"), get(cards_picture))
+        .route(&format!("{PREFIX}/cards/made-with"), get(cards_made_with))
+        .route(&format!("{PREFIX}/cards/pictures/about"), axum::routing::post(cards_pictures_about))
+        .route(&format!("{PREFIX}/cards/compose"), axum::routing::post(cards_compose))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -448,6 +459,59 @@ async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// The packs with their categories (Works.answer_cards).
+async fn cards_packs(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || card_answers::answer_cards(&shared.library.cards, &shared.packs())).await;
+    answered(200, answer)
+}
+
+/// The cards of a search, each with its picture and whether it is a favourite (Works.answer_cards_find).
+async fn cards_find(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let query = card_answers::query_of(pairs);
+    let answer = on_files(move || card_answers::answer_find(&shared.library.cards, &shared.card_pictures, &shared.packs(), &query)).await;
+    answered(200, answer)
+}
+
+/// The picture a card shows: "v" in the query only makes the address change with it.
+async fn cards_picture(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, request: Request) -> Response {
+    let query = card_answers::query_of(pairs);
+    let found = on_files(move || card_answers::picture_file(&shared.library.cards, &shared.card_pictures, &shared.packs(), &query)).await;
+    match found {
+        Some((path, kind)) => send_file(path, kind, FOREVER, request).await,
+        None => not_here(),
+    }
+}
+
+/// The pictures of the library made with a card (Works.answer_card_made_with).
+async fn cards_made_with(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let query = card_answers::query_of(pairs);
+    let found = {
+        let shared = shared.clone();
+        on_files(move || card_answers::card_in_query(&shared.library.cards, &shared.packs(), &query)).await
+    };
+    let Some((source, name)) = found else {
+        return answered(404, json!({"error": "There is no such card."}));
+    };
+    match ask_library(&shared, move |library, _| library.made_with(&source, &name)).await {
+        Ok(pictures) => answered(200, json!({"pictures": pictures})),
+        Err(response) => response,
+    }
+}
+
+/// The pictures of many cards at once (Works.answer_card_pictures_about).
+async fn cards_pictures_about(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = on_files(move || card_answers::answer_pictures_about(&shared.library.cards, &shared.card_pictures, &shared.packs(), &given)).await;
+    answered(200, answer)
+}
+
+/// What a text and cards give together (Works.answer_compose).
+async fn cards_compose(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = on_files(move || composing::answer_compose(&shared.library.cards, &shared.packs(), &given)).await;
+    answered(200, answer)
 }
 
 /// A recipe made ready for this host, with notes of what it does not have (Works.answer_recipe_use).

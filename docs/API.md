@@ -137,13 +137,13 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /cards` | | `packs` with their categories, and `total` |
-| `GET /cards/find` | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
-| `POST /cards/compose` | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
+| `GET /cards` *server* | | `packs` with their categories, and `total` |
+| `GET /cards/find` *server* | `source`, `category`, `q`, `offset` | Cards of a pack and a category that match a search; each may be left out. They come grouped by pack and, in a pack, by category; `groups` names every group of the whole answer with its count |
+| `POST /cards/compose` *server* | `prompt`, `negative`, `cards` | What a text and cards give together, to show before a sheet is asked for |
 | `POST /cards/favourite` | `source`, `name`, `favourite` | Mark a card a favourite or not; `GET /cards/find` with `favourites=1` gives them alone |
-| `GET /cards/picture` | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
-| `POST /cards/pictures/about` | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
-| `GET /cards/made-with` | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
+| `GET /cards/picture` *server* | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
+| `POST /cards/pictures/about` *server* | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
+| `GET /cards/made-with` *server* | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
 | `POST /cards/picture/choose` | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
 | `POST /cards/picture/use-style-grid` | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
 | `POST /cards/picture/remove` | `source`, `name` | Drop the chosen or made picture on show. Undoable |

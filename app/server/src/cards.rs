@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
+use serde_json::{json, Value};
+
 use crate::addons::Addons;
 use crate::py;
 
@@ -49,10 +51,34 @@ pub struct Places {
 type Stamp = Vec<(PathBuf, String, Option<SystemTime>, u64)>;
 type Titles = HashMap<(String, String), Known>;
 
+/// One pack as read: its source, its full path, and the names of its cards in its order.
+#[derive(Clone, Debug, Default)]
+pub struct Pack {
+    pub source: String,
+    pub path: PathBuf,
+    pub names: Vec<String>,
+}
+
+#[derive(Default)]
+struct Read {
+    stamp: Stamp,
+    titles: Titles,
+    packs: Vec<Pack>,
+}
+
 /// The cards, read again only when a pack file has changed.
 #[derive(Default)]
 pub struct Cards {
-    read: Mutex<(Stamp, Titles)>,
+    read: Mutex<Read>,
+}
+
+/// CARDS_PAGE (cards.PAGE): cards in one answer of find.
+pub const PAGE: usize = 200;
+
+/// What a search found: every card that matches, in its order, and the groups of the whole.
+pub struct Found {
+    pub groups: Vec<Value>,
+    pub cards: Vec<Value>,
 }
 
 fn csv_in(folder: &Path) -> Vec<PathBuf> {
@@ -128,6 +154,21 @@ pub fn category(name: &str, explicit: &str, source: &str) -> (String, String) {
     (if base.is_empty() { "OTHER".to_string() } else { upper_first(base) }, name.to_string())
 }
 
+/// The categories of a pack with how many cards each has: the largest first, then by name in
+/// lower case, a tie in the order first met.
+fn counted(pack: &Pack, titles: &Titles) -> Vec<(String, usize)> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for name in &pack.names {
+        let category = &titles[&(pack.source.clone(), name.clone())].category;
+        match counts.iter_mut().find(|(one, _)| one == category) {
+            Some(place) => place.1 += 1,
+            None => counts.push((category.clone(), 1)),
+        }
+    }
+    counts.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0.to_lowercase()));
+    counts
+}
+
 /// The cards of one pack, (name, known) in its order; a file that cannot be read gives none.
 pub fn read_pack(path: &Path, source: &str) -> Vec<(String, Known)> {
     let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
@@ -168,7 +209,7 @@ impl Cards {
     /// What a card is called and its category, or None for one no pack has.
     pub fn title_of(&self, places: &Places, source: &str, name: &str) -> Option<Known> {
         self.load(places);
-        self.read.lock().unwrap().1.get(&(source.to_string(), name.to_string())).cloned()
+        self.read.lock().unwrap().titles.get(&(source.to_string(), name.to_string())).cloned()
     }
 
     /// The whole card, as the engine's `Cards.get` gives it, or None for one no pack has.
@@ -179,7 +220,81 @@ impl Cards {
     /// All of them at once, for an answer that looks up many.
     pub fn all(&self, places: &Places) -> HashMap<(String, String), Known> {
         self.load(places);
-        self.read.lock().unwrap().1.clone()
+        self.read.lock().unwrap().titles.clone()
+    }
+
+    /// `Cards.path`: a pack's full path by its source, "" for one not found.
+    pub fn path(&self, places: &Places, source: &str) -> String {
+        self.load(places);
+        let read = self.read.lock().unwrap();
+        read.packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    /// The packs and their cards as read, in order.
+    fn packs_read(&self, places: &Places) -> (Vec<Pack>, Titles) {
+        self.load(places);
+        let read = self.read.lock().unwrap();
+        (read.packs.clone(), read.titles.clone())
+    }
+
+    /// `Cards.packs`: each pack with how many cards it has and its categories, the largest
+    /// first, then by name in lower case.
+    pub fn packs(&self, places: &Places) -> Vec<Value> {
+        let (packs, titles) = self.packs_read(places);
+        packs
+            .iter()
+            .map(|pack| {
+                let counts = counted(pack, &titles);
+                json!({"source": pack.source, "count": pack.names.len(),
+                    "categories": counts.iter().map(|(name, count)| json!({"name": name, "count": count})).collect::<Vec<_>>()})
+            })
+            .collect()
+    }
+
+    /// `Cards.find(source, category, query, 0, limit=None)`: the cards of a pack (every pack
+    /// for ""), of a category (every one for ""), with every word of the query in their title,
+    /// name, description or prompt; grouped by pack, and in a pack by category as packs()
+    /// orders them, a card keeping its file's order in its category.
+    pub fn find(&self, places: &Places, source: &str, category: &str, query: &str) -> Found {
+        let (packs, titles) = self.packs_read(places);
+        let lowered = query.to_lowercase();
+        let words: Vec<&str> = lowered.split(py::is_space).filter(|word| !word.is_empty()).collect();
+        let mut found = Found { groups: Vec::new(), cards: Vec::new() };
+        for pack in &packs {
+            if !source.is_empty() && pack.source != source {
+                continue;
+            }
+            let sizes: HashMap<String, usize> = counted(pack, &titles).into_iter().collect();
+            let mut mine: Vec<(&String, &Known)> = Vec::new();
+            for name in &pack.names {
+                let known = &titles[&(pack.source.clone(), name.clone())];
+                if !category.is_empty() && known.category != category {
+                    continue;
+                }
+                if !words.is_empty() {
+                    let text = [known.title.as_str(), name, &known.description, &known.prompt].join(" ").to_lowercase();
+                    if !words.iter().all(|word| text.contains(word)) {
+                        continue;
+                    }
+                }
+                mine.push((name, known));
+            }
+            mine.sort_by(|a, b| {
+                let key = |known: &Known| (std::cmp::Reverse(sizes[&known.category]), known.category.to_lowercase());
+                key(a.1).cmp(&key(b.1))
+            });
+            for (name, known) in mine {
+                let same = found.groups.last().is_some_and(|group| group["source"] == json!(pack.source) && group["category"] == json!(known.category));
+                if same {
+                    let last = found.groups.last_mut().expect("there is one");
+                    last["count"] = json!(last["count"].as_u64().unwrap_or(0) + 1);
+                } else {
+                    found.groups.push(json!({"source": pack.source, "category": known.category, "count": 1}));
+                }
+                found.cards.push(known.whole(&pack.source, name));
+            }
+        }
+        found
     }
 
     fn load(&self, places: &Places) {
@@ -200,27 +315,28 @@ impl Cards {
             })
             .collect();
         let mut read = self.read.lock().unwrap();
-        if read.0 == stamp && !stamp.is_empty() {
+        if read.stamp == stamp && !stamp.is_empty() {
             return;
         }
-        let mut packs: Vec<String> = Vec::new();
+        let mut packs: Vec<Pack> = Vec::new();
         let mut index: HashMap<(String, String), Known> = HashMap::new();
         for (path, source) in &paths {
-            if packs.contains(source) {
+            if packs.iter().any(|pack| &pack.source == source) {
                 continue;
             }
-            let mut any = false;
+            let mut names = Vec::new();
             for (name, known) in read_pack(path, source) {
-                index.entry((source.clone(), name)).or_insert_with(|| {
-                    any = true;
-                    known
-                });
+                if let std::collections::hash_map::Entry::Vacant(place) = index.entry((source.clone(), name.clone())) {
+                    place.insert(known);
+                    names.push(name);
+                }
             }
-            if any {
-                packs.push(source.clone());
+            if !names.is_empty() {
+                let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+                packs.push(Pack { source: source.clone(), path, names });
             }
         }
-        *read = (stamp, index);
+        *read = Read { stamp, titles: index, packs };
     }
 }
 

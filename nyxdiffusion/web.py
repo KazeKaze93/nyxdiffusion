@@ -4086,6 +4086,10 @@ def routes(works, tools):
     # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
     # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
     # the server to their answers.
+    # Reading the cards is the server's too (cards.rs, card_pictures.rs, card_answers.rs,
+    # composing.rs): /cards, /cards/find, /cards/picture, /cards/made-with,
+    # /cards/pictures/about and /cards/compose, held to the Works methods that answered them by
+    # tests/test_cards_read_rust.py. Marking favourites and changing card pictures stay here.
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
         ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
@@ -4093,10 +4097,6 @@ def routes(works, tools):
         # For the app's server only (it answers /host/facts itself, from what it asked here).
         ("GET", "/host/facts", "json", works.answer_host_facts),
         ("GET", "/jobs", "json", works.answer_jobs),
-        ("GET", "/cards", "json", works.answer_cards),
-        ("GET", "/cards/find", "json", works.answer_cards_find),
-        ("GET", "/cards/picture", "file", works.card_picture_file),
-        ("GET", "/cards/made-with", "json", works.answer_card_made_with),
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/models", "json", works.answer_models),
@@ -4150,13 +4150,12 @@ def routes(works, tools):
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
-                           ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
+                           ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/picture/use-style-grid", works.answer_card_picture_use_stylegrid),
                            ("/cards/picture/remove", works.answer_card_picture_remove),
                            ("/cards/picture/undo", works.answer_card_picture_undo),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
-                           ("/cards/pictures/about", works.answer_card_pictures_about),
                            ("/cards/picture/hide", works.answer_card_picture_hide),
                            ("/cards/picture/show", works.answer_card_picture_show),
                            ("/references/from", works.answer_reference_from),

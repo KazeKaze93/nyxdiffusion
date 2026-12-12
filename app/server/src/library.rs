@@ -86,7 +86,7 @@ pub fn py_str(value: &Value) -> String {
             _ => float_text(number.as_f64().unwrap_or(0.0)),
         },
         Value::String(text) => text.clone(),
-        other => other.to_string(),
+        other => crate::py::repr(other),
     }
 }
 
@@ -414,6 +414,40 @@ impl Library {
                 .filter(|(_, rec)| rec.kind == "final" && rec.parent == id && rec.params().is_some_and(|params| params.contains_key("finish")))
                 .last()
                 .map(|(_, rec)| whole(rec)))
+        })
+    }
+
+    /// `Library.made_with`: the pictures made with a card, (source, name) both: picked first,
+    /// then the newest; drafts and finished ones still there, at most 24. Each {id, picked,
+    /// cards, at}.
+    pub fn made_with(&self, source: &str, name: &str) -> Result<Vec<Value>, Trouble> {
+        self.with(|state| {
+            let mut found: Vec<(bool, f64, Value)> = Vec::new();
+            for (id, rec) in state.in_order() {
+                if rec.gone || (rec.kind != "draft" && rec.kind != "final") {
+                    continue;
+                }
+                let Some(body) = rec.body.as_ref() else { continue };
+                let cards: Vec<&Map<String, Value>> = body
+                    .get("params")
+                    .and_then(|params| params.get("cards"))
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_object)
+                    .collect();
+                if !cards.iter().any(|card| card.get("source") == Some(&json!(source)) && card.get("name") == Some(&json!(name))) {
+                    continue;
+                }
+                let listed: Vec<Value> = cards
+                    .iter()
+                    .map(|card| json!({"source": card.get("source").cloned().unwrap_or(json!("")), "name": card.get("name").cloned().unwrap_or(json!(""))}))
+                    .collect();
+                let at = body.get("created").cloned().unwrap_or(json!(0));
+                found.push((rec.picked, float_of(Some(&at)), json!({"id": id, "picked": rec.picked, "cards": listed, "at": at})));
+            }
+            found.sort_by(|a, b| (!a.0).cmp(&!b.0).then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)));
+            Ok(found.into_iter().take(24).map(|(_, _, one)| one).collect())
         })
     }
 
