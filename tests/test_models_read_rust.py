@@ -87,6 +87,7 @@ FILES = {
     "loras/style.json": json.dumps({"preferred weight": 0, "modelVersionId": True, "activation text": " trig word ", "notes": 5}),
     "loras/style.webp": "picture",
     "loras/flux one.safetensors": safetensors(tensors("double_blocks.0.img_attn", "single_blocks.1.linear")),
+    "loras/flux one.json": json.dumps({"sha256": "CD" * 32}),
     "loras/flux two.safetensors": safetensors(tensors("x.double_stream_modulation_img.lin", "single_blocks.1.x")),
     "loras/z.safetensors": safetensors(tensors("layers.0.cap_embedder.x")),
     "loras/anima_char.safetensors": safetensors(tensors("lora_unet_blocks_3_cross_attn_q", meta={"ss_v2": "True"})),
@@ -126,7 +127,10 @@ class ModelsHost(Host):
         return self.folders
 
 
-class ModelsTest(unittest.TestCase):
+class ModelFolders(unittest.TestCase):
+    """The model folders, the two data folders, the engine and the server (no tests of its own:
+    tests/test_models_notes_rust.py builds on it too)."""
+
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-models-read-")
         self.models = os.path.join(self.root, "models")
@@ -236,6 +240,8 @@ class ModelsTest(unittest.TestCase):
         with open(os.path.join(folder, "models-index.json"), "rb") as handle:
             return handle.read()
 
+
+class ModelsTest(ModelFolders):
     def test_every_kind_is_listed_as_the_engine_lists_it(self):
         for kind in ("checkpoints", "loras", "embeddings"):
             found = self.same({"kind": kind})
@@ -373,7 +379,7 @@ class ModelsTest(unittest.TestCase):
         asked = set((method, path) for method, path, _kind, _handler in web.routes(self.works, None))
         self.assertNotIn(("GET", "/models"), asked)
         self.assertNotIn(("GET", "/models/{kind}/picture"), asked)
-        self.assertIn(("POST", "/models/note"), asked)
+        self.assertNotIn(("POST", "/models/note"), asked)
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts["modelFolders"]), ["checkpoints", "embeddings", "loras"])
         self.assertEqual(facts["modelFolders"]["loras"], self.folders["loras"])
