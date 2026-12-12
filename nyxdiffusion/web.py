@@ -1924,10 +1924,10 @@ class Works(object):
 
     def answer_civitai_download(self, body):
         body = body if isinstance(body, dict) else {}
-        if not str(body.get("version") or "").isdigit():
+        if not str(body.get("version") or "").isdecimal():
             return 400, {"error": "Which version? Give its id."}
         file_id = body.get("file")
-        return self._civitai(lambda: self.downloads.add(int(body["version"]), int(file_id) if str(file_id or "").isdigit() else None,
+        return self._civitai(lambda: self.downloads.add(int(str(body["version"])), int(str(file_id)) if str(file_id or "").isdecimal() else None,
                                                         str(body.get("folder") or "")))
 
     def answer_civitai_downloads(self, query=None):
@@ -4119,7 +4119,8 @@ def routes(works, tools):
     # /models/note (tests/test_models_notes_rust.py), the engine reading the notes again.
     # Reading Civitai is the server's (civitai.rs): the key, /civitai/search, /civitai/model and
     # /civitai/installed, held to the Works methods of the same names by
-    # tests/test_civitai_read_rust.py; downloads and draft posts stay here for now.
+    # tests/test_civitai_read_rust.py; so are downloads (/civitai/download, /civitai/downloads,
+    # /civitai/downloads/cancel; tests/test_civitai_downloads_rust.py). Draft posts stay here.
     # The tags offered while the words are typed (/tags/list) are the server's (tags.rs), held
     # to Works.answer_tag_list by tests/test_tag_list_rust.py; reading tags off a picture
     # (/tags) stays here.
@@ -4143,7 +4144,6 @@ def routes(works, tools):
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
@@ -4196,8 +4196,6 @@ def routes(works, tools):
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
                            ("/pose/save", works.answer_pose_save),
-                           ("/civitai/download", works.answer_civitai_download),
-                           ("/civitai/downloads/cancel", works.answer_civitai_cancel),
         ("/civitai/post/preview", works.answer_civitai_post_preview),
         ("/civitai/post", works.answer_civitai_post),
                            ("/references/delete", works.answer_reference_delete)):

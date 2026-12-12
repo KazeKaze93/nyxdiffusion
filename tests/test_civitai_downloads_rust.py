@@ -1,0 +1,395 @@
+"""The app's server downloads from Civitai as the engine did (app/server/src/downloads.rs):
+POST /civitai/download, GET /civitai/downloads and POST /civitai/downloads/cancel give the
+same jobs as the Works methods of the same names, and leave the same files behind.
+
+Each case runs on the engine, the files are taken away again, then it runs on the server. Held
+the same: the answer to the asking, each job as it ends (all but its id), every request to the
+stand-in Civitai, and every file in the host's folders, byte for byte (the model, its sidecar
+.json, its preview). Cases: which file of a version, subfolders and odd names, refusals before
+a download starts, failures while it runs, previews, a sidecar that is there, the key,
+cancelling.
+"""
+import io
+import json
+import os
+import struct
+import sys
+import time
+import unittest
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from test_civitai_read_rust import CivitaiRig, Stand, ok  # noqa: E402
+from test_library_rust import setUpModule  # noqa: E402,F401
+
+from nyxdiffusion import civitai  # noqa: E402
+
+CONTENT = b"\x08\x00\x00\x00\x00\x00\x00\x00{}      " + bytes(range(256)) * 300
+SHA = __import__("hashlib").sha256(CONTENT).hexdigest()
+
+
+def png():
+    """A 1x1 PNG."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")) + chunk(b"IEND", b"")
+
+
+PNG = png()
+
+
+class DownloadsTest(CivitaiRig):
+    def setUp(self):
+        CivitaiRig.setUp(self)
+        self.place = "http://127.0.0.1:%d" % self.stand.server_address[1]
+
+    # ------------------------------------------------------------ the stand-in
+
+    def version(self, number=12, **more):
+        made = {"id": number, "modelId": 7, "name": "v%d" % number, "baseModel": "Illustrious", "trainedWords": ["look style", "soft"],
+                "description": "<p>Version <b>notes</b></p>", "model": {"name": "Watercolor Look", "type": "LORA", "description": "m"},
+                "files": [{"id": number * 10, "name": "Watercolor Look v%d.safetensors" % number, "sizeKB": len(CONTENT) / 1024.0,
+                           "type": "Model", "primary": True, "hashes": {"SHA256": SHA.upper()}, "pickleScanResult": "Success",
+                           "virusScanResult": "Success", "downloadUrl": self.place + "/api/download/models/%d" % number}],
+                "images": [{"url": self.place + "/pictures/one.png", "type": "image", "meta": {"prompt": "a fox"}}]}
+        made.update(more)
+        return made
+
+    def script(self, number=12, file_answer=None, **more):
+        Stand.script[("GET", "/api/v1/model-versions/%d" % number)] = ok(self.version(number, **more))
+        Stand.script[("GET", "/api/download/models/%d" % number)] = (302, {"Location": "/files/model%d.bin" % number}, b"")
+        Stand.script[("GET", "/files/model%d.bin" % number)] = file_answer or (200, {"Content-Type": "application/octet-stream"}, CONTENT)
+        Stand.script[("GET", "/pictures/one.png")] = (200, {"Content-Type": "image/png"}, PNG)
+
+    # ------------------------------------------------------------ both sides
+
+    def files(self):
+        found = {}
+        for root in [folder for folders in self.folders.values() for folder in folders]:
+            for here, _folders, names in os.walk(root):
+                for name in names:
+                    with open(os.path.join(here, name), "rb") as handle:
+                        found[os.path.relpath(os.path.join(here, name), self.root).replace("\\", "/")] = handle.read()
+        return found
+
+    def clear(self, keep):
+        for path in self.files():
+            if path not in keep:
+                os.remove(os.path.join(self.root, path))
+        for root in [folder for folders in self.folders.values() for folder in folders]:
+            for here, folders, _names in os.walk(root, topdown=False):
+                for name in folders:
+                    try:
+                        os.rmdir(os.path.join(here, name))
+                    except OSError:
+                        pass
+
+    def engine_round(self, bodies, during=None):
+        start = len(self.works.downloads.list())
+        answers = [self.works.answer_civitai_download(body) for body in bodies]
+        if during:
+            during(lambda job_id: self.works.answer_civitai_cancel({"id": job_id})[1], lambda: self.works.downloads.list()[start:])
+        end = time.time() + 30
+        while any(job["state"] in ("waiting", "running") for job in self.works.downloads.list()[start:]):
+            self.assertLess(time.time(), end, "the engine's downloads did not end")
+            time.sleep(0.02)
+        return answers, self.works.downloads.list()[start:]
+
+    def server_round(self, bodies, during=None, port=None):
+        start = len(self.ask("GET", "/civitai/downloads", port=port)[1]["jobs"])
+        answers = [self.ask("POST", "/civitai/download", body, port=port) for body in bodies]
+        listed = lambda: self.ask("GET", "/civitai/downloads", port=port)[1]["jobs"][start:]  # noqa: E731
+        if during:
+            during(lambda job_id: self.ask("POST", "/civitai/downloads/cancel", {"id": job_id}, port=port)[1], listed)
+        end = time.time() + 30
+        while any(job["state"] in ("waiting", "running") for job in listed()):
+            self.assertLess(time.time(), end, "the server's downloads did not end")
+            time.sleep(0.02)
+        return answers, listed()
+
+    def both(self, bodies, during=None, keep_progress=True):
+        """The same downloads asked of each side in turn: everything they give is the same.
+        Gives the server's answers, jobs and files."""
+        before = self.files()
+        Stand.seen[:] = []
+        engine = self.engine_round(bodies, during)
+        engine_asked, engine_files = self.requests(), self.files()
+        self.clear(before)
+        Stand.seen[:] = []
+        server = self.server_round(bodies, during)
+        server_asked, server_files = self.requests(), self.files()
+
+        def plain(round_):
+            answers, jobs = round_
+            out = []
+            for status, answer in answers:
+                answer = dict(answer)
+                answer.pop("id", None)
+                out.append((status, answer))
+            listed = []
+            for job in jobs:
+                job = dict(job)
+                job.pop("id")
+                if not keep_progress:
+                    job.pop("done")
+                if job["error"].startswith((civitai.UNREACHABLE.split("%s")[0], civitai.UNWRITTEN.split("%s")[0])):
+                    # The reason is the operating system's or the library's own words.
+                    job["error"] = job["error"].split(":")[0]
+                listed.append(job)
+            return out, listed
+
+        self.assertEqual(plain(server), plain(engine), bodies)
+        if len(bodies) > 1:
+            # Asking while a download runs: the two orders of requests interleave by timing.
+            server_asked, engine_asked = sorted(server_asked, key=repr), sorted(engine_asked, key=repr)
+        self.assertEqual(server_asked, engine_asked, bodies)
+        self.assertEqual(sorted(server_files), sorted(engine_files), bodies)
+        for path in engine_files:
+            self.assertEqual(server_files[path], engine_files[path], path)
+        return server[0], server[1], server_files
+
+    # ------------------------------------------------------------ downloads that come
+
+    def test_a_download_with_its_sidecar_and_preview(self):
+        self.script(12)
+        answers, jobs, files = self.both([{"version": 12}])
+        self.assertEqual((answers[0][0], jobs[0]["state"], jobs[0]["error"]), (200, "done", ""))
+        self.assertEqual(sorted(files), ["models/loras/Watercolor Look v12.json", "models/loras/Watercolor Look v12.preview.png",
+                                         "models/loras/Watercolor Look v12.safetensors"])
+        side = files["models/loras/Watercolor Look v12.json"]
+        self.assertIn(b'"sha256": "%s"' % SHA.upper().encode(), side)
+        self.assertEqual(side.count(b"\r\n") if os.name == "nt" else side.count(b"\n"), 10)
+
+    def test_subfolders_and_odd_names(self):
+        self.script(12, files=[dict(self.version(12)["files"][0], name="../con.safetensors")])
+        for folder in ("style/../new", "  ", "a\\b", "..", " . /x", "C:/abs", "aux/LPT1"):
+            self.both([{"version": "12", "folder": folder}])
+        self.script(13, files=[dict(self.version(13)["files"][0], name=None)], description="", model={"type": "LORA", "description": ""})
+        self.both([{"version": 13, "folder": 5}])
+
+    def test_which_file_of_a_version(self):
+        base = self.version(12)["files"][0]
+        files = [dict(base, id=1, type="Config", primary=True, name="config.yaml"), dict(base, id=2, primary=False, name="small.safetensors"),
+                 dict(base, id=3, primary=True, name="main.safetensors"), dict(base, id=4, primary=False, name="other.safetensors")]
+        self.script(12, files=files)
+        for file_id in (None, "4", 4, "\u0662", "1", "99", "x", 4.0, True):
+            body = {"version": 12} if file_id is None else {"version": 12, "file": file_id}
+            self.both([body])
+        self.script(12, files=[dict(base, id=1, type="Config", name="only.yaml", primary=False), dict(base, id=2, type="Archive", name="b.zip", primary=False)])
+        self.both([{"version": 12}])
+
+    def test_the_size_without_a_length(self):
+        def unmeasured(handler):
+            handler.send_response(200)
+            handler.end_headers()
+            handler.wfile.write(CONTENT)
+            handler.close_connection = True
+            return "written"
+
+        self.script(12, file_answer=unmeasured, files=[dict(self.version(12)["files"][0], sizeKB=1.5)])
+        _answers, jobs, _files = self.both([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["size"], jobs[0]["done"]), ("done", 1536, len(CONTENT)))
+
+    def test_the_key_only_to_civitai(self):
+        self.keys("abcdef0123456789")
+        self.script(12)
+        self.both([{"version": 12}])
+        auth = [(path, header) for _method, path, header, _body, _accept in self.requests()]
+        self.assertEqual(auth, [("/api/v1/model-versions/12", "Bearer abcdef0123456789"), ("/api/download/models/12", "Bearer abcdef0123456789"),
+                                ("/files/model12.bin", None), ("/pictures/one.png", None)])
+
+    def test_previews(self):
+        for number, images, answer in (
+                (12, [{"url": self.place + "/pictures/one.webp"}], (200, {"Content-Type": "image/webp"}, b"RIFF")),
+                (13, [{"url": self.place + "/pictures/one.webp"}], (200, {}, b"jpeg?")),
+                (14, [{"url": self.place + "/pictures/one.webp"}], (404, {}, b"")),
+                (15, [{"type": "video", "url": "v"}, {"url": ""}, {"url": 5}, {"url": self.place + "/pictures/one.webp"}], (200, {}, b"x")),
+                (16, [{"url": "file:///C:/Windows/win.ini"}], (200, {}, b"x")),
+                (17, [{"url": "ftp://127.0.0.1/x.png"}], (200, {}, b"x")),
+                (18, [], (200, {}, b"x"))):
+            self.script(number, images=images)
+            Stand.script[("GET", "/pictures/one.webp")] = answer
+            self.both([{"version": number}])
+        # A preview that is there already is not fetched again.
+        self.script(19)
+        with open(os.path.join(self.loras, "Watercolor Look v19.preview.jpg"), "wb") as handle:
+            handle.write(b"mine")
+        self.both([{"version": 19}])
+
+    def test_an_address_with_a_fragment(self):
+        self.script(12, files=[dict(self.version(12)["files"][0], downloadUrl=self.place + "/api/download/models/12#part")])
+        _answers, jobs, _files = self.both([{"version": 12}])
+        self.assertEqual(jobs[0]["state"], "done")
+
+    def test_a_file_that_appears_while_downloading(self):
+        self.script(12, file_answer=self.slow(pieces=40, content=CONTENT * 40), files=[dict(self.version(12)["files"][0], hashes={})])
+        target = os.path.join(self.loras, "Watercolor Look v12.safetensors")
+
+        def during(_cancel, listed):
+            end = time.time() + 10
+            while not (listed()[0]["state"] == "running" and listed()[0]["done"] > 0):
+                self.assertLess(time.time(), end)
+                time.sleep(0.01)
+            with open(target, "wb") as handle:
+                handle.write(b"theirs")
+
+        _answers, jobs, files = self.both([{"version": 12}], during=during, keep_progress=False)
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]),
+                         ("failed", "Watercolor Look v12.safetensors appeared while it was downloading; NyxDiffusion does not write over a file."))
+        self.assertEqual(files, {"models/loras/Watercolor Look v12.safetensors": b"theirs"})
+
+    def test_a_sidecar_that_is_there_stays(self):
+        self.script(12)
+        with open(os.path.join(self.loras, "Watercolor Look v12.json"), "wb") as handle:
+            handle.write(b'{"notes": "mine"}')
+        _answers, _jobs, files = self.both([{"version": 12}])
+        self.assertEqual(files["models/loras/Watercolor Look v12.json"], b'{"notes": "mine"}')
+
+    def test_sidecars_of_odd_versions(self):
+        self.folders["checkpoints"] = [self.loras]   # before the server first reads the host's facts
+        self.script(12, trainedWords="ab", baseModel=None, description=None, model={"type": "LORA", "description": "<b>model</b> words",
+                                                                                     "name": "\u00e9t\u00e9 \"q\""}, modelId=None)
+        self.both([{"version": 12}])
+        self.script(13, trainedWords=[None, 1.5, "w\u0001"], id=13.0, model={"type": "Checkpoint"})
+        self.both([{"version": 13}])
+
+    def test_the_first_folder_that_is_there(self):
+        self.folders["loras"] = [os.path.join(self.root, "missing"), os.path.join(self.root, "file.txt"), self.loras]
+        with open(os.path.join(self.root, "file.txt"), "w") as handle:
+            handle.write("not a folder")
+        self.script(12)
+        _answers, jobs, _files = self.both([{"version": 12}])
+        self.assertEqual(jobs[0]["folder"], self.loras)
+
+    # ------------------------------------------------------------ refused before they start
+
+    def test_refused_at_once(self):
+        base = self.version(12)["files"][0]
+        for number, more in ((21, {"model": {"type": "Other"}}), (22, {"model": {"type": None}}), (23, {"files": []}),
+                             (24, {"files": [dict(base, pickleScanResult="Danger")]}), (25, {"files": [dict(base, virusScanResult="Pending")]}),
+                             (26, {"files": [dict(base, downloadUrl="https://elsewhere.example/f")]}),
+                             (27, {"files": [dict(base, downloadUrl="ftp://127.0.0.1:%d/f" % self.stand.server_address[1])]}),
+                             (28, {"files": [dict(base, downloadUrl="//127.0.0.1:%d/f" % self.stand.server_address[1])]}),
+                             (29, {"files": [dict(base, downloadUrl=None)]}), (30, {"files": [dict(base, downloadUrl=["x"])]}),
+                             (31, {"model": {"type": "TextualInversion"}}),
+                             (32, {"files": [dict(base, downloadUrl=" " + self.place + "/f\t")]})):
+            self.script(number, **more)
+            answers, jobs, _files = self.both([{"version": number}])
+            if number != 32:
+                self.assertEqual((answers[0][0], jobs), (400, []), number)
+        for body in ({}, {"version": "\u00b2"}, {"version": 0}, {"version": "1.0"}, {"version": True}, {"version": [12]}, "not a dict", [1]):
+            self.assertEqual(self.both([body])[0][0], (400, {"error": "Which version? Give its id."}), body)
+
+    def test_a_version_civitai_does_not_give(self):
+        Stand.script[("GET", "/api/v1/model-versions/40")] = (404, {}, b"")
+        Stand.script[("GET", "/api/v1/model-versions/41")] = (500, {}, b"")
+        Stand.script[("GET", "/api/v1/model-versions/42")] = ok([1])
+        Stand.script[("GET", "/api/v1/model-versions/43")] = ok({"id": 43, "model": "x", "files": []})
+        Stand.script[("GET", "/api/v1/model-versions/44")] = ok({"id": 44, "files": [5]})
+        statuses = [self.both([{"version": number}])[0][0][0] for number in (40, 41, 42, 43, 44)]
+        self.assertEqual(statuses, [404, 502, 502, 502, 502])
+
+    def test_never_over_a_file(self):
+        self.script(12)
+        with open(os.path.join(self.loras, "Watercolor Look v12.safetensors"), "wb") as handle:
+            handle.write(b"mine")
+        answers, _jobs, files = self.both([{"version": 12}])
+        self.assertEqual(answers[0], (400, {"error": "Watercolor Look v12.safetensors is there already; NyxDiffusion does not write over a file."}))
+        self.assertEqual(files["models/loras/Watercolor Look v12.safetensors"], b"mine")
+        # Nor twice at once: the second asking, while the first still runs, is refused.
+        self.script(13, file_answer=self.slow())
+        answers, _jobs, _files = self.both([{"version": 13}, {"version": 13}, {"version": 13, "folder": "other"}], keep_progress=False)
+        self.assertEqual([status for status, _answer in answers], [200, 400, 200])
+
+    # ------------------------------------------------------------ failures while they run
+
+    def slow(self, pieces=20, content=CONTENT):
+        def answer(handler):
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(content)))
+            handler.end_headers()
+            step = len(content) // pieces + 1
+            try:
+                for at in range(0, len(content), step):
+                    handler.wfile.write(content[at:at + step])
+                    handler.wfile.flush()
+                    time.sleep(0.05)
+            except OSError:
+                pass   # the download was cancelled
+            return "written"
+        return answer
+
+    def test_failures_while_running(self):
+        def broken(handler):
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(CONTENT) * 2))
+            handler.end_headers()
+            handler.wfile.write(CONTENT)
+            handler.close_connection = True
+            return "written"
+
+        cases = [(50, {"file_answer": (401, {}, b"")}), (51, {"file_answer": (404, {}, b"")}), (52, {"file_answer": (429, {}, b"")}),
+                 (53, {"file_answer": (500, {}, b"")}), (54, {"file_answer": broken}),
+                 (55, {"files": [dict(self.version(55)["files"][0], hashes={"SHA256": "0" * 64})]}),
+                 (56, {"file_answer": broken, "files": [dict(self.version(56)["files"][0], hashes={})]})]
+        for number, more in cases:
+            self.script(number, **more)
+        Stand.script[("GET", "/api/download/models/57")] = (302, {}, b"")
+        Stand.script[("GET", "/api/v1/model-versions/57")] = ok(self.version(57))
+        Stand.script[("GET", "/api/download/models/58")] = (302, {"Location": "file:///C:/Windows/win.ini"}, b"")
+        Stand.script[("GET", "/api/v1/model-versions/58")] = ok(self.version(58))
+        _answers, jobs, files = self.both([{"version": number} for number in range(50, 59)])
+        self.assertEqual([job["state"] for job in jobs], ["failed"] * 9)
+        self.assertEqual([job["error"] for job in jobs][:4], ["Civitai asks for an API key for this.", "Civitai has no such thing.",
+                                                             "Civitai asks for fewer requests just now: try again in a minute.", "Civitai answered 500."])
+        self.assertEqual(files, {}, "no .part and no model is left")
+
+    def test_a_folder_that_cannot_be_written(self):
+        self.script(12)
+        with open(os.path.join(self.loras, "blocker"), "w") as handle:
+            handle.write("a file where a folder would go")
+        _answers, jobs, _files = self.both([{"version": 12, "folder": "blocker"}])
+        self.assertTrue(jobs[0]["error"].startswith("The file could not be written: "), jobs[0]["error"])
+
+    # ------------------------------------------------------------ cancelling
+
+    def test_cancelling(self):
+        # Larger than the engine's 1 MB reads, which it does not stop in the middle of.
+        big = CONTENT * 40
+        self.script(12, file_answer=self.slow(pieces=40, content=big), files=[dict(self.version(12)["files"][0], hashes={})])
+        self.script(13)
+
+        def during(cancel, listed):
+            jobs = listed()
+            self.assertEqual(cancel(jobs[1]["id"]), {"cancelled": True})       # waiting
+            self.assertEqual(cancel(jobs[1]["id"]), {"cancelled": False})      # already
+            end = time.time() + 10
+            while not (listed()[0]["state"] == "running" and listed()[0]["done"] > 0):
+                self.assertLess(time.time(), end)
+                time.sleep(0.01)
+            self.assertEqual(cancel(jobs[0]["id"]), {"cancelled": True})       # running
+            self.assertEqual(cancel("nothing"), {"cancelled": False})
+            self.assertEqual(cancel(""), {"cancelled": False})
+
+        _answers, jobs, files = self.both([{"version": 12}, {"version": 13}], during=during, keep_progress=False)
+        self.assertEqual([job["state"] for job in jobs], ["cancelled", "cancelled"])
+        self.assertEqual(files, {})
+        self.assertEqual(self.ask("POST", "/civitai/downloads/cancel", "odd"), (200, {"cancelled": False}))
+
+    # ------------------------------------------------------------ the engine
+
+    def test_without_an_engine_no_download_starts_but_the_list_stays(self):
+        self.engine.down = True
+        port = self.serve({})
+        self.script(12)
+        Stand.seen[:] = []
+        self.assertIn(self.ask("POST", "/civitai/download", {"version": 12}, port=port)[0], (502, 503))
+        self.assertEqual(self.requests(), [])
+        self.assertEqual(self.ask("GET", "/civitai/downloads", port=port), (200, {"jobs": []}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,6 +36,8 @@ MOST_BATCH = 100
 
 # Civitai's model types to the host's folders (model_index.KINDS).
 UNREADABLE = "Civitai's answer could not be read."
+UNREACHABLE = "Civitai cannot be reached: %s."
+UNWRITTEN = "The file could not be written: %s."
 KINDS = {"Checkpoint": "checkpoints", "LORA": "loras", "LoCon": "loras", "DoRA": "loras", "TextualInversion": "embeddings"}
 SORTS = ("Highest Rated", "Most Downloaded", "Newest")
 PERIODS = ("AllTime", "Year", "Month", "Week", "Day")
@@ -126,18 +128,12 @@ class Client(object):
                 data = answer.read()
         except urllib.error.HTTPError as error:
             error.close()   # its answer holds the connection open otherwise
-            if error.code == 401:
-                raise RuntimeError("Civitai asks for an API key for this.")
-            if error.code == 404:
-                raise LookupError("Civitai has no such thing.")
-            if error.code == 429:
-                raise RuntimeError("Civitai asks for fewer requests just now: try again in a minute.")
-            raise RuntimeError("Civitai answered %s." % error.code)
+            raise _refused(error.code)
         except urllib.error.URLError as error:
-            raise RuntimeError("Civitai cannot be reached: %s." % getattr(error, "reason", error))
+            raise RuntimeError(UNREACHABLE % getattr(error, "reason", error))
         except (OSError, http.client.HTTPException) as error:
             # A timeout or a dropped connection while the answer was being read.
-            raise RuntimeError("Civitai cannot be reached: %s." % error)
+            raise RuntimeError(UNREACHABLE % error)
         try:
             return json.loads(data.decode("utf-8"), parse_constant=_no_constant)
         except ValueError:
@@ -216,6 +212,49 @@ class Client(object):
                         except LookupError:
                             pass
         return found
+
+
+    def open(self, request, timeout=TIMEOUT):
+        """An answer to read as it comes (a download), or the reason there is none, said as
+        _json says it."""
+        try:
+            return self.opener(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            error.close()
+            raise _refused(error.code)
+        except urllib.error.URLError as error:
+            raise RuntimeError(UNREACHABLE % getattr(error, "reason", error))
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            # ValueError: an address urllib cannot send.
+            raise RuntimeError(UNREACHABLE % error)
+
+
+def _refused(code):
+    # type: (int) -> Exception
+    """What Civitai's refusal is said as."""
+    if code == 401:
+        return RuntimeError("Civitai asks for an API key for this.")
+    if code == 404:
+        return LookupError("Civitai has no such thing.")
+    if code == 429:
+        return RuntimeError("Civitai asks for fewer requests just now: try again in a minute.")
+    return RuntimeError("Civitai answered %s." % code)
+
+
+def _read(answer, size):
+    """The next piece of an answer; a connection dropped or timed out is said as such."""
+    try:
+        return answer.read(size)
+    except (OSError, http.client.HTTPException) as error:
+        raise RuntimeError(UNREACHABLE % error)
+
+
+def _whole(value):
+    # type: (Any) -> int
+    try:
+        return int(value or 0)
+    except ValueError:
+        return 0
 
 
 def _no_constant(name):
@@ -364,7 +403,11 @@ class Downloads(object):
             raise ValueError("This version has no file to download.")
         if not file["safe"]:
             raise ValueError("Civitai's scan of this file did not pass: it is not downloaded.")
-        if urllib.parse.urlsplit(str(file.get("url") or "")).netloc != self.client.host:
+        try:
+            where = urllib.parse.urlsplit(str(file.get("url") or ""))
+        except ValueError:
+            where = None
+        if where is None or where.scheme not in ("http", "https") or where.netloc != self.client.host:
             raise ValueError("The file is not on Civitai's own host.")
         roots = [folder for folder in (self.folders() or {}).get(kind) or [] if os.path.isdir(folder)]
         if not roots:
@@ -430,28 +473,48 @@ class Downloads(object):
 
     def _download(self, job):
         file, version = job["_file"], job["_version"]
-        os.makedirs(job["folder"], exist_ok=True)
         target = os.path.join(job["folder"], job["file"])
         part = target + ".part"
         digest = hashlib.sha256()
         try:
-            with self.client.opener(self.client.request(file["url"]), timeout=120) as answer, open(part, "wb") as out:
-                total = int(answer.headers.get("Content-Length") or 0) or job["size"]
-                job["size"] = total
-                while True:
-                    if job["_stop"]:
-                        raise _Stopped()
-                    chunk = answer.read(CHUNK)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    digest.update(chunk)
-                    job["done"] += len(chunk)
+            try:
+                os.makedirs(job["folder"], exist_ok=True)
+            except OSError as error:
+                raise RuntimeError(UNWRITTEN % error)
+            with self.client.open(self.client.request(file["url"]), timeout=120) as answer:
+                try:
+                    out = open(part, "wb")
+                except OSError as error:
+                    raise RuntimeError(UNWRITTEN % error)
+                with out:
+                    declared = _whole(answer.headers.get("Content-Length"))
+                    job["size"] = declared or job["size"]
+                    received = 0
+                    while True:
+                        if job["_stop"]:
+                            raise _Stopped()
+                        chunk = _read(answer, CHUNK)
+                        if not chunk:
+                            break
+                        try:
+                            out.write(chunk)
+                        except OSError as error:
+                            raise RuntimeError(UNWRITTEN % error)
+                        digest.update(chunk)
+                        received += len(chunk)
+                        job["done"] += len(chunk)
+                    if declared and received != declared:
+                        # http.client gives an empty piece, not an error, when the connection
+                        # closes before the length it said.
+                        raise RuntimeError(UNREACHABLE % "the download broke off")
             if file["sha256"] and digest.hexdigest() != file["sha256"]:
                 raise ValueError("The file that came is not the one Civitai lists (its sha256 differs); it is not kept.")
             if os.path.exists(target):
                 raise FileExistsError("%s appeared while it was downloading; NyxDiffusion does not write over a file." % job["file"])
-            os.replace(part, target)
+            try:
+                os.replace(part, target)
+            except OSError as error:
+                raise RuntimeError(UNWRITTEN % error)
         except BaseException:
             if os.path.exists(part):
                 os.remove(part)
@@ -461,8 +524,11 @@ class Downloads(object):
         side = sidecar(version)
         side["sha256"] = digest.hexdigest().upper()
         if not os.path.exists(stem + ".json"):
-            with open(stem + ".json", "w", encoding="utf-8") as out:
-                json.dump(side, out, ensure_ascii=False, indent=4)
+            try:
+                with open(stem + ".json", "w", encoding="utf-8") as out:
+                    json.dump(side, out, ensure_ascii=False, indent=4)
+            except OSError as error:
+                raise RuntimeError(UNWRITTEN % error)
         self._preview(version, stem)
 
     def _preview(self, version, stem):
@@ -470,6 +536,8 @@ class Downloads(object):
         if picture is None or any(os.path.exists(stem + ending) for ending in (".preview.png", ".preview.jpeg", ".preview.jpg", ".preview.webp")):
             return
         try:
+            if urllib.parse.urlsplit(picture["url"]).scheme not in ("http", "https"):
+                return   # urllib would read a file:// address from this computer
             with self.client.opener(urllib.request.Request(picture["url"], headers={"User-Agent": AGENT}), timeout=TIMEOUT) as answer:
                 data = answer.read(20 * 1024 * 1024)
                 kind = str(answer.headers.get("Content-Type") or "")

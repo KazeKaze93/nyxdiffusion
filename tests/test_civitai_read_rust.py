@@ -45,10 +45,12 @@ class Stand(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         path = self.path.partition("?")[0]
-        Stand.seen.append((method, self.path, self.headers.get("Authorization"), body))
+        Stand.seen.append((method, self.path, self.headers.get("Authorization"), body, self.headers.get("Accept")))
         found = Stand.script.get((method, path)) or Stand.script.get((method, "*"))
         if callable(found):
             found = found(self)
+            if found == "written":   # the function answered itself (a slow or broken file)
+                return
         status, headers, data = found or (404, {}, {"error": "no"})
         data = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
         self.send_response(status)
@@ -101,7 +103,9 @@ class ReadsHost(Host):
         return self.folders
 
 
-class CivitaiReadTest(unittest.TestCase):
+class CivitaiRig(unittest.TestCase):
+    """The stand-in Civitai, the engine and the server; no tests of its own."""
+
     @classmethod
     def setUpClass(cls):
         cls.stand = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
@@ -174,7 +178,7 @@ class CivitaiReadTest(unittest.TestCase):
             return error.code, json.loads(error.read().decode("utf-8") or "{}")
 
     def requests(self):
-        return [(method, path, auth, json.loads(body) if body else None) for method, path, auth, body in Stand.seen]
+        return [(method, path, auth, json.loads(body) if body else None, accept) for method, path, auth, body, accept in Stand.seen]
 
     def same(self, method, path, query_or_body, engine_answer, port=None):
         """Asks the engine (its Works method) and the server one thing: the same answer and the
@@ -213,6 +217,8 @@ class CivitaiReadTest(unittest.TestCase):
             with io.open(os.path.join(folder, "civitai-key.json"), "w", encoding="utf-8") as handle:
                 json.dump({"key": key}, handle)
 
+
+class CivitaiReadTest(CivitaiRig):
     # ------------------------------------------------------------ searching
 
     def test_filters_as_the_page_sends_them(self):
@@ -253,6 +259,8 @@ class CivitaiReadTest(unittest.TestCase):
                model(12, modelVersions=[{"images": "", "baseModel": None, "id": "12"}], stats=[1])]
         Stand.script[("GET", "/api/v1/models")] = ok({"items": odd, "metadata": {"nextCursor": None}})
         self.assertEqual(len(self.search({})["items"]), 5)
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model(tags=["t%d" % n for n in range(25)])]})
+        self.assertEqual(len(self.search({})["items"][0]["tags"]), 20)
         for items in ({"a": model()}, "abc", [], None, 0):
             Stand.script[("GET", "/api/v1/models")] = ok({"items": items})
             self.assertEqual(self.search({})["items"], [])
@@ -265,7 +273,7 @@ class CivitaiReadTest(unittest.TestCase):
         for answer in wrong:
             Stand.script[("GET", "/api/v1/models")] = ok(answer)
             self.assertEqual(self.search({})["error"], civitai.UNREADABLE, answer)
-        for data in (b"<html>busy</html>", b"\xff\xfe", b'{"items": NaN}', b"\xef\xbb\xbf{}", b"", b'{"items": [] } x'):
+        for data in (b"<html>busy</html>", b"\xff\xfe", b'{"items": NaN}', b"\xef\xbb\xbf{}", b"", b'{"items": [] } x', b'{"items": [], "x": "\xff"}'):
             Stand.script[("GET", "/api/v1/models")] = (200, {}, data)
             self.assertEqual(self.search({})["error"], civitai.UNREADABLE, data)
 
@@ -341,7 +349,7 @@ class CivitaiReadTest(unittest.TestCase):
         Stand.script[("GET", "/api/v1/model-versions/12")] = ok(version(12))
         Stand.script[("GET", "/api/v1/model-versions/13")] = ok(version(13, modelId=0, trainedWords=[None, 1.0, "w"], files=[
             {"sizeKB": "x"}, {"sizeKB": "1e400"}, {"sizeKB": True, "pickleScanResult": "Danger"}, {"sizeKB": " 2 ", "hashes": None},
-            {"virusScanResult": None, "metadata": None, "name": 5}],
+            {"virusScanResult": None, "metadata": None, "name": 5}, {"sizeKB": 0.0009}, {"sizeKB": 1.9999}],
             images=[{"type": None, "meta": {"Size": " 512 x 768 \n", "cfgScale": True, "seed": 1.5}}, {"type": "image", "meta": None},
                     {"meta": {"Size": "512X768", "sampler": 5, "steps": "20"}}]))
         Stand.script[("GET", "/api/v1/model-versions/1")] = (500, {}, b"")
@@ -381,6 +389,8 @@ class CivitaiReadTest(unittest.TestCase):
             self.lora(name, sha)
         self.lora("nohash", None)
         self.lora("sub/z_last", "f" * 64)
+        # First by its file, though not by its hash; its version is 102.0, the model's newest 102.
+        self.lora("a_first", "e" * 64)
 
         def by_hash(handler):
             asked = json.loads(Stand.seen[-1][3])
@@ -392,13 +402,17 @@ class CivitaiReadTest(unittest.TestCase):
                                  "files": [{"hashes": {"SHA256": sha.upper()}}, {"hashes": None}]})
                 elif sha == "f" * 64:
                     made.append({"id": 300, "modelId": None, "files": [{"hashes": {"SHA256": sha}}]})
+                elif sha == "e" * 64:
+                    made.append({"id": 102.0, "modelId": 7, "name": "first", "files": [{"hashes": {"SHA256": sha}}]})
             return ok(made)
 
         Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
         Stand.script[("GET", "/api/v1/models/7")] = ok(model(modelVersions=[{"id": 102}, {"id": 101}]))
         Stand.script[("GET", "/api/v1/models/8")] = (500, {}, b"")
         made = self.installed({"kind": "loras"})
-        self.assertEqual([row["update"] for row in made["models"]], [True, False, False, False])
+        self.assertEqual([(row["file"], row["update"]) for row in made["models"]],
+                         [("a_first.safetensors", False), ("m0.safetensors", True), ("m1.safetensors", False), ("m2.safetensors", False),
+                          ("sub/z_last.safetensors", False)])
         self.installed({})
         for body in ({"kind": "bad"}, {"kind": 5}, {"kind": "Loras"}, {"kind": "checkpoints"}, {"kind": ""}):
             self.installed(body)
@@ -445,8 +459,7 @@ class CivitaiReadTest(unittest.TestCase):
         for route in (("GET", "/civitai/key"), ("POST", "/civitai/key"), ("GET", "/civitai/search"), ("GET", "/civitai/model"),
                       ("POST", "/civitai/installed")):
             self.assertNotIn(route, asked)
-        for route in (("POST", "/civitai/download"), ("GET", "/civitai/downloads"), ("POST", "/civitai/post")):
-            self.assertIn(route, asked)
+        self.assertIn(("POST", "/civitai/post"), asked)
 
 
 if __name__ == "__main__":

@@ -40,8 +40,8 @@ pub const API: &str = "https://civitai.com/api/v1";
 pub const API_ENV: &str = "NYXD_CIVITAI_API";
 pub const KEY_ENV: &str = "CIVITAI_API_KEY";
 pub const KEY_FILE: &str = "civitai-key.json";
-const AGENT: &str = "NyxDiffusion";
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const AGENT: &str = "NyxDiffusion";
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 const MOST_PAGE: i64 = 100;
 const MOST_BATCH: usize = 100;
 /// Redirects followed at most, as urllib's.
@@ -59,6 +59,8 @@ const INSTALLED: [&str; 3] = ["checkpoints", "loras", "embeddings"];
 pub enum Trouble {
     /// 404: Civitai has no such thing.
     Missing(String),
+    /// 400: what was asked cannot be done (a download refused before it starts).
+    Bad(String),
     /// 502: Civitai refused, could not be reached, or answered what cannot be read.
     Remote(String),
 }
@@ -67,12 +69,13 @@ impl Trouble {
     pub fn answer(self) -> (u16, Value) {
         match self {
             Trouble::Missing(why) => (404, json!({"error": why})),
+            Trouble::Bad(why) => (400, json!({"error": why})),
             Trouble::Remote(why) => (502, json!({"error": why})),
         }
     }
 }
 
-type Done<T> = Result<T, Trouble>;
+pub(crate) type Done<T> = Result<T, Trouble>;
 
 /// An answer not of the shape Civitai's API has (where Python raises).
 fn shape() -> Trouble {
@@ -89,7 +92,7 @@ fn answered(done: Done<Value>) -> (u16, Value) {
 // ------------------------------------------------------------------ Python's ways with values
 
 /// `bool(value)`.
-fn truthy(value: Option<&Value>) -> bool {
+pub(crate) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(yes)) => *yes,
@@ -139,7 +142,7 @@ fn items(value: Option<&Value>) -> Done<Vec<Value>> {
 }
 
 /// `str(value or "")`.
-fn text_or(value: Option<&Value>) -> String {
+pub(crate) fn text_or(value: Option<&Value>) -> String {
     if truthy(value) {
         value.map(py::py_str).unwrap_or_default()
     } else {
@@ -185,7 +188,7 @@ fn int_of(value: &Value) -> Option<i128> {
 }
 
 /// `a == b` as Python compares what JSON gives: numbers and booleans by their value.
-fn same(a: &Value, b: &Value) -> bool {
+pub(crate) fn same(a: &Value, b: &Value) -> bool {
     let number = |value: &Value| match value {
         Value::Number(number) => number.as_f64(),
         Value::Bool(yes) => Some(if *yes { 1.0 } else { 0.0 }),
@@ -200,7 +203,7 @@ fn same(a: &Value, b: &Value) -> bool {
 
 /// The decimal digits of `text` when `str.isdecimal()` says it is one (any script), as `int()`
 /// writes them back: no leading zeros.
-fn decimal(text: &str) -> Option<String> {
+pub(crate) fn decimal(text: &str) -> Option<String> {
     if text.is_empty() {
         return None;
     }
@@ -209,7 +212,7 @@ fn decimal(text: &str) -> Option<String> {
     Some(if trimmed.is_empty() { "0".into() } else { trimmed.into() })
 }
 
-fn number_of(digits: &str) -> Value {
+pub(crate) fn number_of(digits: &str) -> Value {
     digits.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(digits.parse::<f64>().unwrap_or(0.0)))
 }
 
@@ -332,36 +335,53 @@ fn joined(url: &Uri, location: &str) -> String {
     }
 }
 
-fn unreachable(why: impl std::fmt::Display) -> Trouble {
+pub(crate) fn unreachable(why: impl std::fmt::Display) -> Trouble {
     Trouble::Remote(format!("Civitai cannot be reached: {why}."))
+}
+
+impl Trouble {
+    /// What a download's job says of it.
+    pub(crate) fn said(self) -> String {
+        match self {
+            Trouble::Missing(why) | Trouble::Bad(why) | Trouble::Remote(why) => why,
+        }
+    }
 }
 
 /// The JSON at `url` (the body, when there is one, posted as JSON), as Client._json reads it.
 async fn fetch(url: String, body: Option<Vec<u8>>, key: &str, host: &str) -> Done<Value> {
-    let mut url = url;
+    let answer = open(url, body, key, host, true, TIMEOUT).await?;
+    let data = tokio::time::timeout(TIMEOUT, answer.into_body().collect()).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
+    let text = String::from_utf8(data.to_bytes().to_vec()).map_err(|_| shape())?;
+    serde_json::from_str(&text).map_err(|_| shape())
+}
+
+/// The answer at `url`, its redirects followed as urllib follows them, to be read as it comes;
+/// asked as Client.request asks (`civitai`), or with nothing but who asks (a preview).
+pub(crate) async fn open(url: String, body: Option<Vec<u8>>, key: &str, host: &str, civitai: bool, wait: Duration) -> Done<hyper::Response<hyper::body::Incoming>> {
+    // As urllib.request.Request takes an address: no spaces around it (the http crate drops a
+    // fragment itself).
+    let mut url = py::strip(&url).to_string();
     let mut body = body;
     for hop in 0..=MOST_REDIRECTS {
         let uri: Uri = url.parse().map_err(unreachable)?;
         let posting = body.is_some();
-        let mut request = Request::builder()
-            .method(if posting { Method::POST } else { Method::GET })
-            .uri(uri.clone())
-            .header(header::USER_AGENT, AGENT)
-            .header(header::ACCEPT, "application/json");
+        let mut request = Request::builder().method(if posting { Method::POST } else { Method::GET }).uri(uri.clone()).header(header::USER_AGENT, AGENT);
+        if civitai {
+            request = request.header(header::ACCEPT, "application/json");
+        }
         if posting {
             request = request.header(header::CONTENT_TYPE, "application/json");
         }
-        if hop == 0 && !key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == host) {
+        if civitai && hop == 0 && !key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == host) {
             // Not sent on to another place when Civitai redirects (to its file store).
             request = request.header(header::AUTHORIZATION, format!("Bearer {key}"));
         }
         let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(unreachable)?;
-        let answer = tokio::time::timeout(TIMEOUT, client().request(request)).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
+        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
         let status = answer.status();
         if status.is_success() {
-            let data = tokio::time::timeout(TIMEOUT, answer.into_body().collect()).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
-            let text = String::from_utf8(data.to_bytes().to_vec()).map_err(|_| shape())?;
-            return serde_json::from_str(&text).map_err(|_| shape());
+            return Ok(answer);
         }
         let code = status.as_u16();
         let location = answer.headers().get(header::LOCATION).and_then(|value| value.to_str().ok()).map(str::to_string);
@@ -392,9 +412,9 @@ fn refused(status: StatusCode) -> Trouble {
 
 /// Civitai's API, with the key of this moment.
 pub struct Civitai {
-    base: String,
-    host: String,
-    key: String,
+    pub(crate) base: String,
+    pub(crate) host: String,
+    pub(crate) key: String,
 }
 
 impl Civitai {
@@ -488,13 +508,19 @@ impl Civitai {
         Ok(made)
     }
 
+    /// A version as a download takes it (Client.version).
+    pub(crate) async fn version(&self, digits: &str) -> Done<Value> {
+        let found = self.get(&format!("/model-versions/{digits}"), &[]).await?;
+        version_of(&found, &or_dict(get(&found, "model")?)?)
+    }
+
     /// What Civitai knows of files by their sha256, in batches (Client.by_hashes).
     async fn by_hashes(&self, hashes: &[String]) -> Done<Map<String, Value>> {
         static HASH: OnceLock<Regex> = OnceLock::new();
         let form = HASH.get_or_init(|| Regex::new(r"^[0-9a-fA-F]{64}$").expect("a valid pattern"));
         let mut wanted: Vec<String> = hashes.iter().filter(|one| py::matches(form, one)).map(|one| one.to_lowercase()).collect();
+        // The index's sha256 are lowercase and one per entry already: Python's set() changes nothing.
         wanted.sort();
-        wanted.dedup();
         let said = |version: &Value| -> Done<Value> {
             Ok(json!({"model": got(version, "modelId")?, "version": got(version, "id")?, "name": got(version, "name")?,
                       "baseModel": got(version, "baseModel")?}))
@@ -853,6 +879,13 @@ mod tests {
                       r#"{"trainedWords": 3}"#, r#"{"files": [{"metadata": 1}]}"#] {
             assert_eq!(version_of(&read(wrong), &json!({})), Err(shape()), "{wrong}");
         }
+    }
+
+    #[test]
+    fn the_http_crate_drops_a_fragment() {
+        // So open() needs no fragment cut of its own, as urllib's Request makes one.
+        let uri: Uri = "http://h:1/api/download/models/12?x=1#part".parse().unwrap();
+        assert_eq!(uri.path_and_query().map(|one| one.as_str()), Some("/api/download/models/12?x=1"));
     }
 
     #[test]

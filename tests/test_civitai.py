@@ -73,7 +73,18 @@ class Stand(http.server.BaseHTTPRequestHandler):
             number = int(path.rsplit("/", 1)[1])
             return self.reply(self.version(number, sha=SHA if number != 13 else "0" * 64))
         if path.startswith("/api/download/models/"):
-            return self.reply(b"", status=302, extra={"Location": "/files/model.bin"})
+            number = int(path.rsplit("/", 1)[1])
+            if number in (14, 15, 16):
+                return self.reply(b"", status={14: 401, 15: 404, 16: 500}[number])
+            return self.reply(b"", status=302, extra={"Location": "/files/model.bin" if number != 17 else "/files/broken.bin"})
+        if path == "/files/broken.bin":
+            # Says more than it sends, then the connection is gone.
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(CONTENT) * 4))
+            self.end_headers()
+            self.wfile.write(CONTENT)
+            self.close_connection = True
+            return
         if path == "/files/model.bin":
             if Stand.slow:
                 time.sleep(0.5)
@@ -227,6 +238,66 @@ class CivitaiTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             civitai.Downloads(Elsewhere(base=self.base), lambda: {"loras": [self.loras]}).add(12)
 
+    def test_a_download_refused_or_broken_off_is_said_plainly(self):
+        downloads = civitai.Downloads(self.client, lambda: {"loras": [self.loras]})
+        for number in (14, 15, 16, 17):
+            downloads.add(number)
+        errors = [job["error"] for job in self.wait(downloads)]
+        self.assertEqual(errors[:3], ["Civitai asks for an API key for this.", "Civitai has no such thing.", "Civitai answered 500."])
+        self.assertTrue(errors[3].startswith("Civitai cannot be reached: "), errors[3])
+        self.assertEqual(os.listdir(self.loras), [], "no .part is left")
+
+    def test_a_download_cut_short_is_not_kept_even_without_a_sha256(self):
+        class Unlisted(civitai.Client):
+            def version(self, number):
+                made = civitai.Client.version(self, number)
+                made["files"][0]["sha256"] = ""
+                return made
+
+        downloads = civitai.Downloads(Unlisted(base=self.base), lambda: {"loras": [self.loras]})
+        downloads.add(17)
+        done = self.wait(downloads)[0]
+        self.assertEqual((done["state"], done["error"]), ("failed", "Civitai cannot be reached: the download broke off."))
+        self.assertEqual(os.listdir(self.loras), [])
+
+    def test_a_preview_is_only_fetched_from_the_web(self):
+        secret = os.path.join(self.root, "secret.png")
+        with open(secret, "wb") as handle:
+            handle.write(PNG.getvalue())
+
+        class Local(civitai.Client):
+            def version(self, number):
+                made = civitai.Client.version(self, number)
+                made["pictures"][0]["url"] = "file:///" + secret.replace("\\", "/")
+                return made
+
+        downloads = civitai.Downloads(Local(base=self.base), lambda: {"loras": [self.loras]})
+        downloads.add(12)
+        self.assertEqual(self.wait(downloads)[0]["state"], "done")
+        self.assertEqual(sorted(os.listdir(self.loras)), ["Watercolor Look v12.json", "Watercolor Look v12.safetensors"])
+
+    def test_a_folder_that_cannot_be_written(self):
+        with open(os.path.join(self.loras, "blocker"), "w") as handle:
+            handle.write("a file where a folder would go")
+        downloads = civitai.Downloads(self.client, lambda: {"loras": [self.loras]})
+        downloads.add(12, subfolder="blocker")
+        done = self.wait(downloads)[0]
+        self.assertEqual(done["state"], "failed")
+        self.assertTrue(done["error"].startswith("The file could not be written: "), done["error"])
+
+    def test_a_file_that_is_no_web_address_is_refused(self):
+        port = self.server.server_address[1]
+        for url in ("ftp://127.0.0.1:%d/file" % port, "//127.0.0.1:%d/file" % port, "http://[127.0.0.1:%d/file" % port, None, 5):
+            class Odd(civitai.Client):
+                def version(self, number):
+                    made = civitai.Client.version(self, number)
+                    made["files"][0]["url"] = url
+                    return made
+
+            with self.assertRaises(ValueError) as caught:
+                civitai.Downloads(Odd(base=self.base), lambda: {"loras": [self.loras]}).add(12)
+            self.assertEqual(str(caught.exception), "The file is not on Civitai's own host.", url)
+
     def test_installed_models_by_hash(self):
         found = civitai.lookup_installed(self.client, [{"file": "style/Look.safetensors", "kind": "loras", "sha256": SHA},
                                                        {"file": "other.safetensors", "kind": "loras", "sha256": "1" * 64},
@@ -345,6 +416,11 @@ class UnreadableAnswersTest(unittest.TestCase):
         works, asked = self.works(lambda url: {"id": 3, "modelVersions": []})
         self.assertEqual(works.answer_civitai_model({"id": "\u0663"})[0], 200)
         self.assertTrue(asked[-1].endswith("/models/3"), asked)
+        for body in ({"version": "\u00b2"}, {"version": "1.0"}, {"version": True}, {"version": 0}):
+            self.assertEqual(works.answer_civitai_download(body), (400, {"error": "Which version? Give its id."}), body)
+        works, asked = self.works(lambda url: LookupError("Civitai has no such thing.") and {"id": 3, "model": {"type": "Other"}, "files": []})
+        self.assertEqual(works.answer_civitai_download({"version": "\u0663", "file": "\u00b2"})[0], 400)
+        self.assertTrue(asked[-1].endswith("/model-versions/3"), asked)
 
 
 def http_client_incomplete():
