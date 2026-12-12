@@ -290,9 +290,14 @@ pub fn thumbnail_size(width: u32, height: u32, side_x: u32, side_y: u32) -> Opti
 
 /// `Image.thumbnail((side, side), LANCZOS)` of a picture that is not a JPEG file being read.
 pub fn thumbnail(picture: &Pixels, side: u32) -> Pixels {
+    thumbnail_with(picture, side, Filter::Lanczos)
+}
+
+/// `Image.thumbnail((side, side), filter)` (Pillow's default filter is BICUBIC).
+pub fn thumbnail_with(picture: &Pixels, side: u32, filter: Filter) -> Pixels {
     match thumbnail_size(picture.width, picture.height, side, side) {
         Some((width, height)) if (width, height) != (picture.width, picture.height) => {
-            resize_gap(picture, width, height, Filter::Lanczos, Some(2.0))
+            resize_gap(picture, width, height, filter, Some(2.0))
         }
         _ => picture.clone(),
     }
@@ -411,11 +416,19 @@ fn open_jpeg(data: &[u8]) -> Option<Opened> {
 /// A JPEG of L or RGB pixels at `quality` by libjpeg with libjpeg-turbo's settings (baseline,
 /// chroma halved both ways, the standard tables): the file Pillow writes, pixel for pixel.
 pub fn jpeg(picture: &Pixels, quality: u8) -> Vec<u8> {
+    jpeg_sampled(picture, quality, false)
+}
+
+/// `jpeg`, or with `full_colour` as `save(..., subsampling=0)`: colour at full resolution (4:4:4).
+pub fn jpeg_sampled(picture: &Pixels, quality: u8, full_colour: bool) -> Vec<u8> {
     let made = std::panic::catch_unwind(|| -> std::io::Result<Vec<u8>> {
         let space = if picture.channels == 1 { mozjpeg::ColorSpace::JCS_GRAYSCALE } else { mozjpeg::ColorSpace::JCS_RGB };
         let mut compress = mozjpeg::Compress::new(space);
         compress.set_fastest_defaults();
         compress.set_quality(f32::from(quality));
+        if full_colour && picture.channels == 3 {
+            compress.set_chroma_sampling_pixel_sizes((1, 1), (1, 1));
+        }
         compress.set_size(picture.width as usize, picture.height as usize);
         let mut started = compress.start_compress(Vec::new())?;
         started.write_scanlines(&picture.data)?;

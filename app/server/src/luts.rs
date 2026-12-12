@@ -1,8 +1,8 @@
 //! The LUTs there are, as nyxdiffusion/luts.py finds them (`Luts.find`): those taken in
 //! (luts/index.json, each with its table luts/<id>.npy) and the .cube files of the add-ons that
-//! are on, whose id is worked out of the file (`read_cube`, `content_id`). Listed, deleted and
-//! put back here (`Luts`, `/adjust/luts`, `/adjust/luts/delete`, `/adjust/luts/restore`); taking
-//! LUTs in and applying them stay with the engine, which reads the index again each time.
+//! are on, whose id is worked out of the file (`read_cube`, `content_id`). Listed, taken in,
+//! deleted and put back here (`Luts`, `/adjust/luts`, `/adjust/luts/add`, `/adjust/luts/delete`,
+//! `/adjust/luts/restore`), and prepared for Adjust to apply (`Luts::prepared`, lut_tables.rs).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,9 @@ const MAX_NAME: usize = 80;
 const INDEX: &str = "index.json";
 const DELETED: &str = ".npy.deleted";
 const MAX_3D: f64 = 129.0;
+const MAX_LUTS: usize = 200;
+/// Tables prepared for applying, the last used.
+const PREPARED: usize = 4;
 const MAX_1D: f64 = 65536.0;
 
 fn id_pattern() -> &'static Regex {
@@ -100,6 +103,10 @@ pub struct Cube {
     pub kind: &'static str,
     pub size: usize,
     pub id: String,
+    /// DOMAIN_MIN and DOMAIN_MAX.
+    pub domain: [[f64; 3]; 2],
+    /// The rows of colour as float32, red changing fastest.
+    pub table: Vec<f32>,
 }
 
 /// The title of a TITLE line: quoted it may hold a "#", unquoted a "#" starts a comment.
@@ -216,7 +223,14 @@ pub fn read_cube_said(data: &[u8], file_name: &str) -> Result<Cube, String> {
     });
     let name: String = py::strip(&name).chars().take(MAX_NAME).collect();
     let name = py::strip(&name);
-    Ok(Cube { name: if name.is_empty() { "LUT".into() } else { name.to_string() }, kind, size, id: hex[..16].to_string() })
+    Ok(Cube {
+        name: if name.is_empty() { "LUT".into() } else { name.to_string() },
+        kind,
+        size,
+        id: hex[..16].to_string(),
+        domain: [low, high],
+        table: values.iter().map(|value| *value as f32).collect(),
+    })
 }
 
 /// An entry of the index the engine would read: an object with an id of ours whose table is
@@ -258,6 +272,7 @@ type Stamp = (std::time::SystemTime, u64);
 struct State {
     deleted: HashMap<String, Map<String, Value>>,
     cubes: HashMap<PathBuf, (Stamp, Map<String, Value>)>,
+    prepared: Vec<(String, std::sync::Arc<crate::lut_tables::Prepared>)>,
 }
 
 impl Luts {
@@ -336,6 +351,83 @@ impl Luts {
         }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.all(&mut state).iter().find(|entry| entry["id"] == id).map(shown)
+    }
+
+    /// `Luts.add`: a .cube file taken in. (its entry, whether it was here already: then the
+    /// entry is the one here, with the name it has here).
+    pub fn add(&self, data: &[u8], file_name: &str) -> Result<(Value, bool), Refused> {
+        let cube = read_cube_said(data, file_name).map_err(Refused)?;
+        let _state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = self.read();
+        if let Some(same) = entries.iter().find(|entry| entry["id"] == cube.id.as_str()) {
+            return Ok((shown(same), true));
+        }
+        if entries.len() >= MAX_LUTS {
+            return Err(Refused(format!("There are {MAX_LUTS} LUTs: delete one first.")));
+        }
+        let folder = self.folder();
+        let saved = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(&folder)?;
+            let shape: Vec<usize> = if cube.kind == "3d" { vec![cube.size; 3].into_iter().chain([3]).collect() } else { vec![cube.size, 3] };
+            let path = folder.join(format!("{}.npy", cube.id));
+            let temp = folder.join(format!("{}.npy.tmp", cube.id));
+            std::fs::write(&temp, crate::lut_tables::npy(&shape, &cube.table))?;
+            std::fs::rename(&temp, &path)
+        })();
+        if saved.is_err() {
+            return Err(Refused("The LUT could not be saved.".into()));
+        }
+        let entry = json!({"id": cube.id, "name": cube.name, "kind": cube.kind, "size": cube.size,
+                           "domain": cube.domain, "created": py::seconds_now()});
+        let entry = entry.as_object().cloned().unwrap_or_default();
+        let mut all = entries;
+        all.push(entry.clone());
+        if self.write(&all).is_err() {
+            return Err(Refused("The LUTs could not be saved.".into()));
+        }
+        Ok((shown(&entry), false))
+    }
+
+    /// `Luts.get`: the LUT prepared for applying, or None when it is not here.
+    pub fn prepared(&self, id: &str) -> Option<std::sync::Arc<crate::lut_tables::Prepared>> {
+        if !is_id(id) {
+            return None;
+        }
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(at) = state.prepared.iter().position(|(one, _)| one == id) {
+            let found = state.prepared.remove(at);
+            state.prepared.push(found.clone());
+            return Some(found.1);
+        }
+        let entry = self.all(&mut state).into_iter().find(|entry| entry["id"] == id)?;
+        let (kind, domain, table, size) = if let Some(path) = Addons::of(&self.data).files("luts", ".cube").into_iter()
+            .map(|file| file.path)
+            .find(|path| state.cubes.get(path).is_some_and(|(_, cube)| cube["id"] == id) && entry.contains_key("addon"))
+        {
+            let cube = std::fs::read(&path).ok().and_then(|data| read_cube(&data, ""))?;
+            (cube.kind == "3d", cube.domain, cube.table, cube.size)
+        } else {
+            let domain: [[f64; 3]; 2] = serde_json::from_value(entry.get("domain")?.clone()).ok()?;
+            let (shape, table) = crate::lut_tables::read_npy(&std::fs::read(self.folder().join(format!("{id}.npy"))).ok()?)?;
+            let kind = entry.get("kind").and_then(Value::as_str) == Some("3d");
+            let size = *shape.first()?;
+            let fits = if kind { shape == [size, size, size, 3] } else { shape == [size, 3] };
+            if !fits {
+                return None;
+            }
+            (kind, domain, table, size)
+        };
+        let prepared = std::sync::Arc::new(crate::lut_tables::prepare(kind, size, &table, domain));
+        state.prepared.push((id.to_string(), prepared.clone()));
+        if state.prepared.len() > PREPARED {
+            state.prepared.remove(0);
+        }
+        Some(prepared)
+    }
+
+    /// `Luts.forget`: the prepared tables dropped (an add-on was switched on or off).
+    pub fn forget(&self) {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).prepared.clear();
     }
 
     /// `Luts.delete`.

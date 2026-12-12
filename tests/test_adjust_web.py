@@ -413,16 +413,18 @@ class AdjustRoutesTest(unittest.TestCase):
 
     def test_the_routes_are_there(self):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
-        self.assertEqual(found[("POST", "/adjust/preview")], "made")
-        for path in ("/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/every", "/adjust/take-back"):
+        for path in ("/adjust/every", "/adjust/take-back"):
             self.assertEqual(found[("POST", path)], "json", path)
+        # The pictures of Adjust are the app's server's (app/server/src/grade.rs).
+        for path in ("/adjust/preview", "/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/colours",
+                     "/adjust/colours/file", "/adjust/luts/add"):
+            self.assertNotIn(("POST", path), found)
         # Listing, deleting and putting back LUTs are the server's (app/server/src/luts.rs).
         for method, path in (("GET", "/adjust/luts"), ("POST", "/adjust/luts/delete"), ("POST", "/adjust/luts/restore")):
             self.assertNotIn((method, path), found)
         self.assertEqual(found[("POST", "/adjust/folder")], "json")
         # The looks are the app's server's (tests/test_looks_rust.py).
         self.assertNotIn(("GET", "/adjust/looks"), found)
-        self.assertEqual(found[("POST", "/adjust/luts/add")], "bytes")
 
 
 if __name__ == "__main__":

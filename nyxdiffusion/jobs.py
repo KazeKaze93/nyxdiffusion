@@ -244,6 +244,11 @@ class ServerQueue(object):
         with _OPENER.open(request, timeout=timeout) as answer:
             return json.loads(answer.read().decode("utf-8"))
 
+    def ask(self, method, path, body=None, timeout=30.0):
+        # type: (str, str, Any, float) -> Dict[str, Any]
+        """A request of this engine's to the app's server: its JSON answer."""
+        return self._ask(method, path, body, timeout)
+
     def submit(self, kind, request, total):
         # type: (str, Dict[str, Any], int) -> Dict[str, Any]
         self.start()
