@@ -2171,6 +2171,9 @@ class RouteTableTest(Temp):
             self.assertNotIn(path, [one for _method, one in by_path])
         self.assertIn(("GET", "/worker/jobs/live"), by_path)
         self.assertIn(("POST", "/worker/jobs/stop"), by_path)
+        # So is the list of tags offered while typing; reading tags off a picture stays.
+        self.assertNotIn(("GET", "/tags/list"), by_path)
+        self.assertIn(("POST", "/tags"), by_path)
         # So is reading the cards (tests/test_cards_read_rust.py).
         for path in ("/cards", "/cards/find", "/cards/picture", "/cards/made-with", "/cards/pictures/about", "/cards/compose"):
             self.assertNotIn(path, [one for _method, one in by_path])

@@ -33,6 +33,7 @@ pub mod py;
 pub mod recipes;
 pub mod references;
 pub mod setups;
+pub mod tags;
 pub mod themes;
 
 use std::path::PathBuf;
@@ -156,6 +157,7 @@ struct Shared {
     favourites: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
     line: Arc<jobs::Line>,
+    tags: Arc<tags::TagList>,
 }
 
 impl Shared {
@@ -181,7 +183,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
-        line: Arc::new(jobs::Line::default()) };
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -230,6 +232,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
+        .route(&format!("{PREFIX}/tags/list"), get(tags_list))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
         .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
@@ -552,6 +555,17 @@ async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     })
     .await;
     answered(status, answer)
+}
+
+/// The booru tags offered while the words are typed (tags.rs, Works.answer_tag_list): the
+/// tagger's own list, found from the host's model folders, and the data folder's lists.
+async fn tags_list(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let body = on_files(move || shared.tags.answer(&facts, &shared.config.data)).await;
+    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], body).into_response()
 }
 
 /// A model's preview picture, kept for an hour: it can be swapped for a new one under the same
