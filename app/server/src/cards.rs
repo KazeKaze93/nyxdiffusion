@@ -1,7 +1,8 @@
 //! The cards of the packs, read only: what a card is called and its category, for the library's
-//! search and statistics. The engine reads the same packs for putting requests together
+//! search and statistics, and the whole card (its words too) for checking a request and for
+//! recipes. The engine reads the same packs for putting requests together
 //! (nyxdiffusion/cards.py); the rules for reading a row are the same here, and
-//! tests/test_library_rust.py holds the two to one answer.
+//! tests/test_library_rust.py and tests/test_cards_rust.py hold the two to one answer.
 //!
 //! The packs are, in this order: the CSVs of NyxDiffusion's styles folder (by name), those of
 //! the copy of Style Grid's folder and its imports/ (by name, a name once), the add-ons' that
@@ -14,11 +15,24 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use crate::addons::Addons;
+use crate::py;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
     pub title: String,
     pub category: String,
+    pub description: String,
+    pub prompt: String,
+    pub negative: String,
+}
+
+impl Known {
+    /// The card as the engine gives it (`Cards.get`): source, name, title, category,
+    /// description, prompt, negative.
+    pub fn whole(&self, source: &str, name: &str) -> serde_json::Value {
+        serde_json::json!({"source": source, "name": name, "title": self.title, "category": self.category,
+            "description": self.description, "prompt": self.prompt, "negative": self.negative})
+    }
 }
 
 /// Where the packs are.
@@ -126,10 +140,10 @@ pub fn read_pack(path: &Path, source: &str) -> Vec<(String, Known)> {
     let mut header = false;
     for row in reader.records() {
         let Ok(row) = row else { return Vec::new() };
-        if row.iter().all(|cell| cell.trim().is_empty()) {
+        if row.iter().all(|cell| py::strip(cell).is_empty()) {
             continue;
         }
-        let cell = |index: usize| row.get(index).map(str::trim).unwrap_or("");
+        let cell = |index: usize| row.get(index).map(py::strip).unwrap_or("");
         if !header {
             header = true;
             if cell(0).to_lowercase() == "name" {
@@ -138,7 +152,13 @@ pub fn read_pack(path: &Path, source: &str) -> Vec<(String, Known)> {
         }
         if !cell(0).is_empty() {
             let (category, title) = category(cell(0), cell(4), source);
-            cards.push((cell(0).to_string(), Known { title, category }));
+            cards.push((cell(0).to_string(), Known {
+                title,
+                category,
+                description: cell(3).to_string(),
+                prompt: cell(1).to_string(),
+                negative: cell(2).to_string(),
+            }));
         }
     }
     cards
@@ -149,6 +169,11 @@ impl Cards {
     pub fn title_of(&self, places: &Places, source: &str, name: &str) -> Option<Known> {
         self.load(places);
         self.read.lock().unwrap().1.get(&(source.to_string(), name.to_string())).cloned()
+    }
+
+    /// The whole card, as the engine's `Cards.get` gives it, or None for one no pack has.
+    pub fn get(&self, places: &Places, source: &str, name: &str) -> Option<serde_json::Value> {
+        self.title_of(places, source, name).map(|known| known.whole(source, name))
     }
 
     /// All of them at once, for an answer that looks up many.
@@ -230,8 +255,10 @@ mod tests {
         let read = read_pack(&path, "p.csv");
         let names: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["A_One", "B_Two", "A_One", "short"]);
-        assert_eq!(read[0].1, Known { title: "One".into(), category: "Cat".into() });
-        assert_eq!(read[3].1, Known { title: "short".into(), category: "P".into() });
+        assert_eq!((read[0].1.title.as_str(), read[0].1.category.as_str()), ("One", "Cat"));
+        assert_eq!((read[0].1.prompt.as_str(), read[0].1.negative.as_str(), read[0].1.description.as_str()), ("x, y", "", "d"));
+        assert_eq!(read[1].1.prompt, "multi\nline");
+        assert_eq!((read[3].1.title.as_str(), read[3].1.category.as_str(), read[3].1.prompt.as_str()), ("short", "P", ""));
         // No header row: the first row is a card.
         std::fs::write(&path, "Solo_Card,prompt\n").unwrap();
         assert_eq!(read_pack(&path, "p.csv").len(), 1);

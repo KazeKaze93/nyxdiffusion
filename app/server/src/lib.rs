@@ -23,6 +23,7 @@ pub mod locales;
 pub mod page;
 pub mod py;
 pub mod recipes;
+pub mod references;
 pub mod setups;
 pub mod themes;
 
