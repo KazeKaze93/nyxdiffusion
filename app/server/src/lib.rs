@@ -268,6 +268,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/luts"), get(luts_list))
         .route(&format!("{PREFIX}/adjust/luts/delete"), axum::routing::post(luts_delete))
         .route(&format!("{PREFIX}/adjust/luts/restore"), axum::routing::post(luts_restore))
+        .route(&format!("{PREFIX}/reference/{{id}}/{{size}}"), get(reference_file))
+        .route(&format!("{PREFIX}/references/delete"), axum::routing::post(reference_delete))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -991,6 +993,35 @@ type LookAnswer = fn(&looks::Looks, &serde_json::Map<String, Value>) -> (u16, Va
 async fn looks_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: LookAnswer) -> Response {
     let given = object_of(&body);
     let (status, answer) = on_files(move || answer(&shared.looks, &given)).await;
+    answered(status, answer)
+}
+
+async fn reference_file(
+    State(shared): State<Shared>,
+    axum::extract::Path((id, size)): axum::extract::Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if size != "thumb" && size != "full" {
+        return not_here();
+    }
+    let data = shared.config.data.clone();
+    let thumb = size == "thumb";
+    match on_files(move || references::file(&data, &id, thumb)).await {
+        Some(path) => send_file(path, if thumb { "image/jpeg" } else { "image/png" }, FOREVER, request).await,
+        None => not_here(),
+    }
+}
+
+async fn reference_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let (status, answer) = on_files(move || {
+        if !references::delete(&data, &py::id_text(given.get("id"))) {
+            return (404, json!({"error": "There is no such reference card."}));
+        }
+        (200, json!({"cards": references::listed(&data)}))
+    })
+    .await;
     answered(status, answer)
 }
 

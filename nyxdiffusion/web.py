@@ -4094,9 +4094,6 @@ def routes(works, tools):
             return 400, {"error": "There is no such tool."}
         return works.answer_keep(body, tool.result_image)
 
-    def sized(find):
-        return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
-
     # The setups (/setup, /setups and what is done to them) are the app's server's too
     # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py. So are Adjust's
     # looks (/adjust/looks and save, rename, delete, restore: looks.rs), held to
@@ -4145,7 +4142,6 @@ def routes(works, tools):
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
         ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
@@ -4190,8 +4186,7 @@ def routes(works, tools):
                            ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
-                           ("/pose/save", works.answer_pose_save),
-                           ("/references/delete", works.answer_reference_delete)):
+                           ("/pose/save", works.answer_pose_save)):
         found.append(("POST", path, "json", function))
     return found
 

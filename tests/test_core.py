@@ -2161,8 +2161,9 @@ class RouteTableTest(Temp):
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
         self.assertEqual(by_path[("GET", "/cards/pictures/settings")]({"model": "x"})[0], 200)
         self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
-        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "full"}))
-        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "../x"}))
+        # A reference card's pictures and deleting one are the server's (references.rs).
+        self.assertNotIn(("GET", "/reference/{id}/{size}"), by_path)
+        self.assertNotIn(("POST", "/references/delete"), by_path)
         # The library's own questions are the app's server's, not the engine's.
         for path in ("/library", "/mark", "/picture/versions", "/library/search", "/stats", "/image/{id}/{size}", "/library/{id}/video"):
             self.assertNotIn(path, [one for _method, one in by_path])
