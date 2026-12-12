@@ -1876,6 +1876,9 @@ class Works(object):
         """An answer from Civitai, or the reason there is none."""
         try:
             return 200, work()
+        except (AttributeError, TypeError, KeyError, IndexError):
+            # Civitai answered with something not of the shape its API has.
+            return 502, {"error": civitai.UNREADABLE}
         except LookupError as error:
             return 404, {"error": str(error)}
         except (ValueError, FileExistsError) as error:
@@ -1915,7 +1918,7 @@ class Works(object):
         query = query if isinstance(query, dict) else {}
         link = civitai.link_of(query.get("link") or "")
         model_id = link["model"] if link else query.get("id")
-        if not str(model_id or "").isdigit():
+        if not str(model_id or "").isdecimal():
             return 400, {"error": "Which model? Give its id or its link."}
         return self._civitai(lambda: dict(self.civitai.model(int(model_id)), chosen=(link or {}).get("version")))
 
@@ -4114,6 +4117,9 @@ def routes(works, tools):
     # /models/{kind}/picture, from the folders host_facts gives it ("modelFolders"), held to
     # Works.answer_models and Works.model_picture by tests/test_models_read_rust.py; so is
     # /models/note (tests/test_models_notes_rust.py), the engine reading the notes again.
+    # Reading Civitai is the server's (civitai.rs): the key, /civitai/search, /civitai/model and
+    # /civitai/installed, held to the Works methods of the same names by
+    # tests/test_civitai_read_rust.py; downloads and draft posts stay here for now.
     # The tags offered while the words are typed (/tags/list) are the server's (tags.rs), held
     # to Works.answer_tag_list by tests/test_tag_list_rust.py; reading tags off a picture
     # (/tags) stays here.
@@ -4137,9 +4143,6 @@ def routes(works, tools):
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("GET", "/civitai/key", "json", works.answer_civitai_key),
-        ("GET", "/civitai/search", "json", works.answer_civitai_search),
-        ("GET", "/civitai/model", "json", works.answer_civitai_model),
         ("GET", "/civitai/downloads", "json", works.answer_civitai_downloads),
         ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
         ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
@@ -4193,10 +4196,8 @@ def routes(works, tools):
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
                            ("/pose/save", works.answer_pose_save),
-                           ("/civitai/key", works.answer_civitai_key_set),
                            ("/civitai/download", works.answer_civitai_download),
                            ("/civitai/downloads/cancel", works.answer_civitai_cancel),
-                           ("/civitai/installed", works.answer_civitai_installed),
         ("/civitai/post/preview", works.answer_civitai_post_preview),
         ("/civitai/post", works.answer_civitai_post),
                            ("/references/delete", works.answer_reference_delete)):
