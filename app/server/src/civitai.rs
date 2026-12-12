@@ -300,7 +300,7 @@ type Https = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 // ring rather than aws-lc-rs, which needs a C toolchain to build; rustls marks ring's provider
 // deprecated only for its lack of post-quantum key exchange.
 #[allow(deprecated)]
-fn client() -> &'static Https {
+pub(crate) fn client() -> &'static Https {
     static CLIENT: OnceLock<Https> = OnceLock::new();
     CLIENT.get_or_init(|| {
         let connector = hyper_rustls::HttpsConnectorBuilder::new()
