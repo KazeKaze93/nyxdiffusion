@@ -5,6 +5,11 @@
 //!
 //! nyxd-check stack    the value is a stack of Adjust (adjust::clean_stack, without brushes too)
 //! nyxd-check recipe   the value is a recipe (recipes::clean): {"ok": it} or {"none": true}
+//! nyxd-check request  {"given", "facts", "cards": [[source, name], ...], "refs": [id, ...]}:
+//!                     {"ok": request::clean, "finish": request::clean_finish, "problem":
+//!                     request::regions_problem of given's regions}
+//! nyxd-check merge    {"given", "models", "loras"}: {"ok": the recipe} or {"refused": the sentence}
+//! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
 
 use std::io::{BufRead, Write};
 
@@ -27,6 +32,31 @@ fn main() {
                     Some(recipe) => json!({"ok": recipe}),
                     None => json!({"none": true}),
                 },
+                "request" => {
+                    let cards: std::collections::HashSet<(String, String)> = given["cards"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|pair| Some((pair.get(0)?.as_str()?.to_string(), pair.get(1)?.as_str()?.to_string())))
+                        .collect();
+                    let refs: std::collections::HashSet<String> =
+                        given["refs"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_string)).collect();
+                    let has_card = |source: &str, name: &str| cards.contains(&(source.to_string(), name.to_string()));
+                    let has_ref = |id: &str| refs.contains(id);
+                    let request = &given["given"];
+                    json!({"ok": nyxd_server::request::clean(request, &given["facts"], &has_card, &has_ref),
+                           "finish": nyxd_server::request::clean_finish(request, &given["facts"]),
+                           "problem": nyxd_server::request::regions_problem(request.get("regions"))})
+                }
+                "merge" => {
+                    let models = given["models"].as_array().cloned().unwrap_or_default();
+                    let loras = given["loras"].as_array().cloned();
+                    match nyxd_server::request::clean_merge(&given["given"], &models, loras.as_deref()) {
+                        Ok(recipe) => json!({"ok": recipe}),
+                        Err(refused) => json!({"refused": refused}),
+                    }
+                }
+                "constants" => json!({"ok": nyxd_server::request::constants()}),
                 _ => json!({"refused": format!("nyxd-check does not know \"{what}\"")}),
             },
         };
