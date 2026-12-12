@@ -195,7 +195,9 @@ class Queue(object):
 def make_queue(run, part=None, interrupt=None):
     """The line the engine uses: the app's server's when SERVER is set, else its own."""
     if SERVER:
-        return ServerQueue(SERVER[0], SERVER[1], run, part, interrupt)
+        made = ServerQueue(SERVER[0], SERVER[1], run, part, interrupt)
+        made.start()  # the jobs left waiting by an engine that stopped are taken at once
+        return made
     return Queue(run, part, interrupt)
 
 
@@ -216,6 +218,9 @@ class ServerQueue(object):
         self._ended = []     # type: List[Job]  # ended here, for get() (a take-back)
         self._closed = False
         self._worker = None  # type: Optional[threading.Thread]
+        # This engine's run: a new one tells the server the last engine stopped, and the jobs
+        # it held fail there.
+        self.session = uuid.uuid4().hex
 
     def start(self):
         """The thread that takes the jobs, from the first job asked on."""
@@ -235,6 +240,7 @@ class ServerQueue(object):
             request.add_header("Content-Type", "application/json")
         if self._key:
             request.add_header(WORKER_KEY_HEADER, self._key)
+        request.add_header("x-nyxd-engine", self.session)
         with _OPENER.open(request, timeout=timeout) as answer:
             return json.loads(answer.read().decode("utf-8"))
 

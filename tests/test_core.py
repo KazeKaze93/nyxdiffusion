@@ -2138,6 +2138,13 @@ class RouteTableTest(Temp):
         os.environ["NYXD_SERVER"] = "http://127.0.0.1:9"
         try:
             application(FakeHost())
+            # Its queue asks the server for work from the start: the jobs an engine that stopped
+            # left waiting are taken at once.
+            import gc
+            started = [one for one in gc.get_objects() if type(one) is jobs.ServerQueue]
+            self.assertTrue(started and all(one._worker is not None for one in started))
+            for one in started:
+                one.close()
             self.assertEqual(jobs.SERVER, ("http://127.0.0.1:9", "k" * 64))
             self.assertNotIn("NYXD_SERVER", os.environ, "no process the engine starts is given it")
             made = jobs.make_queue(lambda job: None)
