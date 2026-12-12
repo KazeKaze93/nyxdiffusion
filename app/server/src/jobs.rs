@@ -8,6 +8,11 @@
 //! card being made) is the engine's to say: `GET /jobs` asks the engine for its held jobs
 //! (`/worker/jobs/live`) and keeps the last answer for when the engine does not answer.
 //! tests/test_jobs_rust.py holds the line to the engine's own Queue.
+//!
+//! An engine that stops leaves its jobs behind: the server learns it when the app clears the
+//! engine's port (stopped or failed) or when a new engine asks for work under another session
+//! (`x-nyxd-engine`). The jobs it held fail with why, keeping what it said they had made; the
+//! waiting ones stay in the line for the engine that comes next.
 
 use std::time::Duration;
 
@@ -21,6 +26,8 @@ pub const KEEP: usize = 30;
 pub const YIELDING: [&str; 4] = ["card_pictures", "go_on", "prepare", "turbo"];
 /// How long the engine's question for the next job is held when there is none.
 pub const NEXT_WAIT: Duration = Duration::from_secs(25);
+/// Why a job failed that the engine held when it stopped.
+pub const STOPPED: &str = "The engine stopped while this was being made.";
 
 #[derive(Clone, Debug)]
 pub struct Job {
@@ -31,6 +38,8 @@ pub struct Job {
     /// waiting, running, paused, done, failed, cancelled
     pub state: String,
     pub stop: bool,
+    /// Set by the server: the job failed here (its engine stopped), whatever the engine says.
+    pub failed_here: Option<String>,
     /// The engine's own description, last said: for a job in its hands or ended by it.
     pub said: Option<Map<String, Value>>,
 }
@@ -42,6 +51,9 @@ impl Job {
         if let Some(said) = &self.said {
             let mut said = said.clone();
             said.insert("state".into(), json!(self.state));
+            if let Some(error) = &self.failed_here {
+                said.insert("error".into(), json!(error));
+            }
             return Value::Object(said);
         }
         // Nothing made yet: the engine says what a job made once it holds it.
@@ -54,7 +66,7 @@ impl Job {
             json!([])
         };
         json!({"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": 0,
-               "progress": progress, "error": "", "pictures": [],
+               "progress": progress, "error": self.failed_here.clone().unwrap_or_default(), "pictures": [],
                "sheet": text("sheet"), "label": text("label"), "current": text("current"),
                "currentCategory": text("current_category"), "each": self.request.get("each").cloned().unwrap_or(json!(0)),
                "notes": {}, "tiles": tiles, "cards": cards})
@@ -86,6 +98,19 @@ pub struct Line {
     wake: Notify,
     /// The checkpoint the host had loaded, as the engine last said.
     pub model: std::sync::Mutex<Option<Value>>,
+    /// The engine session last heard from.
+    engine: std::sync::Mutex<String>,
+    /// Whether the engine's port was there when last looked: the jobs fail when it goes, not
+    /// while a new engine starts (it takes jobs before the app sets its port).
+    there: std::sync::atomic::AtomicBool,
+}
+
+/// The jobs the engine held, failed: it stopped.
+fn fail_held(jobs: &mut [Job]) {
+    for job in jobs.iter_mut().filter(|job| matches!(job.state.as_str(), "running" | "paused")) {
+        job.state = "failed".into();
+        job.failed_here = Some(STOPPED.into());
+    }
 }
 
 impl Line {
@@ -104,6 +129,7 @@ impl Line {
             state: "waiting".into(),
             stop: false,
             said: None,
+            failed_here: None,
         };
         let described = job.describe();
         self.with(|jobs| {
@@ -117,6 +143,29 @@ impl Line {
         self.wake.notify_waiters();
         self.wake.notify_one();
         described
+    }
+
+    /// An engine session asks for work: one other than the last heard from means that one
+    /// stopped, and the jobs it held fail (a new engine asks before it holds any).
+    pub fn seen(&self, session: &str) {
+        if session.is_empty() {
+            return;
+        }
+        let mut last = self.engine.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *last != session {
+            *last = session.to_string();
+            self.with(|jobs| fail_held(jobs));
+        }
+    }
+
+    /// Whether the engine's port is there now. When it has just gone (the app cleared it: the
+    /// engine stopped or failed), every job the engine held fails; while there is still none
+    /// (a new engine starting) nothing more does.
+    pub fn port_there(&self, there: bool) {
+        let was = self.there.swap(there, std::sync::atomic::Ordering::SeqCst);
+        if was && !there {
+            self.with(|jobs| fail_held(jobs));
+        }
     }
 
     /// The oldest waiting job, marked running; None when there is none.
@@ -170,6 +219,9 @@ impl Line {
     pub fn said(&self, id: &str, described: &Map<String, Value>) -> bool {
         self.with(|jobs| {
             let Some(job) = jobs.iter_mut().find(|one| one.id == id) else { return false };
+            if job.failed_here.is_some() {
+                return true; // failed here, its engine gone: a late word does not bring it back
+            }
             if let Some(state) = described.get("state").and_then(Value::as_str) {
                 if matches!(state, "done" | "failed" | "cancelled") {
                     job.state = state.to_string();

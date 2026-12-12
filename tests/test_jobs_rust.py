@@ -440,6 +440,46 @@ class JobsTest(unittest.TestCase):
         finally:
             side.close()
 
+    def test_an_engine_that_stops_leaves_its_jobs_failed_and_the_rest_waiting(self):
+        """The engine stops mid-sheet and a new one starts: the sheet it held fails with why and
+        keeps the pictures it had made; the sheets waiting are made by the new engine; the old
+        one's late word changes nothing."""
+        side = Served()
+        old = side.queue
+        try:
+            side.runs.hold("held")
+            side.runs.hold("cards")
+            side.submit("card_pictures", {"label": "cards"}, 2)
+            wait_until(lambda: self.labels(side, "running") == [("cards", "running")], "cards running")
+            side.submit("sheet", {"label": "held"}, 3)
+            side.submit("sheet", {"label": "waits"}, 1)
+            side.runs.let("cards")
+            wait_until(lambda: ("held", "running") in self.labels(side), "held running")
+            side.runs.let("held")
+            wait_until(lambda: [one for one in side.jobs() if one["label"] == "held"][0]["done"] == 1, "one picture")
+            # The engine stops: it says nothing more. A new one starts and asks for work.
+            old.close()
+            new_runs = Runs()
+            side.queue = jobs.ServerQueue("http://127.0.0.1:%d" % side.port, KEY, new_runs.run, new_runs.progress, new_runs.interrupt)
+            new_runs.queue = side.queue
+            self.assertNotEqual(side.queue.session, old.session)
+            side.queue.start()
+            wait_until(lambda: ("waits", "done") in self.labels(side), "the new engine made the waiting sheet")
+            found = dict((one["label"], one) for one in side.jobs())
+            self.assertEqual((found["cards"]["state"], found["cards"]["error"]), ("failed", "The engine stopped while this was being made."))
+            self.assertEqual((found["held"]["state"], found["held"]["error"], found["held"]["done"], found["held"]["pictures"]),
+                             ("failed", "The engine stopped while this was being made.", 1, ["held-0"]))
+            self.assertEqual(new_runs.order, ["waits"])
+            # The old engine's run ends after all and says so: it stays failed.
+            side.runs.let("held", 2)
+            side.runs.let("cards")
+            wait_until(lambda: side.runs.order.count("held") == 1 and old.get([one["id"] for one in side.jobs() if one["label"] == "held"][0]).state != "running", "the old run ended")
+            time.sleep(0.5)
+            self.assertEqual([(one["label"], one["state"]) for one in side.jobs()], [("cards", "failed"), ("held", "failed"), ("waits", "done")])
+        finally:
+            old.close()
+            side.close()
+
     def test_the_line_answers_while_the_engine_does_not(self):
         side = Served()
         try:
