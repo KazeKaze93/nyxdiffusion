@@ -3,7 +3,12 @@
 //! it) and Style Grid's thumbnail, unless that is hidden. The first two are files of the data
 //! folder's card_pictures/ named by the card's key, with card_pictures.json saying what each
 //! is; Style Grid's thumbnails are found in its folder and never written. Changing them stays
-//! with the engine for now. tests/test_cards_read_rust.py holds the two to one answer.
+//! Hiding Style Grid's picture or showing it again, removing a picture of NyxDiffusion's own,
+//! going back to Style Grid's and undoing the last of these are done here too, under the lock
+//! file the engine holds (card_pictures.json.lock), with the step Undo takes back in .removed/
+//! as the engine keeps it: the engine still keeps a chosen picture (an undoable step too) and a
+//! made one. tests/test_cards_read_rust.py and tests/test_cards_write_rust.py hold the two to
+//! one answer.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -15,7 +20,13 @@ use serde_json::{json, Map, Value};
 use sha1::Sha1;
 
 use crate::library::truthy;
+use crate::lockfile::Held;
 use crate::py;
+
+/// card_pictures.BASE and NEGATIVE: the words card pictures are made in before a run keeps its own.
+const BASE: &str = "1girl, solo, upper body, looking at viewer, simple background";
+const NEGATIVE: &str = "lowres, bad anatomy, text";
+const MODEL_FIELDS: [&str; 5] = ["checkpoint", "sampler", "scheduler", "steps", "cfg"];
 
 const KINDS: [&str; 2] = ["chosen", "made"];
 const STYLE_GRID_EXTS: [&str; 5] = [".webp", ".png", ".jpg", ".jpeg", ".gif"];
@@ -185,6 +196,81 @@ pub struct CardPictures {
     folder: PathBuf,
     style_grid: Option<PathBuf>,
     grid: StyleGrid,
+    lock: Mutex<()>,
+}
+
+/// `CardPictures._load`: the index as the engine reads it, each part of its kind, in the
+/// order the engine writes it.
+fn whole(index: &Path) -> Map<String, Value> {
+    let mut data = Map::new();
+    data.insert("v".into(), json!(1));
+    data.insert("base".into(), json!(BASE));
+    data.insert("negative".into(), json!(NEGATIVE));
+    data.insert("kept".into(), json!(false));
+    data.insert("model".into(), Value::Null);
+    data.insert("seconds".into(), json!({}));
+    data.insert("cards".into(), json!({}));
+    let Ok(raw) = std::fs::read(index) else { return data };
+    let Ok(Value::Object(saved)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else { return data };
+    for field in ["base", "negative"] {
+        if let Some(text @ Value::String(_)) = saved.get(field) {
+            data.insert(field.into(), text.clone());
+        }
+    }
+    data.insert("kept".into(), json!(saved.get("kept") == Some(&json!(true))));
+    if let Some(Value::Object(model)) = saved.get("model") {
+        if model.get("checkpoint").is_some_and(Value::is_string) {
+            let kept: Map<String, Value> = MODEL_FIELDS.iter().map(|field| (field.to_string(), model.get(*field).cloned().unwrap_or(Value::Null))).collect();
+            data.insert("model".into(), Value::Object(kept));
+        }
+    }
+    if let Some(Value::Object(seconds)) = saved.get("seconds") {
+        let kept: Map<String, Value> = seconds
+            .iter()
+            .filter_map(|(size, value)| {
+                let number = match value {
+                    Value::Number(number) => number.as_f64()?,
+                    Value::Bool(flag) => f64::from(u8::from(*flag)),
+                    _ => return None,
+                };
+                Some((size.clone(), json!(number)))
+            })
+            .collect();
+        data.insert("seconds".into(), Value::Object(kept));
+    }
+    if let Some(Value::Object(cards)) = saved.get("cards") {
+        let kept: Map<String, Value> = cards.iter().filter(|(_, entry)| entry.is_object()).map(|(key, entry)| (key.clone(), entry.clone())).collect();
+        data.insert("cards".into(), Value::Object(kept));
+    }
+    data
+}
+
+/// `_now()` for a step written by hand without its record: the time now (UTC; the engine
+/// writes its local time, and never needs this for a step it wrote itself).
+fn now_text() -> String {
+    let seconds = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    let (days, rest) = (seconds / 86400, seconds % 86400);
+    // Days since 1970-01-01 to a date (Howard Hinnant's civil_from_days).
+    let z = days as i64 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+/// A card's entry in the index, made when it has none (`_entry`).
+fn entry_of<'a>(data: &'a mut Map<String, Value>, source: &str, name: &str) -> &'a mut Map<String, Value> {
+    let cards = data.get_mut("cards").and_then(Value::as_object_mut).expect("the index has its cards");
+    cards
+        .entry(key_of(source, name))
+        .or_insert_with(|| json!({"source": source, "name": name, "chosen": null, "made": null}))
+        .as_object_mut()
+        .expect("an entry is an object")
 }
 
 /// `CardPictures._load`'s cards: the entries that are objects.
@@ -199,7 +285,158 @@ fn entries(index: &Path) -> Map<String, Value> {
 
 impl CardPictures {
     pub fn new(data: &Path, style_grid: Option<PathBuf>) -> CardPictures {
-        CardPictures { folder: data.join("card_pictures"), style_grid, grid: StyleGrid::default() }
+        CardPictures { folder: data.join("card_pictures"), style_grid, grid: StyleGrid::default(), lock: Mutex::new(()) }
+    }
+
+    fn index(&self) -> PathBuf {
+        self.folder.join("card_pictures.json")
+    }
+
+    fn removed(&self) -> PathBuf {
+        self.folder.join(".removed")
+    }
+
+    fn removed_file(&self, key: &str, kind: &str) -> PathBuf {
+        self.removed().join(format!("{key}.{kind}.webp"))
+    }
+
+    /// The lock of this program's threads and the engine's lock file, held while the index is
+    /// read and changed.
+    fn hold(&self) -> (std::sync::MutexGuard<'_, ()>, Held) {
+        let inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut lock = self.index().into_os_string();
+        lock.push(".lock");
+        (inside, Held::take(PathBuf::from(lock)))
+    }
+
+    fn save(&self, data: &Map<String, Value>) -> std::io::Result<()> {
+        py::write_whole(&self.index(), &py::dumps_line(&Value::Object(data.clone())))
+    }
+
+    /// `_note_step`: the step Undo takes back.
+    fn note_step(&self, step: &[Value]) {
+        let _ = std::fs::create_dir_all(self.removed());
+        let _ = py::write_whole(&self.removed().join("step.json"), &py::dumps_line(&Value::Array(step.to_vec())));
+    }
+
+    /// `_keep_removed`: these (key, kind) files moved aside as the one step Undo puts back.
+    fn keep_removed(&self, data: &mut Map<String, Value>, items: &[(String, &str)]) {
+        let _ = std::fs::remove_dir_all(self.removed());
+        let _ = std::fs::create_dir_all(self.removed());
+        let mut step = Vec::new();
+        for (key, kind) in items {
+            let _ = std::fs::rename(self.file(key, kind), self.removed_file(key, kind));
+            let cards = data.get_mut("cards").and_then(Value::as_object_mut).expect("the index has its cards");
+            let entry = cards.get_mut(key).and_then(Value::as_object_mut).expect("a card with a picture has an entry");
+            step.push(json!({"key": key, "kind": kind, "source": entry.get("source").cloned().unwrap_or(Value::Null),
+                "name": entry.get("name").cloned().unwrap_or(Value::Null), "record": entry.get(*kind).cloned().unwrap_or(Value::Null)}));
+            entry.insert(kind.to_string(), Value::Null);
+        }
+        self.note_step(&step);
+    }
+
+    /// The kinds of NyxDiffusion's own pictures a card has on disk, in KINDS's order.
+    fn own_kinds(&self, data: &Map<String, Value>, key: &str) -> Vec<&'static str> {
+        let entry = data["cards"].get(key).and_then(Value::as_object);
+        KINDS.into_iter().filter(|kind| entry.is_some_and(|entry| truthy(entry.get(*kind))) && self.file(key, kind).is_file()).collect()
+    }
+
+    /// `remove`: the picture on show taken off when it is chosen or made. Its kind, or None.
+    pub fn remove(&self, source: &str, name: &str) -> Option<&'static str> {
+        let _held = self.hold();
+        let mut data = whole(&self.index());
+        let key = key_of(source, name);
+        let kind = *self.own_kinds(&data, &key).first()?;
+        self.keep_removed(&mut data, &[(key, kind)]);
+        let _ = self.save(&data);
+        Some(kind)
+    }
+
+    /// `use_stylegrid`: chosen and made both taken off, as one step. The kinds taken off.
+    pub fn use_stylegrid(&self, source: &str, name: &str) -> Vec<&'static str> {
+        let _held = self.hold();
+        let mut data = whole(&self.index());
+        let key = key_of(source, name);
+        let kinds = self.own_kinds(&data, &key);
+        if !kinds.is_empty() {
+            let items: Vec<(String, &str)> = kinds.iter().map(|kind| (key.clone(), *kind)).collect();
+            self.keep_removed(&mut data, &items);
+            let _ = self.save(&data);
+        }
+        kinds
+    }
+
+    /// `hide`: Style Grid's picture of a card hidden, or shown again, as the step Undo takes
+    /// back. Whether anything changed.
+    pub fn hide(&self, source: &str, name: &str, hidden: bool) -> bool {
+        let _held = self.hold();
+        let mut data = whole(&self.index());
+        let key = key_of(source, name);
+        let was = data["cards"].get(&key).is_some_and(|entry| truthy(entry.get("hidden")));
+        if was == hidden {
+            return false;
+        }
+        let _ = std::fs::remove_dir_all(self.removed());
+        self.note_step(&[json!({"key": key, "source": source, "name": name, "hidden": was})]);
+        let entry = entry_of(&mut data, source, name);
+        if hidden {
+            entry.insert("hidden".into(), json!(true));
+        } else {
+            entry.remove("hidden");
+        }
+        let _ = self.save(&data);
+        true
+    }
+
+    /// `undo`: the last step put back. (source, name, the kinds put back), or None.
+    pub fn undo(&self) -> Option<(Value, Value, Vec<String>)> {
+        let _held = self.hold();
+        let raw = std::fs::read(self.removed().join("step.json")).ok()?;
+        let step: Value = std::str::from_utf8(&raw).ok().and_then(|text| serde_json::from_str(text).ok())?;
+        let mut data = whole(&self.index());
+        let mut put: Vec<String> = Vec::new();
+        let mut card: Option<(Value, Value)> = None;
+        for item in step.as_array().into_iter().flatten() {
+            let Some(item) = item.as_object() else { continue };
+            let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::to_string);
+            let (source, name) = (item.get("source").cloned().unwrap_or(Value::Null), item.get("name").cloned().unwrap_or(Value::Null));
+            let (source_text, name_text) = (py::py_str(&source), py::py_str(&name));
+            let kind = item.get("kind").filter(|kind| !kind.is_null());
+            if item.contains_key("hidden") && kind.is_none() {
+                // Hiding or showing Style Grid's picture: the mark put back as it was.
+                let entry = entry_of(&mut data, &source_text, &name_text);
+                if truthy(item.get("hidden")) {
+                    entry.insert("hidden".into(), json!(true));
+                } else {
+                    entry.remove("hidden");
+                }
+                put.push(if truthy(item.get("hidden")) { "hidden" } else { "shown" }.into());
+                card = Some((source, name));
+                continue;
+            }
+            let Some(kind) = text("kind").filter(|kind| KINDS.contains(&kind.as_str())) else { continue };
+            let key = py::py_str(item.get("key").unwrap_or(&Value::Null));
+            if truthy(item.get("new")) {
+                // A picture put where there was none: Undo takes it off.
+                let _ = std::fs::remove_file(self.file(&key, &kind));
+                entry_of(&mut data, &source_text, &name_text).insert(kind.clone(), Value::Null);
+                put.push(kind);
+                card = Some((source, name));
+                continue;
+            }
+            if !self.removed_file(&key, &kind).is_file() {
+                continue;
+            }
+            let _ = std::fs::rename(self.removed_file(&key, &kind), self.file(&key, &kind));
+            let record = item.get("record").filter(|record| truthy(Some(*record))).cloned().unwrap_or_else(|| json!({"at": now_text()}));
+            entry_of(&mut data, &source_text, &name_text).insert(kind.clone(), record);
+            put.push(kind);
+            card = Some((source, name));
+        }
+        let _ = std::fs::remove_dir_all(self.removed());
+        let (source, name) = card.filter(|_| !put.is_empty())?;
+        let _ = self.save(&data);
+        Some((source, name, put))
     }
 
     fn file(&self, key: &str, kind: &str) -> PathBuf {
