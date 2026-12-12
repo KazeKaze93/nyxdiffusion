@@ -27,7 +27,8 @@ pub struct Looks {
     lock: Mutex<()>,
 }
 
-fn name(given: Option<&Value>) -> Result<String, Refused> {
+/// `Looks.name`: a look's name, checked.
+pub fn name(given: Option<&Value>) -> Result<String, Refused> {
     match given {
         Some(Value::String(text)) if (1..=MAX_NAME).contains(&py::strip(text).chars().count()) => Ok(py::strip(text).to_string()),
         _ => Err(Refused(format!("A look's name is 1 to {MAX_NAME} characters."))),

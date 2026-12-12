@@ -2085,7 +2085,7 @@ class RouteTableTest(Temp):
     def test_every_route_is_of_a_known_kind_and_said_once(self):
         web, works, table = self.table()
         table += web.lettering_routes(web.attach_lettering(self.folder), works)
-        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "made", "bytes", "file", "picture"]))
+        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "file", "picture"]))
         seen = [(method, path) for method, path, _kind, _handler in table]
         self.assertEqual(len(seen), len(set(seen)))
         for method, path, _kind, handler in table:
@@ -2191,7 +2191,9 @@ class RouteTableTest(Temp):
         for method, path in (("POST", "/import"), ("POST", "/fix/promote"), ("POST", "/references/add"), ("POST", "/references/from"),
                              ("POST", "/cards/picture/choose"), ("POST", "/picture/read"),
                              ("POST", "/collage"), ("GET", "/mockups"), ("GET", "/mockups/thumb"), ("POST", "/mockup"),
-                             ("POST", "/pose/save")):
+                             ("POST", "/pose/save"), ("POST", "/adjust/luts/add"), ("POST", "/adjust/colours/file"),
+                             ("POST", "/adjust/preview"), ("POST", "/adjust/keep"), ("POST", "/adjust/auto-levels"),
+                             ("POST", "/adjust/neutral"), ("POST", "/adjust/colours")):
             self.assertNotIn((method, path), by_path)
 
 

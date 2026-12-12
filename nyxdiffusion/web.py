@@ -4059,10 +4059,17 @@ class Works(object):
         for picture_id, source in job.request["pictures"]:
             if job.stop or not self._carry_on(source, lambda: job.stop):
                 return
-            record = self.library.get(picture_id)
-            final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+            if isinstance(self.queue, jobs_module.ServerQueue):
+                # The app's server grades the picture (POST /worker/adjust/grade) and marks it.
+                final = self.queue.ask("POST", "/worker/adjust/grade", {
+                    "id": picture_id, "source": source, "stack": job.request["stack"],
+                    "look": job.request.get("look") or ""}, timeout=3600.0).get("picture")
+            else:
+                record = self.library.get(picture_id)
+                final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+                if final is not None:
+                    self.library.mark(picture_id, {"station": "letter"})
             if final is not None:
-                self.library.mark(picture_id, {"station": "letter"})
                 job.pictures.append(final["id"])
             job.done += 1
 
@@ -4175,9 +4182,6 @@ def routes(works, tools):
         ("POST", "/edits/take", "bytes", works.answer_edit_take),
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/fix/keep", "json", keep),
-        ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
-        ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
-        ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
         ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
         ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
@@ -4195,10 +4199,8 @@ def routes(works, tools):
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
-                           ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
-                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),
+                           ("/adjust/every", works.answer_adjust_every),
                            ("/adjust/take-back", works.answer_adjust_take_back),
-                           ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read)):
         found.append(("POST", path, "json", function))
