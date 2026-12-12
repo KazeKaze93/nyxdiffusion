@@ -33,13 +33,13 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /civitai/search` | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
-| `GET /civitai/model` | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
+| `GET /civitai/search` *server* | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
+| `GET /civitai/model` *server* | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
 | `POST /civitai/download` | the version and file | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten |
 | `GET /civitai/downloads` | | The download queue |
 | `POST /civitai/downloads/cancel` | the download | |
-| `POST /civitai/installed` | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
-| `GET /civitai/key`, `POST /civitai/key` | | Whether a key is set (its last four characters only), and setting it. It is sent only as a header, only to Civitai |
+| `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
+| `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only), and setting it. It is sent only as a header, only to Civitai |
 | `POST /civitai/post/preview` | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
 | `POST /civitai/post` | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
 

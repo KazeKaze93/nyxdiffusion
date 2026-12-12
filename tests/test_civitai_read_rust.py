@@ -1,0 +1,453 @@
+"""The app's server reads Civitai as the engine did (app/server/src/civitai.rs): the key,
+GET /civitai/search, GET /civitai/model and POST /civitai/installed answer as the Works methods
+of the same names. Both talk to one stand-in Civitai, scripted per case; what each answers and
+every request each sends (path and query, the key header, the body) are held to be the same:
+filters, paging, pasted links, odd and wrong-shaped answers, refusals, redirects, a key from
+the file or the environment, installed models looked up in batches.
+"""
+import http.server
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from test_host_facts import Engine, Host  # noqa: E402
+from test_library_rust import BINARY, REPO, free_port, setUpModule  # noqa: E402,F401
+
+from nyxdiffusion import civitai, web  # noqa: E402
+
+KEY = "the-key"
+
+
+class Stand(http.server.BaseHTTPRequestHandler):
+    """Civitai as a case scripts it: script[(method, path)] is (status, headers, body) or a
+    function of the handler giving one; anything else is a 404."""
+
+    script = {}
+    seen = []
+
+    def log_message(self, *_args):
+        pass
+
+    def answer(self, method):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        path = self.path.partition("?")[0]
+        Stand.seen.append((method, self.path, self.headers.get("Authorization"), body))
+        found = Stand.script.get((method, path)) or Stand.script.get((method, "*"))
+        if callable(found):
+            found = found(self)
+        status, headers, data = found or (404, {}, {"error": "no"})
+        data = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):  # noqa: N802
+        self.answer("GET")
+
+    def do_POST(self):  # noqa: N802
+        self.answer("POST")
+
+
+def ok(body):
+    return (200, {"Content-Type": "application/json"}, body)
+
+
+def model(number=7, **more):
+    made = {"id": number, "name": "Watercolor Look", "type": "LORA", "nsfw": False, "creator": {"username": "maker"},
+            "tags": ["style", "soft"], "stats": {"downloadCount": 3},
+            "modelVersions": [{"id": 12, "baseModel": "Illustrious", "images": [{"url": "http://pictures/one.png"}]}],
+            "description": "<p>Soft &amp; light</p>"}
+    made.update(more)
+    return made
+
+
+def version(number=12, **more):
+    made = {"id": number, "modelId": 7, "name": "v%d" % number, "baseModel": "Illustrious", "trainedWords": ["look style", "soft"],
+            "description": "<p>Version <b>notes</b></p><br>two",
+            "files": [{"id": number * 10, "name": "Look v%d.safetensors" % number, "sizeKB": 1536.5, "type": "Model", "primary": True,
+                       "metadata": {"format": "SafeTensor"}, "hashes": {"SHA256": "AB" * 32}, "pickleScanResult": "Success",
+                       "virusScanResult": "Success", "downloadUrl": "http://files/%d" % number}],
+            "images": [{"url": "http://pictures/one.png", "width": 832, "height": 1216, "type": "image", "nsfwLevel": 1,
+                        "meta": {"prompt": "a fox, look style", "negativePrompt": "worst", "steps": 28, "cfgScale": 5.5,
+                                 "sampler": "Euler a", "seed": 42, "Size": "832x1216", "Schedule type": "Karras", "clipSkip": 2}},
+                       {"url": "http://pictures/clip.mp4", "type": "video"}]}
+    made.update(more)
+    return made
+
+
+class ReadsHost(Host):
+    def __init__(self, folders):
+        Host.__init__(self)
+        self.folders = folders
+
+    def model_folders(self):
+        return self.folders
+
+
+class CivitaiReadTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stand = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
+        threading.Thread(target=cls.stand.serve_forever, daemon=True).start()
+        cls.base = "http://127.0.0.1:%d/api/v1" % cls.stand.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stand.shutdown()
+        cls.stand.server_close()
+
+    def setUp(self):
+        Stand.script, Stand.seen[:] = {}, []
+        self.old_key = os.environ.pop(civitai.KEY_ENV, None)
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-civitai-read-")
+        self.loras = os.path.join(self.root, "models", "loras")
+        os.makedirs(self.loras)
+        self.folders = {"checkpoints": [], "loras": [self.loras], "embeddings": []}
+        self.engine_folder = os.path.join(self.root, "engine")
+        self.server_folder = os.path.join(self.root, "server")
+        for folder in (self.engine_folder, self.server_folder):
+            os.makedirs(folder)
+        self.works = web.Works(ReadsHost(self.folders), self.engine_folder)
+        self.works.civitai.base, self.works.civitai.host = self.base, urllib.parse.urlsplit(self.base).netloc
+        self.engine = Engine(self.works, KEY)
+        threading.Thread(target=self.engine.serve_forever, daemon=True).start()
+        self.processes = []
+        self.port = self.serve({})
+
+    def serve(self, more_env):
+        port = free_port()
+        env = dict(os.environ, NYXD_WORKER_KEY=KEY, NYXD_CIVITAI_API=self.base)
+        env.update(more_env)
+        process = subprocess.Popen([BINARY, "--port", str(port), "--worker", str(self.engine.server_address[1]),
+                                    "--data", self.server_folder, "--code", REPO],
+                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.processes.append(process)
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=1).close()
+                return port
+            except (urllib.error.URLError, OSError):
+                time.sleep(0.05)
+        self.fail("nyxd-serve did not start")
+
+    def tearDown(self):
+        for process in self.processes:
+            process.kill()
+            process.wait()
+        self.engine.shutdown()
+        self.engine.server_close()
+        self.works.library.close()
+        if self.old_key is not None:
+            os.environ[civitai.KEY_ENV] = self.old_key
+        else:
+            os.environ.pop(civitai.KEY_ENV, None)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    # ------------------------------------------------------------ helpers
+
+    def ask(self, method, path, body=None, port=None):
+        url = "http://127.0.0.1:%d/nyxdiffusion%s" % (port or self.port, path)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        request = urllib.request.Request(url, data=data, method=method, headers={"Origin": "http://127.0.0.1:%d" % (port or self.port)})
+        try:
+            with urllib.request.urlopen(request, timeout=120) as answer:
+                return answer.status, json.loads(answer.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read().decode("utf-8") or "{}")
+
+    def requests(self):
+        return [(method, path, auth, json.loads(body) if body else None) for method, path, auth, body in Stand.seen]
+
+    def same(self, method, path, query_or_body, engine_answer, port=None):
+        """Asks the engine (its Works method) and the server one thing: the same answer and the
+        same requests to Civitai. Gives the answer."""
+        Stand.seen[:] = []
+        expected = engine_answer(query_or_body)
+        engine_asked = self.requests()
+        Stand.seen[:] = []
+        if method == "GET":
+            query = urllib.parse.urlencode(query_or_body or {})
+            status, answer = self.ask("GET", path + ("?" + query if query else ""), port=port)
+        else:
+            status, answer = self.ask("POST", path, query_or_body, port=port)
+        server_asked = self.requests()
+        label = "%s %s %r" % (method, path, query_or_body)
+        self.assertEqual(server_asked, engine_asked, label)
+        if expected[0] == 502 and expected[1]["error"].startswith("Civitai cannot be reached: "):
+            # The reason is the operating system's or the library's own words.
+            self.assertEqual(status, 502, label)
+            self.assertTrue(answer["error"].startswith("Civitai cannot be reached: "), (label, answer))
+            return answer
+        self.assertEqual((status, json.dumps(answer, sort_keys=False)), (expected[0], json.dumps(expected[1], sort_keys=False)), label)
+        return answer
+
+    def search(self, query):
+        return self.same("GET", "/civitai/search", query, self.works.answer_civitai_search)
+
+    def model(self, query):
+        return self.same("GET", "/civitai/model", query, self.works.answer_civitai_model)
+
+    def installed(self, body):
+        return self.same("POST", "/civitai/installed", body, self.works.answer_civitai_installed)
+
+    def keys(self, key):
+        for folder in (self.engine_folder, self.server_folder):
+            with io.open(os.path.join(folder, "civitai-key.json"), "w", encoding="utf-8") as handle:
+                json.dump({"key": key}, handle)
+
+    # ------------------------------------------------------------ searching
+
+    def test_filters_as_the_page_sends_them(self):
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()], "metadata": {"nextCursor": "c2"}})
+        made = self.search({"query": "  red fox & co  ", "types": "LORA,Checkpoint,Bad, ,LoCon", "baseModels": "Pony,Illustrious XL, ",
+                            "sort": "Newest", "period": "Week", "tag": " style ", "username": "maker", "nsfw": " TRUE ",
+                            "limit": "\u0665", "cursor": "c1"})
+        self.assertEqual(made["next"], "c2")
+        for query in ({}, {"limit": ""}, {"limit": "0"}, {"limit": "500"}, {"limit": "\u00b2"}, {"limit": "abc"},
+                      {"limit": "99999999999999999999999"}, {"nsfw": "no"}, {"nsfw": "0"}, {"sort": "newest"}, {"period": "Year"},
+                      {"query": "x" * 300, "tag": "t" * 100, "username": "\u00e9" * 90, "baseModels": ",".join("b%d" % n for n in range(15))},
+                      {"types": "Bad"}, {"cursor": "c2"}, {"query": "a+b/c?d=e#f \u00fc"}):
+            self.search(query)
+
+    def test_paging_that_always_ends(self):
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()], "metadata": {"nextCursor": "same"}})
+        self.assertIsNone(self.search({"cursor": "same"})["next"])
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [], "metadata": {"nextCursor": "more"}})
+        self.assertIsNone(self.search({})["next"])
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()], "metadata": {"nextCursor": 5}})
+        self.assertEqual(self.search({})["next"], "5")
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()]})
+        self.assertIsNone(self.search({})["next"])
+
+    def test_a_pasted_link_opens_that_model(self):
+        Stand.script[("GET", "/api/v1/models/7")] = ok(model())
+        made = self.search({"query": "https://civitai.com/models/007/look?modelVersionId=12"})
+        self.assertEqual(made["link"], {"model": 7, "version": 12})
+        self.search({"link": "civitai.green/models/7", "query": "ignored"})
+        self.search({"link": "", "query": "civitai.com/models/\u0667"})
+        self.search({"query": "civitai.com/models/8"})   # Civitai has no such model
+
+    def test_odd_answers_read_as_python_reads_them(self):
+        odd = [model(), "not a model", 5, None, model(9, name=12, nsfw="yes", creator=None, tags="ab", stats=0, type="LoCon",
+                                                       modelVersions=[]),
+               model(10, id=10.5, modelVersions=[{"images": [{"url": ""}, {"url": None}, {"url": "u2"}, "never looked at"]}]),
+               model(11, tags={"a": 1, "b": 2}, type=5, creator={"username": 0}),
+               model(12, modelVersions=[{"images": "", "baseModel": None, "id": "12"}], stats=[1])]
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": odd, "metadata": {"nextCursor": None}})
+        self.assertEqual(len(self.search({})["items"]), 5)
+        for items in ({"a": model()}, "abc", [], None, 0):
+            Stand.script[("GET", "/api/v1/models")] = ok({"items": items})
+            self.assertEqual(self.search({})["items"], [])
+
+    def test_answers_that_cannot_be_read(self):
+        wrong = [[1, 2], {"items": 5}, {"items": True}, {"items": [{"modelVersions": "abc"}]}, {"items": [{"modelVersions": {"a": 1}}]},
+                 {"items": [{"modelVersions": [5]}]}, {"items": [{"type": ["LORA"]}]}, {"items": [{"creator": "maker"}]},
+                 {"items": [], "metadata": [1]}, {"items": [], "metadata": "m"}, {"items": [{"tags": 7}]},
+                 {"items": [{"modelVersions": [{"images": [5]}]}]}, {"items": [{"modelVersions": [{"images": 3}]}]}]
+        for answer in wrong:
+            Stand.script[("GET", "/api/v1/models")] = ok(answer)
+            self.assertEqual(self.search({})["error"], civitai.UNREADABLE, answer)
+        for data in (b"<html>busy</html>", b"\xff\xfe", b'{"items": NaN}', b"\xef\xbb\xbf{}", b"", b'{"items": [] } x'):
+            Stand.script[("GET", "/api/v1/models")] = (200, {}, data)
+            self.assertEqual(self.search({})["error"], civitai.UNREADABLE, data)
+
+    def test_refusals_and_redirects(self):
+        for status, words in ((401, "Civitai asks for an API key for this."), (404, "Civitai has no such thing."),
+                              (429, "Civitai asks for fewer requests just now: try again in a minute."), (500, "Civitai answered 500."),
+                              (418, "Civitai answered 418."), (304, "Civitai answered 304.")):
+            Stand.script[("GET", "/api/v1/models")] = (status, {}, {"error": "x"})
+            self.assertEqual(self.search({})["error"], words)
+        self.keys("abcdef0123456789")
+        # A redirect is followed, without the key.
+        Stand.script[("GET", "/api/v1/models")] = (302, {"Location": "/api/v1/moved?x=1"}, b"")
+        Stand.script[("GET", "/api/v1/moved")] = ok({"items": [model()]})
+        self.search({"query": "fox"})
+        Stand.script[("GET", "/api/v1/models")] = (307, {"Location": "moved"}, b"")
+        self.search({})
+        Stand.script[("GET", "/api/v1/models")] = (301, {"Location": "http://127.0.0.1:%d/api/v1/moved" % self.stand.server_address[1]}, b"")
+        self.search({})
+        # Without where to, to a place that is no web page, or round and round: refused.
+        Stand.script[("GET", "/api/v1/models")] = (302, {}, b"")
+        self.assertEqual(self.search({})["error"], "Civitai answered 302.")
+        Stand.script[("GET", "/api/v1/models")] = (302, {"Location": "file:///etc/passwd"}, b"")
+        self.assertEqual(self.search({})["error"], "Civitai answered 302.")
+        Stand.script[("GET", "/api/v1/models")] = (302, {"Location": "/api/v1/again"}, b"")
+        Stand.script[("GET", "/api/v1/again")] = lambda handler: (302, {"Location": "/api/v1/again%d" % len(Stand.seen)}, b"")
+        Stand.script[("GET", "*")] = lambda handler: (302, {"Location": "/api/v1/again%d" % len(Stand.seen)}, b"")
+        self.assertEqual(self.search({})["error"], "Civitai answered 302.")
+
+    def test_nothing_listens(self):
+        self.works.civitai.base = "http://127.0.0.1:1/api/v1"
+        port = self.serve({"NYXD_CIVITAI_API": "http://127.0.0.1:1/api/v1"})
+        self.same("GET", "/civitai/search", {"query": "x"}, self.works.answer_civitai_search, port=port)
+
+    def test_the_key_from_the_file_and_from_the_environment(self):
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": []})
+        self.search({})                                     # no key, no header
+        self.keys("  fileKey0123456789  ")
+        self.search({})
+        self.assertEqual(Stand.seen[-1][2], "Bearer fileKey0123456789")
+        os.environ[civitai.KEY_ENV] = " envKey0123456789 "
+        port = self.serve({civitai.KEY_ENV: " envKey0123456789 "})
+        self.same("GET", "/civitai/search", {}, self.works.answer_civitai_search, port=port)
+        self.assertEqual(Stand.seen[-1][2], "Bearer envKey0123456789")
+        self.assertEqual(self.ask("GET", "/civitai/key", port=port), (200, self.works.answer_civitai_key()[1]))
+
+    def test_keeping_the_key(self):
+        def both(body):
+            expected = self.works.answer_civitai_key_set(body)
+            got = self.ask("POST", "/civitai/key", body)
+            self.assertEqual(got, expected, body)
+            self.assertEqual(self.ask("GET", "/civitai/key"), self.works.answer_civitai_key(), body)
+            files = [os.path.join(folder, "civitai-key.json") for folder in (self.engine_folder, self.server_folder)]
+            self.assertEqual([os.path.exists(path) for path in files], [os.path.exists(files[0])] * 2, body)
+            if os.path.exists(files[0]):
+                with open(files[0], "rb") as one, open(files[1], "rb") as other:
+                    self.assertEqual(one.read(), other.read(), body)
+
+        self.assertEqual(self.ask("GET", "/civitai/key"), (200, {"set": False, "from": "", "end": ""}))
+        for body in ({"key": "abcdef0123456789"}, {"key": "  spaced_key-0123  \n"}, {"key": "short"}, {"key": "not a key; rm -rf"},
+                     {"key": 123456789}, {"key": "k" * 201}, {"key": "\u00e9" * 10}, {"key": None}, {}, {"key": "k" * 200}, {"key": ""}):
+            both(body)
+        for broken in (b"[1]", b"{\"key\": 123456789}", b"not json", b"\xef\xbb\xbf{\"key\": \"bommed0123456\"}"):
+            for folder in (self.engine_folder, self.server_folder):
+                with open(os.path.join(folder, "civitai-key.json"), "wb") as handle:
+                    handle.write(broken)
+            self.assertEqual(self.ask("GET", "/civitai/key"), self.works.answer_civitai_key(), broken)
+
+    # ------------------------------------------------------------ a model's page
+
+    def test_a_models_page_with_its_versions(self):
+        Stand.script[("GET", "/api/v1/models/7")] = ok(model(modelVersions=[{"id": 12}, {"id": "11"}, {"id": "x"}, {"noid": 1},
+                                                                            {"id": 13.9}, {"id": True}]))
+        Stand.script[("GET", "/api/v1/model-versions/12")] = ok(version(12))
+        Stand.script[("GET", "/api/v1/model-versions/13")] = ok(version(13, modelId=0, trainedWords=[None, 1.0, "w"], files=[
+            {"sizeKB": "x"}, {"sizeKB": "1e400"}, {"sizeKB": True, "pickleScanResult": "Danger"}, {"sizeKB": " 2 ", "hashes": None},
+            {"virusScanResult": None, "metadata": None, "name": 5}],
+            images=[{"type": None, "meta": {"Size": " 512 x 768 \n", "cfgScale": True, "seed": 1.5}}, {"type": "image", "meta": None},
+                    {"meta": {"Size": "512X768", "sampler": 5, "steps": "20"}}]))
+        Stand.script[("GET", "/api/v1/model-versions/1")] = (500, {}, b"")
+        made = self.model({"id": "7"})
+        self.assertEqual(len(made["versions"]), 6)
+        self.model({"link": "https://civitai.com/models/7?modelVersionId=13"})
+        self.model({"link": "https://civitai.com/models/7", "id": "8"})
+        self.model({"link": "not a link", "id": "\u0667"})
+        for query in ({"id": "seven"}, {"id": "\u00b2"}, {}, {"id": ""}, {"link": "civitai.com/models/0"}, {"id": "0"}):
+            self.model(query)
+
+    def test_a_models_page_that_cannot_be_read(self):
+        for found in ([1], model(modelVersions=["str"]), model(modelVersions=5), model(description=["x"]), "str"):
+            Stand.script[("GET", "/api/v1/models/7")] = ok(found)
+            self.model({"id": "7"})
+        Stand.script[("GET", "/api/v1/models/7")] = ok(model(modelVersions=[{"id": 12}]))
+        for answer in ([1], version(files=[5]), version(images=[{"meta": [1]}]), version(trainedWords=3), version(files=[{"metadata": 1}])):
+            Stand.script[("GET", "/api/v1/model-versions/12")] = ok(answer)
+            self.assertEqual(self.model({"id": "7"})["error"], civitai.UNREADABLE, answer)
+        Stand.script[("GET", "/api/v1/model-versions/12")] = (404, {}, b"")
+        self.assertEqual(len(self.model({"id": "7"})["versions"]), 1, "a version Civitai does not give is shown as the model has it")
+
+    # ------------------------------------------------------------ installed models
+
+    def lora(self, name, sha):
+        path = os.path.join(self.loras, name + ".safetensors")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b"\x08\x00\x00\x00\x00\x00\x00\x00{}      " + name.encode("utf-8"))
+        if sha is not None:
+            with open(os.path.join(self.loras, name + ".json"), "w", encoding="utf-8") as handle:
+                json.dump({"sha256": sha}, handle)
+
+    def test_installed_models_by_their_hashes(self):
+        shas = dict(("m%d" % n, ("%064x" % (n + 1)).upper() if n % 2 else "%064x" % (n + 1)) for n in range(6))
+        for name, sha in shas.items():
+            self.lora(name, sha)
+        self.lora("nohash", None)
+        self.lora("sub/z_last", "f" * 64)
+
+        def by_hash(handler):
+            asked = json.loads(Stand.seen[-1][3])
+            made = []
+            for sha in asked:
+                number = int(sha, 16)
+                if number in (1, 2, 3):
+                    made.append({"id": 100 + number, "modelId": 7 if number < 3 else "8", "name": "v%d" % number, "baseModel": "Pony",
+                                 "files": [{"hashes": {"SHA256": sha.upper()}}, {"hashes": None}]})
+                elif sha == "f" * 64:
+                    made.append({"id": 300, "modelId": None, "files": [{"hashes": {"SHA256": sha}}]})
+            return ok(made)
+
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
+        Stand.script[("GET", "/api/v1/models/7")] = ok(model(modelVersions=[{"id": 102}, {"id": 101}]))
+        Stand.script[("GET", "/api/v1/models/8")] = (500, {}, b"")
+        made = self.installed({"kind": "loras"})
+        self.assertEqual([row["update"] for row in made["models"]], [True, False, False, False])
+        self.installed({})
+        for body in ({"kind": "bad"}, {"kind": 5}, {"kind": "Loras"}, {"kind": "checkpoints"}, {"kind": ""}):
+            self.installed(body)
+
+    def test_installed_when_civitai_names_versions_only(self):
+        for n in range(150):
+            self.lora("many/m%03d" % n, "%064x" % (n + 1))
+
+        def by_hash(handler):
+            return ok([{"id": 5}] if len(json.loads(Stand.seen[-1][3])) == 100 else {"a": 1})
+
+        def one_by_one(handler):
+            sha = handler.path.rsplit("/", 1)[1]
+            number = int(sha, 16)
+            if number % 50 == 0:
+                return ok({"id": number, "modelId": 9, "name": "v"})
+            if number == 7:
+                return (429, {}, b"")
+            return (404, {}, b"")
+
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
+        Stand.script[("GET", "*")] = lambda handler: one_by_one(handler) if "/by-hash/" in handler.path else ok({"modelVersions": "x"})
+        self.assertEqual(self.installed({"kind": "loras"})["error"], "Civitai asks for fewer requests just now: try again in a minute.")
+        Stand.script[("GET", "*")] = lambda handler: (one_by_one(handler) if int(handler.path.rsplit("/", 1)[1], 16) != 7 else (404, {}, b"")) \
+            if "/by-hash/" in handler.path else ok({"modelVersions": [{"id": 50}]})
+        made = self.installed({"kind": "loras"})
+        self.assertEqual([row["file"] for row in made["models"]], ["many/m049.safetensors", "many/m099.safetensors", "many/m149.safetensors"])
+        for answer in (5, True, [5], [{"files": 3}], [{"files": [{"hashes": "x"}]}]):
+            Stand.script[("POST", "/api/v1/model-versions/by-hash")] = ok(answer)
+            self.installed({"kind": "loras"})
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = ok([])
+        Stand.script[("GET", "*")] = ok([1])
+        self.installed({"kind": "loras"})
+
+    def test_without_an_engine_the_installed_are_not_listed_but_civitai_is_read(self):
+        self.engine.down = True
+        port = self.serve({})
+        Stand.script[("GET", "/api/v1/models")] = ok({"items": [model()]})
+        self.assertIn(self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)[0], (502, 503))
+        self.assertEqual(self.ask("GET", "/civitai/search?query=x", port=port)[0], 200)
+
+    def test_the_engine_no_longer_answers_them(self):
+        asked = set((method, path) for method, path, _kind, _handler in web.routes(self.works, None))
+        for route in (("GET", "/civitai/key"), ("POST", "/civitai/key"), ("GET", "/civitai/search"), ("GET", "/civitai/model"),
+                      ("POST", "/civitai/installed")):
+            self.assertNotIn(route, asked)
+        for route in (("POST", "/civitai/download"), ("GET", "/civitai/downloads"), ("POST", "/civitai/post")):
+            self.assertIn(route, asked)
+
+
+if __name__ == "__main__":
+    unittest.main()
