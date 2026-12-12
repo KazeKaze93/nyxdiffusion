@@ -27,7 +27,7 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 |---|---|---|
 | `GET /models` *server* | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
 | `GET /models/{kind}/picture` *server* | `file` | A model's preview picture, only from inside the model folders |
-| `POST /models/note` | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The model files are only read |
+| `POST /models/note` *server* | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The model files are only read |
 
 ## Civitai
 

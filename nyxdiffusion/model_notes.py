@@ -17,10 +17,10 @@ What a note can hold:
 """
 import json
 import os
-import threading
 from typing import Any, Dict, Optional
 
 from .model_index import LINE_NAMES
+from .shared import Guard
 
 KINDS = ("checkpoints", "loras", "embeddings")
 WEIGHT = (-2.0, 2.0)
@@ -99,8 +99,14 @@ class ModelNotes(object):
     def __init__(self, path):
         # type: (str) -> None
         self.path = path
-        self._lock = threading.Lock()
+        # The app's server changes the notes too (app/server/src/models.rs): they are read again
+        # whenever the file changed, so a sheet starts from a checkpoint's defaults as they are
+        # now, and both write under one lock file.
+        self._lock = Guard(path, self._reload)
         self._notes = None  # type: Optional[Dict[str, Dict[str, Any]]]
+
+    def _reload(self):
+        self._notes = None
 
     def _load(self):
         if self._notes is None:
@@ -120,6 +126,7 @@ class ModelNotes(object):
         with open(temporary, "w", encoding="utf-8") as target:
             json.dump({"notes": self._notes}, target, ensure_ascii=False, indent=1)
         os.replace(temporary, self.path)
+        self._lock.saved()
 
     def all(self):
         # type: () -> Dict[str, Dict[str, Any]]

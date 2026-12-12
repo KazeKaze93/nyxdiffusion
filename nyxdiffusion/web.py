@@ -4101,7 +4101,8 @@ def routes(works, tools):
     # the server to their answers.
     # The models' list and their previews are the server's (models.rs): /models and
     # /models/{kind}/picture, from the folders host_facts gives it ("modelFolders"), held to
-    # Works.answer_models and Works.model_picture by tests/test_models_read_rust.py.
+    # Works.answer_models and Works.model_picture by tests/test_models_read_rust.py; so is
+    # /models/note (tests/test_models_notes_rust.py), the engine reading the notes again.
     # Reading the cards is the server's too (cards.rs, card_pictures.rs, card_answers.rs,
     # composing.rs): /cards, /cards/find, /cards/picture, /cards/made-with,
     # /cards/pictures/about and /cards/compose, held to the Works methods that answered them by
@@ -4177,7 +4178,6 @@ def routes(works, tools):
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
                            ("/pose/save", works.answer_pose_save),
-                           ("/models/note", works.answer_model_note),
                            ("/civitai/key", works.answer_civitai_key_set),
                            ("/civitai/download", works.answer_civitai_download),
                            ("/civitai/downloads/cancel", works.answer_civitai_cancel),

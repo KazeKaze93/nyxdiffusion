@@ -226,6 +226,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
+        .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -565,6 +566,17 @@ async fn models_picture(
         }
         None => not_here(),
     }
+}
+
+/// NyxDiffusion's own note on a model changed (Works.answer_model_note).
+async fn models_note(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || models::answer_note(&shared.model_index, &shared.config.data, &facts, &given)).await;
+    answered(status, answer)
 }
 
 /// A card marked a favourite or not (Works.answer_card_favourite).
