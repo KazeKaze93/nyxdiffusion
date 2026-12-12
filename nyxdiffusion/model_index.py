@@ -20,6 +20,8 @@ import struct
 import threading
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from .shared import Guard
+
 KINDS = ("checkpoints", "loras", "embeddings")
 EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
 PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".png", ".jpg", ".jpeg", ".webp")
@@ -231,8 +233,13 @@ class ModelIndex(object):
         # type: (Callable[[], Dict[str, Iterable[str]]], Optional[str]) -> None
         self.folders = folders
         self.cache_path = cache
-        self._lock = threading.Lock()
+        # The app's server keeps the same cache file (app/server/src/models.rs): it is read again
+        # whenever it changed, under the lock file both hold.
+        self._lock = Guard(cache, self._reload) if cache else threading.Lock()
         self._cache = None  # type: Optional[Dict[str, Any]]
+
+    def _reload(self):
+        self._cache = None
 
     def _load(self):
         if self._cache is None:
@@ -256,6 +263,8 @@ class ModelIndex(object):
             with open(temporary, "w", encoding="utf-8") as target:
                 json.dump({"version": CACHE_VERSION, "files": self._cache}, target, ensure_ascii=False)
             os.replace(temporary, self.cache_path)
+            if isinstance(self._lock, Guard):
+                self._lock.saved()
         except Exception:
             pass
 
@@ -307,7 +316,10 @@ class ModelIndex(object):
                          int(os.stat(side).st_mtime) if os.path.isfile(side) else 0, bool(_picture(stem))]
                 key = "%s|%s" % (kind, os.path.realpath(path))
                 kept = cache.get(key)
-                if not kept or kept.get("stamp") != stamp:
+                # Also read again when it is reached from another folder now: its file is named
+                # from the folder it is found in.
+                if not kept or kept.get("stamp") != stamp or \
+                        (kept.get("entry") or {}).get("file") != os.path.relpath(path, root).replace("\\", "/"):
                     kept = {"stamp": stamp, "entry": describe_file(kind, root, path)}
                     cache[key] = kept
                     changed = True
