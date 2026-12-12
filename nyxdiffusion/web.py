@@ -3,6 +3,7 @@
 Everything a route does is a plain function that returns (status, body), so the tests can
 call it directly. register_aiohttp() adds the routes to the engine's aiohttp application.
 """
+import hashlib
 import io
 import json
 import os
@@ -971,6 +972,38 @@ class Works(object):
             return detail.plan(self.host.detectors(), settings, [])
         except Exception:
             return []
+
+    def host_facts(self):
+        # type: () -> Dict[str, Any]
+        """What the app's server needs to know of this host to check a request as clean() and
+        clean_finish() do (app/server/src/host.rs): its lists, what it can do, and "rev", a
+        hash of all of it that changes whenever any of it does.
+
+        "references" has the ways of following a reference picture for each model, and under ""
+        for the one loaded; "sampling" the add-ons' sampling options (sampling.ADDED)."""
+        models = list(self.host.models())
+        references = {"": list(self.host.references(None))}
+        for name in models:
+            references[name] = list(self.host.references(name))
+        try:
+            can_detail = bool(detail.available())
+        except Exception:
+            can_detail = False
+        facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "vaes": list(self.host.vaes()),
+                 "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
+                 "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
+                 "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
+                 "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED)}
+        facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        return facts
+
+    def answer_host_facts(self, query=None):
+        """The host's facts for the app's server; only {"rev", "same": true} when they are still
+        those of query["rev"]."""
+        facts = self.host_facts()
+        if (query or {}).get("rev") == facts["rev"]:
+            return 200, {"rev": facts["rev"], "same": True}
+        return 200, facts
 
     def _saved(self):
         try:
@@ -4043,6 +4076,8 @@ def routes(works, tools):
         ("GET", "/options", "json", lambda query: works.answer_options()),
         ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
         ("GET", "/turbo", "json", works.answer_turbo),
+        # For the app's server only (it answers /host/facts itself, from what it asked here).
+        ("GET", "/host/facts", "json", works.answer_host_facts),
         ("GET", "/jobs", "json", works.answer_jobs),
         ("GET", "/cards", "json", works.answer_cards),
         ("GET", "/cards/find", "json", works.answer_cards_find),
