@@ -140,6 +140,93 @@ pub fn picture_file(cards: &Cards, pictures: &CardPictures, places: &Places, que
     Some((found, kind))
 }
 
+/// `Works._card_shows`: what the page needs of a card's picture, with the card named.
+fn card_shows(cards: &Cards, pictures: &CardPictures, places: &Places, source: &str, name: &str) -> Value {
+    let path = cards.path(places, source);
+    let mut about = pictures.about_all(&[(source.to_string(), name.to_string())], &mut |_| path.clone()).remove(0);
+    about.insert("source".into(), json!(source));
+    about.insert("name".into(), json!(name));
+    Value::Object(about)
+}
+
+/// (source, name) of a card some pack has, from a body, or None.
+fn card_in_body(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Option<(String, String)> {
+    card_of(cards, places, &text_of(body.get("source")), &text_of(body.get("name")))
+}
+
+fn no_card() -> (u16, Value) {
+    (404, json!({"error": "There is no such card."}))
+}
+
+fn has_style_grid(cards: &Cards, pictures: &CardPictures, places: &Places, source: &str, name: &str) -> bool {
+    card_shows(cards, pictures, places, source, name)["stylegrid"] == json!(true)
+}
+
+/// POST /cards/favourite: body {source, name, favourite}.
+pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<()>, body: &Map<String, Value>) -> (u16, Value) {
+    let key = (text_of(body.get("source")), text_of(body.get("name")));
+    if cards.title_of(places, &key.0, &key.1).is_none() {
+        return no_card();
+    }
+    let path = places.data.join(FAVOURITES);
+    let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut held = path.clone().into_os_string();
+    held.push(".lock");
+    let _held = crate::lockfile::Held::take(PathBuf::from(held));
+    let mut liked = favourites(&places.data);
+    if body.get("favourite") == Some(&json!(true)) {
+        liked.insert(key.clone());
+    } else {
+        liked.remove(&key);
+    }
+    let mut kept: Vec<&(String, String)> = liked.iter().collect();
+    kept.sort();
+    let listed = Value::Array(kept.iter().map(|(source, name)| json!([source, name])).collect());
+    if py::write_whole(&path, &py::dumps_line(&listed)).is_err() {
+        return (500, json!({"error": "The favourites could not be saved."}));
+    }
+    let favourite = liked.contains(&key);
+    (200, json!({"source": key.0, "name": key.1, "favourite": favourite}))
+}
+
+/// POST /cards/picture/hide and /cards/picture/show: body {source, name}.
+pub fn answer_hide(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>, hidden: bool) -> (u16, Value) {
+    let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
+    if hidden && !has_style_grid(cards, pictures, places, &source, &name) {
+        return (400, json!({"error": "Style Grid has no picture of this card."}));
+    }
+    pictures.hide(&source, &name, hidden);
+    (200, json!({"card": card_shows(cards, pictures, places, &source, &name)}))
+}
+
+/// POST /cards/picture/remove: body {source, name}.
+pub fn answer_remove(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
+    let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
+    let Some(removed) = pictures.remove(&source, &name) else {
+        return (400, json!({"error": "This card has no picture of NyxDiffusion's own to remove."}));
+    };
+    (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
+}
+
+/// POST /cards/picture/use-style-grid: body {source, name}.
+pub fn answer_use_style_grid(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
+    let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
+    if !has_style_grid(cards, pictures, places, &source, &name) {
+        return (400, json!({"error": "Style Grid has no picture of this card."}));
+    }
+    let removed = pictures.use_stylegrid(&source, &name);
+    (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
+}
+
+/// POST /cards/picture/undo.
+pub fn answer_undo(cards: &Cards, pictures: &CardPictures, places: &Places) -> (u16, Value) {
+    let Some((source, name, put)) = pictures.undo() else {
+        return (400, json!({"error": "There is nothing to put back."}));
+    };
+    let (source, name) = (py_str(&source), py_str(&name));
+    (200, json!({"put": put, "card": card_shows(cards, pictures, places, &source, &name)}))
+}
+
 /// (source, name) of a card some pack has, from a query, or None: GET /cards/made-with.
 pub fn card_in_query(cards: &Cards, places: &Places, query: &Query) -> Option<(String, String)> {
     let given = |key: &str| query.get(key).cloned().unwrap_or_default();
