@@ -1009,7 +1009,9 @@ class Works(object):
             can_detail = bool(detail.available())
         except Exception:
             can_detail = False
-        facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "vaes": list(self.host.vaes()),
+        # "loraAliases": other names the host takes for a LoRA ({alias: name}), for reading a picture's file.
+        facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "loraAliases": dict(self.host.lora_aliases()),
+                 "vaes": list(self.host.vaes()),
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
@@ -4148,7 +4150,6 @@ def routes(works, tools):
         ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
         ("POST", "/edits/editors", "json", wants_client(works.answer_editors)),

@@ -34,6 +34,7 @@ pub mod looks;
 pub mod locales;
 pub mod page;
 pub mod importing;
+pub mod picture_read;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
@@ -214,6 +215,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(library_import).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
+        .route(
+            &format!("{PREFIX}/picture/read"),
+            axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
+        )
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
@@ -1266,6 +1271,24 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// What a picture file says of how it was made, judged against this host
+/// (Works.answer_picture_read): the file as the body, "name" in the query.
+async fn picture_read(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let name = query.get("name").cloned().unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        let packs = shared.packs();
+        let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
+        picture_read::answer_read(&body, &name, &here, &shared.config.data)
+    })
+    .await;
+    answered(status, answer)
 }
 
 /// A variant of a tool chosen (Works.answer_promote): body["variant"] becomes the newest
