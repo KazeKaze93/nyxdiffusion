@@ -4200,8 +4200,7 @@ def routes(works, tools):
                            ("/adjust/take-back", works.answer_adjust_take_back),
                            ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
-                           ("/pose/read", works.answer_pose_read),
-                           ("/pose/save", works.answer_pose_save)):
+                           ("/pose/read", works.answer_pose_read)):
         found.append(("POST", path, "json", function))
     return found
 

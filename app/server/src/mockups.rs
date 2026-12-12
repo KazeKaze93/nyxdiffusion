@@ -1,7 +1,7 @@
 //! Mock-ups (`GET /mockups`, `GET /mockups/thumb`, `POST /mockup`): a picture placed on a
 //! template, with the template's perspective and light. A port of nyxdiffusion/mockups.py;
-//! every step is Pillow's own (PERSPECTIVE with BICUBIC from Geometry.c, the polygon fill from
-//! Draw.c, ImageChops.multiply, Image.blend, Image.composite), so the pixels come out the same.
+//! every step is Pillow's own (PERSPECTIVE with BICUBIC from Geometry.c, the polygon fill of
+//! draw.rs, ImageChops.multiply, Image.blend, Image.composite), so the pixels come out the same.
 //!
 //! The app's own four templates are drawn by mockups.OWN of the engine; their pictures are kept
 //! here as they come out of it (assets/mockups), so no photograph of anyone's is shipped.
@@ -244,136 +244,6 @@ fn perspective(picture: &Pixels, width: u32, height: u32, a: &[f64; 8]) -> Pixel
     Pixels::new(width, height, channels, out)
 }
 
-/// Draw.c's ROUND_UP and ROUND_DOWN of a float.
-fn round_up(value: f32) -> i64 {
-    if value >= 0.0 { (value + 0.5).floor() as i64 } else { -((value.abs() + 0.5).floor() as i64) }
-}
-
-fn round_down(value: f32) -> i64 {
-    if value >= 0.0 { (value - 0.5).ceil() as i64 } else { -((value.abs() - 0.5).ceil() as i64) }
-}
-
-/// An edge of Draw.c's polygon engine.
-#[derive(Clone, Copy)]
-struct Edge {
-    x0: i64,
-    y0: i64,
-    xmin: i64,
-    ymin: i64,
-    xmax: i64,
-    ymax: i64,
-    dx: f32,
-}
-
-fn edge(x0: i64, y0: i64, x1: i64, y1: i64) -> Edge {
-    Edge {
-        x0,
-        y0,
-        xmin: x0.min(x1),
-        xmax: x0.max(x1),
-        ymin: y0.min(y1),
-        ymax: y0.max(y1),
-        dx: if y0 == y1 { 0.0 } else { (x1 - x0) as f32 / (y1 - y0) as f32 },
-    }
-}
-
-/// `ImageDraw.Draw(plane).polygon(points, fill=255)` on an L plane: the points truncated to
-/// whole pixels as _draw_polygon does, filled by ImagingDrawPolygon and polygon_generic.
-fn fill_polygon(plane: &mut [u8], width: usize, height: usize, points: &[(f64, f64)]) {
-    let xy: Vec<(i64, i64)> = points.iter().map(|(x, y)| (*x as i64, *y as i64)).collect();
-    let count = xy.len();
-    let mut edges: Vec<Edge> = Vec::new();
-    let mut i = 0;
-    while i < count - 1 {
-        let ((x0, y0), (x1, y1)) = (xy[i], xy[i + 1]);
-        if y0 == y1 && i != 0 && y0 == xy[i - 1].1 {
-            let before = xy[i - 1].0;
-            if let Some(last) = edges.last_mut() {
-                if x1 > x0 && x0 > before {
-                    last.xmax = x1;
-                    i += 1;
-                    continue;
-                } else if x1 < x0 && x0 < before {
-                    last.xmin = x1;
-                    i += 1;
-                    continue;
-                }
-            }
-        }
-        edges.push(edge(x0, y0, x1, y1));
-        i += 1;
-    }
-    if xy[count - 1] != xy[0] {
-        edges.push(edge(xy[count - 1].0, xy[count - 1].1, xy[0].0, xy[0].1));
-    }
-    let hline = |plane: &mut [u8], x0: i64, y: i64, x1: i64| {
-        if y < 0 || y >= height as i64 || x0 >= width as i64 || x1 < 0 {
-            return;
-        }
-        let (x0, x1) = (x0.max(0), x1.min(width as i64 - 1));
-        if x0 <= x1 {
-            plane[y as usize * width + x0 as usize..=y as usize * width + x1 as usize].fill(255);
-        }
-    };
-    let (mut ymin, mut ymax) = (height as i64 - 1, 0i64);
-    let mut table: Vec<Edge> = Vec::new();
-    for e in &edges {
-        ymin = ymin.min(e.ymin);
-        ymax = ymax.max(e.ymax);
-        if e.ymin == e.ymax {
-            hline(plane, e.xmin, e.ymin, e.xmax);
-            continue;
-        }
-        table.push(*e);
-    }
-    ymin = ymin.max(0);
-    ymax = ymax.min(height as i64);
-    let at = |e: &Edge, y: i64| (y - e.y0) as f32 * e.dx + e.x0 as f32;
-    let mut y = ymin;
-    while y <= ymax {
-        let mut xx: Vec<f32> = Vec::new();
-        for (index, current) in table.iter().enumerate() {
-            if !(y >= current.ymin && y <= current.ymax) {
-                continue;
-            }
-            xx.push(at(current, y));
-            if y == current.ymax && y < ymax {
-                // Needed to draw consistent polygons
-                xx.push(*xx.last().expect("just pushed"));
-            } else if (y == current.ymin || y == current.ymax) && current.dx != 0.0 {
-                // Connect discontiguous corners
-                for other in &table[..index] {
-                    if (y != other.ymin && y != other.ymax) || other.dx == 0.0 {
-                        continue;
-                    }
-                    let last = *xx.last().expect("just pushed");
-                    if last.round() == at(other, y).round() {
-                        let offset = if y == current.ymax { -1 } else { 1 };
-                        let adjacent = at(current, y + offset);
-                        if y + offset >= other.ymin && y + offset <= other.ymax {
-                            let adjacent_other = at(other, y + offset);
-                            let slot = xx.last_mut().expect("just pushed");
-                            if last > adjacent + 1.0 && last > adjacent_other + 1.0 {
-                                *slot = (f64::from(adjacent).max(f64::from(adjacent_other)) as f32).round() + 1.0;
-                            } else if last < adjacent - 1.0 && last < adjacent_other - 1.0 {
-                                *slot = (f64::from(adjacent).min(f64::from(adjacent_other)) as f32).round() - 1.0;
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        xx.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let mut k = 1;
-        while k < xx.len() {
-            hline(plane, round_up(xx[k - 1]), y, round_down(xx[k]));
-            k += 2;
-        }
-        y += 1;
-    }
-}
-
 /// `ImageChops.multiply` of two planes of the same size.
 fn multiply(a: &[u8], b: &[u8]) -> Vec<u8> {
     a.iter().zip(b).map(|(x, y)| ((u32::from(*x) * u32::from(*y)) / 255) as u8).collect()
@@ -391,7 +261,8 @@ pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
     // Where it shows: the place, drawn large for a smooth edge, and the template's own mask.
     let (bw, bh) = (tw as usize * SUPER as usize, th as usize * SUPER as usize);
     let mut big = vec![0u8; bw * bh];
-    fill_polygon(&mut big, bw, bh, &corners.iter().map(|(x, y)| (x * SUPER, y * SUPER)).collect::<Vec<_>>());
+    let points: Vec<(f64, f64)> = corners.iter().map(|(x, y)| (x * SUPER, y * SUPER)).collect();
+    crate::draw::polygon(&mut crate::draw::Canvas { data: &mut big, width: bw, height: bh, channels: 1 }, &points, &[255]);
     let big = Pixels::new(bw as u32, bh as u32, 1, big);
     let mut shown = pictures::resize(&big, tw, th, Filter::Lanczos, [0.0, 0.0, bw as f64, bh as f64]).data;
     if let Some(mask) = &template.mask {
@@ -435,17 +306,6 @@ pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_square_is_filled_as_pillow_fills_it() {
-        let mut plane = vec![0u8; 8 * 8];
-        fill_polygon(&mut plane, 8, 8, &[(1.0, 1.0), (5.9, 1.0), (5.9, 4.0), (1.0, 4.0)]);
-        let rows: Vec<String> = plane.chunks(8).map(|row| row.iter().map(|v| if *v > 0 { '#' } else { '.' }).collect()).collect();
-        assert_eq!(rows[0], "........");
-        assert_eq!(rows[1], ".#####..");
-        assert_eq!(rows[4], ".#####..");
-        assert_eq!(rows[5], "........");
-    }
 
     #[test]
     fn the_corners_of_a_line_make_no_place() {

@@ -37,6 +37,8 @@ pub mod importing;
 pub mod picture_read;
 pub mod collage;
 pub mod mockups;
+pub mod draw;
+pub mod pose;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
@@ -221,6 +223,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/mockups"), get(mockups_list))
         .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
         .route(&format!("{PREFIX}/mockup"), axum::routing::post(mockup_make))
+        .route(&format!("{PREFIX}/pose/save"), axum::routing::post(pose_save))
         .route(
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
@@ -1393,6 +1396,31 @@ async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// POST /pose/save (Works.answer_pose_save): a pose set by hand kept as a reference card of
+/// its own, body["figures"] in shares of a frame of "width" × "height", and the card's "name".
+/// Its picture is the skeleton.
+async fn pose_save(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let figures = match pose::clean(given.get("figures")) {
+        Ok(figures) => figures,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let data = shared.config.data.clone();
+    let (status, answer) = on_files(move || {
+        let (width, height) = pose::frame_of(&given);
+        let name = match given.get("name") {
+            Some(name) if library::truthy(Some(name)) => py::py_str(name),
+            _ => "Pose set by hand".to_string(),
+        };
+        match references::add(&data, &pose::draw(&figures, width, height), &name, Some(pose::kept(&figures, width, height))) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        }
+    })
+    .await;
+    answered(status, answer)
 }
 
 /// GET /mockups (Works.answer_mockups): the templates of mock-ups, the app's own and those of
