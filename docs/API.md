@@ -242,8 +242,8 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | Route | Body | What it does |
 |---|---|---|
 | `GET /recipes` *server* | | `recipes`: those kept, newest first, then those of add-ons (with `addon`) |
-| `POST /recipes/save` | `name`, `note`, `request`, `finish`, `axes` | Keep the way of working the forms hold now |
-| `POST /recipes/from` | `id` | Keep how a picture was made, its seed included |
+| `POST /recipes/save` *server* | `name`, `note`, `request`, `finish`, `axes` | Keep the way of working the forms hold now (checked against the host's facts: 503 with no engine, 502 when it never answered) |
+| `POST /recipes/from` *server* | `id`, `name`, `note` | Keep how a picture was made, its seed included; 404 for a picture not in the library, 503/502 as above |
 | `POST /recipes/use` | `id` | The recipe made ready for this host: the request, the finishing, the axes, and `notes` on what was replaced. Changes and makes nothing |
 | `POST /recipes/rename` *server* | `id`, `name`, `note` | An add-on's recipe is kept here under its id, and shown instead |
 | `POST /recipes/delete` *server* | `id` | Not one of an add-on |

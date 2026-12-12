@@ -385,10 +385,12 @@ class RouteTableTest(unittest.TestCase):
         works = web.Works(FakeHost(), __import__("tempfile").mkdtemp(prefix="nyxdiffusion-recipe-routes-"))
         try:
             paths = [(route[0], route[1]) for route in web.routes(works, {})]
+            # Saving and making from a picture are the server's too (making.rs,
+            # tests/test_recipes_making_rust.py); making one ready for this host is not yet.
             for gone in (("GET", "/recipes"), ("POST", "/recipes/rename"), ("POST", "/recipes/delete"), ("POST", "/recipes/import"),
-                         ("GET", "/recipes/{id}/file")):
+                         ("GET", "/recipes/{id}/file"), ("POST", "/recipes/save"), ("POST", "/recipes/from")):
                 self.assertNotIn(gone, paths)
-            for kept in (("POST", "/recipes/save"), ("POST", "/recipes/from"), ("POST", "/recipes/use")):
+            for kept in (("POST", "/recipes/use"),):
                 self.assertIn(kept, paths)
         finally:
             works.library.close()
