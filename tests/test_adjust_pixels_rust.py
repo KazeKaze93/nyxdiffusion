@@ -61,7 +61,25 @@ PICTURES = {
     "floatseed": (lambda: picture(40, 30), 7.0), "jpeg": (lambda: blocky(256, 192), 11), "big": (lambda: picture(1800, 1000), 99),
     "flat": (lambda: Image.new("RGB", (50, 40), (128, 128, 128)), 5), "rgba": (lambda: picture(60, 40).convert("RGBA"), 4),
     "page": (lambda: picture(40, 40), 1),
+    # For auto-levels: a channel 3 levels wide (flat below 4, not below 3), and one whose few
+    # darkest and lightest pixels set the 0.1th and 99.9th percentiles apart from the 0.2th.
+    "narrow": (lambda: narrow(), 6), "sparse": (lambda: sparse(), 8),
 }
+
+
+def narrow():
+    rgb = np.full((40, 50, 3), 100, np.uint8)
+    rgb[::2, :, 0] = 103
+    rgb[:, ::3, 1] = 104
+    return Image.fromarray(rgb)
+
+
+def sparse():
+    rgb = np.full((100, 100, 3), 128, np.uint8)
+    flat = rgb.reshape(-1, 3)
+    flat[:30] = np.arange(30)[:, None] * 2
+    flat[-30:] = 255 - np.arange(30)[:, None] * 3
+    return Image.fromarray(rgb)
 
 
 def setUpModule():
@@ -375,7 +393,7 @@ class PreviewTest(Both):
 
 class ReadingTest(Both):
     def test_auto_levels(self):
-        for name in ("main", "flat", "tiny", "jpeg", "rgba", "big"):
+        for name in ("main", "flat", "tiny", "jpeg", "rgba", "big", "narrow", "sparse"):
             body = {"source": self.ids[name]}
             self.assertEqual(self.ask("/adjust/auto-levels", body), self.works.answer_adjust_auto_levels(body), name)
         for body in ({"source": "nope"}, {}, {"source": 5}):
@@ -470,6 +488,22 @@ class EveryPictureTest(Both):
                 return found
             time.sleep(0.1)
         self.fail(what)
+
+    def test_no_pictures_in_work(self):
+        """Every picture let go on both sides: /adjust/every is refused alike, nothing submitted."""
+        look = {"name": "N", "stack": stack(step("clarity", amount=10))}
+        held = [record["id"] for record in self.works.library.tray()]
+        try:
+            for picture_id in held:
+                self.assertEqual(self.works.answer_mark({"id": picture_id, "picked": False})[0], 200)
+                self.assertEqual(self.ask("/mark", {"id": picture_id, "picked": False})[0], 200)
+            answer = self.ask("/adjust/every", {"look": look})
+            self.assertEqual(answer, (400, {"error": "There are no pictures in work."}))
+            self.assertEqual(answer, self.works.answer_adjust_every(json.loads(json.dumps({"look": look}))))
+        finally:
+            for picture_id in held:
+                self.works.answer_mark({"id": picture_id, "picked": True})
+                self.ask("/mark", {"id": picture_id, "picked": True})
 
     def test_a_look_on_every_picture_and_taking_it_back(self):
         look = {"name": "  Warm  ", "stack": stack(step("white_balance", temperature=30, tint=0), step("grain", amount=15, size=1.0, colour=0),
