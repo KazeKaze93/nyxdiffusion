@@ -1,20 +1,24 @@
-//! The LUTs there are, read only, as nyxdiffusion/luts.py finds them (`Luts.find`): those taken
-//! in (luts/index.json, each with its table luts/<id>.npy) and the .cube files of the add-ons
-//! that are on, whose id is worked out of the file (`read_cube`, `content_id`). Only for saying
-//! which LUT a recipe's look uses that is not here; taking LUTs in, deleting them and applying
-//! them stay with the engine. tests/test_recipes_use_rust.py holds the two to one answer.
+//! The LUTs there are, as nyxdiffusion/luts.py finds them (`Luts.find`): those taken in
+//! (luts/index.json, each with its table luts/<id>.npy) and the .cube files of the add-ons that
+//! are on, whose id is worked out of the file (`read_cube`, `content_id`). Listed, deleted and
+//! put back here (`Luts`, `/adjust/luts`, `/adjust/luts/delete`, `/adjust/luts/restore`); taking
+//! LUTs in and applying them stay with the engine, which reads the index again each time.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::addons::Addons;
 use crate::py;
 
 const MAX_FILE: usize = 64 * 1024 * 1024;
+const MAX_NAME: usize = 80;
+const INDEX: &str = "index.json";
+const DELETED: &str = ".npy.deleted";
 const MAX_3D: f64 = 129.0;
 const MAX_1D: f64 = 65536.0;
 
@@ -87,6 +91,30 @@ fn three(given: &[&str]) -> Option<[f64; 3]> {
 
 /// `content_id(read_cube(data))`, or None for a file read_cube refuses.
 pub fn content_id(data: &[u8]) -> Option<String> {
+    read_cube(data, "").map(|cube| cube.id)
+}
+
+/// What `read_cube` says of a file, with its `content_id`.
+pub struct Cube {
+    pub name: String,
+    pub kind: &'static str,
+    pub size: usize,
+    pub id: String,
+}
+
+/// The title of a TITLE line: quoted it may hold a "#", unquoted a "#" starts a comment.
+fn title_of(line: &str) -> String {
+    let rest = py::strip(&py::strip(line)["TITLE".len()..]);
+    if let Some(quoted) = rest.strip_prefix('"') {
+        if let Some(end) = quoted.rfind('"') {
+            return quoted[..end].to_string();
+        }
+    }
+    py::strip(rest.split('#').next().unwrap_or("")).trim_matches('"').to_string()
+}
+
+/// `read_cube(data, file_name)` without its table, or None where it refuses the file.
+pub fn read_cube(data: &[u8], file_name: &str) -> Option<Cube> {
     if data.is_empty() || data.len() > MAX_FILE {
         return None;
     }
@@ -96,6 +124,7 @@ pub fn content_id(data: &[u8]) -> Option<String> {
     let mut sizes: Vec<(&str, usize)> = Vec::new();
     let (mut low, mut high) = ([0.0f64; 3], [1.0f64; 3]);
     let mut start = all.len();
+    let mut title: Option<String> = None;
     for (at, line) in all.iter().enumerate() {
         let said = words(line.split('#').next().unwrap_or(""));
         let Some(head) = said.first() else { continue };
@@ -104,6 +133,7 @@ pub fn content_id(data: &[u8]) -> Option<String> {
             break;
         }
         match *head {
+            "TITLE" => title = Some(title_of(line)),
             "LUT_3D_SIZE" | "LUT_1D_SIZE" => {
                 let (kind, limit) = if *head == "LUT_3D_SIZE" { ("3d", MAX_3D) } else { ("1d", MAX_1D) };
                 let value = if said.len() == 2 { py::float(said[1])? } else { f64::NAN };
@@ -153,7 +183,210 @@ pub fn content_id(data: &[u8]) -> Option<String> {
         digest.update((*value as f32).to_le_bytes());
     }
     let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(hex[..16].to_string())
+    let name = title.unwrap_or_else(|| {
+        let base = file_name.rsplit(['/', '\\']).next().unwrap_or("");
+        let lower = base.to_lowercase();
+        if lower.ends_with(".cube") && lower.len() == base.len() { base[..base.len() - 5].to_string() } else { base.to_string() }
+    });
+    let name: String = py::strip(&name).chars().take(MAX_NAME).collect();
+    let name = py::strip(&name);
+    Some(Cube { name: if name.is_empty() { "LUT".into() } else { name.to_string() }, kind, size, id: hex[..16].to_string() })
+}
+
+/// An entry of the index the engine would read: an object with an id of ours whose table is
+/// on disk, and the fields a LUT is shown with.
+fn usable(folder: &Path, entry: &Value) -> bool {
+    let Value::Object(entry) = entry else { return false };
+    let Some(Value::String(id)) = entry.get("id") else { return false };
+    is_id(id)
+        && folder.join(format!("{id}.npy")).is_file()
+        && entry.get("name").is_some_and(Value::is_string)
+        && ["kind", "size", "created"].iter().all(|key| entry.contains_key(*key))
+}
+
+/// `Luts._shown`.
+fn shown(entry: &Map<String, Value>) -> Value {
+    let mut shown = Map::new();
+    for key in ["id", "name", "kind", "size", "created"] {
+        shown.insert(key.into(), entry.get(key).cloned().unwrap_or(Value::Null));
+    }
+    if let Some(addon) = entry.get("addon").filter(|addon| crate::library::truthy(Some(addon))) {
+        shown.insert("addon".into(), addon.clone());
+    }
+    Value::Object(shown)
+}
+
+pub struct Refused(pub String);
+
+/// The LUTs of the data folder, as `luts.Luts` keeps them: deleted ones wait in memory (and as
+/// <id>.npy.deleted) to be put back until the server stops.
+pub struct Luts {
+    data: PathBuf,
+    state: Mutex<State>,
+}
+
+/// A file's time and size.
+type Stamp = (std::time::SystemTime, u64);
+
+#[derive(Default)]
+struct State {
+    deleted: HashMap<String, Map<String, Value>>,
+    cubes: HashMap<PathBuf, (Stamp, Map<String, Value>)>,
+}
+
+impl Luts {
+    /// Tables deleted before are gone for good: they could only be put back while the server
+    /// that deleted them ran.
+    pub fn new(data: PathBuf) -> Luts {
+        if let Ok(found) = std::fs::read_dir(data.join("luts")) {
+            for entry in found.flatten() {
+                if entry.file_name().to_string_lossy().ends_with(DELETED) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+        Luts { data, state: Mutex::new(State::default()) }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.data.join("luts")
+    }
+
+    fn read(&self) -> Vec<Map<String, Value>> {
+        let folder = self.folder();
+        let Ok(raw) = std::fs::read(folder.join(INDEX)) else { return Vec::new() };
+        let Ok(Value::Object(saved)) = std::str::from_utf8(&raw).map_or(Ok(Value::Null), serde_json::from_str::<Value>) else {
+            return Vec::new();
+        };
+        let listed = saved.get("luts").and_then(Value::as_array).cloned().unwrap_or_default();
+        listed.into_iter().filter(|entry| usable(&folder, entry)).filter_map(|entry| entry.as_object().cloned()).collect()
+    }
+
+    fn write(&self, entries: &[Map<String, Value>]) -> std::io::Result<()> {
+        py::write_whole(&self.folder().join(INDEX), &py::dumps_line(&json!({"version": 1, "luts": entries})))
+    }
+
+    fn added(&self, state: &mut State) -> Vec<Map<String, Value>> {
+        let mut found = Vec::new();
+        for file in Addons::of(&self.data).files("luts", ".cube") {
+            let Ok(meta) = std::fs::metadata(&file.path) else { continue };
+            let stamp = (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len());
+            let fresh = state.cubes.get(&file.path).is_some_and(|(kept, _)| *kept == stamp);
+            if !fresh {
+                let name = file.path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+                let Some(cube) = std::fs::read(&file.path).ok().and_then(|data| read_cube(&data, &name)) else { continue };
+                let entry = json!({"name": cube.name, "kind": cube.kind, "size": cube.size, "id": cube.id, "created": 0.0});
+                state.cubes.insert(file.path.clone(), (stamp, entry.as_object().cloned().unwrap_or_default()));
+            }
+            let mut entry = state.cubes[&file.path].1.clone();
+            entry.insert("addon".into(), Value::String(file.label));
+            found.push(entry);
+        }
+        found
+    }
+
+    fn all(&self, state: &mut State) -> Vec<Map<String, Value>> {
+        let mut entries = self.read();
+        let mut ids: HashSet<String> = entries.iter().filter_map(|entry| entry["id"].as_str().map(str::to_string)).collect();
+        for entry in self.added(state) {
+            if ids.insert(entry["id"].as_str().unwrap_or_default().to_string()) {
+                entries.push(entry);
+            }
+        }
+        entries
+    }
+
+    /// `Luts.list`: by name, case folded.
+    pub fn list(&self) -> Vec<Value> {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut entries = self.all(&mut state);
+        entries.sort_by_cached_key(|entry| py::casefold(entry["name"].as_str().unwrap_or_default()));
+        entries.iter().map(shown).collect()
+    }
+
+    pub fn find(&self, id: &str) -> Option<Value> {
+        if !is_id(id) {
+            return None;
+        }
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.all(&mut state).iter().find(|entry| entry["id"] == id).map(shown)
+    }
+
+    /// `Luts.delete`.
+    pub fn delete(&self, id: &str) -> Result<Value, Refused> {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = self.read();
+        let Some(entry) = entries.iter().find(|entry| is_id(id) && entry["id"] == id).cloned() else {
+            if let Some(added) = self.added(&mut state).into_iter().find(|other| other["id"] == id) {
+                return Err(Refused(format!(
+                    "This LUT comes with the add-on “{}”: switch the add-on off to take it away.",
+                    added["addon"].as_str().unwrap_or_default()
+                )));
+            }
+            return Err(Refused("There is no such LUT.".into()));
+        };
+        let folder = self.folder();
+        std::fs::rename(folder.join(format!("{id}.npy")), folder.join(format!("{id}{DELETED}")))
+            .map_err(|_| Refused("There is no such LUT.".into()))?;
+        let kept: Vec<Map<String, Value>> = entries.into_iter().filter(|other| other["id"] != id).collect();
+        if self.write(&kept).is_err() {
+            let _ = std::fs::rename(folder.join(format!("{id}{DELETED}")), folder.join(format!("{id}.npy")));
+            return Err(Refused("The LUTs could not be saved.".into()));
+        }
+        state.deleted.insert(id.to_string(), entry.clone());
+        Ok(shown(&entry))
+    }
+
+    /// `Luts.restore`.
+    pub fn restore(&self, id: &str) -> Result<Value, Refused> {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = self.folder();
+        let gone = folder.join(format!("{id}{DELETED}"));
+        let Some(entry) = state.deleted.get(id).filter(|_| is_id(id) && gone.is_file()).cloned() else {
+            return Err(Refused("There is no such LUT.".into()));
+        };
+        let mut entries = self.read();
+        std::fs::rename(&gone, folder.join(format!("{id}.npy"))).map_err(|_| Refused("There is no such LUT.".into()))?;
+        if !entries.iter().any(|other| other["id"] == id) {
+            entries.push(entry.clone());
+            if self.write(&entries).is_err() {
+                let _ = std::fs::rename(folder.join(format!("{id}.npy")), &gone);
+                return Err(Refused("The LUTs could not be saved.".into()));
+            }
+        }
+        state.deleted.remove(id);
+        Ok(shown(&entry))
+    }
+
+    pub fn answer_list(&self) -> (u16, Value) {
+        (200, json!({"luts": self.list()}))
+    }
+
+    /// `Works.answer_lut_delete`: refused while a look uses it.
+    pub fn answer_delete(&self, looks: &crate::looks::Looks, body: &Map<String, Value>) -> (u16, Value) {
+        let id = py::id_text(body.get("id"));
+        if self.find(&id).is_none() {
+            return (404, json!({"error": "There is no such LUT."}));
+        }
+        for look in looks.list() {
+            let steps = look.get("stack").and_then(|stack| stack.get("steps")).and_then(Value::as_array).cloned().unwrap_or_default();
+            if steps.iter().any(|step| step.get("op") == Some(&json!("lut")) && step.get("lut") == Some(&json!(id))) {
+                let name = look.get("name").and_then(Value::as_str).unwrap_or_default();
+                return (400, json!({"error": format!("The look “{name}” uses this LUT: change or delete the look first.")}));
+            }
+        }
+        match self.delete(&id) {
+            Ok(entry) => (200, json!({"deleted": entry, "luts": self.list()})),
+            Err(Refused(why)) => (404, json!({"error": why})),
+        }
+    }
+
+    pub fn answer_restore(&self, body: &Map<String, Value>) -> (u16, Value) {
+        match self.restore(&py::id_text(body.get("id"))) {
+            Ok(entry) => (200, json!({"lut": entry, "luts": self.list()})),
+            Err(Refused(why)) => (404, json!({"error": why})),
+        }
+    }
 }
 
 #[cfg(test)]
