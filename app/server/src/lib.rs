@@ -13,6 +13,7 @@
 pub mod addons;
 pub mod adjust;
 pub mod cards;
+pub mod host;
 pub mod library;
 pub mod lockfile;
 pub mod looks;
@@ -137,6 +138,7 @@ struct Shared {
     setups: Arc<setups::Setups>,
     looks: Arc<looks::Looks>,
     recipes: Arc<recipes::Recipes>,
+    host: Arc<host::HostFacts>,
 }
 
 impl Shared {
@@ -156,7 +158,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
     let looks = Arc::new(looks::Looks::new(config.data.clone()));
     let recipes = Arc::new(recipes::Recipes::new(config.data.clone()));
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes };
+    let host = Arc::new(host::HostFacts::default());
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -181,6 +184,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/setups/delete"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_delete)))
         .route(&format!("{PREFIX}/setups/import"), axum::routing::post(setups_import))
         .route(&format!("{PREFIX}/setups/{{id}}/file"), get(setups_file))
+        .route(&format!("{PREFIX}/host/facts"), get(host_facts))
         .route(&format!("{PREFIX}/recipes"), get(recipes_list))
         .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
         .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
@@ -346,6 +350,16 @@ async fn setups_file(State(shared): State<Shared>, axum::extract::Path(id): axum
     match on_files(move || shared.setups.file(&id)).await {
         Some((name, bytes)) => download(&name, bytes),
         None => not_here(),
+    }
+}
+
+// ------------------------------------------------------------------ the host
+
+async fn host_facts(State(shared): State<Shared>) -> Response {
+    match shared.host.get(&shared.client, shared.worker.port(), &shared.config.worker_key).await {
+        Ok(facts) => answered(200, facts),
+        Err(host::NoFacts::NoEngine) => error(StatusCode::SERVICE_UNAVAILABLE, "The engine is not running."),
+        Err(host::NoFacts::Unanswered) => error(StatusCode::BAD_GATEWAY, "The engine did not answer."),
     }
 }
 
