@@ -103,7 +103,7 @@ def read_cube(data, file_name=""):
                 value = float(words[1]) if len(words) == 2 else float("nan")
             except ValueError:
                 raise Refused(sentence)
-            if not (value == value and value == int(value) and 2 <= value <= limit):
+            if not (np.isfinite(value) and value == int(value) and 2 <= value <= limit):
                 raise Refused(sentence)
             sizes[kind] = int(value)
         elif head in ("DOMAIN_MIN", "DOMAIN_MAX"):

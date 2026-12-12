@@ -2169,7 +2169,8 @@ class Works(object):
         parts = given.get("regions")
         if isinstance(parts, dict) and isinstance(parts.get("cards"), list) and isinstance(parts.get("prompts"), list):
             # Each part's cards the same way, into that part's words.
-            parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(parts.get("negatives") or []))
+            negatives = parts.get("negatives")
+            parts = dict(parts, prompts=list(parts["prompts"]), negatives=list(negatives) if isinstance(negatives, list) else [])
             parts["negatives"] += [""] * (len(parts["prompts"]) - len(parts["negatives"]))
             chosen = []
             for number, cards in enumerate(parts["cards"][:len(parts["prompts"])]):
@@ -4076,8 +4077,8 @@ def routes(works, tools):
     # recipes are listed, renamed, deleted, taken in and handed out there too (recipes.rs, held
     # to Works.answer_recipe* by tests/test_recipes_rust.py), and made there from the page's
     # request or from a picture (save, from: making.rs, held to answer_recipe_save and
-    # answer_recipe_from by tests/test_recipes_making_rust.py); making one ready for this host
-    # (use) stays here.
+    # answer_recipe_from by tests/test_recipes_making_rust.py), and made ready for this host
+    # (use: using.rs, held to answer_recipe_use by tests/test_recipes_use_rust.py).
     # Keeping the way of finishing (/finish/settings) is the server's (settings.rs), checked as
     # clean_finish checks it (request.rs) and held to answer_finish_settings by
     # tests/test_settings_rust.py; it shares settings.json with _remember under one lock.
@@ -4158,7 +4159,6 @@ def routes(works, tools):
                            ("/cards/pictures/about", works.answer_card_pictures_about),
                            ("/cards/picture/hide", works.answer_card_picture_hide),
                            ("/cards/picture/show", works.answer_card_picture_show),
-                           ("/recipes/use", works.answer_recipe_use),
                            ("/references/from", works.answer_reference_from),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
                            ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),

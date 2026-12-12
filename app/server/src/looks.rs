@@ -3,7 +3,8 @@
 //! made. The looks of the add-ons that are on are listed as well, with "addon", and are not
 //! renamed or deleted here; a look kept here under the same name is the one shown.
 //!
-//! The engine still writes this file when a recipe brings a look (Looks.take_in): both hold
+//! A recipe's look is taken in here too when the recipe is used (take_in, Looks.take_in). The
+//! engine still writes this file (a look saved from Adjust's own routes); both hold
 //! looks.json.lock while they read and write it.
 
 use std::path::PathBuf;
@@ -159,6 +160,37 @@ impl Looks {
         kept.push(look.clone());
         self.write(kept)?;
         Ok(look)
+    }
+
+    /// `Looks.take_in`: a look carried by a recipe, kept under the recipe's name unless an equal
+    /// look is here already. A name that is taken gets " 2", " 3" and so on. Returns the name it
+    /// is under, or None for a stack that cannot be read, a name that is no name, or no room.
+    pub fn take_in(&self, given_name: &str, stack: &Value) -> Option<String> {
+        let stack = adjust::without_brushes(&adjust::clean_stack(Some(stack)).ok()?);
+        let cut: String = given_name.chars().take(MAX_NAME).collect();
+        let base = name(Some(&json!(cut))).ok()?;
+        let _held = self.hold();
+        let looks = self.read();
+        if let Some(same) = looks.iter().find(|look| look.get("stack").is_some_and(|kept| crate::request::py_eq(kept, &stack))) {
+            return Some(named(same).to_string());
+        }
+        let taken: Vec<String> = looks.iter().map(|look| py::casefold(named(look))).collect();
+        let (mut chosen, mut number) = (base.clone(), 1);
+        while taken.contains(&py::casefold(&chosen)) {
+            number += 1;
+            let suffix = format!(" {number}");
+            let room = MAX_NAME - suffix.chars().count();
+            let head: String = base.chars().take(room).collect();
+            chosen = format!("{}{suffix}", head.trim_end_matches(py::is_space));
+        }
+        if looks.len() >= MAX_LOOKS {
+            return None;
+        }
+        let look: Look = [("name".to_string(), json!(chosen)), ("stack".to_string(), stack), ("created".to_string(), json!(py::seconds_now()))].into_iter().collect();
+        let mut kept = looks;
+        kept.push(look);
+        self.write(kept).ok()?;
+        Some(chosen)
     }
 
     pub fn rename(&self, given_name: Option<&Value>, to: Option<&Value>) -> Result<(), Refused> {
