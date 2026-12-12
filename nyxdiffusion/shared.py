@@ -16,6 +16,10 @@ from typing import Any, Callable
 
 STALE = 15.0     # seconds after which a lock left behind by a program that died is taken over
 PATIENCE = 10.0  # seconds to wait for another program before going on regardless
+# On Windows a lock file another program is just taking away cannot be made for that moment
+# (access denied): it is tried again for this long before the folder is taken as one that cannot
+# be written to. Going on without the lock there lost writes (tests/test_looks_rust.py).
+DENIED = 1.0
 
 
 class Guard(object):
@@ -38,6 +42,7 @@ class Guard(object):
 
     def _take(self):
         end = time.time() + PATIENCE
+        denied = None
         while True:
             try:
                 os.close(os.open(self._lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -49,6 +54,10 @@ class Guard(object):
                         continue
                 except OSError:
                     continue  # gone meanwhile: try again at once
+            except PermissionError:
+                denied = time.time() if denied is None else denied
+                if time.time() - denied > DENIED:
+                    return False  # the folder cannot be written to: nothing to guard with
             except OSError:
                 return False  # the folder cannot be written to: nothing to guard with
             if time.time() > end:

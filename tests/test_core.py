@@ -2014,6 +2014,42 @@ class TwoHostsTest(Temp):
         self.assertLess(time.time() - started, 2.0)
         self.assertEqual(len(Library(self.folder).records()), 1)
 
+    @unittest.skipUnless(os.name == "nt", "a file deleted while open is a Windows matter")
+    def test_a_lock_being_taken_away_is_waited_for(self):
+        """On Windows a lock file another program is just taking away cannot be made for that
+        moment (access denied): the Guard waits for it instead of going on without the lock."""
+        from nyxdiffusion import shared
+
+        lock = os.path.join(self.folder, "looks.json.lock")
+        guard = shared.Guard(os.path.join(self.folder, "looks.json"), lambda: None)
+
+        def deleting():
+            # As when one program deletes the lock while another still has it open to read its
+            # age: the name stays, marked for deletion, until the last handle is closed.
+            going = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_TEMPORARY)
+            os.close(os.open(lock, os.O_RDWR | os.O_TEMPORARY))
+            return going
+
+        going = deleting()
+        with self.assertRaises(PermissionError):
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        threading.Timer(0.2, os.close, (going,)).start()
+        started = time.time()
+        with guard:
+            self.assertTrue(guard._held, "taken once the other let go")
+            self.assertTrue(os.path.exists(lock))
+        self.assertGreaterEqual(time.time() - started, 0.15)
+        self.assertFalse(os.path.exists(lock))
+        # One that stays in the way longer is given up on after DENIED, not after PATIENCE.
+        going = deleting()
+        started = time.time()
+        try:
+            with guard:
+                self.assertFalse(guard._held)
+        finally:
+            os.close(going)
+        self.assertTrue(shared.DENIED <= time.time() - started < 3.0)
+
     def test_many_threads_of_two_hosts_lose_nothing(self):
         one, two = Library(self.folder), Library(self.folder)
 
