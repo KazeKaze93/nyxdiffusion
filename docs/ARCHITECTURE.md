@@ -114,6 +114,8 @@ What the server knows of the engine's host comes from the engine (`host.rs`, `GE
 
 `settings.json` holds the last request of a sheet and, under `finish`, the last way of finishing. The engine writes the request when a sheet starts (`Works._remember`); the server keeps the way of finishing the finishing panel has (`settings.rs`, `POST /finish/settings`, cleaned by `request.rs`). Both hold `settings.json.lock` while they read and write it, as for `looks.json`, so neither puts back what the other has just changed; `/options` stays with the engine and reads the file as before (`tests/test_settings_rust.py`, a sheet and the finishing panel at once among them).
 
+For recipes the server reads the cards whole (`cards.rs`: words, description, title and category, as `Cards.get` gives them) and the reference cards of `references/index.json` (`references.rs`: the cards kept, with an id of the engine's making and their picture on disk, and what each is called), read only; taking a picture in and deleting a card stay with the engine. `request::clean_here` checks a request with both, as `Works.clean` does with the engine's own `Cards` and `References` (`tests/test_cards_rust.py`).
+
 ## Where it is going
 
 Decided on 2026-12-11, not done yet: the server moves to Rust (axum inside the Tauri shell) step by step, and Python stays only as the worker that runs torch and ComfyUI's core.
