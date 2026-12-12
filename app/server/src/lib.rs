@@ -34,6 +34,7 @@ pub mod looks;
 pub mod locales;
 pub mod page;
 pub mod pictures;
+pub mod png_read;
 pub mod py;
 pub mod recipes;
 pub mod references;
