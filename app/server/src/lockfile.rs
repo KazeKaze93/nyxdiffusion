@@ -9,6 +9,10 @@ use std::time::{Duration, Instant, SystemTime};
 /// for another program before going on regardless: as nyxdiffusion/shared.py.
 const STALE: Duration = Duration::from_secs(15);
 const PATIENCE: Duration = Duration::from_secs(10);
+/// On Windows a lock file another program is just taking away cannot be made for that moment
+/// (access denied): it is tried again for this long before the folder is taken as one that
+/// cannot be written to. Going on without the lock there lost writes (tests/test_looks_rust.py).
+const DENIED: Duration = Duration::from_secs(1);
 
 /// A lock held until it is dropped. None: there was nothing to guard with.
 pub struct Held(Option<PathBuf>);
@@ -16,6 +20,7 @@ pub struct Held(Option<PathBuf>);
 impl Held {
     pub fn take(path: PathBuf) -> Held {
         let end = Instant::now() + PATIENCE;
+        let mut denied: Option<Instant> = None;
         loop {
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(_) => return Held(Some(path)),
@@ -28,6 +33,11 @@ impl Held {
                     if stale {
                         let _ = std::fs::remove_file(&path);
                         continue;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    if denied.get_or_insert_with(Instant::now).elapsed() > DENIED {
+                        return Held(None); // the folder cannot be written to: nothing to guard with
                     }
                 }
                 Err(_) => return Held(None), // the folder cannot be written to: nothing to guard with
@@ -78,6 +88,45 @@ mod tests {
             assert!(other.join().unwrap() >= Duration::from_millis(100));
         }
         assert!(!path.exists(), "let go when done");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A lock file another program is taking away (on Windows: deleted while still open, so it
+    /// cannot be made again for that moment) is waited for, never gone round.
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_being_taken_away_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_ALL: u32 = 1 | 2 | 4;
+        let folder = crate::tests::scratch("lock-going");
+        let path = folder.join("looks.json.lock");
+        // As when one program deletes the lock while another still has it open to read its age:
+        // the name stays, marked for deletion, until the last handle is closed.
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        let deleting = || {
+            let going = std::fs::OpenOptions::new().write(true).create(true).share_mode(FILE_SHARE_ALL).open(&path).unwrap();
+            drop(std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_ALL).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).access_mode(0x0001_0000).open(&path).unwrap());
+            going
+        };
+        let going = deleting();
+        let refused = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|error| error.kind());
+        assert_eq!(refused.err(), Some(std::io::ErrorKind::PermissionDenied), "the moment this is about");
+        let letting = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(going);
+        });
+        let started = Instant::now();
+        let held = Held::take(path.clone());
+        assert!(held.0.is_some(), "taken once the other let go");
+        assert!(started.elapsed() >= Duration::from_millis(150));
+        letting.join().unwrap();
+        drop(held);
+        // A file that stays in the way longer is given up on after DENIED, not after PATIENCE.
+        let going = deleting();
+        let started = Instant::now();
+        assert!(Held::take(path.clone()).0.is_none());
+        assert!(started.elapsed() >= DENIED && started.elapsed() < Duration::from_secs(3));
+        drop(going);
         let _ = std::fs::remove_dir_all(folder);
     }
 }
