@@ -15,8 +15,8 @@ use crate::pictures;
 use crate::py;
 
 pub const MAX_READ: usize = 64 * 1024 * 1024;
-/// web.MAX_TEXT: the words taken into the form.
-const MAX_TEXT: usize = 20000;
+
+use crate::request::MAX_TEXT;
 const MAX_NAME: usize = 200;
 /// NyxDiffusion's own chunk, and the name it had before (NyxxWorks): read, never written.
 const CHUNK: &str = "nyxdiffusion";

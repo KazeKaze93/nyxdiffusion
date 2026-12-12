@@ -495,6 +495,78 @@ pub fn png(picture: &Pixels, texts: &[(&str, &str)]) -> Vec<u8> {
     out
 }
 
+/// A grey picture as `Image.open(...).convert("L")` gives it (a PNG of an L mask), or None.
+pub fn open_grey(data: &[u8]) -> Option<Pixels> {
+    let decoded = image::load_from_memory(data).ok()?;
+    if decoded.color() != image::ColorType::L8 {
+        return None;
+    }
+    let grey = decoded.into_luma8();
+    let (width, height) = grey.dimensions();
+    Some(Pixels::new(width, height, 1, grey.into_raw()))
+}
+
+/// `ImageOps.fit(picture, size, LANCZOS)`: the picture cut to the shape of the size from its
+/// middle, then made that size (the cut is a float box of `Image.resize`).
+pub fn cover(picture: &Pixels, width: u32, height: u32) -> Pixels {
+    let (live_w, live_h) = (f64::from(picture.width), f64::from(picture.height));
+    let live_ratio = live_w / live_h;
+    let output_ratio = f64::from(width) / f64::from(height);
+    let (crop_w, crop_h) = if live_ratio == output_ratio {
+        (live_w, live_h)
+    } else if live_ratio >= output_ratio {
+        (output_ratio * live_h, live_h)
+    } else {
+        (live_w, live_w / output_ratio)
+    };
+    let left = (live_w - crop_w) * 0.5;
+    let top = (live_h - crop_h) * 0.5;
+    if (width, height) == (picture.width, picture.height) && [left, top, left + crop_w, top + crop_h] == [0.0, 0.0, live_w, live_h] {
+        return picture.clone();
+    }
+    resize(picture, width, height, Filter::Lanczos, [left, top, left + crop_w, top + crop_h])
+}
+
+/// `ImageOps.mirror`: left and right swapped.
+pub fn mirror(picture: &Pixels) -> Pixels {
+    let channels = picture.channels;
+    let mut out = Vec::with_capacity(picture.data.len());
+    for y in 0..picture.height as usize {
+        for pixel in picture.row(y).chunks(channels).rev() {
+            out.extend_from_slice(pixel);
+        }
+    }
+    Pixels::new(picture.width, picture.height, channels, out)
+}
+
+/// `canvas.paste(piece, (x, y), mask)` with an L mask of the piece's size: each colour blended
+/// by the mask as Pillow's paste_mask_L rounds it; what falls outside the canvas is cut off.
+pub fn paste(canvas: &mut Pixels, piece: &Pixels, x: i64, y: i64, mask: &[u8]) {
+    let channels = canvas.channels;
+    debug_assert_eq!(channels, piece.channels);
+    let (cw, ch) = (i64::from(canvas.width), i64::from(canvas.height));
+    let pw = piece.width as usize;
+    for py in 0..i64::from(piece.height) {
+        let ty = y + py;
+        if ty < 0 || ty >= ch {
+            continue;
+        }
+        for px in 0..pw as i64 {
+            let tx = x + px;
+            if tx < 0 || tx >= cw {
+                continue;
+            }
+            let from = (py as usize * pw + px as usize) * channels;
+            let to = (ty as usize * cw as usize + tx as usize) * channels;
+            let a = u32::from(mask[py as usize * pw + px as usize]);
+            for c in 0..channels {
+                let tmp = u32::from(piece.data[from + c]) * a + u32::from(canvas.data[to + c]) * (255 - a) + 128;
+                canvas.data[to + c] = ((tmp + (tmp >> 8)) >> 8) as u8;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

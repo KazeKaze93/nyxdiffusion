@@ -422,6 +422,24 @@ impl Library {
         Ok(pictures::open(&data).map(|opened| opened.rgb))
     }
 
+    /// `Library.latest`: the newest version of a picture of a sheet, what was finished or fixed
+    /// from it last, or the picture itself; None for an id that is not a picture of a sheet.
+    pub fn latest(&self, id: &str) -> Result<Option<String>, Trouble> {
+        self.with(|state| {
+            let Some(rec) = state.live(id) else { return Ok(None) };
+            if rec.kind != "draft" {
+                return Ok(None);
+            }
+            let mut newest = id.to_string();
+            for (other, rec) in state.in_order() {
+                if rec.kind == "final" && rec.parent == id {
+                    newest = other.clone();
+                }
+            }
+            Ok(Some(newest))
+        })
+    }
+
     /// `Library.promote`: a variant chosen becomes the newest final of its parent; the other
     /// variants of that parent are thrown away. None when it is not a variant of that parent.
     pub fn promote(&self, variant: &str, parent: &str) -> Result<Option<Map<String, Value>>, Trouble> {

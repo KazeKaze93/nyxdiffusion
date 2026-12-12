@@ -2189,7 +2189,8 @@ class RouteTableTest(Temp):
         self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
         # Taking a picture in and choosing a variant are the server's (tests/test_import_rust.py).
         for method, path in (("POST", "/import"), ("POST", "/fix/promote"), ("POST", "/references/add"), ("POST", "/references/from"),
-                             ("POST", "/cards/picture/choose"), ("POST", "/picture/read")):
+                             ("POST", "/cards/picture/choose"), ("POST", "/picture/read"),
+                             ("POST", "/collage")):
             self.assertNotIn((method, path), by_path)
 
 

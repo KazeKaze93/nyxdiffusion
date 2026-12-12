@@ -3,6 +3,7 @@
 Everything a route does is a plain function that returns (status, body), so the tests can
 call it directly. register_aiohttp() adds the routes to the engine's aiohttp application.
 """
+import base64
 import hashlib
 import io
 import json
@@ -787,6 +788,24 @@ class Works(object):
         self.library.mark(record["id"], {"picked": True})
         return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray(),
                      "cut": has_model}
+
+    def answer_worker_figure(self, body):
+        """For the app's server, which lays a collage: the figure of each picture body["ids"]
+        names, as a grey PNG in base64, and in "model" whether the host has a background
+        removal model at all. A picture that is gone is left out."""
+        has_model = bool(self._background_model())
+        masks = {}  # type: Dict[str, str]
+        ids = (body or {}).get("ids") if isinstance(body, dict) else None
+        for picture_id in ids if has_model and isinstance(ids, list) else []:
+            image = self.library.open(str(picture_id)) if isinstance(picture_id, str) else None
+            if image is None:
+                continue
+            mask = self._figure(image)[0]
+            if mask is not None:
+                buffer = io.BytesIO()
+                mask.convert("L").save(buffer, "PNG")
+                masks[picture_id] = base64.b64encode(buffer.getvalue()).decode("ascii")
+        return 200, {"model": has_model, "masks": masks}
 
     def answer_cutout(self, body):
         """The newest version of a picture with its background taken away: a PNG with alpha,
@@ -4175,7 +4194,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/worker/figure", works.answer_worker_figure), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),

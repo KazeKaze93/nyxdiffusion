@@ -35,6 +35,7 @@ pub mod locales;
 pub mod page;
 pub mod importing;
 pub mod picture_read;
+pub mod collage;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
@@ -215,6 +216,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(library_import).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
+        .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
         .route(
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
@@ -1289,6 +1291,103 @@ async fn picture_read(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
     })
     .await;
     answered(status, answer)
+}
+
+/// Pictures laid on a canvas made into a picture of their own (Works.answer_collage): a new
+/// sheet of one, picked, its words those of the pieces, its settings those of the first piece.
+/// The figures of the pieces to be cut out come from the worker (`/worker/figure`).
+async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+    let asked = match collage::clean(&given) {
+        Ok(asked) => asked,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    // The newest version of each piece to be cut out; the worker opens those.
+    let wanted: Vec<String> = asked.pieces.iter().filter(|piece| piece.cut).map(|piece| piece.id.clone()).collect();
+    let sources = ask_library(&shared, move |library, _| {
+        let mut sources = Vec::new();
+        for id in &wanted {
+            if let Some(source) = library.latest(id)? {
+                if !sources.contains(&source) {
+                    sources.push(source);
+                }
+            }
+        }
+        Ok(sources)
+    })
+    .await;
+    let sources = match sources {
+        Ok(sources) => sources,
+        Err(response) => return response,
+    };
+    let figures = ask_engine(&shared, axum::http::Method::POST, "/worker/figure", Some(json!({"ids": sources})), std::time::Duration::from_secs(600)).await;
+    let has_model = figures.as_ref().and_then(|figures| figures.get("model")).and_then(Value::as_bool).unwrap_or(false);
+    let mut masks: std::collections::HashMap<String, pictures::Pixels> = std::collections::HashMap::new();
+    if let Some(Value::Object(given)) = figures.as_ref().and_then(|figures| figures.get("masks")) {
+        use base64::Engine as _;
+        for (source, data) in given {
+            let decoded = data.as_str().and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok());
+            if let Some(mask) = decoded.as_deref().and_then(pictures::open_grey) {
+                masks.insert(source.clone(), mask);
+            }
+        }
+    }
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut records: Vec<serde_json::Map<String, Value>> = Vec::new();
+        let mut piece_masks = std::collections::HashMap::new();
+        let mut opened: Vec<Result<Option<pictures::Pixels>, library::Trouble>> = Vec::new();
+        let mut open = |id: &str| -> Option<pictures::Pixels> {
+            let source = match library.latest(id) {
+                Ok(Some(source)) => source,
+                Ok(None) => return None,
+                Err(trouble) => {
+                    opened.push(Err(trouble));
+                    return None;
+                }
+            };
+            match library.record(&source) {
+                Ok(Some(record)) => records.push(record),
+                Ok(None) => return None,
+                Err(trouble) => {
+                    opened.push(Err(trouble));
+                    return None;
+                }
+            }
+            library.open(&source).unwrap_or(None)
+        };
+        for piece in asked.pieces.iter().filter(|piece| piece.cut) {
+            if let Ok(Some(source)) = library.latest(&piece.id) {
+                if let Some(mask) = masks.get(&source) {
+                    piece_masks.insert(piece.id.clone(), mask.clone());
+                }
+            }
+        }
+        let made = collage::compose(&asked, &mut open, &piece_masks);
+        if let Some(Err(trouble)) = opened.pop() {
+            return Err(trouble);
+        }
+        let made = match made {
+            Ok(made) => made,
+            Err(why) => return Ok((404, json!({"error": why}))),
+        };
+        // The background picture is opened first, when there is one; the pieces after it.
+        let behind = matches!(asked.background, collage::Background::Picture(_));
+        let (behind, pieces) = if behind { (records.first(), &records[1..]) } else { (None, &records[..]) };
+        let prompt_of = |record: &serde_json::Map<String, Value>| importing::text_or_empty(record.get("params").and_then(|params| params.get("prompt")));
+        let words = collage::words_of(&pieces.iter().map(prompt_of).collect::<Vec<_>>(), &behind.map(prompt_of).unwrap_or_default());
+        let first = pieces.first().and_then(|record| record.get("params")).and_then(Value::as_object).cloned().unwrap_or_default();
+        let params = collage::params_of(&first, &words, &asked);
+        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "" };
+        let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        let id = importing::text_or_empty(record.get("id"));
+        library.answer_mark(json!({"id": id, "picked": true}).as_object().expect("an object"))?;
+        Ok((200, json!({"picture": library.record(&id)?, "tray": library.tray()?, "cut": has_model})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 /// A variant of a tool chosen (Works.answer_promote): body["variant"] becomes the newest
