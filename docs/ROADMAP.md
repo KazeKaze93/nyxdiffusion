@@ -169,6 +169,45 @@ What the tool has now: a page of a size, margin, gutter, border and background; 
 | Made to fit NyxDiffusion: a panel's pictures are the tray's (the tool's `Recent outputs` list answered by NyxDiffusion, only library files opened); pages saved into `letter/comic-pages/` of the data folder and opened again from there; `Keep` puts a page into the tray as a new picture of its own (a sheet of one, done); spec files read only from the host's machine | done | core, page |
 | How a page is reached and shown (handoff 16): `Make a comic page…` in the tray, a dialog that takes up to four pictures in work in the order of the panels, with Letter's layouts for that count and a preview, and opens Letter on the page as one step Undo takes back. Letter's row keeps `Picture` / `Comic page` without `Save page`: Keep saves the page (the next free number when another page holds it) and puts it into the tray, where `Open the page` opens it again with its panels and text. The page's list is `In work`, open, each picture numbered with its panel | done | core, page |
 
+## 6c. More picture tools, motion from a still, and a film editor
+
+Agreed with the author on 2026-12-12, after a look at what the station tools lack and at what Wallpaper Engine, Krita 5 and Clip Studio Paint 4–5 offer. Like 6a, **each item needs a detailed design before any code**, and a design handoff for its place on the page. Model-free unless the row names a model; a model is used only when it is on disk.
+
+| Item | Status | Layers |
+|---|---|---|
+| Editing with words: an edit or instruct model (Qwen-Image-Edit, FLUX Kontext, FLUX.2 / FLUX.3 Klein with reference pictures) as a tool of Fix: "make it night", "turn her head", "change the outfit", and a character sheet of several views from one picture | planned | core, page |
+| Crop, rotate, straighten and flip; a smart crop to the shapes of the social sites (9:16, 4:5, 1:1, a Civitai or Patreon cover) that keeps the subject in the frame | planned | core, page |
+| Export: a watermark or signature stamped on (text or a picture, place, size, opacity), formats and quality, metadata kept or taken off, on one picture or a folder | planned | core, page |
+| Colour matched to a reference picture (colour transfer), as a step of Adjust | planned | core, page |
+| Depth of field: the background blurred by a depth map (the depth preprocessor's, or a painted gradient), as a step of Adjust | planned | core, page |
+| Relighting by a model (IC-Light or an edit model); before it, a cheap preview from a normal map worked out of the picture's height | planned | core, page |
+| Halftone and screentone, and a gradient map, as steps of Adjust (Krita, Clip Studio's screentone layers) | planned | core, page |
+| Line art and tones taken out of a picture (Clip Studio's LT conversion): line art alone (also a source for line-art guides and colouring books, with a clean-up pass) or line art with screentones in a few steps, for manga pages in Letter | planned | core, page |
+| Puppet warp: pins and bones on a cut-out figure, for fixing a pose by hand (Clip Studio 4) and, with keyframes, for moving it in a loop (Wallpaper Engine) | planned | core, page |
+| Later, as asked: flat colours from a few scribbles over line art (Krita's colorize mask), colouring line art from a reference, frequency separation for retouching, a vanishing-point guide over a picture, webtoon strips cut into slices, print bleed and CMYK PDF, a timelapse of a picture's versions | later | core, page |
+
+**Motion from a still, with no video model** (Wallpaper Engine's scene effects, made into looping films):
+
+| Item | Status | Layers |
+|---|---|---|
+| Painted motion: a part painted with a direction flows, sways or scrolls while the rest stays still (water, leaves, clouds, hair), a looping cinemagraph; the brush and masks of Repaint and Adjust | planned | core, page |
+| Depth parallax: a slow camera move (push in, orbit, sway) over the picture split by depth, the gaps filled by Repaint's take-away fill; a pan and zoom over a still as its plainest form | planned | core, page |
+| Overlays that move: particles and weather (snow, rain, petals, embers, dust) behind or in front of the figure; water ripples and caustics in a mask; light that moves (rays, a shine sweep, glitter) | planned | core, page |
+| Small motions of a cut-out part (sway, pulse, shake, spin) and eyes that move and blink (one blink frame repainted by the model) | planned | core, page |
+| A Wallpaper Engine video wallpaper made from a film or a loop (the film, its project file and preview); a scene package with layers and depth only if its format can be written reliably | planned | core |
+
+**Video and the film editor:**
+
+| Item | Status | Layers |
+|---|---|---|
+| A film editor on ffmpeg, no model: films of the library on a line, trimmed, reordered, sped up or slowed, with transitions; music from the Audio station, titles and subtitles; export as MP4, WebM or GIF with shapes for Shorts and Reels (9:16) | planned | core, page, app |
+| A film carried on from its last frame, and films chained into a longer one | planned | core, page |
+| A film from a first and a last frame (Wan's FLF2V) and from keyframes | planned | core, page |
+| Video upscaling that holds from frame to frame (SeedVR2 and the like), beside the frames put between frames already listed in section 11 | planned | core, page |
+| Video to video: motion carried over from a reference film (Wan Animate), lip sync to a voice (InfiniteTalk, Wan S2V); restyling with Wan VACE is in section 11 | planned | core, page |
+| Seamless loops, for avatars and previews, from a film or from motion made from a still | planned | core, page |
+| The strength of an effect driven by a sound track's loudness (music visualisers) | later | core, page |
+
 ## 7. Compose
 
 | Item | Status | Layers |
