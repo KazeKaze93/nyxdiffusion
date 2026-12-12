@@ -18,6 +18,7 @@ pub mod request;
 pub mod settings;
 pub mod library;
 pub mod lockfile;
+pub mod making;
 pub mod looks;
 pub mod locales;
 pub mod page;
@@ -195,6 +196,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
         .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
         .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import))
+        .route(&format!("{PREFIX}/recipes/save"), axum::routing::post(recipes_save))
+        .route(&format!("{PREFIX}/recipes/from"), axum::routing::post(recipes_from))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -404,6 +407,44 @@ async fn recipes_post(State(shared): State<Shared>, body: axum::body::Bytes, ans
     let given = object_of(&body);
     let (status, answer) = on_files(move || answer(&shared.recipes, &given)).await;
     answered(status, answer)
+}
+
+/// Keep the way of working the page has now as a recipe (Works.answer_recipe_save).
+async fn recipes_save(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let packs = shared.packs();
+    let (status, answer) = on_files(move || {
+        let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
+        making::answer_save(&shared.recipes, &given, &here)
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A recipe of how a picture of a sheet was made (Works.answer_recipe_from).
+async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let recipes = shared.recipes.clone();
+    let settings = shared.settings.clone();
+    let answer = ask_library(&shared, move |library, packs| {
+        let here = making::Here { facts: &facts, cards: &library.cards, places: &packs };
+        // The form's count: that of the last sheet, as the form starts with it.
+        let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
+        making::answer_from(&recipes, library, &given, &here, count)
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 async fn recipes_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
