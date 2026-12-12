@@ -115,10 +115,24 @@ fn title_of(line: &str) -> String {
 
 /// `read_cube(data, file_name)` without its table, or None where it refuses the file.
 pub fn read_cube(data: &[u8], file_name: &str) -> Option<Cube> {
-    if data.is_empty() || data.len() > MAX_FILE {
-        return None;
+    read_cube_said(data, file_name).ok()
+}
+
+fn three_said(given: &[&str], what: &str) -> Result<[f64; 3], String> {
+    three(given).ok_or_else(|| what.to_string())
+}
+
+/// `read_cube(data, file_name)` without its table; refused with the sentence read_cube says.
+pub fn read_cube_said(data: &[u8], file_name: &str) -> Result<Cube, String> {
+    const NOT: &str = "That file is not a .cube LUT.";
+    const DOMAIN: &str = "DOMAIN_MIN and DOMAIN_MAX are three numbers each.";
+    if data.is_empty() {
+        return Err("no file".into());
     }
-    let text = std::str::from_utf8(data).ok()?;
+    if data.len() > MAX_FILE {
+        return Err("That file is too large.".into());
+    }
+    let text = std::str::from_utf8(data).map_err(|_| NOT.to_string())?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let all = lines(text);
     let mut sizes: Vec<(&str, usize)> = Vec::new();
@@ -136,43 +150,55 @@ pub fn read_cube(data: &[u8], file_name: &str) -> Option<Cube> {
             "TITLE" => title = Some(title_of(line)),
             "LUT_3D_SIZE" | "LUT_1D_SIZE" => {
                 let (kind, limit) = if *head == "LUT_3D_SIZE" { ("3d", MAX_3D) } else { ("1d", MAX_1D) };
-                let value = if said.len() == 2 { py::float(said[1])? } else { f64::NAN };
+                let sentence = format!("{head} is 2 to {}.", limit as u64);
+                let value = if said.len() == 2 { py::float(said[1]).ok_or_else(|| sentence.clone())? } else { f64::NAN };
                 if !(value.is_finite() && value == value.trunc() && (2.0..=limit).contains(&value)) {
-                    return None;
+                    return Err(sentence);
                 }
                 match sizes.iter_mut().find(|(one, _)| *one == kind) {
                     Some(place) => place.1 = value as usize,
                     None => sizes.push((kind, value as usize)),
                 }
             }
-            "DOMAIN_MIN" => low = three(&said[1..])?,
-            "DOMAIN_MAX" => high = three(&said[1..])?,
+            "DOMAIN_MIN" => low = three_said(&said[1..], DOMAIN)?,
+            "DOMAIN_MAX" => high = three_said(&said[1..], DOMAIN)?,
             "LUT_3D_INPUT_RANGE" | "LUT_1D_INPUT_RANGE" => {
                 let pair: Vec<f64> = said[1..].iter().map(|word| py::float(word)).collect::<Option<_>>().unwrap_or_default();
                 if pair.len() != 2 || !pair.iter().all(|value| value.is_finite()) {
-                    return None;
+                    return Err(DOMAIN.into());
                 }
                 (low, high) = ([pair[0]; 3], [pair[1]; 3]);
             }
             _ => {}
         }
     }
-    if sizes.len() != 1 || !low.iter().zip(&high).all(|(a, b)| a < b) {
-        return None;
+    if sizes.is_empty() {
+        return Err("That file is not a .cube LUT: it has no LUT_3D_SIZE or LUT_1D_SIZE line.".into());
+    }
+    if sizes.len() == 2 {
+        return Err("A .cube with both a 1D and a 3D table is not read: export it as one 3D table.".into());
+    }
+    if !low.iter().zip(&high).all(|(a, b)| a < b) {
+        return Err("DOMAIN_MIN must be below DOMAIN_MAX on each colour.".into());
     }
     let (kind, size) = sizes[0];
-    let mut values: Vec<f64> = Vec::new();
-    for line in &all[start..] {
-        for word in words(line.split('#').next().unwrap_or("")) {
-            values.push(py::float(word)?);
+    let body: Vec<&str> = all[start..].iter().map(|line| line.split('#').next().unwrap_or("")).collect();
+    let values: Option<Vec<f64>> = body.iter().flat_map(|line| words(line)).map(py::float).collect();
+    let values = match values {
+        Some(values) if values.len().is_multiple_of(3) && values.iter().all(|value| value.is_finite()) => values,
+        _ => {
+            for (offset, line) in body.iter().enumerate() {
+                let said = words(line);
+                if !said.is_empty() {
+                    three_said(&said, &format!("Line {} of the LUT is not three numbers.", start + offset + 1))?;
+                }
+            }
+            return Err(NOT.into());
         }
-    }
-    if !values.len().is_multiple_of(3) || !values.iter().all(|value| value.is_finite()) {
-        return None;
-    }
-    let needed = if kind == "3d" { size.checked_pow(3)? } else { size };
+    };
+    let needed = if kind == "3d" { size.checked_pow(3).ok_or(NOT)? } else { size };
     if values.len() / 3 != needed {
-        return None;
+        return Err(format!("The LUT has {} rows of colour where its size needs {needed}.", values.len() / 3));
     }
     let mut digest = Sha256::new();
     digest.update(format!("{kind} {size} ").as_bytes());
@@ -190,7 +216,7 @@ pub fn read_cube(data: &[u8], file_name: &str) -> Option<Cube> {
     });
     let name: String = py::strip(&name).chars().take(MAX_NAME).collect();
     let name = py::strip(&name);
-    Some(Cube { name: if name.is_empty() { "LUT".into() } else { name.to_string() }, kind, size, id: hex[..16].to_string() })
+    Ok(Cube { name: if name.is_empty() { "LUT".into() } else { name.to_string() }, kind, size, id: hex[..16].to_string() })
 }
 
 /// An entry of the index the engine would read: an object with an id of ours whose table is

@@ -120,6 +120,11 @@ pub fn clean(given: &Value, fallback_name: &str) -> Option<Map<String, Value>> {
     Some(made)
 }
 
+/// `themes._read`: a theme file, or None.
+pub fn read(path: &Path) -> Option<Map<String, Value>> {
+    clean(&read_json(path, MOST_BYTES)?, &stem(path))
+}
+
 fn stem(path: &Path) -> String {
     path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("").to_string()
 }

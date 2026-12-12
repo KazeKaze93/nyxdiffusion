@@ -44,5 +44,11 @@ tower = { version = "0.5", features = ["util"] }
 # HTTPS to Civitai: rustls with its own roots (no OpenSSL, no system store).
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Add-ons come as .zip files (addons.rs); deflate only, as almost every zip is.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Pictures: the sizes of add-ons' mock-up templates, and Adjust, collage and mock-ups.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+# Whether an add-on's font can be read.
+ttf-parser = "0.25.1"
 
 [dev-dependencies]

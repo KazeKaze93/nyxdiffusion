@@ -475,8 +475,10 @@ def unpack(data, into):
 class Addons(object):
     """The add-ons in <data>/addons, and which are on."""
 
-    def __init__(self, folder):
-        # type: (str) -> None
+    def __init__(self, folder, clean=True):
+        # type: (str, bool) -> None
+        """clean: drop what was being added and remove the add-ons marked to be removed. Not
+        in the app, whose server keeps the add-ons (app/server/src/addon_store.rs)."""
         self.folder = folder
         self._state_path = os.path.join(os.path.dirname(folder), STATE)
         self._lock = threading.Lock()
@@ -486,6 +488,8 @@ class Addons(object):
         # Why an add-on that is on could not be loaded (its code, a node this ComfyUI has not):
         # set by whoever loads it (Works), shown on the page.
         self.failed = {}  # type: Dict[str, str]
+        if not clean:
+            return
         shutil.rmtree(os.path.join(folder, INCOMING), ignore_errors=True)
         state = self._state()
         for addon_id in state.get("remove", []):
