@@ -587,6 +587,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "md-5",
+ "miniz_oxide 0.8.9",
  "png",
  "regex",
  "rusqlite",

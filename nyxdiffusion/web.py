@@ -4120,7 +4120,8 @@ def routes(works, tools):
     # Reading Civitai is the server's (civitai.rs): the key, /civitai/search, /civitai/model and
     # /civitai/installed, held to the Works methods of the same names by
     # tests/test_civitai_read_rust.py; so are downloads (/civitai/download, /civitai/downloads,
-    # /civitai/downloads/cancel; tests/test_civitai_downloads_rust.py). Draft posts stay here.
+    # /civitai/downloads/cancel; tests/test_civitai_downloads_rust.py), and so are draft posts
+    # (/civitai/post/preview, /civitai/post; tests/test_civitai_post_rust.py).
     # The tags offered while the words are typed (/tags/list) are the server's (tags.rs), held
     # to Works.answer_tag_list by tests/test_tag_list_rust.py; reading tags off a picture
     # (/tags) stays here.
@@ -4196,8 +4197,6 @@ def routes(works, tools):
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read),
                            ("/pose/save", works.answer_pose_save),
-        ("/civitai/post/preview", works.answer_civitai_post_preview),
-        ("/civitai/post", works.answer_civitai_post),
                            ("/references/delete", works.answer_reference_delete)):
         found.append(("POST", path, "json", function))
     return found

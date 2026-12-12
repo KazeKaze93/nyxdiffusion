@@ -459,7 +459,7 @@ class CivitaiReadTest(CivitaiRig):
         for route in (("GET", "/civitai/key"), ("POST", "/civitai/key"), ("GET", "/civitai/search"), ("GET", "/civitai/model"),
                       ("POST", "/civitai/installed")):
             self.assertNotIn(route, asked)
-        self.assertIn(("POST", "/civitai/post"), asked)
+        self.assertNotIn(("POST", "/civitai/post"), asked)   # draft posts too (test_civitai_post_rust.py)
 
 
 if __name__ == "__main__":

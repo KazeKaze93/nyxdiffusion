@@ -18,6 +18,7 @@ tests run against a stand-in server.
 """
 import base64
 import hashlib
+import http.client
 import io
 import json
 import urllib.error
@@ -36,10 +37,32 @@ MOST_BYTES = 10 * 1024 * 1024      # upload_image takes up to 10 MB a picture
 MOST_TITLE = 200
 MOST_DETAIL = 5000
 MOST_TAGS = 10
+UNREADABLE = "Civitai's MCP server gave an answer that could not be read."
+UNREADABLE_PICTURE = "A chosen picture cannot be read."
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is refused, not followed: urllib would post the request on elsewhere, or
+    turn it into a GET there."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _open(request, timeout=TIMEOUT):
-    return urllib.request.urlopen(request, timeout=timeout)
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _loads(text):
+    # type: (str) -> Any
+    return json.loads(text, parse_constant=_no_constant)
+
+
+def _no_constant(name):
+    raise ValueError("%s is not JSON" % name)
 
 
 class Mcp(object):
@@ -73,7 +96,7 @@ class Mcp(object):
                 if session:
                     self.session = session
                 kind = answer.headers.get("Content-Type", "")
-                body = answer.read().decode("utf-8")
+                data = answer.read()
         except urllib.error.HTTPError as error:
             error.close()
             if error.code in (401, 403):
@@ -81,19 +104,26 @@ class Mcp(object):
             raise RuntimeError("Civitai's MCP server answered %s." % error.code)
         except urllib.error.URLError as error:
             raise RuntimeError("Civitai's MCP server cannot be reached: %s." % getattr(error, "reason", error))
+        except (OSError, http.client.HTTPException) as error:
+            # A timeout or a dropped connection while the answer was being read.
+            raise RuntimeError("Civitai's MCP server cannot be reached: %s." % error)
         if "id" not in message:
             return None   # a notification has no answer
-        if "text/event-stream" in kind:
-            found = None
-            for line in body.splitlines():
-                if line.startswith("data:"):
-                    event = json.loads(line[5:].strip() or "null")
-                    if isinstance(event, dict) and event.get("id") == message["id"]:
-                        found = event
-            if found is None:
-                raise RuntimeError("Civitai's MCP server gave no answer.")
-            return found
-        return json.loads(body or "null")
+        try:
+            body = data.decode("utf-8")
+            if "text/event-stream" in kind:
+                found = None
+                for line in body.splitlines():
+                    if line.startswith("data:"):
+                        event = _loads(line[5:].strip() or "null")
+                        if isinstance(event, dict) and event.get("id") == message["id"]:
+                            found = event
+                if found is None:
+                    raise RuntimeError("Civitai's MCP server gave no answer.")
+                return found
+            return _loads(body or "null")
+        except ValueError:
+            raise RuntimeError(UNREADABLE)
 
     def _ask(self, method, params):
         # type: (str, Dict[str, Any]) -> Any
@@ -101,8 +131,10 @@ class Mcp(object):
         answer = self._post({"jsonrpc": "2.0", "id": self.number, "method": method, "params": params})
         if not isinstance(answer, dict):
             raise RuntimeError("Civitai's MCP server gave no answer.")
-        if answer.get("error"):
-            raise RuntimeError("Civitai: %s" % (answer["error"].get("message") or answer["error"]))
+        error = answer.get("error")
+        if error:
+            said = error.get("message") if isinstance(error, dict) else None
+            raise RuntimeError("Civitai: %s" % (said or error,))
         return answer.get("result")
 
     def start(self):
@@ -119,10 +151,15 @@ class Mcp(object):
         an error is raised with its text."""
         self.start()
         result = self._ask("tools/call", {"name": name, "arguments": arguments}) or {}
-        text = " ".join(str(part.get("text") or "") for part in result.get("content") or [] if isinstance(part, dict)).strip()
+        if not isinstance(result, dict):
+            raise RuntimeError(UNREADABLE)
+        content = result.get("content")
+        parts = content if isinstance(content, list) else []
+        text = " ".join(str(part.get("text") or "") for part in parts if isinstance(part, dict)).strip()
         if result.get("isError"):
             raise RuntimeError("Civitai: %s" % (text or "the %s tool failed." % name))
-        made = dict(result.get("structuredContent") or {})
+        structured = result.get("structuredContent")
+        made = dict(structured) if isinstance(structured, dict) else {}
         made.setdefault("text", text)
         return made
 
@@ -154,15 +191,20 @@ def picture_bytes(path, words):
     # type: (str, bool) -> Tuple[bytes, int, int, str]
     """The picture as it is sent: its PNG with the words it was made with (as Civitai reads
     them), or a PNG with nothing but the picture. (bytes, width, height, words sent)."""
-    image = Image.open(path)
-    image.load()
-    said = str(image.info.get("parameters") or "") if words else ""
+    try:
+        image = Image.open(path)
+        image.load()
+        said = str(image.info.get("parameters") or "") if words else ""
+        pixels = image.convert("RGB")
+    except Exception:
+        # Not there, not a picture, broken, or too large to open (Pillow's decompression bomb).
+        raise ValueError(UNREADABLE_PICTURE)
     extra = None
     if said:
         extra = PngImagePlugin.PngInfo()
         extra.add_text("parameters", said)
     buffer = io.BytesIO()
-    image.convert("RGB").save(buffer, "PNG", pnginfo=extra)
+    pixels.save(buffer, "PNG", pnginfo=extra)
     return buffer.getvalue(), image.width, image.height, said
 
 
@@ -185,8 +227,9 @@ def draft(library, request):
         sent.append(data)
         digest.update(hashlib.sha256(data).digest())
         shown.append({"id": picture_id, "width": width, "height": height, "bytes": len(data), "words": said})
-    for part in (request["title"], request["detail"], "\n".join(request["tags"]), "words" if request["words"] else ""):
-        digest.update(b"\0" + part.encode("utf-8"))
+    # As JSON, so no two drafts give the same bytes (tags joined by line breaks did: "a\nb" and
+    # "a", "b").
+    digest.update(json.dumps([request["title"], request["detail"], request["tags"], request["words"]]).encode("utf-8"))
     return ({"pictures": shown, "title": request["title"], "detail": request["detail"], "tags": request["tags"],
              "words": request["words"], "draft": True, "to": MCP, "token": digest.hexdigest()}, sent)
 
@@ -201,7 +244,10 @@ def send(client, library, request, token):
     images = []
     for picture, data in zip(shown["pictures"], sent):
         uploaded = client.tool("upload_image", {"data": base64.b64encode(data).decode("ascii")})
-        uuid = uploaded.get("uuid") or (uploaded.get("text") or "").split("\n")[0].strip()
+        said = uploaded.get("text") or ""
+        if not isinstance(said, str):
+            raise RuntimeError(UNREADABLE)
+        uuid = uploaded.get("uuid") or said.split("\n")[0].strip()
         if not uuid:
             raise RuntimeError("Civitai gave no id for an uploaded picture.")
         images.append({"uuid": uuid, "width": picture["width"], "height": picture["height"]})
