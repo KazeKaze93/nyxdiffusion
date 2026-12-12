@@ -4114,6 +4114,9 @@ def routes(works, tools):
     # /models/{kind}/picture, from the folders host_facts gives it ("modelFolders"), held to
     # Works.answer_models and Works.model_picture by tests/test_models_read_rust.py; so is
     # /models/note (tests/test_models_notes_rust.py), the engine reading the notes again.
+    # The tags offered while the words are typed (/tags/list) are the server's (tags.rs), held
+    # to Works.answer_tag_list by tests/test_tag_list_rust.py; reading tags off a picture
+    # (/tags) stays here.
     # Reading the cards is the server's too (cards.rs, card_pictures.rs, card_answers.rs,
     # composing.rs): /cards, /cards/find, /cards/picture, /cards/made-with,
     # /cards/pictures/about and /cards/compose, held to the Works methods that answered them by
@@ -4122,7 +4125,6 @@ def routes(works, tools):
     # a library picture for a card, making card pictures and their settings stay here.
     found = [
         ("GET", "/options", "json", lambda query: works.answer_options()),
-        ("GET", "/tags/list", "json", lambda query: works.answer_tag_list()),
         ("GET", "/turbo", "json", works.answer_turbo),
         # For the app's server only (it answers /host/facts itself, from what it asked here).
         ("GET", "/host/facts", "json", works.answer_host_facts),
