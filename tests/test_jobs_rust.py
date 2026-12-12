@@ -426,8 +426,9 @@ class JobsTest(unittest.TestCase):
         try:
             side.runs.hold("one")
             side.submit("turbo", {"label": "one"}, 1)
-            wait_until(lambda: side.queue.busy(), "busy")
-            self.assertEqual([(one["kind"], one["state"]) for one in side.queue.state()], [("turbo", "running")])
+            self.assertTrue(side.queue.busy())   # busy from the moment it waits
+            # The engine takes it a moment later: waiting until then, not a failure.
+            wait_until(lambda: [(one["kind"], one["state"]) for one in side.queue.state()] == [("turbo", "running")], "running")
             side.runs.let("one")
             wait_until(lambda: not side.queue.busy(), "not busy")
             # A take-back changes a finished job's pictures; the page sees it.
