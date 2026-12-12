@@ -1,0 +1,261 @@
+//! A text and cards put together (`POST /cards/compose`), as `Cards.compose` of
+//! nyxdiffusion/cards.py does it: the cards after the text in their order, a card with
+//! {prompt} taking what is before it into that place; then, for words written as tags, a tag
+//! said twice said once and a negative tag the prompt has left out. Those last two are Style
+//! Grid's (nyxdiffusion/tools/stylegrid/prompt_ops.py: `dedup_prompt`, `drop_shared_tags`), and
+//! telling tags from sentences is nyxdiffusion/words.py's. The engine keeps its own copy for
+//! making sheets; tests/test_cards_read_rust.py holds the two to one answer.
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+
+use crate::cards::{Cards, Places};
+use crate::library::{py_str, truthy};
+use crate::py;
+
+/// cards.PLACEHOLDER.
+pub const PLACEHOLDER: &str = "{prompt}";
+/// cards.MAX_CARDS: cards in one request.
+pub const MAX_CARDS: usize = 40;
+/// words.CLAUSE_WORDS.
+const CLAUSE_WORDS: usize = 6;
+const BREAK: &str = "BREAK";
+
+fn pattern(cell: &'static std::sync::OnceLock<Regex>, text: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(text).expect("the pattern is right"))
+}
+
+/// words._ENDS_SENTENCE.
+fn ends_sentence() -> &'static Regex {
+    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&CELL, r#"[.!?:;…]['")\]]*$"#)
+}
+
+/// words._SENTENCE_END (Python's \s and \S: str.isspace(), which has \x1c to \x1f too).
+fn sentence_end() -> &'static Regex {
+    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&CELL, r"[A-Za-z0-9\)\]][.!?]+[\s\x1c-\x1f]+[^\s\x1c-\x1f]")
+}
+
+/// words._WEIGHTS.
+fn weights() -> &'static Regex {
+    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&CELL, r"<[^>]*>|\([^()]*:[\s\x1c-\x1f]*-?[\d.]+[\s\x1c-\x1f]*\)")
+}
+
+/// prompt_ops._EXPLICIT_WEIGHT.
+fn explicit_weight() -> &'static Regex {
+    static CELL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&CELL, r"^\((?P<tag>[^():]+):(?P<weight>\d+(?:\.\d+)?)\)$")
+}
+
+/// `str(value or "")`.
+fn text_of(value: Option<&Value>) -> String {
+    if truthy(value) {
+        value.map(py_str).unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
+/// `words.join`: words put one after another, after a sentence's end with a space, else ", ".
+pub fn join(parts: &[&str]) -> String {
+    let mut made = String::new();
+    for part in parts {
+        let part = py::strip(py::strip(part).trim_matches(','));
+        if part.is_empty() {
+            continue;
+        }
+        if made.is_empty() {
+            made = part.to_string();
+        } else if ends_sentence().is_match(&made) {
+            made = format!("{made} {part}");
+        } else {
+            made = format!("{made}, {part}");
+        }
+    }
+    made
+}
+
+/// `words.pieces`: the pieces between commas and lines, LoRA tags and weights left out.
+fn pieces(text: &str) -> Vec<String> {
+    let plain = weights().replace_all(text, " ");
+    plain.split([',', '\n']).map(|piece| py::strip(piece).to_string()).filter(|piece| !piece.is_empty()).collect()
+}
+
+/// `words.is_sentences`: whether the words are written as sentences.
+pub fn is_sentences(text: &str) -> bool {
+    pieces(text).iter().any(|piece| {
+        let words = piece.split(py::is_space).filter(|word| !word.is_empty()).count();
+        words >= CLAUSE_WORDS || sentence_end().is_match(piece) || (words >= 3 && ends_sentence().is_match(piece))
+    })
+}
+
+/// `_parse`: (tag, weight) of a bare tag or of (tag:w); None for one that is opaque.
+fn parse(segment: &str) -> Option<(String, f64)> {
+    let balanced = [('(', ')'), ('[', ']'), ('<', '>'), ('{', '}')]
+        .iter()
+        .all(|(open, close)| segment.matches(*open).count() == segment.matches(*close).count());
+    if !balanced {
+        return None;
+    }
+    if let Some(found) = explicit_weight().captures(segment) {
+        // The pattern's digits are any script's, as Python's \d: float() reads them all.
+        if let Some(weight) = py::float(&found["weight"]) {
+            return Some((py::strip(&found["tag"]).to_string(), weight));
+        }
+    }
+    if segment.chars().any(|c| "()[]<>{}:".contains(c)) {
+        return None;
+    }
+    Some((segment.to_string(), 1.0))
+}
+
+fn tag_key(segment: &str, parsed: &Option<(String, f64)>) -> String {
+    match parsed {
+        None => segment.to_lowercase(),
+        Some((tag, _)) => tag.to_lowercase(),
+    }
+}
+
+/// `dedup_prompt`: a tag said twice said once, at its first place; the highest weight kept
+/// unless one of them is below 1.
+pub fn dedup_prompt(prompt: &str) -> String {
+    struct Slot {
+        text: String,
+        tag: Option<String>,
+        weight: f64,
+    }
+    let mut slots: Vec<Slot> = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for raw in prompt.split(',') {
+        let segment = py::strip(raw);
+        if segment.is_empty() {
+            continue;
+        }
+        if segment.to_uppercase() == BREAK {
+            slots.push(Slot { text: segment.to_string(), tag: None, weight: 1.0 });
+            continue;
+        }
+        let parsed = parse(segment);
+        let key = tag_key(segment, &parsed);
+        let Some(&at) = index.get(&key) else {
+            index.insert(key, slots.len());
+            let (tag, weight) = match parsed {
+                None => (None, 1.0),
+                Some((tag, weight)) => (Some(tag), weight),
+            };
+            slots.push(Slot { text: segment.to_string(), tag, weight });
+            continue;
+        };
+        let kept = &mut slots[at];
+        let (Some((_, new_weight)), Some(tag)) = (parsed, kept.tag.clone()) else { continue };
+        if kept.weight.min(new_weight) < 1.0 || new_weight <= kept.weight {
+            continue;
+        }
+        kept.weight = new_weight;
+        kept.text = format!("({tag}:{})", py::g(new_weight));
+    }
+    slots.iter().map(|slot| slot.text.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+/// `drop_shared_tags`: the tags of `prompt` that are not in `other`, and those left out.
+pub fn drop_shared_tags(prompt: &str, other: &str) -> (String, Vec<String>) {
+    let others: std::collections::HashSet<String> = other
+        .split(',')
+        .map(py::strip)
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| tag_key(segment, &parse(segment)))
+        .collect();
+    let (mut kept, mut dropped) = (Vec::new(), Vec::new());
+    for raw in prompt.split(',') {
+        let segment = py::strip(raw);
+        if segment.is_empty() {
+            continue;
+        }
+        if segment.to_uppercase() != BREAK && others.contains(&tag_key(segment, &parse(segment))) {
+            dropped.push(segment.to_string());
+        } else {
+            kept.push(segment);
+        }
+    }
+    (kept.join(", "), dropped)
+}
+
+/// `Cards.clean`: the cards of a request as (source, name), those that exist, each once, in the
+/// order given, at most MAX_CARDS.
+pub fn clean_picks(cards: &Cards, places: &Places, given: Option<&Value>) -> Vec<(String, String)> {
+    let mut picks: Vec<(String, String)> = Vec::new();
+    for pick in given.and_then(Value::as_array).into_iter().flatten() {
+        let Some(pick) = pick.as_object() else { continue };
+        let key = (text_of(pick.get("source")), text_of(pick.get("name")));
+        if picks.contains(&key) || cards.title_of(places, &key.0, &key.1).is_none() {
+            continue;
+        }
+        picks.push(key);
+        if picks.len() >= MAX_CARDS {
+            break;
+        }
+    }
+    picks
+}
+
+/// `Cards.compose(text, negative, picks)`.
+pub fn compose(cards: &Cards, places: &Places, text: &str, negative: &str, picks: Option<&Value>) -> Value {
+    let used: Vec<(String, String, crate::cards::Known)> = clean_picks(cards, places, picks)
+        .into_iter()
+        .filter_map(|(source, name)| cards.title_of(places, &source, &name).map(|known| (source, name, known)))
+        .collect();
+    if used.is_empty() {
+        return json!({"prompt": text, "negative": negative, "dropped": [], "used": []});
+    }
+    let (mut positive, mut against) = (text.to_string(), negative.to_string());
+    for (_, _, card) in &used {
+        for (piece, current) in [(&card.prompt, &mut positive), (&card.negative, &mut against)] {
+            *current = if piece.contains(PLACEHOLDER) { piece.replace(PLACEHOLDER, current) } else { join(&[current.as_str(), piece.as_str()]) };
+        }
+    }
+    let mut dropped: Vec<String> = Vec::new();
+    if !is_sentences(&positive) {
+        positive = dedup_prompt(&positive);
+    }
+    if !is_sentences(&against) {
+        against = dedup_prompt(&against);
+        if !is_sentences(&positive) {
+            (against, dropped) = drop_shared_tags(&against, &positive);
+        }
+    }
+    let used: Vec<Value> = used
+        .iter()
+        .map(|(source, name, card)| json!({"source": source, "name": name, "title": card.title, "category": card.category}))
+        .collect();
+    json!({"prompt": positive, "negative": against, "dropped": dropped, "used": used})
+}
+
+/// POST /cards/compose: body {prompt, negative, cards}.
+pub fn answer_compose(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Value {
+    let text = |key: &str| py::text(body.get(key), crate::request::MAX_TEXT);
+    compose(cards, places, &text("prompt"), &text("negative"), body.get("cards"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_said_once_as_style_grid_says_them() {
+        assert_eq!(dedup_prompt("a, B, a , (b:1.2), (b:1.5), BREAK, break"), "a, (B:1.5), BREAK, break");
+        assert_eq!(dedup_prompt("(a:0.8), (a:1.5)"), "(a:0.8)");
+        assert_eq!(dedup_prompt("(a:1.2), a"), "(a:1.2)");
+        assert_eq!(dedup_prompt("<lora:x:1>, <LORA:X:1>, (a, a"), "<lora:x:1>, (a, a");
+        assert_eq!(dedup_prompt("a, (a:12345678)"), "(a:1.23457e+07)");
+        assert_eq!(drop_shared_tags("x, (y:1.2), BREAK, z", "Y, break"), ("x, BREAK, z".into(), vec!["(y:1.2)".into()]));
+        assert!(is_sentences("A cat sat. Then it slept"));
+        assert!(!is_sentences("1girl, red coat, rain"));
+        assert!(is_sentences("one two three four five six"));
+        assert!(!is_sentences("(masterpiece:1.2), <lora:a b c d e f:1>"));
+        assert_eq!(join(&["a cat", "ink"]), "a cat, ink");
+        assert_eq!(join(&["A cat.", "ink"]), "A cat. ink");
+        assert_eq!(join(&[" , a ,", "", ",,", "b"]), "a, b");
+    }
+}

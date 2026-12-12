@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::py;
 
-const MAX_TEXT: usize = 20000;
+pub(crate) const MAX_TEXT: usize = 20000;
 const MIX_LIMITS: (f64, f64) = (0.05, 0.95);
 const SWITCH_LIMITS: (f64, f64) = (0.1, 0.9);
 /// (key, lowest, highest); whole numbers but "cfg".
