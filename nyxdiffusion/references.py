@@ -74,7 +74,8 @@ class References(object):
         try:
             with io.open(self.index_file, encoding="utf-8") as handle:
                 saved = json.load(handle)
-            for card in saved.get("cards", []) if isinstance(saved, dict) else []:
+            listed = saved.get("cards") if isinstance(saved, dict) else None
+            for card in listed if isinstance(listed, list) else []:
                 if isinstance(card, dict) and self._ours(card.get("id")) and os.path.isfile(self._file(card["id"], False)):
                     cards[card["id"]] = card
         except (IOError, OSError, ValueError):
@@ -120,9 +121,12 @@ class References(object):
 
     def list(self):
         # type: () -> List[Dict[str, Any]]
-        """Every card, newest first."""
+        """Every card, newest first; one with no time it was made (an index edited by hand) last."""
+        def made(card):
+            created = card.get("created")
+            return -created if isinstance(created, (int, float)) and not isinstance(created, bool) else 0
         with self._lock:
-            return sorted((dict(card) for card in self._cards.values()), key=lambda card: -card["created"])
+            return sorted((dict(card) for card in self._cards.values()), key=made)
 
     def has(self, card_id):
         with self._lock:

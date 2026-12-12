@@ -316,6 +316,14 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     Value::Object(request)
 }
 
+/// `Works.clean` with the cards of the packs and the reference cards of the data folder, as the
+/// server has them.
+pub fn clean_here(given: &Value, facts: &Value, cards: &crate::cards::Cards, places: &crate::cards::Places) -> Value {
+    let all = cards.all(places);
+    let refs = crate::references::ids(&places.data);
+    clean(given, facts, &|source, name| all.contains_key(&(source.to_string(), name.to_string())), &|id| refs.contains(id))
+}
+
 /// `Cards.clean`: the cards of a request that exist, each once, in the order given.
 fn clean_cards(given: Option<&Value>, has_card: &dyn Fn(&str, &str) -> bool) -> Vec<Value> {
     let mut picks = Vec::new();
