@@ -464,6 +464,25 @@ impl Library {
             Ok(Some(record))
         })
     }
+
+    /// `Library.take_back`: delete a version of a picture while it is still its newest one;
+    /// says whether it did.
+    pub fn take_back(&self, version: &str, parent: &str) -> Result<bool, Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let Some(rec) = state.live(version) else { return Ok(false) };
+            if rec.kind != "final" || rec.parent != parent {
+                return Ok(false);
+            }
+            let newest = state.in_order().filter(|(_, rec)| rec.kind == "final" && rec.parent == parent && !rec.gone).map(|(id, _)| id.clone()).last();
+            if newest.as_deref() != Some(version) {
+                return Ok(false);
+            }
+            remove_files(&self.folder, version);
+            save(state, Vec::new(), &[version.to_string()])?;
+            Ok(true)
+        })
+    }
 }
 
 #[cfg(test)]

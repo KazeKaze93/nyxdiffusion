@@ -2193,7 +2193,8 @@ class RouteTableTest(Temp):
                              ("POST", "/collage"), ("GET", "/mockups"), ("GET", "/mockups/thumb"), ("POST", "/mockup"),
                              ("POST", "/pose/save"), ("POST", "/adjust/luts/add"), ("POST", "/adjust/colours/file"),
                              ("POST", "/adjust/preview"), ("POST", "/adjust/keep"), ("POST", "/adjust/auto-levels"),
-                             ("POST", "/adjust/neutral"), ("POST", "/adjust/colours")):
+                             ("POST", "/adjust/neutral"), ("POST", "/adjust/colours"), ("POST", "/adjust/every"),
+                             ("POST", "/adjust/take-back")):
             self.assertNotIn((method, path), by_path)
 
 
