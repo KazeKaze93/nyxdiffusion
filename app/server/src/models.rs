@@ -46,7 +46,7 @@ pub fn picture_type(path: &Path) -> &'static str {
 
 /// `os.path.realpath` of a path that is there (links and junctions followed, the system's own
 /// spelling), or None.
-fn realpath(path: &Path) -> Option<PathBuf> {
+pub fn realpath(path: &Path) -> Option<PathBuf> {
     let found = std::fs::canonicalize(path).ok()?;
     let text = found.to_string_lossy();
     Some(match text.strip_prefix(r"\\?\") {

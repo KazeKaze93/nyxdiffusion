@@ -96,7 +96,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /edits/state` | `?id=` a picture's draft | `changes` (edits come back so far), `newest` (that picture's newest version made elsewhere) |
 | `POST /edits/take` | a picture file; `?id=` the version it was made from | `picture` (the new version), `tray` |
 | `POST /words/write-out` | `{words, width, height, seed, model?}` (seed -1: any) | `text` (the words with TIPO's after them), `added`, `model`, `seed`; 404 when no TIPO model is on disk (`options.tipo`) |
-| `GET /tags/list` | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
+| `GET /tags/list` *server* | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
 | `POST /folder/open` | | Open the data folder on the engine's machine, only from that machine |
 
