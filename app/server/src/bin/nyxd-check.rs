@@ -10,6 +10,9 @@
 //!                     request::regions_problem of given's regions}
 //! nyxd-check merge    {"given", "models", "loras"}: {"ok": the recipe} or {"refused": the sentence}
 //! nyxd-check constants  (one line in, anything): {"ok": request::constants()}
+//! nyxd-check folders  {"data", "styles", "style_grid", "facts", "given", "keys": [[source, name], ...]}:
+//!                     {"ok": request::clean_here, "cards": the whole card or null for each key,
+//!                     "refs": references::kept, "names": references::names}
 
 use std::io::{BufRead, Write};
 
@@ -57,6 +60,20 @@ fn main() {
                     }
                 }
                 "constants" => json!({"ok": nyxd_server::request::constants()}),
+                "folders" => {
+                    let folder = |key: &str| given[key].as_str().map(std::path::PathBuf::from);
+                    let places = nyxd_server::cards::Places { styles: folder("styles"), style_grid: folder("style_grid"), data: folder("data").unwrap_or_default() };
+                    let cards = nyxd_server::cards::Cards::default();
+                    let found: Vec<Value> = given["keys"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|key| cards.get(&places, key[0].as_str().unwrap_or_default(), key[1].as_str().unwrap_or_default()).unwrap_or(Value::Null))
+                        .collect();
+                    json!({"ok": nyxd_server::request::clean_here(&given["given"], &given["facts"], &cards, &places),
+                           "cards": found, "refs": nyxd_server::references::kept(&places.data),
+                           "names": nyxd_server::references::names(&places.data)})
+                }
                 _ => json!({"refused": format!("nyxd-check does not know \"{what}\"")}),
             },
         };
