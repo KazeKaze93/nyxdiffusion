@@ -175,7 +175,8 @@ class References(object):
             if not isinstance(pick, dict):
                 continue
             card_id, kind, weight = pick.get("id"), pick.get("kind"), pick.get("weight")
-            if card_id in seen or kind not in kinds or not isinstance(card_id, str) or not self.has(card_id):
+            # The type first: an id that is a list or an object cannot be looked up in `seen`.
+            if not isinstance(card_id, str) or card_id in seen or kind not in kinds or not self.has(card_id):
                 continue
             if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight != weight:
                 weight = 1.0

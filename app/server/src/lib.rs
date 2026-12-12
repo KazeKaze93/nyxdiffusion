@@ -14,6 +14,7 @@ pub mod addons;
 pub mod adjust;
 pub mod cards;
 pub mod host;
+pub mod request;
 pub mod library;
 pub mod lockfile;
 pub mod looks;
