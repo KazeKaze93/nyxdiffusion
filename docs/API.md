@@ -40,8 +40,8 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 | `POST /civitai/downloads/cancel` *server* | the download | |
 | `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version. Sends those sha256 to Civitai, only when asked |
 | `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only), and setting it. It is sent only as a header, only to Civitai |
-| `POST /civitai/post/preview` | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
-| `POST /civitai/post` | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
+| `POST /civitai/post/preview` *server* | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
+| `POST /civitai/post` *server* | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
 
 ## Merge
 

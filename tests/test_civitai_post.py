@@ -103,6 +103,13 @@ class DraftTest(unittest.TestCase):
         self.assertEqual(self.works.answer_civitai_post_preview({"ids": ["x%d" % n for n in range(21)]})[0], 400)
         self.assertEqual(self.stand.calls, [])                             # a preview sends nothing
 
+    def test_no_two_drafts_share_a_token(self):
+        tokens = set()
+        for change in ({"tags": ["kite", "sky"]}, {"tags": ["kite\nsky"]}, {"title": "a", "detail": "b\u0000c"},
+                       {"title": "a\u0000b", "detail": "c"}, {"title": "words"}, {"words": True}, {"detail": "words"}):
+            tokens.add(self.works.answer_civitai_post_preview(dict({"ids": self.ids}, **change))[1]["token"])
+        self.assertEqual(len(tokens), 7)
+
     def test_only_the_draft_shown_is_sent_and_always_as_a_draft(self):
         request = {"ids": self.ids, "title": "Kites", "detail": "Two kites.", "tags": ["kite"]}
         token = self.works.answer_civitai_post_preview(request)[1]["token"]
@@ -135,6 +142,126 @@ class DraftTest(unittest.TestCase):
         self.assertEqual((status, body["error"]), (502, "Civitai: Account is muted"))
         self.works.civitai_key.set("")
         self.assertEqual(self.works.answer_civitai_post(dict(request, token=token))[1]["error"], "Posting to Civitai needs an API key.")
+
+
+class Odd(Stand):
+    """The stand-in with one answer of its own for the tool calls: the bytes and their type."""
+
+    def __init__(self, body, kind="text/event-stream", fails=None):
+        Stand.__init__(self)
+        self.body, self.kind, self.fails = body, kind, fails
+
+    def __call__(self, request, timeout=None):
+        message = json.loads(request.data.decode("utf-8"))
+        if message.get("method") != "tools/call":
+            return Stand.__call__(self, request, timeout)
+        if self.fails is not None:
+            failing = Answer("", self.kind)
+            failing.read = lambda: (_ for _ in ()).throw(self.fails)
+            return failing
+        body = self.body(message["id"]) if callable(self.body) else self.body
+        return Answer(body, self.kind)
+
+
+def event(number, result=None, error=None):
+    made = {"jsonrpc": "2.0", "id": number}
+    if error is not None:
+        made["error"] = error
+    else:
+        made["result"] = result
+    return "data: %s\n\n" % json.dumps(made)
+
+
+class HardenedTest(DraftTest):
+    """What Civitai's MCP server or a picture may be that the draft did not expect: said as one
+    plain refusal, never a crash or a parser's words."""
+
+    def send_with(self, stand):
+        self.works.civitai_mcp = lambda: civitai_post.Mcp(self.works.civitai_key.get, url="http://stand/mcp", opener=stand)
+        request = {"ids": self.ids[:1]}
+        token = self.works.answer_civitai_post_preview(request)[1]["token"]
+        return self.works.answer_civitai_post(dict(request, token=token))
+
+    def test_a_picture_that_cannot_be_read(self):
+        with open(self.works.library.path(self.ids[0]), "wb") as handle:
+            handle.write(b"not a picture")
+        self.assertEqual(self.works.answer_civitai_post_preview({"ids": self.ids}), (400, {"error": "A chosen picture cannot be read."}))
+        os.remove(self.works.library.path(self.ids[0]))
+        self.assertEqual(self.works.answer_civitai_post_preview({"ids": self.ids})[1], {"error": "A chosen picture cannot be read."})
+
+    def test_answers_that_cannot_be_read(self):
+        for body, kind in (("<html>busy</html>", "application/json"), ('{"result": NaN, "id": 3}', "application/json"),
+                           ("data: {not json}\n\n", "text/event-stream"), ("data: [NaN]\n\n", "text/event-stream")):
+            self.assertEqual(self.send_with(Odd(body, kind)), (502, {"error": civitai_post.UNREADABLE}), body)
+        for result in ("a string", 5, [1]):
+            self.assertEqual(self.send_with(Odd(lambda number: event(number, result))), (502, {"error": civitai_post.UNREADABLE}), result)
+
+    def test_odd_but_readable_answers(self):
+        # An error that is a string is said as it is.
+        self.assertEqual(self.send_with(Odd(lambda number: event(number, error="boom"))), (502, {"error": "Civitai: boom"}))
+        self.assertEqual(self.send_with(Odd(lambda number: event(number, error={"code": 5}))), (502, {"error": "Civitai: {'code': 5}"}))
+        # A structured answer that is not a dict: the text gives the id.
+        made = self.send_with(Odd(lambda number: event(number, {"content": [{"text": "u-9\nUploaded"}, "skip", {"text": None}],
+                                                                "structuredContent": "not a dict", "id": 1})))
+        self.assertEqual(made, (502, {"error": "Civitai made no post: u-9\nUploaded"}))
+        # Content that is not a list has no text.
+        self.assertEqual(self.send_with(Odd(lambda number: event(number, {"content": "abc", "isError": True}))),
+                         (502, {"error": "Civitai: the upload_image tool failed."}))
+        self.assertEqual(self.send_with(Odd(lambda number: event(number, {"structuredContent": {"text": 5}}))),
+                         (502, {"error": civitai_post.UNREADABLE}))
+
+    def test_a_connection_lost_while_reading(self):
+        import socket
+        for failure in (ConnectionResetError("reset"), socket.timeout("timed out")):
+            status, answer = self.send_with(Odd("", fails=failure))
+            self.assertEqual(status, 502, failure)
+            self.assertTrue(answer["error"].startswith("Civitai's MCP server cannot be reached: "), answer)
+
+    def test_a_redirect_is_refused_not_followed(self):
+        import http.server
+        import threading
+        seen = []
+
+        class Moved(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_POST(self):  # noqa: N802
+                seen.append(("POST", self.path, self.headers.get("Authorization")))
+                self.send_response(307)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):  # noqa: N802
+                seen.append(("GET", self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.end_headers()
+
+        for code in (301, 302, 303, 307, 308):
+            Moved.do_POST.__defaults__ = None
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Moved)
+
+            def moved(handler, code=code):
+                seen.append(("POST", handler.path, handler.headers.get("Authorization")))
+                handler.send_response(code)
+                handler.send_header("Location", "/elsewhere")
+                handler.send_header("Content-Length", "0")
+                handler.end_headers()
+
+            Moved.do_POST = moved
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                seen[:] = []
+                self.works.civitai_mcp = lambda: civitai_post.Mcp(self.works.civitai_key.get, url="http://127.0.0.1:%d/mcp" % server.server_address[1])
+                request = {"ids": self.ids[:1]}
+                token = self.works.answer_civitai_post_preview(request)[1]["token"]
+                self.assertEqual(self.works.answer_civitai_post(dict(request, token=token)),
+                                 (502, {"error": "Civitai's MCP server answered %d." % code}), code)
+                self.assertEqual(seen, [("POST", "/mcp", "Bearer abcdefgh12345678")], code)
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":
