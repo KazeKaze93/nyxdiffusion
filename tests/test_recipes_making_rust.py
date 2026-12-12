@@ -310,7 +310,7 @@ class MakingTest(unittest.TestCase):
         paths = [(route[0], route[1]) for route in web.routes(self.works, {})]
         self.assertNotIn(("POST", "/recipes/save"), paths)
         self.assertNotIn(("POST", "/recipes/from"), paths)
-        self.assertIn(("POST", "/recipes/use"), paths)
+        self.assertNotIn(("POST", "/recipes/use"), paths)
 
 if __name__ == "__main__":
     unittest.main()
