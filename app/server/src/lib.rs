@@ -33,6 +33,7 @@ pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
+pub mod pictures;
 pub mod py;
 pub mod recipes;
 pub mod references;
