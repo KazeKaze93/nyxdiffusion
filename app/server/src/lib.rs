@@ -19,6 +19,7 @@ pub mod settings;
 pub mod library;
 pub mod lockfile;
 pub mod making;
+pub mod models;
 pub mod luts;
 pub mod card_answers;
 pub mod card_pictures;
@@ -152,6 +153,7 @@ struct Shared {
     card_pictures: Arc<card_pictures::CardPictures>,
     /// Held while card-favourites.json is read and written.
     favourites: Arc<std::sync::Mutex<()>>,
+    model_index: Arc<models::ModelIndex>,
 }
 
 impl Shared {
@@ -174,8 +176,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let host = Arc::new(host::HostFacts::default());
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
+    let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
-        favourites: Arc::new(std::sync::Mutex::new(())) };
+        favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -221,6 +224,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/remove"), axum::routing::post(cards_remove))
         .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
+        .route(&format!("{PREFIX}/models"), get(models_list))
+        .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/recipes/{{id}}/file"), get(recipes_file))
         .route(&format!("{PREFIX}/adjust/looks"), get(looks_list))
         .route(&format!("{PREFIX}/adjust/looks/save"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_save)))
@@ -521,6 +526,45 @@ async fn cards_compose(State(shared): State<Shared>, body: axum::body::Bytes) ->
     let given = object_of(&body);
     let answer = on_files(move || composing::answer_compose(&shared.library.cards, &shared.packs(), &given)).await;
     answered(200, answer)
+}
+
+/// The host's models of a kind with what the files beside them say, NyxDiffusion's notes on
+/// them and how often each went into a sheet (Works.answer_models).
+async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let query = card_answers::query_of(pairs);
+    let (status, answer) = on_files(move || {
+        let use_of = shared.library.model_use().ok();
+        models::answer_models(&shared.model_index, &shared.config.data, &facts, use_of.as_ref(), &query)
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A model's preview picture, kept for an hour: it can be swapped for a new one under the same
+/// name (Works.model_picture).
+async fn models_picture(
+    State(shared): State<Shared>,
+    axum::extract::Path(kind): axum::extract::Path<String>,
+    Query(pairs): Query<Vec<(String, String)>>,
+    request: Request,
+) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let file = card_answers::query_of(pairs).remove("file").unwrap_or_default();
+    let found = on_files(move || shared.model_index.picture(&kind, &models::folders_of(&facts, &kind), &file)).await;
+    match found {
+        Some(path) => {
+            let kind = models::picture_type(&path);
+            send_file(path, kind, "max-age=3600", request).await
+        }
+        None => not_here(),
+    }
 }
 
 /// A card marked a favourite or not (Works.answer_card_favourite).

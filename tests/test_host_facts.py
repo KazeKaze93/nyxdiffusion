@@ -63,7 +63,7 @@ class EngineSideTest(unittest.TestCase):
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "vaes", "samplers", "schedulers", "upscalers", "defaults", "batches",
                                                 "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
-                                                "samplingOptions", "rev"]))
+                                                "samplingOptions", "modelFolders", "rev"]))
         self.assertEqual(facts["models"], self.host.models())
         self.assertEqual(facts["samplers"], self.host.samplers())
         self.assertEqual(facts["controls"], self.works._control_types())

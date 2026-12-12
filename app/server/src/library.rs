@@ -131,6 +131,61 @@ pub fn loras_of(prompt: Option<&Value>) -> Vec<String> {
     found
 }
 
+/// `recipes.lora_key`: a LoRA as a picture's words and the model index both know it: its
+/// file's name without the folder and ending, in lower case.
+pub fn lora_key(name: &str) -> String {
+    let text = crate::py::strip(name).replace('\\', "/");
+    let text = text.rsplit('/').next().unwrap_or("");
+    let (stem, ending) = crate::py::splitext(text);
+    let lower = ending.to_lowercase();
+    (if [".safetensors", ".pt", ".ckpt", ".bin"].contains(&lower.as_str()) { stem } else { text }).to_lowercase()
+}
+
+/// The checkpoints and LoRAs a picture's params name, each once, as `recipes.model_use`
+/// counts them: the picture's own checkpoint, one mixed in, one switched to; a LoRA in a
+/// <lora:...> tag of the words or of a region's words, unless its weight is plainly 0.
+fn models_used(params: &Map<String, Value>) -> (Vec<String>, Vec<String>) {
+    static LORA: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let lora = LORA.get_or_init(|| Regex::new(r"(?i)<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>").unwrap());
+    let mut checkpoints: Vec<String> = Vec::new();
+    let nested = |key: &str| params.get(key).and_then(Value::as_object).and_then(|inner| inner.get("model"));
+    for value in [params.get("model"), nested("mix"), nested("switch")] {
+        if let Some(Value::String(name)) = value {
+            let key = model_file(name).to_lowercase();
+            if !name.is_empty() && !checkpoints.contains(&key) {
+                checkpoints.push(key);
+            }
+        }
+    }
+    let mut texts: Vec<&Value> = params.get("prompt").into_iter().collect();
+    if let Some(Value::Array(prompts)) = params.get("regions").and_then(Value::as_object).and_then(|regions| regions.get("prompts")) {
+        texts.extend(prompts.iter());
+    }
+    let mut loras: Vec<String> = Vec::new();
+    for text in texts {
+        let Value::String(text) = text else { continue };
+        for found in lora.captures_iter(text) {
+            let weight = found.get(2).map_or("", |weight| crate::py::strip(weight.as_str()));
+            if !weight.is_empty() && crate::py::float(weight) == Some(0.0) {
+                continue;
+            }
+            let key = lora_key(&found[1]);
+            if !loras.contains(&key) {
+                loras.push(key);
+            }
+        }
+    }
+    (checkpoints, loras)
+}
+
+/// How often a checkpoint or a LoRA went into the pictures of the sheets (recipes.model_use).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Use {
+    pub used: u64,
+    pub picked: u64,
+    pub last: i64,
+}
+
 // ------------------------------------------------------------------ one record
 
 /// A record as kept in memory: what is looked things up by, and the whole record while it is
@@ -152,6 +207,8 @@ struct Rec {
     size: String,
     cards: Vec<(String, String)>,
     loras: Vec<String>,
+    /// The checkpoints and LoRAs it was made with, as `recipes.model_use` counts them.
+    uses: (Vec<String>, Vec<String>),
     body: Option<Map<String, Value>>,
 }
 
@@ -212,6 +269,7 @@ impl Rec {
             size,
             cards: cards_of(params),
             loras: loras_of(params.get("prompt")),
+            uses: models_used(params),
             body: if gone { None } else { Some(record) },
         }
     }
@@ -448,6 +506,28 @@ impl Library {
             }
             found.sort_by(|a, b| (!a.0).cmp(&!b.0).then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)));
             Ok(found.into_iter().take(24).map(|(_, _, one)| one).collect())
+        })
+    }
+
+    /// `recipes.model_use(Library.records())`: {"checkpoints": {file in lower case: use},
+    /// "loras": {lora_key: use}}, over the pictures of the sheets, thrown away or not.
+    pub fn model_use(&self) -> Result<[HashMap<String, Use>; 2], Trouble> {
+        self.with(|state| {
+            let mut use_of: [HashMap<String, Use>; 2] = Default::default();
+            for (_, rec) in state.in_order() {
+                if !rec.is_draft() || rec.imported {
+                    continue;
+                }
+                for (at, keys) in [&rec.uses.0, &rec.uses.1].into_iter().enumerate() {
+                    for key in keys {
+                        let row = use_of[at].entry(key.clone()).or_default();
+                        row.used += 1;
+                        row.picked += u64::from(rec.picked);
+                        row.last = row.last.max(rec.created as i64);
+                    }
+                }
+            }
+            Ok(use_of)
         })
     }
 

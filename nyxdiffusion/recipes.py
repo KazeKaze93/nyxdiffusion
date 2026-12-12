@@ -285,10 +285,16 @@ def model_use(records):
     for record in _drafts(records):
         params = record.get("params") or {}
         found = {"checkpoints": set(), "loras": set()}  # type: Dict[str, Any]
-        for value in (params.get("model"), (params.get("mix") or {}).get("model"), (params.get("switch") or {}).get("model")):
+
+        def inner(key):
+            # A part that is not an object (a record written by hand or broken) names nothing.
+            return params.get(key) if isinstance(params.get(key), dict) else {}
+
+        for value in (params.get("model"), inner("mix").get("model"), inner("switch").get("model")):
             if isinstance(value, str) and value:
                 found["checkpoints"].add(model_file(value).lower())
-        texts = [params.get("prompt")] + list((params.get("regions") or {}).get("prompts") or [])
+        prompts = inner("regions").get("prompts")
+        texts = [params.get("prompt")] + (list(prompts) if isinstance(prompts, list) else [])
         for text in texts:
             for match in LORA_TAG.finditer(text if isinstance(text, str) else ""):
                 weight = (match.group(2) or "").strip()
