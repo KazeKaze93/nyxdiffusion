@@ -1615,7 +1615,8 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
     let answer = ask_library(&shared, move |library, packs| {
         let id = importing::text_or_empty(given.get("id"));
         let Some(record) = library.record(&id)? else { return Ok(json!({"picture": null})) };
-        let stack = given.get("stack").cloned().unwrap_or(Value::Null);
+        // Checked again, as adjust.render does: a stack that cannot be read grades nothing.
+        let Ok(stack) = adjust::clean_stack(given.get("stack")) else { return Ok(json!({"picture": null})) };
         let look = given.get("look").and_then(Value::as_str).unwrap_or_default();
         let made = graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look)?;
         if made.is_some() {
