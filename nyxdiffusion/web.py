@@ -30,6 +30,7 @@ from .jobs import Job, Queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
+from .shared import Guard
 from .library import ADJUSTED, KEEP_SHEETS, LETTERED, Library, clean_strokes, medium_of, read_parameters
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -334,6 +335,9 @@ class Works(object):
         self._copies = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
+        # The app's server writes the way of finishing into it too (settings.rs): both take
+        # settings.json.lock while they read and write it.
+        self._settings_guard = Guard(self._settings_file, lambda: None)
         self._lock = threading.Lock()
         # Sheet pictures still shown as they were half-way (the app was closed before they were
         # carried on) are carried on now, behind whatever is asked for.
@@ -1027,7 +1031,7 @@ class Works(object):
 
     def _remember(self, request=None, finish=None):
         """Keep the last request or the last way of finishing; the other one stays as it was."""
-        with self._lock:
+        with self._settings_guard:
             saved = self._saved()
             kept = saved.get("finish")
             if request is not None:
@@ -4072,6 +4076,9 @@ def routes(works, tools):
     # recipes are listed, renamed, deleted, taken in and handed out there too (recipes.rs, held
     # to Works.answer_recipe* by tests/test_recipes_rust.py); making one (save, from) and making
     # one ready for this host (use) need the models, cards and library and stay here.
+    # Keeping the way of finishing (/finish/settings) is the server's (settings.rs), checked as
+    # clean_finish checks it (request.rs) and held to answer_finish_settings by
+    # tests/test_settings_rust.py; it shares settings.json with _remember under one lock.
     # The library's own questions are the app's server's (app/server, library.rs): /library,
     # /mark, /picture/versions, /library/search, /stats, /image/{id}/{size} and a record's film,
     # sound or mesh. The Works methods that answered them stay: tests/test_library_rust.py holds
@@ -4138,7 +4145,7 @@ def routes(works, tools):
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/jobs/cancel", works.answer_cancel),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
-                           ("/finish", works.answer_finish), ("/finish/settings", works.answer_finish_settings), ("/cards/favourite", works.answer_card_favourite),
+                           ("/finish", works.answer_finish), ("/cards/favourite", works.answer_card_favourite),
                            ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
                            ("/cards/compose", works.answer_compose), ("/matrix", works.answer_matrix),
                            ("/cards/picture/choose", works.answer_card_picture_choose),
