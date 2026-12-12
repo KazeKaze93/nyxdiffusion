@@ -302,14 +302,106 @@ pub fn on_white(colours: &Pixels, alpha: &[u8]) -> Pixels {
     Pixels::new(colours.width, colours.height, colours.channels, out)
 }
 
-/// A JPEG of RGB pixels at `quality`, chroma halved both ways as libjpeg does by default.
+/// A picture opened as Pillow's `Image.open` and `load` open it: its colours as `convert("RGB")`
+/// gives them, its alpha channel when Pillow's picture is RGBA or LA, and the texts of a PNG.
+pub struct Opened {
+    pub rgb: Pixels,
+    pub alpha: Option<Vec<u8>>,
+    pub texts: crate::png_read::Texts,
+}
+
+/// Above twice Pillow's MAX_IMAGE_PIXELS it refuses to open a picture (a decompression bomb).
+const MOST_PIXELS: u64 = 2 * 89_478_485;
+
+/// A file opened as a picture, or None where Pillow does not open it. A PNG is read as Pillow
+/// reads it (png_read); the rest by the image crate: JPEG, WebP, GIF, BMP, TIFF, ICO, TGA, PNM.
+/// A GIF's colours come without its transparency, as Pillow's palette picture has none.
+pub fn open(data: &[u8]) -> Option<Opened> {
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let (texts, _) = crate::png_read::texts_of(data)?;
+        let decoded = crate::png_read::pixels(data)?;
+        let rgb = Pixels::new(decoded.width, decoded.height, 3, decoded.rgb);
+        return Some(Opened { rgb, alpha: decoded.alpha, texts });
+    }
+    if data.starts_with(&[0xFF, 0xD8]) {
+        return open_jpeg(data);
+    }
+    let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    let format = reader.format()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    if u64::from(width) * u64::from(height) > MOST_PIXELS || width == 0 || height == 0 {
+        return None;
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(data));
+    reader.set_format(format);
+    reader.no_limits();
+    let picture = reader.decode().ok()?;
+    let alpha = (picture.color().has_alpha() && format != image::ImageFormat::Gif)
+        .then(|| picture.to_rgba8().pixels().map(|pixel| pixel.0[3]).collect());
+    let rgb = picture.to_rgb8();
+    Some(Opened { rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() })
+}
+
+/// A JPEG by libjpeg (mozjpeg's, libjpeg-turbo's code), as Pillow decodes it: the same IDCT
+/// and the same fancy upsampling, so the same pixels.
+fn open_jpeg(data: &[u8]) -> Option<Opened> {
+    let decoded = std::panic::catch_unwind(|| -> Option<(usize, usize, Vec<u8>)> {
+        let decompress = mozjpeg::Decompress::new_mem(data).ok()?;
+        let (width, height) = decompress.size();
+        if width as u64 * height as u64 > MOST_PIXELS || width == 0 || height == 0 {
+            return None;
+        }
+        let rgb = match decompress.image().ok()? {
+            mozjpeg::Format::RGB(mut started) => {
+                let rgb = started.read_scanlines::<u8>().ok()?;
+                started.finish().ok()?;
+                rgb
+            }
+            mozjpeg::Format::Gray(mut started) => {
+                let grey = started.read_scanlines::<u8>().ok()?;
+                started.finish().ok()?;
+                grey.iter().flat_map(|one| [*one; 3]).collect()
+            }
+            mozjpeg::Format::CMYK(mut started) => {
+                let cmyk = started.read_scanlines::<u8>().ok()?;
+                started.finish().ok()?;
+                // Pillow reads an Adobe file's CMYK inverted ("CMYK;I") and converts it as
+                // cmyk2rgb does: each colour nk - c * nk / 255, rounded (MULDIV255).
+                cmyk.chunks(4)
+                    .flat_map(|p| {
+                        let nk = 255 - u32::from(255 - p[3]);
+                        [0, 1, 2].map(|at| {
+                            let tmp = u32::from(255 - p[at]) * nk + 128;
+                            (nk - (((tmp >> 8) + tmp) >> 8)) as u8
+                        })
+                    })
+                    .collect()
+            }
+        };
+        Some((width, height, rgb))
+    })
+    .ok()??;
+    let (width, height, rgb) = decoded;
+    (rgb.len() == width * height * 3).then(|| Opened { rgb: Pixels::new(width as u32, height as u32, 3, rgb), alpha: None, texts: Default::default() })
+}
+
+/// A JPEG of L or RGB pixels at `quality` by libjpeg with libjpeg-turbo's settings (baseline,
+/// chroma halved both ways, the standard tables): the file Pillow writes, pixel for pixel.
 pub fn jpeg(picture: &Pixels, quality: u8) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
-    encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
-    let kind = if picture.channels == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
-    let _ = encoder.encode(&picture.data, picture.width as u16, picture.height as u16, kind);
-    out
+    let made = std::panic::catch_unwind(|| -> std::io::Result<Vec<u8>> {
+        let space = if picture.channels == 1 { mozjpeg::ColorSpace::JCS_GRAYSCALE } else { mozjpeg::ColorSpace::JCS_RGB };
+        let mut compress = mozjpeg::Compress::new(space);
+        compress.set_fastest_defaults();
+        compress.set_quality(f32::from(quality));
+        compress.set_size(picture.width as usize, picture.height as usize);
+        let mut started = compress.start_compress(Vec::new())?;
+        started.write_scanlines(&picture.data)?;
+        started.finish()
+    });
+    match made {
+        Ok(Ok(bytes)) => bytes,
+        _ => Vec::new(),
+    }
 }
 
 /// A PNG of L, RGB or RGBA pixels with its words: each as tEXt where Latin-1 holds it, else as
