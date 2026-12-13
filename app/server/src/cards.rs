@@ -230,6 +230,26 @@ impl Cards {
         read.packs.iter().find(|pack| pack.source == source).map(|pack| pack.path.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
+    /// `Cards.by_category`: every card of every pack by its category in lower case, in the order
+    /// of the packs and of their rows, as Style Grid's tokens draw from them (wildcards.rs).
+    pub fn by_category(&self, places: &Places) -> crate::wildcards::ByCategory {
+        let (packs, titles) = self.packs_read(places);
+        let mut made = crate::wildcards::ByCategory::new();
+        for pack in &packs {
+            for name in &pack.names {
+                if let Some(known) = titles.get(&(pack.source.clone(), name.clone())) {
+                    made.entry(known.category.to_lowercase()).or_default().push(crate::wildcards::Card {
+                        name: name.clone(),
+                        prompt: known.prompt.clone(),
+                        negative: known.negative.clone(),
+                        source: pack.source.clone(),
+                    });
+                }
+            }
+        }
+        made
+    }
+
     /// The packs and their cards as read, in order.
     fn packs_read(&self, places: &Places) -> (Vec<Pack>, Titles) {
         self.load(places);

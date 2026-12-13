@@ -11,6 +11,10 @@ category no pack has is kept through three passes (it may be made by another tok
 left out. The negative takes the card each positive token drew.
 
 Variants, {a|b}, and wildcard lists, __name__, as Dynamic Prompts writes them: see expand().
+
+These are the rules; a sheet's pictures are drawn by the app's server when the sheet is asked for
+(app/server/src/wildcards.rs, held to this module by tests/test_expand_rust.py). The engine itself
+reads the lists here for GET /options.
 """
 import fnmatch
 import hashlib
