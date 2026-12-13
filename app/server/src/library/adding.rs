@@ -203,6 +203,30 @@ pub fn chunk_of(params: &Map<String, Value>, card_of: CardOf) -> Option<String> 
 
 // ------------------------------------------------------------------ the files
 
+/// `_write`'s words: the host's text, or one made from the params when they have a prompt (a
+/// picture taken in with none says nothing), and NyxDiffusion's own text.
+fn words_of(params: &Map<String, Value>, infotext: &str, size: (u32, u32), card_of: CardOf) -> (String, Option<String>) {
+    let text = if !infotext.is_empty() {
+        infotext.to_string()
+    } else if !py::strip(&text_or_empty(params.get("prompt"))).is_empty() {
+        describe(params, size)
+    } else {
+        String::new()
+    };
+    (text, chunk_of(params, card_of))
+}
+
+fn texts_of<'a>(text: &'a str, mine: &'a Option<String>) -> Vec<(&'a str, &'a str)> {
+    let mut texts: Vec<(&str, &str)> = Vec::new();
+    if !text.is_empty() {
+        texts.push(("parameters", text));
+    }
+    if let Some(mine) = mine {
+        texts.push((CHUNK, mine));
+    }
+    texts
+}
+
 fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
     let images = folder.join("images");
     vec![
@@ -360,27 +384,74 @@ pub struct Keep<'a> {
     pub made_from: &'a str,
 }
 
+/// A file kept beside a picture that stands for it (`_add_beside`): a film ("video", .mp4), a
+/// sound ("audio", .flac) or a mesh ("mesh", .glb), moved into the library from `file`, and
+/// what the record says of it under that key.
+pub struct Beside {
+    pub key: &'static str,
+    pub about: Value,
+    pub file: std::path::PathBuf,
+}
+
+/// The ending of the file a record's key stands for.
+pub fn beside_ending(key: &str) -> Option<&'static str> {
+    match key {
+        "video" => Some("mp4"),
+        "audio" => Some("flac"),
+        "mesh" => Some("glb"),
+        _ => None,
+    }
+}
+
 impl Library {
     /// `Library.add`: keeps a picture and answers with its record.
     pub fn add(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
+        self.add_with(made, params, keep, card_of, None)
+    }
+
+    /// `Library.add_video`, `add_sound`, `add_mesh` (`_add_beside`): the picture is the cover,
+    /// the file is moved in beside it. `keep.made_from` is the parent, as the engine checks it.
+    pub fn add_beside(&self, made: &Made, params: Map<String, Value>, keep: &Keep, beside: Beside, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
+        self.add_with(made, params, keep, card_of, Some(beside))
+    }
+
+    /// `Library.carried_on` with a picture: a picture shown half-way made whole. Its files are
+    /// now `made` (written with its own params and no host text, as the engine writes them), its
+    /// size is the new one, it is no longer early; its place in the order stays. None for a
+    /// picture that is not there.
+    pub fn carried_on(&self, id: &str, made: &Made, card_of: CardOf) -> Result<Option<Map<String, Value>>, Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        let done = self.with(|state| {
+            let Some(rec) = state.live(id) else { return Ok(None) };
+            let seq = rec.seq;
+            let mut record = whole(rec);
+            let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+            let (text, mine) = words_of(&params, "", (made.rgb.width, made.rgb.height), card_of);
+            write_files(&self.folder, id, made, &texts_of(&text, &mine)).map_err(|error| Trouble::Database(error.to_string()))?;
+            record.insert("width".into(), json!(made.rgb.width));
+            record.insert("height".into(), json!(made.rgb.height));
+            record.shift_remove("early");
+            save(state, vec![(id.to_string(), seq, record.clone())], &[])?;
+            Ok(Some(record))
+        })?;
+        if done.is_some() {
+            let _ = std::fs::remove_file(self.folder.join("images").join(format!("{id}.early")));
+        }
+        Ok(done)
+    }
+
+    fn add_with(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf, beside: Option<Beside>) -> Result<Map<String, Value>, Trouble> {
         let id = token();
         let (width, height) = (made.rgb.width, made.rgb.height);
-        let text = if !keep.infotext.is_empty() {
-            keep.infotext.to_string()
-        } else if !py::strip(&text_or_empty(params.get("prompt"))).is_empty() {
-            describe(&params, (width, height))
-        } else {
-            String::new()
-        };
-        let mine = chunk_of(&params, card_of);
-        let mut texts: Vec<(&str, &str)> = Vec::new();
-        if !text.is_empty() {
-            texts.push(("parameters", &text));
+        let (text, mine) = words_of(&params, keep.infotext, (width, height), card_of);
+        write_files(&self.folder, &id, made, &texts_of(&text, &mine)).map_err(|error| Trouble::Database(error.to_string()))?;
+        if let Some(beside) = &beside {
+            let ending = beside_ending(beside.key).unwrap_or("bin");
+            if let Err(error) = std::fs::rename(&beside.file, self.folder.join("images").join(format!("{id}.{ending}"))) {
+                remove_files(&self.folder, &id);
+                return Err(Trouble::Database(error.to_string()));
+            }
         }
-        if let Some(mine) = &mine {
-            texts.push((CHUNK, mine));
-        }
-        write_files(&self.folder, &id, made, &texts).map_err(|error| Trouble::Database(error.to_string()))?;
         let kind = if KINDS.contains(&keep.kind) { keep.kind } else { "draft" };
         let mut record = Map::new();
         record.insert("id".into(), json!(id));
@@ -394,6 +465,9 @@ impl Library {
         record.insert("station".into(), json!("pick"));
         record.insert("kind".into(), json!(kind));
         record.insert("parent".into(), json!(keep.parent));
+        if let Some(beside) = beside {
+            record.insert(beside.key.into(), beside.about);
+        }
         let _held = Held::take(self.folder.join("library.db.lock"));
         let added = self.with(|state| {
             if kind != "draft" {

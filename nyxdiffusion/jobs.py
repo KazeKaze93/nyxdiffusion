@@ -249,6 +249,17 @@ class ServerQueue(object):
         """A request of this engine's to the app's server: its JSON answer."""
         return self._ask(method, path, body, timeout)
 
+    def hand(self, path, data, timeout=120.0):
+        # type: (str, bytes, float) -> Dict[str, Any]
+        """Bytes of this engine's to the app's server (a picture handed over): its JSON answer."""
+        request = urllib.request.Request(self._address + path, data=data, method="POST")
+        request.add_header("Content-Type", "application/octet-stream")
+        if self._key:
+            request.add_header(WORKER_KEY_HEADER, self._key)
+        request.add_header("x-nyxd-engine", self.session)
+        with _OPENER.open(request, timeout=timeout) as answer:
+            return json.loads(answer.read().decode("utf-8"))
+
     def submit(self, kind, request, total):
         # type: (str, Dict[str, Any], int) -> Dict[str, Any]
         self.start()

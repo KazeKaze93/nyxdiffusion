@@ -28,7 +28,7 @@ from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefus
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from . import jobs as jobs_module
-from .jobs import Job, make_queue
+from .jobs import Job, ServerQueue, make_queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
@@ -328,6 +328,10 @@ class Works(object):
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue = make_queue(self._run, host.progress, host.interrupt)
+        # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
+        # engine on its own keeps them itself.
+        if isinstance(self.queue, ServerQueue):
+            self.library.keeper = self.queue.hand
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
