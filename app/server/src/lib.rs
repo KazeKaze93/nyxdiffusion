@@ -815,8 +815,8 @@ async fn letter_page_saved(State(shared): State<Shared>) -> Response {
                 continue;
             }
             for name in names(&folder) {
-                // Python's \d matches any decimal digit and int() reads it; page files are ASCII.
-                let Some(number) = page.captures(&name).and_then(|hit| hit[1].parse::<u64>().ok()) else { continue };
+                // Python's \d matches any decimal digit and int() reads it.
+                let Some(number) = page.captures(&name).and_then(|hit| py::int_of_digits(&hit[1])) else { continue };
                 let mtime = whole_mtime(&folder.join(&name)).unwrap_or(0);
                 found.push((mtime, json!({"project": project, "number": number, "mtime": mtime})));
             }
