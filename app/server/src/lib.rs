@@ -12,6 +12,7 @@
 
 pub mod addon_store;
 pub mod addons;
+pub mod pose_regions;
 pub mod pyrandom;
 pub mod wildcards;
 pub mod adjust;
@@ -239,6 +240,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
         .route(&format!("{PREFIX}/mockup"), axum::routing::post(mockup_make))
         .route(&format!("{PREFIX}/pose/save"), axum::routing::post(pose_save))
+        .route(&format!("{PREFIX}/pose/read"), axum::routing::post(pose_read))
+        .route(&format!("{PREFIX}/regions/from-pose"), axum::routing::post(regions_from_pose))
         .route(
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
@@ -2428,6 +2431,75 @@ async fn lut_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, 
     })
     .await;
     answered(status, answer)
+}
+
+/// The figures of a pose set by hand kept on a reference card (`pose_regions::pose_of`), when
+/// the card is one; a card that is a picture goes on to the engine and its pose estimator.
+async fn card_pose(shared: &Shared, body: &serde_json::Map<String, Value>) -> Result<Option<pose_regions::CardPose>, Response> {
+    let data = shared.config.data.clone();
+    let id = match body.get("ref") {
+        Some(id) if library::truthy(Some(id)) => py::py_str(id),
+        _ => String::new(),
+    };
+    let card = on_files(move || references::kept(&data).into_iter().find(|card| card.get("id").and_then(Value::as_str) == Some(id.as_str()))).await;
+    match card {
+        None => Err(answered(404, json!({"error": "That reference card is not here any more."}))),
+        Some(card) => Ok(pose_regions::pose_of(&card)),
+    }
+}
+
+/// Read a request's body, so it can still be passed on whole.
+async fn taken_apart(request: Request) -> Result<(axum::http::request::Parts, axum::body::Bytes), Response> {
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, 1 << 20).await {
+        Ok(bytes) => Ok((parts, bytes)),
+        Err(_) => Err(error(StatusCode::PAYLOAD_TOO_LARGE, "That request is too large.")),
+    }
+}
+
+/// POST /pose/read (Works.answer_pose_read) for a pose set by hand: its figures fitted to the
+/// frame. A picture is read by the engine's estimator.
+async fn pose_read(State(shared): State<Shared>, request: Request) -> Response {
+    let (parts, bytes) = match taken_apart(request).await {
+        Ok(taken) => taken,
+        Err(answer) => return answer,
+    };
+    let given = object_of(&bytes);
+    match card_pose(&shared, &given).await {
+        Err(answer) => answer,
+        Ok(None) => pass_on(State(shared), Request::from_parts(parts, Body::from(bytes))).await,
+        Ok(Some((figures, made_width, made_height))) => {
+            let (width, height) = pose::frame_of(&given);
+            let fitted = pose_regions::fit(&figures, (made_width, made_height), (width, height));
+            answered(200, json!({"figures": pose_regions::fitted_json(&fitted), "width": width, "height": height}))
+        }
+    }
+}
+
+/// POST /regions/from-pose (Works.answer_regions_from_pose) for a pose set by hand: the regions
+/// its figures give the frame. A picture is read by the engine's estimator.
+async fn regions_from_pose(State(shared): State<Shared>, request: Request) -> Response {
+    let (parts, bytes) = match taken_apart(request).await {
+        Ok(taken) => taken,
+        Err(answer) => return answer,
+    };
+    let given = object_of(&bytes);
+    match card_pose(&shared, &given).await {
+        Err(answer) => answer,
+        Ok(None) => pass_on(State(shared), Request::from_parts(parts, Body::from(bytes))).await,
+        Ok(Some((figures, made_width, made_height))) => {
+            let (width, height) = pose::frame_of(&given);
+            let (status, answer) = on_files(move || {
+                let fitted = pose_regions::fit(&figures, (made_width, made_height), (width, height));
+                match pose_regions::regions(&fitted, width, height) {
+                    Ok(made) => (200, made),
+                    Err(why) => (400, json!({"error": why})),
+                }
+            })
+            .await;
+            answered(status, answer)
+        }
+    }
 }
 
 /// POST /pose/save (Works.answer_pose_save): a pose set by hand kept as a reference card of
