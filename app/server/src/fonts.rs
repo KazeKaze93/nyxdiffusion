@@ -154,10 +154,36 @@ fn system_dirs() -> Vec<PathBuf> {
     found
 }
 
+/// When a folder was changed last, or None when it is not there: the fonts are read again only
+/// when one of their folders changed, as the engine's lru_cache keyed by these times does.
+fn changed(folder: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(folder).ok().filter(std::fs::Metadata::is_dir).and_then(|meta| meta.modified().ok())
+}
+
+type Stamp = Vec<(PathBuf, Option<std::time::SystemTime>)>;
+
+/// The fonts last listed, and the folders' times they were listed at.
+static LISTED: std::sync::Mutex<Option<(Stamp, HashMap<String, PathBuf>)>> = std::sync::Mutex::new(None);
+
 /// Display name -> path, as Letter lists them: the fonts dropped into `fonts` of NyxDiffusion's
 /// code, then the bundled ones, then the known system ones, then those of the add-ons that are
-/// on (`addon_font_folders`) under names not listed yet.
+/// on (`addon_font_folders`) under names not listed yet. Read again when a folder changed.
 pub fn list_fonts(code: &Path, addon_font_folders: &[PathBuf]) -> HashMap<String, PathBuf> {
+    let user = code.join("fonts");
+    let mut stamp: Stamp = vec![(user.clone(), changed(&user)), (user.join("bundled"), changed(&user.join("bundled")))];
+    stamp.extend(addon_font_folders.iter().map(|folder| (folder.clone(), changed(folder))));
+    let mut listed = LISTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((known, fonts)) = listed.as_ref() {
+        if *known == stamp {
+            return fonts.clone();
+        }
+    }
+    let fonts = read_fonts(code, addon_font_folders);
+    *listed = Some((stamp, fonts.clone()));
+    fonts
+}
+
+fn read_fonts(code: &Path, addon_font_folders: &[PathBuf]) -> HashMap<String, PathBuf> {
     let mut fonts: Vec<(String, PathBuf)> = Vec::new();
     let user = code.join("fonts");
     scan(&user, &mut fonts);

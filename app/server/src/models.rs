@@ -662,8 +662,9 @@ fn block_of(key: &str) -> String {
     match &found[1] {
         "middle_block" => "M00".into(),
         part => {
-            // int() of the digits; past i64 they cannot name a real block, kept as written.
-            let number = found[2].trim_start_matches('0');
+            // int() of the digits, any decimal digits as Python's \d takes them; however long.
+            let digits: String = found[2].chars().map(crate::py::decimal_value).collect();
+            let number = digits.trim_start_matches('0');
             let number = if number.is_empty() { "0" } else { number };
             let head = if part == "input_blocks" { "IN" } else { "OUT" };
             if number.len() < 2 { format!("{head}0{number}") } else { format!("{head}{number}") }
@@ -671,14 +672,16 @@ fn block_of(key: &str) -> String {
     }
 }
 
-/// `merging._order`.
-fn block_order(block: &str) -> (u8, u128) {
+/// `merging._order`: a block's number compared as a number however long (its digits carry no
+/// leading zero but the one of %02d, so by length and then as text).
+fn block_order(block: &str) -> (u8, usize, String) {
     if block == "BASE" {
-        return (0, 0);
+        return (0, 0, String::new());
     }
     let head = if block.starts_with("IN") { 1 } else if block == "M00" { 2 } else { 3 };
     let digits: String = block.chars().filter(char::is_ascii_digit).collect();
-    (head, digits.parse().unwrap_or(0))
+    let number = digits.trim_start_matches('0').to_string();
+    (head, number.len(), number)
 }
 
 /// `merging.blocks_of`: the UNet blocks of a checkpoint file, in order; none when its header

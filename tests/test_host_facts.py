@@ -63,13 +63,15 @@ class EngineSideTest(unittest.TestCase):
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "loraAliases", "vaes", "samplers", "schedulers", "upscalers", "defaults", "batches",
                                                 "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
-                                                "samplingOptions", "modelFolders", "rev"]))
+                                                "samplingOptions", "modelFolders", "rev", "unlistedReferences"]))
         self.assertEqual(facts["models"], self.host.models())
         self.assertEqual(facts["samplers"], self.host.samplers())
         self.assertEqual(facts["controls"], self.works._control_types())
         # The ways of following a reference: for each model, and under "" for the loaded one.
         self.assertEqual(sorted(facts["references"]), sorted([""] + self.host.models()))
         self.assertEqual(facts["references"][""], self.host.references(None))
+        # And for a model the host does not list, asked by name all the same (GET /references).
+        self.assertEqual(facts["unlistedReferences"], self.host.references("\x00"))
         self.assertEqual(len(facts["rev"]), 32)
         # Every sampling option in the order they go on, each setting as [name, default, lowest, highest].
         self.assertEqual([option["name"] for option in facts["samplingOptions"]], sampling.order())
