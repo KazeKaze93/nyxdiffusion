@@ -323,8 +323,9 @@ mod tests {
     fn this_machines_cards_by_dxgi() {
         // Whatever this machine has: named, no software adapter, the memory a card has.
         let found = dxgi::cards();
-        for card in &found {
+        for (at, card) in found.iter().enumerate() {
             assert!(!card.name.is_empty() && !card.name.contains("Basic Render"), "{card:?}");
+            assert!(!found[..at].contains(card), "each card once: {found:?}");
         }
         eprintln!("{found:?}");
     }

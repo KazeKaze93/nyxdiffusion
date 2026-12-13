@@ -31,6 +31,9 @@ struct State {
     /// Waiting or being read.
     pending: HashSet<PathBuf>,
     readers: usize,
+    /// Files read so far.
+    #[cfg(test)]
+    reads: usize,
 }
 
 pub struct Hashes {
@@ -125,6 +128,10 @@ impl Hashes {
             let Some(path) = next else { return };
             let before = stamp(&path);
             let sha = sha256_of(&path).ok();
+            #[cfg(test)]
+            {
+                self.state.lock().unwrap().reads += 1;
+            }
             let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             state.pending.remove(&path);
             // Kept only when the file did not change while it was read.
@@ -172,6 +179,7 @@ mod tests {
         }
         assert!(hashes.pending() <= files.len());
         settled(&hashes);
+        assert_eq!(hashes.state.lock().unwrap().reads, files.len(), "each read once");
         for file in &files {
             assert_eq!(hashes.sha_of(file), Some(sha256_of(file).unwrap()));
         }
@@ -195,6 +203,31 @@ mod tests {
         assert_eq!(again.sha_of(&folder), None);
         assert_eq!(again.sha_of(&folder.join("none.safetensors")), None);
         assert_eq!(again.pending(), 0);
+        // A file that changes while it is read: its hash is not kept.
+        let growing = folder.join("growing.safetensors");
+        std::fs::write(&growing, vec![7u8; 64 << 20]).unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let (growing, stop) = (growing.clone(), stop.clone());
+            std::thread::spawn(move || {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new().append(true).open(&growing).unwrap();
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    file.write_all(b"more").unwrap();
+                    file.flush().unwrap();
+                }
+            })
+        };
+        std::fs::remove_file(folder.join(FILE)).unwrap();
+        let changing = Hashes::new(&folder);
+        assert_eq!(changing.sha_of(&growing), None);
+        settled(&changing);
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        writer.join().unwrap();
+        assert!(!folder.join(FILE).exists(), "nothing kept of a file that changed while it was read");
+        assert_eq!(changing.sha_of(&growing), None);
+        settled(&changing);
+        assert_eq!(changing.sha_of(&growing), Some(sha256_of(&growing).unwrap()));
         // A cache of another version, or broken, is read as empty.
         for broken in ["{\"version\": 2, \"files\": {}}", "not json", "[]"] {
             std::fs::write(folder.join(FILE), broken).unwrap();
