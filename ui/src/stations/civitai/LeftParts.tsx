@@ -127,7 +127,7 @@ export function DownloadsPart() {
           ))}
         </ul>
       )}
-      <span className="text-[11px] text-muted-foreground">{t('One at a time, in order. The list lives until the host restarts.')}</span>
+      <span className="text-[11px] text-muted-foreground">{t('Two at a time, in order. The list lives until the host restarts.')}</span>
     </div>
   )
 }
