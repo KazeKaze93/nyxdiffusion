@@ -373,6 +373,11 @@ pub(crate) struct Site {
 }
 
 impl Site {
+    /// A public site asked for with no key, as NyxDiffusion.
+    pub(crate) fn web(name: &str) -> Site {
+        Site { name: name.into(), host: String::new(), key: String::new(), json: false, agent: crate::hf::AGENT, locked: format!("{name} refused."), locked_403: true }
+    }
+
     /// Civitai as it was asked before there were other sites: its key and JSON only for its API.
     pub(crate) fn civitai(key: &str, host: &str, api: bool) -> Site {
         Site { name: "Civitai".into(), host: host.into(), key: if api { key.into() } else { String::new() }, json: api, agent: AGENT,

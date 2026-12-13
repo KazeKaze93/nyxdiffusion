@@ -4307,14 +4307,28 @@ def attach_lettering(folder):
 _FONT_ADDONS = {"addons": None, "stamp": None, "fonts": {}}  # type: Dict[str, Any]
 
 
+def fetched_font_folders(data):
+    # type: (str) -> List[str]
+    """The families fetched from Google's fonts by the app's server (app/server/src/fontsource.rs):
+    each folder of <data>/fonts, in name order."""
+    root = os.path.join(data, "fonts")
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
+
+
 def addon_fonts():
     # type: () -> Dict[str, str]
-    """Display name -> path of the fonts of the add-ons that are on, scanned again when one of
-    their font folders changes."""
+    """Display name -> path of the fonts of the add-ons that are on, then of the families fetched
+    into <data>/fonts, scanned again when one of their font folders changes."""
     from .tools.lettering import fonts
 
     addons = _FONT_ADDONS["addons"]
     folders = addons.font_folders() if addons is not None else []
+    if addons is not None:
+        folders = folders + fetched_font_folders(os.path.dirname(addons.folder))
     stamp = tuple((folder, os.path.getmtime(folder)) for folder in folders if os.path.isdir(folder))
     if stamp != _FONT_ADDONS["stamp"]:
         found = {}  # type: Dict[str, str]

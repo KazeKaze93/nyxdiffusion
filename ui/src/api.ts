@@ -1,6 +1,7 @@
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
+  CatalogFont,
   PoseFigure,
   Finds,
   MergeRecipe,
@@ -150,6 +151,9 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
+  fontCatalog: (query: { q: string; category: string; subset: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number }>(response)),
+  fetchFont: (id: string) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id }),
   tagRefresh: () => get<TagRefresh>('/tags/refresh'),
   startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),
   cancelTagRefresh: () => post<{ cancelled: boolean }>('/tags/refresh/cancel', {}),

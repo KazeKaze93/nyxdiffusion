@@ -22,6 +22,7 @@ pub mod civitai;
 pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
+pub mod fontsource;
 pub mod hf;
 pub mod edits;
 pub mod fonts;
@@ -311,6 +312,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
         .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
         .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
+        .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
+        .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
         .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
@@ -886,7 +889,9 @@ async fn letter_font(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
     let found = on_files(move || {
         let addons = addons::Addons::of(&shared.config.data);
-        let folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+        let mut folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+        // The families fetched from Google's fonts (fontsource.rs), after the add-ons'.
+        folders.extend(fontsource::folders(&shared.config.data));
         fonts::list_fonts(&shared.config.code, &folders).remove(&name).filter(|path| path.is_file())
     })
     .await;
@@ -1177,6 +1182,18 @@ async fn tags_refresh_start(State(shared): State<Shared>, body: axum::body::Byte
 
 async fn tags_refresh_cancel(State(shared): State<Shared>) -> Response {
     answered(200, serde_json::json!({"cancelled": shared.refresh.cancel()}))
+}
+
+/// Google's fonts on Fontsource to choose from, and a family fetched into the data folder's
+/// fonts (fontsource.rs). Need no engine.
+async fn fonts_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = fontsource::answer_catalog(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = fontsource::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
 }
 
 /// Hugging Face's models by the page's words and filter (hf.rs).
