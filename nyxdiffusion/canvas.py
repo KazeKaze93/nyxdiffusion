@@ -1,7 +1,7 @@
 """What Repaint and Extend put on a picture before the host's masked pass: colour hints
 painted over a spot, and a larger canvas with its new margins filled and masked."""
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageColor, ImageFilter
 
@@ -110,6 +110,63 @@ def extended(image, sides):
         for first, last in pieces(start, end, longest):
             spots.append((first, b, last, d) if along_x else (a, first, c, last))
     return canvas, spots
+
+
+def _data_url_picture(given):
+    # type: (Any) -> Optional[Image.Image]
+    import base64
+    import io
+
+    if not isinstance(given, str) or not given.startswith("data:image/png;base64,"):
+        return None
+    try:
+        picture = Image.open(io.BytesIO(base64.b64decode(given.split(",", 1)[1])))
+        picture.load()
+    except Exception:
+        return None
+    return picture
+
+
+def _prepared_for(prepared, image):
+    # type: (Any, Image.Image) -> bool
+    return isinstance(prepared, dict) and (prepared.get("width"), prepared.get("height")) == tuple(image.size)
+
+
+def prepared_repaint(prepared, image):
+    # type: (Any, Image.Image) -> Optional[Tuple[Image.Image, Image.Image]]
+    """Repaint's spot and the picture with its colour hints, as the app's server made them when
+    the job was asked for (request["prepared"]: spot_with_colours, the mask given, and
+    paint_colours as one layer); None when there are none for a picture of this size."""
+    if not _prepared_for(prepared, image):
+        return None
+    mask = _data_url_picture(prepared.get("mask"))
+    if mask is None or mask.mode != "L" or mask.size != image.size:
+        return None
+    if prepared.get("colours") is None:
+        return mask, image
+    layer = _data_url_picture(prepared["colours"])
+    if layer is None or layer.mode != "RGBA" or layer.size != image.size:
+        return None
+    painted = image.convert("RGB").copy()
+    painted.paste(layer.convert("RGB"), (0, 0), layer.getchannel("A"))
+    return mask, painted
+
+
+def prepared_extend(prepared, image, sides):
+    # type: (Any, Image.Image, Dict[str, int]) -> Optional[Tuple[Image.Image, List[Tuple[int, int, int, int]]]]
+    """extended()'s canvas and spots as the app's server made them (request["prepared"]: the
+    margins, black where the picture goes), with the picture put in; None when there are none
+    for a picture of this size."""
+    if not _prepared_for(prepared, image):
+        return None
+    larger = _data_url_picture(prepared.get("canvas"))
+    spots = prepared.get("spots")
+    width = image.width + sides["left"] + sides["right"]
+    height = image.height + sides["top"] + sides["bottom"]
+    if larger is None or larger.mode != "RGB" or larger.size != (width, height) or not isinstance(spots, list):
+        return None
+    larger.paste(image.convert("RGB"), (sides["left"], sides["top"]))
+    return larger, [tuple(spot) for spot in spots]
 
 
 def spot_mask(size, box):

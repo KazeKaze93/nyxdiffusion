@@ -12,6 +12,7 @@
 
 pub mod addon_store;
 pub mod addons;
+pub mod fix_prep;
 pub mod pose_regions;
 pub mod pyrandom;
 pub mod wildcards;
@@ -313,7 +314,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
-        .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
+        // A repaint's mask comes in its request: up to the engine's 8 MB of PNG, as base64.
+        .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit).layer(axum::extract::DefaultBodyLimit::max(MOST_JOB)))
         .route(&format!("{PREFIX}/worker/jobs/next"), get(worker_next))
         .route(&format!("{PREFIX}/worker/jobs/{{id}}/yield"), axum::routing::post(worker_yield))
         .route(&format!("{PREFIX}/worker/jobs/{{id}}/said"), axum::routing::post(worker_said))
@@ -1332,6 +1334,27 @@ async fn worker_submit(State(shared): State<Shared>, headers: axum::http::Header
             Err(response) => return response,
         }
     }
+    if matches!(kind, "repaint" | "extend") {
+        // What goes on the picture before its pass is made here (fix_prep.rs); the engine runs
+        // the pass. A picture shown half-way is made whole by the engine first: left to it.
+        let source = request.get("source").and_then(Value::as_str).unwrap_or_default().to_string();
+        let file = ask_library(&shared, move |library, _| library.image(&source, "full")).await;
+        if let Ok(Some((path, true))) = file {
+            let (kind_owned, given) = (kind.to_string(), request.clone());
+            let prepared = on_files(move || {
+                let opened = pictures::open(&std::fs::read(path).ok()?)?;
+                if kind_owned == "repaint" {
+                    fix_prep::repaint(&given, opened.rgb.width, opened.rgb.height)
+                } else {
+                    fix_prep::extend(&given, &opened.rgb)
+                }
+            })
+            .await;
+            if let Some(prepared) = prepared {
+                request.insert("prepared".into(), prepared);
+            }
+        }
+    }
     answered(200, json!({"job": shared.line.submit(kind, request, total)}))
 }
 
@@ -2021,6 +2044,8 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 /// words.
 const MAX_HANDED: usize = 8192 * 8192 * 4 + 64 * 1024 * 1024;
 /// The most pixels a picture handed over may have.
+/// The largest job the engine may ask for, in bytes of JSON.
+const MOST_JOB: usize = 64 * 1024 * 1024;
 const MOST_PIXELS: u64 = 8192 * 8192;
 
 /// A picture the engine hands over: 4 bytes of length (little-endian), that much JSON with at
