@@ -2085,7 +2085,7 @@ class RouteTableTest(Temp):
     def test_every_route_is_of_a_known_kind_and_said_once(self):
         web, works, table = self.table()
         table += web.lettering_routes(web.attach_lettering(self.folder), works)
-        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "made", "bytes", "file", "picture"]))
+        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "file", "picture"]))
         seen = [(method, path) for method, path, _kind, _handler in table]
         self.assertEqual(len(seen), len(set(seen)))
         for method, path, _kind, handler in table:
@@ -2161,8 +2161,9 @@ class RouteTableTest(Temp):
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
         self.assertEqual(by_path[("GET", "/cards/pictures/settings")]({"model": "x"})[0], 200)
         self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
-        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "full"}))
-        self.assertIsNone(by_path[("GET", "/reference/{id}/{size}")]({"id": "nope", "size": "../x"}))
+        # A reference card's pictures and deleting one are the server's (references.rs).
+        self.assertNotIn(("GET", "/reference/{id}/{size}"), by_path)
+        self.assertNotIn(("POST", "/references/delete"), by_path)
         # The library's own questions are the app's server's, not the engine's.
         for path in ("/library", "/mark", "/picture/versions", "/library/search", "/stats", "/image/{id}/{size}", "/library/{id}/video"):
             self.assertNotIn(path, [one for _method, one in by_path])
@@ -2186,7 +2187,15 @@ class RouteTableTest(Temp):
         for path in ("/cards", "/cards/find", "/cards/picture", "/cards/made-with", "/cards/pictures/about", "/cards/compose"):
             self.assertNotIn(path, [one for _method, one in by_path])
         self.assertEqual(by_path[("POST", "/fix/keep")]({"tool": "none"})[0], 400)
-        self.assertEqual(by_path[("POST", "/import")](b"", {})[0], 400)
+        # Taking a picture in and choosing a variant are the server's (tests/test_import_rust.py).
+        for method, path in (("POST", "/import"), ("POST", "/fix/promote"), ("POST", "/references/add"), ("POST", "/references/from"),
+                             ("POST", "/cards/picture/choose"), ("POST", "/picture/read"),
+                             ("POST", "/collage"), ("GET", "/mockups"), ("GET", "/mockups/thumb"), ("POST", "/mockup"),
+                             ("POST", "/pose/save"), ("POST", "/adjust/luts/add"), ("POST", "/adjust/colours/file"),
+                             ("POST", "/adjust/preview"), ("POST", "/adjust/keep"), ("POST", "/adjust/auto-levels"),
+                             ("POST", "/adjust/neutral"), ("POST", "/adjust/colours"), ("POST", "/adjust/every"),
+                             ("POST", "/adjust/take-back")):
+            self.assertNotIn((method, path), by_path)
 
 
 class ComfyPartsTest(Temp):

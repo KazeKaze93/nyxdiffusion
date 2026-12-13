@@ -20,6 +20,9 @@ use serde_json::{json, Map, Value};
 use crate::cards::{self, Cards, Known};
 use crate::lockfile::Held;
 
+mod adding;
+pub use adding::{chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
+
 pub const KEEP_SHEETS: usize = 12;
 pub const STATIONS: [&str; 4] = ["pick", "fix", "letter", "done"];
 const LETTERED: &str = "letter";

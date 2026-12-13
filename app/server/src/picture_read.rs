@@ -1,0 +1,735 @@
+//! What a picture file says of how it was made (`POST /picture/read`): a port of
+//! nyxdiffusion/file_read.py (`read`, `read_graph`, `user_comment`, `loras_in`) and of
+//! `Works.answer_picture_read`, which judges it against this host and gives "take", the values
+//! for the request in this host's terms. Nothing is written anywhere.
+
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+
+use crate::library::{self, truthy};
+use crate::making::Here;
+use crate::pictures;
+use crate::py;
+
+pub const MAX_READ: usize = 64 * 1024 * 1024;
+
+use crate::request::MAX_TEXT;
+const MAX_NAME: usize = 200;
+/// NyxDiffusion's own chunk, and the name it had before (NyxxWorks): read, never written.
+const CHUNK: &str = "nyxdiffusion";
+const OLD_CHUNK: &str = "nyxxworks";
+const EXIF_IFD: u16 = 0x8769;
+const USER_COMMENT: u16 = 0x9286;
+const SAMPLERS: [&str; 2] = ["KSampler", "KSamplerAdvanced"];
+
+/// file_read.KNOWN_NAMES: ComfyUI's names of the samplers and schedules the A1111 family calls
+/// otherwise, for a host that has no table of its own (names.json).
+const KNOWN_SAMPLERS: &[(&str, &str)] = &[
+    ("euler", "Euler"), ("euler_ancestral", "Euler a"), ("heun", "Heun"), ("dpm_2", "DPM2"),
+    ("dpm_2_ancestral", "DPM2 a"), ("lms", "LMS"), ("dpm_fast", "DPM fast"), ("dpm_adaptive", "DPM adaptive"),
+    ("dpmpp_2s_ancestral", "DPM++ 2S a"), ("dpmpp_sde", "DPM++ SDE"), ("dpmpp_2m", "DPM++ 2M"),
+    ("dpmpp_2m_sde", "DPM++ 2M SDE"), ("dpmpp_3m_sde", "DPM++ 3M SDE"), ("ddim", "DDIM"), ("uni_pc", "UniPC"),
+    ("lcm", "LCM"), ("restart", "Restart"),
+    ("euler_a2", "Euler A2"), ("euler_dy", "Euler Dy"), ("euler_smea_dy", "Euler SMEA Dy"), ("euler_negative", "Euler Negative"),
+    ("euler_dy_negative", "Euler Negative Dy"), ("kohaku_lonyu_yog", "Kohaku_LoNyu_Yog"), ("dpmpp_2m_dy", "DPM++ 2M DY"),
+    ("dpmpp_3m_dy", "DPM++ 3M DY"), ("dpmpp_3m_sde_dy", "DPM++ 3M SDE DY"), ("euler_dy_cfg_pp", "Euler DY CFG++"),
+    ("euler_smea_dy_cfg_pp", "Euler SMEA DY CFG++"), ("euler_ancestral_dy_cfg_pp", "Euler A DY CFG++"),
+    ("dpmpp_2m_dy_cfg_pp", "DPM++ 2M DY CFG++"), ("dpmpp_sde_cfg_pp", "DPM++ SDE CFG++"), ("dpmpp_3m_sde_cfg_pp", "DPM++ 3M SDE CFG++"),
+    ("dpmpp_sde_classic", "DPM++ SDE Classic"),
+];
+const KNOWN_SCHEDULERS: &[(&str, &str)] = &[
+    ("normal", "Normal"), ("karras", "Karras"), ("exponential", "Exponential"), ("sgm_uniform", "SGM Uniform"),
+    ("simple", "Simple"), ("ddim_uniform", "DDIM"), ("beta", "Beta"), ("kl_optimal", "KL Optimal"),
+    ("align_your_steps", "Align Your Steps"),
+    ("polyexponential", "Polyexponential"), ("sinusoidal_sf", "Sinusoidal SF"), ("invcosinusoidal_sf", "Invcosinusoidal SF"),
+    ("react_cosinusoidal_dynsf", "React Cosinusoidal DynSF"), ("cosine", "Cosine"), ("cosexpblend", "Cosine-exponential Blend"),
+    ("phi", "Phi"), ("laplace", "Laplace"), ("karras_dynamic", "Karras Dynamic"), ("turbo", "Turbo"),
+    ("align_your_steps_32", "Align Your Steps 32"),
+];
+
+fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pattern).expect("a fixed pattern"))
+}
+
+fn text_of(value: Option<&Value>) -> String {
+    if truthy(value) { py::py_str(value.unwrap_or(&Value::Null)) } else { String::new() }
+}
+
+fn is_number(value: Option<&Value>) -> bool {
+    matches!(value, Some(Value::Number(_)))
+}
+
+// ------------------------------------------------------------------ EXIF
+
+/// A value of an EXIF entry as Pillow gives it, where it matters here.
+enum Tagged {
+    Text(String),
+    Bytes(Vec<u8>),
+    Other,
+}
+
+struct Tiff<'a> {
+    data: &'a [u8],
+    big: bool,
+}
+
+impl Tiff<'_> {
+    fn u16_at(&self, at: usize) -> Option<u16> {
+        let bytes: [u8; 2] = self.data.get(at..at + 2)?.try_into().ok()?;
+        Some(if self.big { u16::from_be_bytes(bytes) } else { u16::from_le_bytes(bytes) })
+    }
+
+    fn u32_at(&self, at: usize) -> Option<u32> {
+        let bytes: [u8; 4] = self.data.get(at..at + 4)?.try_into().ok()?;
+        Some(if self.big { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) })
+    }
+
+    /// The entries of the IFD at `offset`: tag, its value (Pillow's ImageFileDirectory_v2,
+    /// an entry whose data runs past the end left out).
+    fn ifd(&self, offset: usize) -> Vec<(u16, u16, Vec<u8>)> {
+        let mut found = Vec::new();
+        let Some(count) = self.u16_at(offset) else { return found };
+        for at in 0..count as usize {
+            let entry = offset + 2 + at * 12;
+            let (Some(tag), Some(kind), Some(many)) = (self.u16_at(entry), self.u16_at(entry + 2), self.u32_at(entry + 4)) else { break };
+            let unit = match kind {
+                1 | 2 | 6 | 7 => 1,
+                3 | 8 => 2,
+                4 | 9 | 11 | 13 => 4,
+                5 | 10 | 12 => 8,
+                _ => continue,
+            };
+            let size = unit * many as usize;
+            let data = if size <= 4 {
+                self.data.get(entry + 8..entry + 8 + size)
+            } else {
+                self.u32_at(entry + 8).and_then(|start| self.data.get(start as usize..start as usize + size))
+            };
+            if let Some(data) = data {
+                found.retain(|(one, _, _): &(u16, u16, Vec<u8>)| *one != tag);
+                found.push((tag, kind, data.to_vec()));
+            }
+        }
+        found
+    }
+
+    fn value(&self, entries: &[(u16, u16, Vec<u8>)], tag: u16) -> Option<Tagged> {
+        let (_, kind, data) = entries.iter().find(|(one, _, _)| *one == tag)?;
+        Some(match kind {
+            1 | 7 => Tagged::Bytes(data.clone()),
+            2 => {
+                let data = data.strip_suffix(b"\0").unwrap_or(data);
+                Tagged::Text(data.iter().map(|byte| char::from(*byte)).collect())
+            }
+            _ => Tagged::Other,
+        })
+    }
+}
+
+/// The UserComment of an EXIF block ("Exif\0\0" first or not), from the Exif IFD, else IFD0.
+fn user_comment_of(exif: &[u8]) -> Option<Tagged> {
+    let data = exif.strip_prefix(b"Exif\0\0").unwrap_or(exif);
+    let big = match data.get(..4)? {
+        b"II*\0" => false,
+        b"MM\0*" => true,
+        _ => return None,
+    };
+    let tiff = Tiff { data, big };
+    let first = tiff.ifd(tiff.u32_at(4)? as usize);
+    let in_exif = first.iter().find(|(tag, _, _)| *tag == EXIF_IFD).and_then(|(_, kind, value)| {
+        let bytes: [u8; 4] = value.as_slice().try_into().ok().filter(|_| matches!(kind, 4 | 13))?;
+        let pointer = if big { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) };
+        tiff.value(&tiff.ifd(pointer as usize), USER_COMMENT)
+    });
+    in_exif.or_else(|| tiff.value(&first, USER_COMMENT))
+}
+
+/// `bytes.decode(codec, "replace")` for UTF-16.
+fn utf16(body: &[u8], big: bool) -> String {
+    let units: Vec<u16> = body.chunks(2).filter(|pair| pair.len() == 2).map(|pair| if big { u16::from_be_bytes([pair[0], pair[1]]) } else { u16::from_le_bytes([pair[0], pair[1]]) }).collect();
+    let mut text: String = char::decode_utf16(units).map(|one| one.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
+    if body.len() % 2 == 1 {
+        text.push(char::REPLACEMENT_CHARACTER);
+    }
+    text
+}
+
+/// `user_comment`: the text of the UserComment and how it was written ("" when none).
+fn user_comment(exif: Option<&[u8]>) -> (String, String) {
+    let found = exif.and_then(user_comment_of);
+    let found = match found {
+        Some(Tagged::Text(text)) => return (text, "text".into()),
+        Some(Tagged::Bytes(bytes)) if !bytes.is_empty() => bytes,
+        _ => return (String::new(), String::new()),
+    };
+    let head = &found[..found.len().min(8)];
+    let body = &found[found.len().min(8)..];
+    let trimmed = |text: String| text.trim_end_matches('\0').to_string();
+    if head.starts_with(b"UNICODE") {
+        if body.is_empty() {
+            return (String::new(), "UNICODE".into());
+        }
+        let big = body[0] == 0;
+        return (trimmed(utf16(body, big)), format!("UNICODE {}", if big { "big-endian" } else { "little-endian" }));
+    }
+    if head.starts_with(b"ASCII") {
+        let text: String = body.iter().map(|byte| if byte.is_ascii() { char::from(*byte) } else { char::REPLACEMENT_CHARACTER }).collect();
+        return (trimmed(text), "ASCII".into());
+    }
+    if head.iter().all(|byte| *byte == 0) {
+        return (trimmed(String::from_utf8_lossy(body).into_owned()), "undefined".into());
+    }
+    (trimmed(String::from_utf8_lossy(&found).into_owned()), "no charset".into())
+}
+
+/// A JPEG's APP segments before its picture: the EXIF block, and whether it is an MPO
+/// (an MPF block of more than one picture, and no Ultra HDR mark), as Pillow's jpeg_factory.
+fn jpeg_parts(data: &[u8]) -> (Option<Vec<u8>>, bool) {
+    let (mut exif, mut pictures, mut hdr) = (None, 0u32, false);
+    let mut at = 2;
+    while at + 4 <= data.len() && data[at] == 0xFF {
+        let marker = data[at + 1];
+        if marker == 0xDA || marker == 0xD9 {
+            break;
+        }
+        if marker == 0xFF || (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
+            at += if marker == 0xFF { 1 } else { 2 };
+            continue;
+        }
+        let length = usize::from(u16::from_be_bytes([data[at + 2], data[at + 3]]));
+        let Some(body) = data.get(at + 4..at + 2 + length.max(2)) else { break };
+        if marker == 0xE1 && body.starts_with(b"Exif\0\0") && exif.is_none() {
+            exif = Some(body.to_vec());
+        }
+        if marker == 0xE1 && body.windows(16).any(|window| window == b" hdrgm:Version=\"") {
+            hdr = true;
+        }
+        if marker == 0xE2 && body.starts_with(b"MPF\0") {
+            let mpf = &body[4..];
+            let big = mpf.starts_with(b"MM\0*");
+            if mpf.starts_with(b"II*\0") || big {
+                let tiff = Tiff { data: mpf, big };
+                if let Some(first) = tiff.u32_at(4) {
+                    for (tag, kind, value) in tiff.ifd(first as usize) {
+                        if tag == 0xB001 && kind == 4 && value.len() == 4 {
+                            pictures = if big { u32::from_be_bytes(value[..4].try_into().unwrap_or_default()) } else { u32::from_le_bytes(value[..4].try_into().unwrap_or_default()) };
+                        }
+                    }
+                }
+            }
+        }
+        at += 2 + length;
+    }
+    (exif, pictures > 1 && !hdr)
+}
+
+/// A WebP's EXIF chunk.
+fn webp_exif(data: &[u8]) -> Option<Vec<u8>> {
+    if data.get(..4)? != b"RIFF" || data.get(8..12)? != b"WEBP" {
+        return None;
+    }
+    let mut at = 12;
+    while at + 8 <= data.len() {
+        let size = u32::from_le_bytes(data[at + 4..at + 8].try_into().ok()?) as usize;
+        if &data[at..at + 4] == b"EXIF" {
+            return data.get(at + 8..at + 8 + size).map(<[u8]>::to_vec);
+        }
+        at += 8 + size + size % 2;
+    }
+    None
+}
+
+// ------------------------------------------------------------------ the words
+
+/// `loras_in`: the LoRAs named in words as <lora:name:weight>, in order, each once.
+pub fn loras_in(words: &str) -> Vec<Value> {
+    static LORA: OnceLock<Regex> = OnceLock::new();
+    let lora = regex(&LORA, r"(?i)<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>");
+    let (mut found, mut seen) = (Vec::new(), HashSet::new());
+    for captures in lora.captures_iter(words) {
+        let name = py::strip(&captures[1]).to_string();
+        if name.is_empty() || !seen.insert(name.clone()) {
+            continue;
+        }
+        let weight = match captures.get(2).map(|one| one.as_str()) {
+            None | Some("") => 1.0,
+            Some(text) => py::float(py::strip(text)).filter(|value| value.is_finite()).unwrap_or(1.0),
+        };
+        found.push(json!({"name": name, "weight": weight}));
+    }
+    found
+}
+
+// ------------------------------------------------------------------ a ComfyUI graph
+
+/// `_link`: the node a graph input comes from: ["12", 0] gives "12".
+fn link(value: Option<&Value>) -> Option<String> {
+    let Some(Value::Array(pair)) = value else { return None };
+    if pair.len() != 2 {
+        return None;
+    }
+    match &pair[0] {
+        Value::String(id) => Some(id.clone()),
+        Value::Number(number) if number.is_i64() || number.is_u64() => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn kind_of(node: &Map<String, Value>) -> String {
+    text_of(node.get("class_type"))
+}
+
+fn inputs_of(node: &Map<String, Value>) -> Map<String, Value> {
+    match node.get("inputs") {
+        Some(Value::Object(inputs)) => inputs.clone(),
+        _ => Map::new(),
+    }
+}
+
+fn is_sampler(kind: &str) -> bool {
+    SAMPLERS.contains(&kind) || kind.starts_with("SamplerCustom")
+}
+
+/// `_empty_start`: the empty latent a sampler's latent comes from, through nodes that pass one
+/// latent on.
+fn empty_start(graph: &Map<String, Value>, node_id: Option<String>) -> Option<String> {
+    static EMPTY: OnceLock<Regex> = OnceLock::new();
+    let empty = regex(&EMPTY, r"^Empty.*Latent");
+    let mut seen = HashSet::new();
+    let mut node_id = node_id;
+    while let Some(id) = node_id.take() {
+        if !seen.insert(id.clone()) {
+            return None;
+        }
+        let node = graph.get(&id)?.as_object()?;
+        let kind = kind_of(node);
+        if empty.is_match(&kind) {
+            return Some(id);
+        }
+        if kind.contains("Upscale") || kind.contains("Encode") || is_sampler(&kind) {
+            return None;
+        }
+        let links: Vec<String> = inputs_of(node).values().filter_map(|value| link(Some(value))).collect();
+        if links.len() != 1 {
+            return None;
+        }
+        node_id = links.into_iter().next();
+    }
+    None
+}
+
+/// `_words`: the words a conditioning comes from: Ok(text), or Err(the class of the node that
+/// is not plain text, or "nothing").
+fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize) -> Result<String, String> {
+    let node = node_id.and_then(|id| graph.get(id)).and_then(Value::as_object);
+    let Some(node) = node.filter(|_| depth <= 20) else { return Err("nothing".into()) };
+    let kind = kind_of(node);
+    let inputs = inputs_of(node);
+    if kind.starts_with("CLIPTextEncode") {
+        let texts: Vec<&Value> = ["text", "text_g", "text_l"].iter().filter_map(|key| inputs.get(*key)).collect();
+        if !texts.is_empty() && texts.iter().all(|text| text.is_string()) {
+            let mut unique: Vec<&str> = Vec::new();
+            for text in &texts {
+                let text = text.as_str().unwrap_or("");
+                if !unique.contains(&text) {
+                    unique.push(text);
+                }
+            }
+            return Ok(unique.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", "));
+        }
+        let bad = texts.iter().find(|text| !text.is_string()).and_then(|text| link(Some(text)));
+        let other = bad.and_then(|id| graph.get(&id)).and_then(Value::as_object);
+        return Err(match other {
+            Some(other) => py::py_str(other.get("class_type").unwrap_or(&Value::Null)),
+            None => kind,
+        });
+    }
+    if kind.starts_with("ConditioningCombine") || kind.starts_with("ConditioningConcat") {
+        let mut keys: Vec<&String> = inputs.keys().collect();
+        keys.sort();
+        let mut parts = Vec::new();
+        for key in keys {
+            let Some(from) = link(inputs.get(key)) else { continue };
+            parts.push(words(graph, Some(&from), depth + 1)?);
+        }
+        return Ok(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "));
+    }
+    if kind.starts_with("ConditioningSet") || kind == "ConditioningZeroOut" {
+        if let Some(from) = link(inputs.get("conditioning")) {
+            return words(graph, Some(&from), depth + 1);
+        }
+    }
+    Err(kind)
+}
+
+/// `_model`: the checkpoint a sampler's model comes from, through LoRA loaders, and those
+/// LoRAs from the checkpoint out.
+fn model(graph: &Map<String, Value>, node_id: Option<String>) -> (Option<String>, Vec<Value>) {
+    static ENDING: OnceLock<Regex> = OnceLock::new();
+    let ending = regex(&ENDING, r"\.safetensors$");
+    let mut loras = Vec::new();
+    let mut seen = HashSet::new();
+    let mut node_id = node_id;
+    while let Some(id) = node_id.take() {
+        if !seen.insert(id.clone()) {
+            break;
+        }
+        let Some(node) = graph.get(&id).and_then(Value::as_object) else { break };
+        let kind = kind_of(node);
+        let inputs = inputs_of(node);
+        if kind.starts_with("CheckpointLoader") || kind == "UNETLoader" || kind == "UnetLoaderGGUF" {
+            let name = if truthy(inputs.get("ckpt_name")) { inputs.get("ckpt_name") } else { inputs.get("unet_name") };
+            loras.reverse();
+            return (name.and_then(Value::as_str).map(str::to_string), loras);
+        }
+        if kind.starts_with("LoraLoader") {
+            if let Some(Value::String(name)) = inputs.get("lora_name") {
+                let file = name.replace('\\', "/");
+                let file = file.rsplit('/').next().unwrap_or("");
+                let weight = match inputs.get("strength_model") {
+                    Some(Value::Number(number)) => number.as_f64().unwrap_or(1.0),
+                    _ => 1.0,
+                };
+                loras.push(json!({"name": ending.replace(file, "").into_owned(), "weight": weight}));
+            }
+        }
+        node_id = link(inputs.get("model"));
+    }
+    loras.reverse();
+    (None, loras)
+}
+
+/// `read_graph`: what a ComfyUI graph as run says, by the empty-picture rule.
+fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
+    found.insert("words".into(), Value::Null);
+    found.insert("negative".into(), Value::Null);
+    found.insert("settings".into(), json!({}));
+    found.insert("loras".into(), json!([]));
+    let samplers: Vec<(&String, &Map<String, Value>)> =
+        graph.iter().filter_map(|(id, node)| Some((id, node.as_object()?))).filter(|(_, node)| is_sampler(&kind_of(node))).collect();
+    let first: Vec<(&String, &Map<String, Value>, String)> = samplers
+        .iter()
+        .filter_map(|(id, node)| empty_start(graph, link(inputs_of(node).get("latent_image"))).map(|start| (*id, *node, start)))
+        .collect();
+    let mut comfy = json!({"samplers": samplers.len(), "read_from": null, "why": null});
+    if first.len() != 1 {
+        comfy["why"] = json!(if first.is_empty() {
+            "no sampler starts from an empty picture".to_string()
+        } else {
+            format!("{} samplers start from an empty picture, so which one made it cannot be told", first.len())
+        });
+        found.insert("comfy".into(), comfy);
+        return;
+    }
+    let (id, node, start) = &first[0];
+    let kind = kind_of(node);
+    comfy["read_from"] = json!(format!("{id} · {kind}"));
+    let inputs = inputs_of(node);
+    let empty = graph.get(start).and_then(Value::as_object).map(inputs_of).unwrap_or_default();
+    let mut settings = Map::new();
+    for (key, name) in [("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")] {
+        if let Some(value @ (Value::Number(_) | Value::String(_))) = inputs.get(name) {
+            settings.insert(key.into(), value.clone());
+        }
+    }
+    let seed = if inputs.contains_key("seed") { inputs.get("seed") } else { inputs.get("noise_seed") };
+    if let Some(seed @ Value::Number(number)) = seed {
+        if number.is_i64() || number.is_u64() {
+            settings.insert("seed".into(), seed.clone());
+        }
+    }
+    for key in ["width", "height"] {
+        if let Some(value @ Value::Number(number)) = empty.get(key) {
+            if number.is_i64() || number.is_u64() {
+                settings.insert(key.into(), value.clone());
+            }
+        }
+    }
+    let (checkpoint, loras) = model(graph, link(inputs.get("model")));
+    if let Some(checkpoint) = checkpoint.filter(|name| !name.is_empty()) {
+        settings.insert("model".into(), json!(checkpoint));
+    }
+    found.insert("settings".into(), Value::Object(settings));
+    found.insert("loras".into(), Value::Array(loras));
+    let mut whys = Vec::new();
+    for (side, key) in [("words", "positive"), ("negative", "negative")] {
+        match words(graph, link(inputs.get(key)).as_deref(), 0) {
+            Ok(text) => {
+                found.insert(side.into(), json!(text));
+            }
+            Err(why) => {
+                found.insert(side.into(), Value::Null);
+                if !why.is_empty() && why != "nothing" {
+                    whys.push(why);
+                }
+            }
+        }
+    }
+    if let Some(why) = whys.first() {
+        comfy["why"] = json!(format!("they come from a node that is not plain text ({why})"));
+    }
+    found.insert("comfy".into(), comfy);
+}
+
+// ------------------------------------------------------------------ the file
+
+/// `file_read.read`: everything a picture file says of how it was made. Err for bytes that
+/// are not a picture.
+pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
+    let opened = pictures::open(data).ok_or("That file is not a picture.")?;
+    let (exif, mpo) = match opened.format {
+        "jpeg" => jpeg_parts(data),
+        "webp" => (webp_exif(data), false),
+        _ => (None, false),
+    };
+    let container = if mpo { "mpo" } else if opened.format.is_empty() { "png" } else { opened.format };
+    let mut found = Map::new();
+    for (key, value) in [
+        ("format", json!("none")), ("container", json!(container)), ("width", json!(opened.rgb.width)), ("height", json!(opened.rgb.height)),
+        ("words", Value::Null), ("negative", Value::Null), ("settings", json!({})), ("cards", json!([])), ("own_words", Value::Null),
+        ("own_negative", Value::Null), ("regions", Value::Null), ("loras", json!([])), ("other", json!([])), ("raw", Value::Null),
+        ("comfy", Value::Null), ("exif", Value::Null),
+    ] {
+        found.insert(key.into(), value);
+    }
+    let texts = &opened.texts;
+    let mut text = texts.get("parameters").unwrap_or("").to_string();
+    if text.is_empty() && matches!(container, "jpeg" | "webp" | "mpo") {
+        let (comment, how) = user_comment(exif.as_deref());
+        if !comment.is_empty() {
+            found.insert("exif".into(), json!(how));
+        }
+        text = comment;
+    }
+    if !py::strip(&text).is_empty() {
+        let (params, other) = library::read_parameters_with_other(&text);
+        let prompt = text_of(params.get("prompt"));
+        found.insert("format".into(), json!("a1111"));
+        found.insert("words".into(), json!(prompt));
+        found.insert("negative".into(), json!(text_of(params.get("negative"))));
+        found.insert("other".into(), Value::Array(other));
+        found.insert("raw".into(), json!(text));
+        found.insert("loras".into(), Value::Array(loras_in(&prompt)));
+        let mut settings = Map::new();
+        for key in ["width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model", "clipSkip", "vae"] {
+            if let Some(value) = params.get(key) {
+                settings.insert(key.into(), value.clone());
+            }
+        }
+        found.insert("settings".into(), Value::Object(settings));
+    } else if let Some(prompt) = texts.get("prompt") {
+        found.insert("format".into(), json!("comfyui"));
+        found.insert("raw".into(), json!(prompt));
+        match serde_json::from_str::<Value>(prompt) {
+            Ok(Value::Object(graph)) => read_graph(&graph, &mut found),
+            _ => {
+                found.insert("comfy".into(), json!({"samplers": 0, "read_from": null, "why": "its graph could not be read"}));
+            }
+        }
+    }
+    let mine = texts.get(CHUNK).filter(|mine| !mine.is_empty()).or_else(|| texts.get(OLD_CHUNK));
+    if let Some(Ok(Value::Object(kept))) = mine.map(serde_json::from_str::<Value>) {
+        found.insert("format".into(), json!("nyxdiffusion"));
+        found.insert("own_words".into(), json!(text_of(kept.get("words"))));
+        found.insert("own_negative".into(), json!(text_of(kept.get("negative"))));
+        let cards: Vec<Value> = match kept.get("cards") {
+            Some(Value::Array(cards)) => cards.iter().filter(|card| card.get("name").is_some_and(Value::is_string)).cloned().collect(),
+            _ => Vec::new(),
+        };
+        found.insert("cards".into(), Value::Array(cards));
+        found.insert("regions".into(), kept.get("regions").filter(|regions| regions.is_object()).cloned().unwrap_or(Value::Null));
+    }
+    Ok(found)
+}
+
+// ------------------------------------------------------------------ judged against this host
+
+/// A model by its file without the ending: the A1111 family's text writes none.
+fn short(name: &str) -> String {
+    static ENDING: OnceLock<Regex> = OnceLock::new();
+    regex(&ENDING, r"(?i)\.(safetensors|ckpt|pt|pth|sft|gguf)$").replace(&library::model_file(name), "").into_owned()
+}
+
+fn listed(facts: &Value, key: &str) -> Vec<String> {
+    facts.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+/// `Works._here_name`: this host's name of a sampler ("sampler") or a schedule ("scheduler").
+fn here_name(facts: &Value, data: &std::path::Path, key: &str, wanted: Option<&Value>) -> Option<String> {
+    let have = listed(facts, if key == "sampler" { "samplers" } else { "schedulers" });
+    let wanted = wanted.and_then(Value::as_str).filter(|wanted| !wanted.is_empty())?;
+    if have.iter().any(|one| one == wanted) {
+        return Some(wanted.to_string());
+    }
+    let known: &[(&str, &str)] = if key == "sampler" { KNOWN_SAMPLERS } else { KNOWN_SCHEDULERS };
+    // dict(KNOWN_NAMES[key]) updated by names(): the host's own table wins, a new name last.
+    let mut pairs: Vec<(String, String)> = known.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    for (name, label) in crate::using::pairs_in_order(data, key) {
+        match pairs.iter_mut().find(|(one, _)| *one == name) {
+            Some(pair) => pair.1 = label,
+            None => pairs.push((name, label)),
+        }
+    }
+    let direct = pairs.iter().find(|(one, _)| one == wanted).map(|(_, label)| label.clone());
+    direct
+        .into_iter()
+        .chain(pairs.iter().filter(|(_, same)| same == wanted).map(|(other, _)| other.clone()))
+        .find(|name| !name.is_empty() && have.contains(name))
+}
+
+/// POST /picture/read: the file as the body, "name" in the query.
+pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Path) -> (u16, Value) {
+    if data.is_empty() {
+        return (400, json!({"error": "no image"}));
+    }
+    if data.len() > MAX_READ {
+        return (400, json!({"error": "That file is too large."}));
+    }
+    let mut found = match read(data) {
+        Ok(found) => found,
+        Err(why) => return (400, json!({"error": why})),
+    };
+    found.insert("name".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
+    let settings = found["settings"].as_object().cloned().unwrap_or_default();
+    let models = listed(here.facts, "models");
+    let wanted = settings.get("model").and_then(Value::as_str).filter(|wanted| !wanted.is_empty());
+    let matched = wanted.and_then(|wanted| models.iter().find(|model| *model == wanted).or_else(|| models.iter().find(|model| short(model) == short(wanted))).cloned());
+    let sampler = here_name(here.facts, folder, "sampler", settings.get("sampler"));
+    let scheduler = here_name(here.facts, folder, "scheduler", settings.get("scheduler"));
+    let shown_model = match settings.get("model") {
+        Some(model) if truthy(Some(model)) => short(&py::py_str(model)),
+        _ => String::new(),
+    };
+    found.insert(
+        "host".into(),
+        json!({"model": {"here": matched.is_some(), "name": shown_model}, "sampler": sampler.is_some(), "scheduler": scheduler.is_some()}),
+    );
+    // A LoRA is here when this host has a file of that name, or takes it as an alias.
+    let mut known: HashSet<String> = listed(here.facts, "loras").iter().map(|name| short(name).to_lowercase()).collect();
+    if let Some(Value::Object(aliases)) = here.facts.get("loraAliases") {
+        known.extend(aliases.keys().map(|alias| alias.to_lowercase()));
+    }
+    if let Some(Value::Array(loras)) = found.get_mut("loras") {
+        for lora in loras.iter_mut() {
+            let name = text_of(lora.get("name"));
+            lora["here"] = json!(known.contains(&short(&name).to_lowercase()) || known.contains(&name.to_lowercase()));
+        }
+    }
+    if let Some(Value::Array(cards)) = found.get_mut("cards") {
+        for card in cards.iter_mut() {
+            let name = text_of(card.get("name"));
+            let mine = here.cards.get(here.places, &text_of(card.get("source")), card["name"].as_str().unwrap_or(""));
+            card["here"] = json!(mine.is_some());
+            let title = mine.as_ref().and_then(|mine| mine.get("title")).filter(|title| truthy(Some(title))).cloned();
+            let own = card.get("title").filter(|title| truthy(Some(title))).cloned();
+            card["title"] = title.or(own).unwrap_or(json!(name));
+        }
+    }
+    let mut take = Map::new();
+    if found["format"] == "nyxdiffusion" {
+        let mut loose: Vec<String> = Vec::new();
+        let (prompt, negative, picks) =
+            crate::using::recipe_cards(here, text_of(found.get("own_words")), text_of(found.get("own_negative")), found.get("cards"), &mut loose);
+        take.insert("prompt".into(), json!(prompt));
+        take.insert("negative".into(), json!(negative));
+        take.insert("cards".into(), Value::Array(picks));
+        if let Some(Value::Object(parts)) = found.get("regions") {
+            if let Some(Value::Array(prompts)) = parts.get("prompts") {
+                let mut parts = parts.clone();
+                let mut prompts = prompts.clone();
+                let mut negatives: Vec<Value> = match parts.get("negatives") {
+                    Some(Value::Array(negatives)) => negatives.clone(),
+                    Some(other) if truthy(Some(other)) => Vec::new(),
+                    _ => Vec::new(),
+                };
+                while negatives.len() < prompts.len() {
+                    negatives.push(json!(""));
+                }
+                if let Some(Value::Array(cards)) = parts.get("cards") {
+                    let mut chosen = Vec::new();
+                    for (number, cards) in cards.iter().take(prompts.len()).enumerate() {
+                        let (prompt, negative, mine) =
+                            crate::using::recipe_cards(here, text_of(prompts.get(number)), text_of(negatives.get(number)), Some(cards), &mut loose);
+                        prompts[number] = json!(prompt);
+                        negatives[number] = json!(negative);
+                        chosen.push(Value::Array(mine));
+                    }
+                    parts.insert("cards".into(), Value::Array(chosen));
+                }
+                parts.insert("prompts".into(), Value::Array(prompts));
+                parts.insert("negatives".into(), Value::Array(negatives));
+                let cleaned = crate::request::clean_here(&json!({"regions": parts}), here.facts, here.cards, here.places);
+                take.insert("regions".into(), cleaned.get("regions").cloned().unwrap_or(Value::Null));
+            }
+        }
+        found.insert("loose".into(), json!(loose));
+    } else {
+        for (side, key) in [("words", "prompt"), ("negative", "negative")] {
+            if let Some(Value::String(text)) = found.get(side) {
+                take.insert(key.into(), json!(text.chars().take(MAX_TEXT).collect::<String>()));
+            }
+        }
+    }
+    for key in ["width", "height", "steps", "cfg", "seed", "clipSkip"] {
+        if is_number(settings.get(key)) {
+            take.insert(key.into(), settings[key].clone());
+        }
+    }
+    if let Some(sampler) = sampler {
+        take.insert("sampler".into(), json!(sampler));
+    }
+    if let Some(scheduler) = scheduler {
+        take.insert("scheduler".into(), json!(scheduler));
+    }
+    if let Some(matched) = matched {
+        take.insert("model".into(), json!(matched));
+    }
+    if let Some(Value::String(vae)) = settings.get("vae").filter(|vae| truthy(Some(vae))) {
+        // Written with or without its extension; taken when this host has that file.
+        let stem = py::splitext(vae).0.to_lowercase();
+        if let Some(found_vae) = listed(here.facts, "vaes").into_iter().find(|name| py::splitext(crate::request::basename(name)).0.to_lowercase() == stem) {
+            take.insert("vae".into(), json!(found_vae));
+        }
+    }
+    if !take.is_empty() {
+        // In the request's own terms and limits; only the keys the file gave.
+        let mut given = take.clone();
+        let cards = given.get("cards").filter(|cards| truthy(Some(cards))).cloned().unwrap_or(json!([]));
+        given.insert("cards".into(), cards);
+        let cleaned = crate::request::clean_here(&Value::Object(given), here.facts, here.cards, here.places);
+        take = take.keys().filter_map(|key| cleaned.get(key).map(|value| (key.clone(), value.clone()))).collect();
+    }
+    found.insert("take".into(), Value::Object(take));
+    (200, Value::Object(found))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loras_are_read_once_each_with_their_weight() {
+        let found = loras_in("<lora:a:0.5> <LORA:b> <lora:a:2> <lora: :1> <lora:c:x>");
+        assert_eq!(found, vec![json!({"name": "a", "weight": 0.5}), json!({"name": "b", "weight": 1.0}), json!({"name": "c", "weight": 1.0})]);
+    }
+
+    #[test]
+    fn a_user_comment_is_read_in_each_charset() {
+        let tiff = |comment: &[u8]| -> Vec<u8> {
+            let mut data = b"Exif\0\0II*\0\x08\0\0\0".to_vec();
+            data.extend_from_slice(&[1, 0, 0x86, 0x92, 7, 0]);
+            data.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+            data.extend_from_slice(&26u32.to_le_bytes());
+            data.extend_from_slice(&[0, 0, 0, 0]);
+            data.extend_from_slice(comment);
+            data
+        };
+        assert_eq!(user_comment(Some(&tiff(b"UNICODE\0a\0b\0"))), ("ab".to_string(), "UNICODE little-endian".to_string()));
+        assert_eq!(user_comment(Some(&tiff(b"ASCII\0\0\0hi\0"))), ("hi".to_string(), "ASCII".to_string()));
+        assert_eq!(user_comment(Some(&tiff(b"\0\0\0\0\0\0\0\0ok"))), ("ok".to_string(), "undefined".to_string()));
+        assert_eq!(user_comment(None), (String::new(), String::new()));
+    }
+}

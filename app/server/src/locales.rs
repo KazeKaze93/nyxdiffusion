@@ -70,7 +70,7 @@ fn stem(path: &Path) -> String {
     path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("").to_string()
 }
 
-fn read(path: &Path) -> Option<Locale> {
+pub fn read(path: &Path) -> Option<Locale> {
     clean(&read_json(path, MOST_BYTES)?, &stem(path))
 }
 

@@ -10,6 +10,7 @@
 //! another page's origin is refused (guard()). The worker takes requests only with the key this
 //! server sends it, so a page cannot go round the server to the worker's port.
 
+pub mod addon_store;
 pub mod addons;
 pub mod adjust;
 pub mod cards;
@@ -32,6 +33,19 @@ pub mod using;
 pub mod looks;
 pub mod locales;
 pub mod page;
+pub mod importing;
+pub mod picture_read;
+pub mod collage;
+pub mod mockups;
+pub mod draw;
+pub mod pose;
+pub mod nprandom;
+pub mod ziggurat;
+pub mod cv;
+pub mod grade;
+pub mod lut_tables;
+pub mod pictures;
+pub mod png_read;
 pub mod py;
 pub mod recipes;
 pub mod references;
@@ -162,6 +176,9 @@ struct Shared {
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
     downloads: Arc<downloads::Downloads>,
+    luts: Arc<luts::Luts>,
+    addons: Arc<addon_store::Store>,
+    copies: Arc<Copies>,
 }
 
 impl Shared {
@@ -187,7 +204,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)) };
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())) };
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -196,7 +215,26 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/locales"), get(locales))
         .route(&format!("{PREFIX}/locale"), get(locale))
         .route(&format!("{PREFIX}/library"), get(library_sheets))
+        .route(&format!("{PREFIX}/videos"), get(|state| medium_sheets(state, "film")))
+        .route(&format!("{PREFIX}/sounds"), get(|state| medium_sheets(state, "sound")))
+        .route(&format!("{PREFIX}/meshes"), get(|state| medium_sheets(state, "mesh")))
+        .route(&format!("{PREFIX}/folder/open"), axum::routing::post(open_data_folder))
+        .route(&format!("{PREFIX}/addons/folder"), axum::routing::post(open_addons_folder))
         .route(&format!("{PREFIX}/mark"), axum::routing::post(library_mark))
+        .route(
+            &format!("{PREFIX}/import"),
+            axum::routing::post(library_import).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
+        )
+        .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
+        .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
+        .route(&format!("{PREFIX}/mockups"), get(mockups_list))
+        .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
+        .route(&format!("{PREFIX}/mockup"), axum::routing::post(mockup_make))
+        .route(&format!("{PREFIX}/pose/save"), axum::routing::post(pose_save))
+        .route(
+            &format!("{PREFIX}/picture/read"),
+            axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
+        )
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
@@ -233,6 +271,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture/remove"), axum::routing::post(cards_remove))
         .route(&format!("{PREFIX}/cards/picture/use-style-grid"), axum::routing::post(cards_use_style_grid))
         .route(&format!("{PREFIX}/cards/picture/undo"), axum::routing::post(cards_undo))
+        .route(&format!("{PREFIX}/cards/picture/choose"), axum::routing::post(cards_choose))
         .route(&format!("{PREFIX}/models"), get(models_list))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
@@ -258,6 +297,42 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/looks/rename"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_rename)))
         .route(&format!("{PREFIX}/adjust/looks/delete"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_delete)))
         .route(&format!("{PREFIX}/adjust/looks/restore"), axum::routing::post(|state, body| looks_post(state, body, looks::Looks::answer_restore)))
+        .route(&format!("{PREFIX}/adjust/luts"), get(luts_list))
+        .route(&format!("{PREFIX}/adjust/luts/delete"), axum::routing::post(luts_delete))
+        .route(&format!("{PREFIX}/adjust/luts/restore"), axum::routing::post(luts_restore))
+        .route(
+            &format!("{PREFIX}/adjust/luts/add"),
+            axum::routing::post(lut_add).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
+        )
+        .route(&format!("{PREFIX}/adjust/preview"), axum::routing::post(adjust_preview).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
+        .route(&format!("{PREFIX}/adjust/every"), axum::routing::post(adjust_every).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/take-back"), axum::routing::post(adjust_take_back))
+        .route(&format!("{PREFIX}/adjust/colours"), axum::routing::post(adjust_colours))
+        .route(
+            &format!("{PREFIX}/adjust/colours/file"),
+            axum::routing::post(adjust_colours_file).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
+        )
+        .route(&format!("{PREFIX}/worker/adjust/grade"), axum::routing::post(worker_adjust_grade).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/addons"), get(addons_list))
+        .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
+        .route(
+            &format!("{PREFIX}/addons/stage"),
+            axum::routing::post(addon_stage).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
+        )
+        .route(&format!("{PREFIX}/addons/confirm"), axum::routing::post(addon_confirm))
+        .route(&format!("{PREFIX}/addons/cancel"), axum::routing::post(addon_cancel))
+        .route(&format!("{PREFIX}/addons/switch"), axum::routing::post(addon_switch))
+        .route(&format!("{PREFIX}/addons/remove"), axum::routing::post(addon_remove))
+        .route(&format!("{PREFIX}/reference/{{id}}/{{size}}"), get(reference_file))
+        .route(&format!("{PREFIX}/references/delete"), axum::routing::post(reference_delete))
+        .route(
+            &format!("{PREFIX}/references/add"),
+            axum::routing::post(reference_add).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024 * 1024)),
+        )
+        .route(&format!("{PREFIX}/references/from"), axum::routing::post(reference_from))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -371,6 +446,51 @@ async fn library_sheets(State(shared): State<Shared>) -> Response {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+/// The sheets of films, sounds or meshes, newest first (`Works.answer_videos` and its kin).
+async fn medium_sheets(State(shared): State<Shared>, medium: &'static str) -> Response {
+    match ask_library(&shared, move |library, _| library.sheets(medium)).await {
+        Ok(sheets) => answered(200, json!({"sheets": sheets, "keep": library::KEEP_SHEETS})),
+        Err(response) => response,
+    }
+}
+
+/// Opens a folder in the file manager of this machine (`web.open_folder`). The server takes
+/// requests from this machine only (it listens on 127.0.0.1), so `Works.may_open` holds for
+/// every request. NYXD_OPENED_LOG, when set, names a file the folder is written to instead (the
+/// tests open no windows).
+fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path)?;
+    let shown = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    if let Some(log) = std::env::var_os("NYXD_OPENED_LOG").filter(|log| !log.is_empty()) {
+        use std::io::Write;
+        return writeln!(std::fs::OpenOptions::new().create(true).append(true).open(log)?, "{shown}");
+    }
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program).arg(shown).spawn().map(|_| ())
+}
+
+fn opened(done: std::io::Result<()>) -> Response {
+    match done {
+        Ok(()) => answered(200, json!({})),
+        Err(_) => answered(500, json!({"error": "The folder could not be opened."})),
+    }
+}
+
+/// Opens the data folder, and only it: nothing in the request names a path.
+async fn open_data_folder(State(shared): State<Shared>) -> Response {
+    opened(on_files(move || open_folder(&shared.config.data)).await)
+}
+
+/// Opens the folder of the add-ons, made first when there is none.
+async fn open_addons_folder(State(shared): State<Shared>) -> Response {
+    opened(on_files(move || {
+        let folder = shared.config.data.join("addons");
+        std::fs::create_dir_all(&folder)?;
+        open_folder(&folder)
+    })
+    .await)
 }
 
 // ------------------------------------------------------------------ setups
@@ -875,6 +995,17 @@ async fn cards_hide(State(shared): State<Shared>, body: axum::body::Bytes, hidde
     answered(status, answer)
 }
 
+/// A picture of the library chosen as a card's own (Works.answer_card_picture_choose).
+async fn cards_choose(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let pictures = shared.card_pictures.clone();
+    let answer = ask_library(&shared, move |library, packs| card_answers::answer_choose(&library.cards, &pictures, &packs, library, &given)).await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
 /// The picture of NyxDiffusion's own on show taken off (Works.answer_card_picture_remove).
 async fn cards_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
@@ -939,6 +1070,205 @@ async fn looks_post(State(shared): State<Shared>, body: axum::body::Bytes, answe
     answered(status, answer)
 }
 
+/// What the page may send up at most (a .zip of an add-on), as the engine took (`MAX_UPLOAD`).
+const MAX_UPLOAD: usize = 200 * 1024 * 1024;
+
+/// Why each add-on that is on could not be loaded, as the engine says; none without an engine.
+async fn addons_failed(shared: &Shared) -> serde_json::Map<String, Value> {
+    let said = ask_engine(shared, axum::http::Method::GET, "/worker/addons/failed", None, std::time::Duration::from_secs(5)).await;
+    said.and_then(|said| said.get("failed").and_then(Value::as_object).cloned()).unwrap_or_default()
+}
+
+/// The engine is told the add-ons changed: it loads their sampling options and code again.
+async fn addons_changed(shared: &Shared) {
+    let _ = ask_engine(shared, axum::http::Method::POST, "/worker/addons/changed", Some(json!({})), std::time::Duration::from_secs(60)).await;
+}
+
+async fn addons_listed(shared: &Shared) -> Value {
+    let failed = addons_failed(shared).await;
+    let store = shared.addons.clone();
+    Value::Array(on_files(move || store.list(&failed)).await)
+}
+
+fn addon_said(said: addon_store::Said) -> Response {
+    match said {
+        addon_store::Said::Refused(why) => answered(400, json!({"error": why})),
+        addon_store::Said::Trust(why) => answered(409, json!({"error": why, "trust": true})),
+    }
+}
+
+async fn addons_list(State(shared): State<Shared>) -> Response {
+    answered(200, json!({"addons": addons_listed(&shared).await}))
+}
+
+async fn addon_cover(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let store = shared.addons.clone();
+    let found = on_files(move || store.cover(&id).and_then(|path| std::fs::read(&path).ok().map(|bytes| (path, bytes)))).await;
+    let Some((path, bytes)) = found else { return not_here() };
+    let kind = match path.extension().and_then(|ending| ending.to_str()).map(str::to_lowercase).as_deref() {
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        _ => "image/jpeg",
+    };
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
+}
+
+async fn addon_stage(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let failed = addons_failed(&shared).await;
+    let store = shared.addons.clone();
+    match on_files(move || store.stage(&body, &failed)).await {
+        Ok(staged) => answered(200, staged),
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_confirm(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let token = py::id_text(given.get("token"));
+    let trusting = given.get("trust") == Some(&json!(true));
+    let store = shared.addons.clone();
+    match on_files(move || store.confirm(&token, trusting)).await {
+        Ok(about) => {
+            addons_changed(&shared).await;
+            answered(200, json!({"addon": about, "addons": addons_listed(&shared).await}))
+        }
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let token = py::id_text(object_of(&body).get("token"));
+    let store = shared.addons.clone();
+    on_files(move || store.cancel(&token)).await;
+    answered(200, json!({"addons": addons_listed(&shared).await}))
+}
+
+async fn addon_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let id = py::id_text(given.get("id"));
+    let (on, trusting) = (given.get("on") == Some(&json!(true)), given.get("trust") == Some(&json!(true)));
+    let store = shared.addons.clone();
+    match on_files(move || store.switch(&id, on, trusting)).await {
+        Ok(()) => {
+            addons_changed(&shared).await;
+            answered(200, json!({"addons": addons_listed(&shared).await}))
+        }
+        Err(said) => addon_said(said),
+    }
+}
+
+async fn addon_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let id = py::id_text(object_of(&body).get("id"));
+    let store = shared.addons.clone();
+    let taken = {
+        let id = id.clone();
+        on_files(move || store.take_off(&id)).await
+    };
+    if let Err(said) = taken {
+        return addon_said(said);
+    }
+    addons_changed(&shared).await;
+    let store = shared.addons.clone();
+    let gone = on_files(move || store.delete(&id)).await;
+    answered(200, json!({"gone": gone, "addons": addons_listed(&shared).await}))
+}
+
+async fn reference_file(
+    State(shared): State<Shared>,
+    axum::extract::Path((id, size)): axum::extract::Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if size != "thumb" && size != "full" {
+        return not_here();
+    }
+    let data = shared.config.data.clone();
+    let thumb = size == "thumb";
+    match on_files(move || references::file(&data, &id, thumb)).await {
+        Some(path) => send_file(path, if thumb { "image/jpeg" } else { "image/png" }, FOREVER, request).await,
+        None => not_here(),
+    }
+}
+
+/// A picture from outside kept as a reference card (Works.answer_reference_add): the file as
+/// the body, "name" in the query.
+async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let data = shared.config.data.clone();
+    let name = query.get("name").cloned().unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        if body.is_empty() {
+            return (400, json!({"error": "no image"}));
+        }
+        if body.len() > references::MAX_BYTES {
+            return (400, json!({"error": "That file is too large."}));
+        }
+        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let named = py::splitext(request::basename(&name)).0.to_string();
+        match references::add(&data, &opened.rgb, &named, None) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        }
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// A picture of the library kept as a reference card (Works.answer_reference_from): body["id"].
+async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let record = library.record(&id)?;
+        let picture = if record.is_some() { library.open(&id)? } else { None };
+        let (Some(record), Some(picture)) = (record, picture) else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let seed = params.get("subseed").or_else(|| params.get("seed")).cloned().unwrap_or_else(|| json!(""));
+        let name = if seed == json!("") { String::new() } else { format!("Seed {}", py::py_str(&seed)) };
+        Ok(match references::add(&data, &picture, &name, None) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        })
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+async fn reference_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let (status, answer) = on_files(move || {
+        if !references::delete(&data, &py::id_text(given.get("id"))) {
+            return (404, json!({"error": "There is no such reference card."}));
+        }
+        (200, json!({"cards": references::listed(&data)}))
+    })
+    .await;
+    answered(status, answer)
+}
+
+async fn luts_list(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || shared.luts.answer_list()).await;
+    answered(status, answer)
+}
+
+async fn luts_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.luts.answer_delete(&shared.looks, &given)).await;
+    answered(status, answer)
+}
+
+async fn luts_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.luts.answer_restore(&given)).await;
+    answered(status, answer)
+}
+
 /// A file to save, as the engine hands one out.
 fn download(name: &str, bytes: Vec<u8>) -> Response {
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).unwrap_or(HeaderValue::from_static("attachment"));
@@ -951,6 +1281,656 @@ fn download(name: &str, bytes: Vec<u8>) -> Response {
         bytes,
     )
         .into_response()
+}
+
+/// A picture from outside taken into the library (Works.answer_import): "name" and "sheet" in
+/// the query, the file as the body.
+async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let settings = shared.settings.clone();
+    let name = query.get("name").cloned().unwrap_or_default();
+    let sheet = query.get("sheet").cloned().unwrap_or_default();
+    let answer = ask_library(&shared, move |library, packs| {
+        let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
+        importing::answer_import(library, &body, &name, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), count, &|source, name| library.cards.get(&packs, source, name))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// What a picture file says of how it was made, judged against this host
+/// (Works.answer_picture_read): the file as the body, "name" in the query.
+async fn picture_read(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let name = query.get("name").cloned().unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        let packs = shared.packs();
+        let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
+        picture_read::answer_read(&body, &name, &here, &shared.config.data)
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// Pictures laid on a canvas made into a picture of their own (Works.answer_collage): a new
+/// sheet of one, picked, its words those of the pieces, its settings those of the first piece.
+/// The figures of the pieces to be cut out come from the worker (`/worker/figure`).
+async fn collage_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    // As the engine read a POST: a body that is not an object is an empty one.
+    let given = Value::Object(object_of(&body));
+    let asked = match collage::clean(&given) {
+        Ok(asked) => asked,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    // The newest version of each piece to be cut out; the worker opens those.
+    let wanted: Vec<String> = asked.pieces.iter().filter(|piece| piece.cut).map(|piece| piece.id.clone()).collect();
+    let sources = ask_library(&shared, move |library, _| {
+        let mut sources = Vec::new();
+        for id in &wanted {
+            if let Some(source) = library.latest(id)? {
+                if !sources.contains(&source) {
+                    sources.push(source);
+                }
+            }
+        }
+        Ok(sources)
+    })
+    .await;
+    let sources = match sources {
+        Ok(sources) => sources,
+        Err(response) => return response,
+    };
+    let figures = ask_engine(&shared, axum::http::Method::POST, "/worker/figure", Some(json!({"ids": sources})), std::time::Duration::from_secs(600)).await;
+    let has_model = figures.as_ref().and_then(|figures| figures.get("model")).and_then(Value::as_bool).unwrap_or(false);
+    let mut masks: std::collections::HashMap<String, pictures::Pixels> = std::collections::HashMap::new();
+    if let Some(Value::Object(given)) = figures.as_ref().and_then(|figures| figures.get("masks")) {
+        use base64::Engine as _;
+        for (source, data) in given {
+            let decoded = data.as_str().and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok());
+            if let Some(mask) = decoded.as_deref().and_then(pictures::open_grey) {
+                masks.insert(source.clone(), mask);
+            }
+        }
+    }
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut records: Vec<serde_json::Map<String, Value>> = Vec::new();
+        let mut piece_masks = std::collections::HashMap::new();
+        let mut opened: Vec<Result<Option<pictures::Pixels>, library::Trouble>> = Vec::new();
+        let mut open = |id: &str| -> Option<pictures::Pixels> {
+            let source = match library.latest(id) {
+                Ok(Some(source)) => source,
+                Ok(None) => return None,
+                Err(trouble) => {
+                    opened.push(Err(trouble));
+                    return None;
+                }
+            };
+            match library.record(&source) {
+                Ok(Some(record)) => records.push(record),
+                Ok(None) => return None,
+                Err(trouble) => {
+                    opened.push(Err(trouble));
+                    return None;
+                }
+            }
+            library.open(&source).unwrap_or(None)
+        };
+        for piece in asked.pieces.iter().filter(|piece| piece.cut) {
+            if let Ok(Some(source)) = library.latest(&piece.id) {
+                if let Some(mask) = masks.get(&source) {
+                    piece_masks.insert(piece.id.clone(), mask.clone());
+                }
+            }
+        }
+        let made = collage::compose(&asked, &mut open, &piece_masks);
+        if let Some(Err(trouble)) = opened.pop() {
+            return Err(trouble);
+        }
+        let made = match made {
+            Ok(made) => made,
+            Err(why) => return Ok((404, json!({"error": why}))),
+        };
+        // The background picture is opened first, when there is one; the pieces after it.
+        let behind = matches!(asked.background, collage::Background::Picture(_));
+        let (behind, pieces) = if behind { (records.first(), &records[1..]) } else { (None, &records[..]) };
+        let prompt_of = |record: &serde_json::Map<String, Value>| importing::text_or_empty(record.get("params").and_then(|params| params.get("prompt")));
+        let words = collage::words_of(&pieces.iter().map(prompt_of).collect::<Vec<_>>(), &behind.map(prompt_of).unwrap_or_default());
+        let first = pieces.first().and_then(|record| record.get("params")).and_then(Value::as_object).cloned().unwrap_or_default();
+        let params = collage::params_of(&first, &words, &asked);
+        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "" };
+        let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        let id = importing::text_or_empty(record.get("id"));
+        library.answer_mark(json!({"id": id, "picked": true}).as_object().expect("an object"))?;
+        Ok((200, json!({"picture": library.record(&id)?, "tray": library.tray()?, "cut": has_model})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+// ------------------------------------------------------------------ Adjust's pictures
+
+/// The smaller copies Adjust's preview keeps (`COPIES`): a drag sends many previews of one picture.
+const COPIES: usize = 8;
+
+const COMIC_PAGE: &str = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again.";
+
+/// A copy of a version for the preview: its pixels, its full size, its seed.
+struct Copied {
+    rgb: pictures::Pixels,
+    full: (usize, usize),
+    seed: Option<Value>,
+}
+
+/// The copies kept, the newest last.
+type Copies = std::sync::Mutex<Vec<(String, Arc<Copied>)>>;
+
+fn adjust_refused(why: adjust::Refused) -> (u16, Value) {
+    (400, json!({"error": why.0}))
+}
+
+/// `_cleaning`: a checked stack's steps that clean the source (slots below grade::CLEAN_END).
+fn cleaning_of(stack: &Value) -> Vec<Value> {
+    stack["steps"].as_array().map(|steps| steps.iter().filter(|step| grade::slot(step["op"].as_str().unwrap_or_default()) < grade::CLEAN_END).cloned().collect()).unwrap_or_default()
+}
+
+/// `_copy`: a version at most `long` on its longer side, the cleaning steps on it at full size
+/// first; None when it is not in the library.
+fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, source: &str, long: usize, cleaning: &[Value]) -> Result<Option<Arc<Copied>>, library::Trouble> {
+    let key = format!("{source}\n{long}\n{}", Value::Array(cleaning.to_vec()));
+    {
+        let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(at) = held.iter().position(|(one, _)| *one == key) {
+            let found = held.remove(at);
+            let copied = found.1.clone();
+            held.push(found);
+            return Ok(Some(copied));
+        }
+    }
+    let Some(record) = library.record(source)? else { return Ok(None) };
+    let Some(mut image) = library.open(source)? else { return Ok(None) };
+    let full = (image.width as usize, image.height as usize);
+    if !cleaning.is_empty() {
+        image = grade::cleaned(&image, &json!({"v": 1, "steps": cleaning, "parts": []}), luts);
+    }
+    if full.0.max(full.1) > long {
+        image = pictures::thumbnail(&image, long as u32);
+    }
+    let copied = Arc::new(Copied { rgb: image, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
+    let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    held.push((key, copied.clone()));
+    while held.len() > COPIES {
+        held.remove(0);
+    }
+    Ok(Some(copied))
+}
+
+/// `adjust_source`: what a version is adjusted from: the version it was graded from, with that
+/// grade, when Adjust made it and that version is still there; else itself, with none.
+pub fn adjust_source(library: &library::Library, version: &str) -> Result<(String, Option<Value>), library::Trouble> {
+    if let Some(record) = library.record(version)? {
+        let params = record.get("params");
+        if params.and_then(|params| params.get("fixed")) == Some(&json!("adjust")) {
+            if let Some(made @ Value::Object(_)) = params.and_then(|params| params.get("adjust")) {
+                let source = importing::text_or_empty(made.get("from"));
+                if !source.is_empty() && library.record(&source)?.is_some() {
+                    return Ok((source, made.get("stack").cloned()));
+                }
+            }
+        }
+    }
+    Ok((version.to_string(), None))
+}
+
+/// `_adjust_target`: the tray picture body["id"] and its version body["source"], or a refusal.
+type Target = Result<(serde_json::Map<String, Value>, String), (u16, Value)>;
+
+fn adjust_target(library: &library::Library, given: &serde_json::Map<String, Value>) -> Result<Target, library::Trouble> {
+    let record = library.record(&importing::text_or_empty(given.get("id")))?;
+    let Some(record) = record.filter(|record| record.get("kind").and_then(Value::as_str).unwrap_or("draft") == "draft") else {
+        return Ok(Err((404, json!({"error": "That picture is not in the library."}))));
+    };
+    if library::truthy(record.get("params").and_then(|params| params.get("page"))) {
+        return Ok(Err((400, json!({"error": COMIC_PAGE}))));
+    }
+    let id = importing::text_or_empty(record.get("id"));
+    let source = importing::text_or_empty(given.get("source"));
+    let version = library.record(&source)?;
+    let of_it = version.is_some_and(|version| {
+        source == id || (version.get("kind").and_then(Value::as_str) == Some("final") && version.get("parent").and_then(Value::as_str) == Some(id.as_str()))
+    });
+    if !of_it {
+        return Ok(Err((400, json!({"error": "That version is not of this picture."}))));
+    }
+    Ok(Ok((record, source)))
+}
+
+/// `_graded`: a new version of a tray picture, its version `source` with a checked stack on it
+/// at full size. None when the version is gone.
+fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, record: &serde_json::Map<String, Value>, source: &str, stack: &Value, look: &str) -> Result<Option<serde_json::Map<String, Value>>, library::Trouble> {
+    let Some(version) = library.record(source)? else { return Ok(None) };
+    let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(None) };
+    let Some(opened) = pictures::open(&data) else { return Ok(None) };
+    let text = opened.texts.get("parameters").unwrap_or("").to_string();
+    let seed = version.get("params").and_then(|params| params.get("seed"));
+    let Ok(made) = grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts) else { return Ok(None) };
+    let mut grade = serde_json::Map::new();
+    grade.insert("from".into(), json!(source));
+    grade.insert("stack".into(), stack.clone());
+    if !look.is_empty() {
+        grade.insert("look".into(), json!(look)); // the look's name, for the list of versions
+    }
+    let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+    params.insert("fixed".into(), json!("adjust"));
+    params.insert("adjust".into(), Value::Object(grade));
+    let sheet = importing::text_or_empty(record.get("sheet"));
+    let parent = importing::text_or_empty(record.get("id"));
+    let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source };
+    library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(Some)
+}
+
+/// POST /adjust/preview (Works.answer_adjust_preview): body["source"] with body["stack"] on it,
+/// body["long"] (400 to 1600) on its longer side, as a JPEG.
+async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let long = given.get("long").filter(|long| long.is_number()).and_then(Value::as_f64).unwrap_or(1200.0);
+    let stack = match adjust::clean_stack(given.get("stack")) {
+        Ok(stack) => stack,
+        Err(why) => return { let (status, answer) = adjust_refused(why); answered(status, answer) },
+    };
+    let (copies, luts) = (shared.copies.clone(), shared.luts.clone());
+    let answer = ask_library(&shared, move |library, _| {
+        let source = importing::text_or_empty(given.get("source"));
+        let Some(found) = copy_of(library, &copies, &luts, &source, long.clamp(400.0, 1600.0) as usize, &cleaning_of(&stack))? else {
+            return Ok(Err((404, json!({"error": "That picture is not in the library."}))));
+        };
+        Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts) {
+            // Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
+            Ok(made) => Ok(pictures::jpeg_sampled(&made, 92, true)),
+            Err(why) => Err((400, json!({"error": why.0}))),
+        })
+    })
+    .await;
+    match answer {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(Err((status, answer))) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/keep (Works.answer_adjust_keep): body["stack"] on body["source"], a version of
+/// the tray picture body["id"], at full size, kept as a new version of that picture.
+async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let luts = shared.luts.clone();
+    let answer = ask_library(&shared, move |library, packs| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(refused),
+        };
+        let stack = match adjust::clean_stack(given.get("stack")) {
+            Ok(stack) => stack,
+            Err(why) => return Ok(adjust_refused(why)),
+        };
+        if grade::changes_nothing(&stack) {
+            return Ok((400, json!({"error": "Nothing is changed yet."})));
+        }
+        if let Some(missing) = grade::lut_missing(&stack, &luts) {
+            return Ok((400, json!({"error": missing})));
+        }
+        let look: String = given.get("look").and_then(Value::as_str).map(|look| look.chars().take(40).collect()).unwrap_or_default();
+        let Some(made) = graded(library, &packs, &luts, &record, &source, &stack, &look)? else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let id = importing::text_or_empty(record.get("id"));
+        library.answer_mark(json!({"id": id, "station": "letter"}).as_object().expect("an object"))?;
+        Ok((200, json!({"picture": made, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /worker/adjust/grade {id, source, stack, look}: one picture of the engine's job of
+/// putting a look on many (Works._run_adjust): {"picture": the new version, or null}.
+async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let given = object_of(&body);
+    let luts = shared.luts.clone();
+    let answer = ask_library(&shared, move |library, packs| {
+        let id = importing::text_or_empty(given.get("id"));
+        let Some(record) = library.record(&id)? else { return Ok(json!({"picture": null})) };
+        // Checked again, as adjust.render does: a stack that cannot be read grades nothing.
+        let Ok(stack) = adjust::clean_stack(given.get("stack")) else { return Ok(json!({"picture": null})) };
+        let look = given.get("look").and_then(Value::as_str).unwrap_or_default();
+        let made = graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look)?;
+        if made.is_some() {
+            library.answer_mark(json!({"id": id, "station": "letter"}).as_object().expect("an object"))?;
+        }
+        Ok(json!({"picture": made}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// `_look_to_put`: the name and the checked stack, without brush parts, of a look to put on
+/// many pictures (a brush was painted on one picture), or the refusal.
+fn look_to_put(look: Option<&Value>, luts: &luts::Luts) -> Result<(String, Value), String> {
+    let Some(look @ Value::Object(_)) = look else { return Err("Choose a look first.".into()) };
+    let name = looks::name(look.get("name")).map_err(|why| why.0)?;
+    let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack")).map_err(|why| why.0)?);
+    if grade::changes_nothing(&stack) {
+        return Err("Nothing is changed yet.".into());
+    }
+    if let Some(missing) = grade::lut_missing(&stack, luts) {
+        return Err(missing);
+    }
+    Ok((name, stack))
+}
+
+/// POST /adjust/every (Works.answer_adjust_every): a look, body["look"] {name, stack}, put on
+/// every picture in work but kept comic pages, as a job of kind "adjust" the engine runs: each
+/// picture gets a new version graded from its newest version without lettering, or from what
+/// that one was graded from.
+async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let luts = shared.luts.clone();
+    let line = shared.line.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let (name, stack) = match look_to_put(given.get("look"), &luts) {
+            Ok(found) => found,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let mut pictures = Vec::new();
+        for record in library.tray()? {
+            if library::truthy(record.get("params").and_then(|params| params.get("page"))) {
+                continue;
+            }
+            let id = importing::text_or_empty(record.get("id"));
+            pictures.push(json!([id, adjust_source(library, &importing::text_or_empty(record.get("clean")))?.0]));
+        }
+        if pictures.is_empty() {
+            return Ok((400, json!({"error": "There are no pictures in work."})));
+        }
+        let count = pictures.len();
+        let label = format!("Putting the look {name} on {count} picture{}", if count == 1 { "" } else { "s" });
+        let mut request = serde_json::Map::new();
+        request.insert("look".into(), json!(name));
+        request.insert("stack".into(), stack);
+        request.insert("pictures".into(), Value::Array(pictures));
+        request.insert("label".into(), json!(label));
+        Ok((200, json!({"job": line.submit("adjust", request, count as i64)})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/take-back (Works.answer_adjust_take_back): take back what a job of kind
+/// "adjust" made, each version only while it is still the newest of its picture; the others are
+/// left and counted.
+async fn adjust_take_back(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let line = shared.line.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("job"));
+        let Some(job) = line.get(&id).filter(|job| job.kind == "adjust") else {
+            return Ok((404, json!({"error": "There is no such job."})));
+        };
+        let made: Vec<Value> = job.said.as_ref().and_then(|said| said.get("pictures")).and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut kept = made.clone();
+        let (mut taken, mut left) = (0, 0);
+        for version in &made {
+            let version = importing::text_or_empty(Some(version));
+            let Some(record) = library.record(&version)? else { continue };
+            if library.take_back(&version, &importing::text_or_empty(record.get("parent")))? {
+                taken += 1;
+                if let Some(at) = kept.iter().position(|one| one.as_str() == Some(version.as_str())) {
+                    kept.remove(at);
+                }
+                line.set_pictures(&id, kept.clone());
+            } else {
+                left += 1;
+            }
+        }
+        Ok((200, json!({"taken": taken, "left": left, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/auto-levels (Works.answer_adjust_auto_levels): levels per channel of
+/// body["source"] that clip 0.1 % at each end.
+async fn adjust_auto_levels(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        Ok(match library.open(&importing::text_or_empty(given.get("source")))? {
+            Some(image) => (200, json!({"channels": grade::auto_levels(&image)})),
+            None => (404, json!({"error": "That picture is not in the library."})),
+        })
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/neutral (Works.answer_adjust_neutral): the temperature and tint that make the
+/// patch at body["x"], body["y"] (0 to 1) of body["source"] grey, read after body["stack"]'s
+/// steps before white balance.
+async fn adjust_neutral(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let empty = json!({"v": adjust::VERSION, "steps": [], "parts": []});
+    let stack = given.get("stack").filter(|stack| library::truthy(Some(stack))).unwrap_or(&empty);
+    let stack = match adjust::clean_stack(Some(stack)) {
+        Ok(stack) => stack,
+        Err(why) => return { let (status, answer) = adjust_refused(why); answered(status, answer) },
+    };
+    let (copies, luts) = (shared.copies.clone(), shared.luts.clone());
+    let answer = ask_library(&shared, move |library, _| {
+        let source = importing::text_or_empty(given.get("source"));
+        let Some(found) = copy_of(library, &copies, &luts, &source, 1600, &cleaning_of(&stack))? else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let point = |key: &str| given.get(key).filter(|value| value.is_number()).and_then(Value::as_f64).filter(|value| (0.0..=1.0).contains(value));
+        let (Some(x), Some(y)) = (point("x"), point("y")) else {
+            return Ok((400, json!({"error": "Pick a point of the picture."})));
+        };
+        Ok(match grade::neutral_at(&found.rgb, &stack, found.seed.as_ref(), x, y, found.full, &luts) {
+            Ok((temperature, tint)) => (200, json!({"temperature": temperature, "tint": tint})),
+            Err(why) => (400, json!({"error": why.0})),
+        })
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// The answer of /adjust/colours and /adjust/colours/file: the colours and a name, last.
+fn colours_named(stats: Value, name: String) -> Value {
+    let mut answer = stats.as_object().cloned().unwrap_or_default();
+    answer.insert("name".into(), json!(name));
+    Value::Object(answer)
+}
+
+/// POST /adjust/colours (Works.answer_colours): the colours of body["id"]'s newest version as
+/// colour_match takes them: {"mean", "spread", "name"}.
+async fn adjust_colours(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let source = library.latest(&importing::text_or_empty(given.get("id")))?;
+        let record = match &source {
+            Some(source) => library.record(source)?,
+            None => None,
+        };
+        let image = match (&source, &record) {
+            (Some(source), Some(_)) => library.open(source)?,
+            _ => None,
+        };
+        let (Some(image), Some(record)) = (image, record) else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let name = match record.get("params").and_then(|params| params.get("seed")) {
+            Some(seed) => format!("seed {}", py::py_str(seed)),
+            None => "a picture".to_string(),
+        };
+        Ok((200, colours_named(grade::colour_stats(&image), name)))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /adjust/colours/file?name= (Works.answer_colours_file): the colours of a picture file;
+/// nothing is kept.
+async fn adjust_colours_file(Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).get("name").cloned().unwrap_or_default();
+    let (status, answer) = on_files(move || {
+        if body.is_empty() {
+            return (400, json!({"error": "no image"}));
+        }
+        if body.len() > importing::MAX_IMPORT {
+            return (400, json!({"error": "That file is too large."}));
+        }
+        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let name = if name.is_empty() { "a picture".to_string() } else { name.chars().take(adjust::MAX_NAME * 2).collect() };
+        (200, colours_named(grade::colour_stats(&opened.rgb), name))
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// POST /adjust/luts/add?name= (Works.answer_lut_add): a .cube file taken in.
+async fn lut_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = request::basename(&card_answers::query_of(pairs).get("name").cloned().unwrap_or_default()).to_string();
+    let (status, answer) = on_files(move || match shared.luts.add(&body, &name) {
+        Ok((entry, already)) => (200, json!({"lut": entry, "already": already, "luts": shared.luts.list()})),
+        Err(luts::Refused(why)) => (400, json!({"error": why})),
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// POST /pose/save (Works.answer_pose_save): a pose set by hand kept as a reference card of
+/// its own, body["figures"] in shares of a frame of "width" × "height", and the card's "name".
+/// Its picture is the skeleton.
+async fn pose_save(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let figures = match pose::clean(given.get("figures")) {
+        Ok(figures) => figures,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let data = shared.config.data.clone();
+    let (status, answer) = on_files(move || {
+        let (width, height) = pose::frame_of(&given);
+        let name = match given.get("name") {
+            Some(name) if library::truthy(Some(name)) => py::py_str(name),
+            _ => "Pose set by hand".to_string(),
+        };
+        match references::add(&data, &pose::draw(&figures, width, height), &name, Some(pose::kept(&figures, width, height))) {
+            Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+            Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+        }
+    })
+    .await;
+    answered(status, answer)
+}
+
+/// GET /mockups (Works.answer_mockups): the templates of mock-ups, the app's own and those of
+/// the add-ons that are on.
+async fn mockups_list(State(shared): State<Shared>) -> Response {
+    let data = shared.config.data.clone();
+    answered(200, json!({"templates": on_files(move || mockups::list(&data)).await}))
+}
+
+/// GET /mockups/thumb?id= (Works.mockup_thumb): a small JPEG of a template.
+async fn mockup_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let id = card_answers::query_of(pairs).get("id").cloned().unwrap_or_default();
+    let data = shared.config.data.clone();
+    let made = on_files(move || mockups::get(&data, &id).map(|template| pictures::jpeg(&pictures::thumbnail(&template.picture, mockups::THUMB), 85))).await;
+    match made {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        None => not_here(),
+    }
+}
+
+/// POST /mockup (Works.answer_mockup): the newest version of a picture (body["id"]) put on a
+/// template (body["template"]): a PNG as large as the template.
+async fn mockup_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let source = library.latest(&id)?;
+        let image = match &source {
+            Some(source) => library.open(source)?,
+            None => None,
+        };
+        let Some(image) = image else { return Ok(Err((404, "That picture is not in the library.".to_string()))) };
+        let Some(template) = mockups::get(&data, &importing::text_or_empty(given.get("template"))) else {
+            return Ok(Err((404, "That template is not here: its add-on may be off.".to_string())));
+        };
+        Ok(mockups::place(&image, &template).map(|made| pictures::png(&made, &[])).map_err(|why| (400, why)))
+    })
+    .await;
+    match answer {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(Err((status, why))) => answered(status, json!({"error": why})),
+        Err(response) => response,
+    }
+}
+
+/// A variant of a tool chosen (Works.answer_promote): body["variant"] becomes the newest
+/// version of body["id"], which goes on to the Letter station.
+async fn library_promote(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let variant = importing::text_or_empty(given.get("variant"));
+        let Some(record) = library.promote(&variant, &id)? else {
+            return Ok((404, json!({"error": "That variant is no longer there. Make the variants again."})));
+        };
+        let mut mark = serde_json::Map::new();
+        mark.insert("id".into(), json!(id));
+        mark.insert("station".into(), json!("letter"));
+        library.answer_mark(&mark)?;
+        Ok((200, json!({"picture": record, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
 }
 
 async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

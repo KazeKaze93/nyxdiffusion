@@ -1,0 +1,663 @@
+"""The app's server (app/server: importing.rs and library_promote in lib.rs, references.rs,
+card_answers.rs) takes a picture in, chooses a variant and keeps reference cards and a card's own
+picture as the engine's own code does (Works.answer_import, answer_promote,
+answer_reference_add, answer_reference_from, answer_card_picture_choose of nyxdiffusion/web.py).
+
+Each test builds a data folder with the engine's Library, copies it, asks the engine's Works on
+one copy directly and nyxd-serve on the other over HTTP, and holds the answers (JSON, key for key
+in the same order) and the files written (pictures to the pixel, thumbnails, records, indexes) to
+each other. The server asks a small stand-in engine (test_host_facts.Engine) for the host's
+facts. Where the troubles log lists a known, accepted difference, the server's own behaviour is
+asserted, with a comment.
+"""
+import io
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np  # noqa: E402
+from PIL import Image, PngImagePlugin  # noqa: E402
+
+from test_library_rust import BINARY, PACK, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
+from test_host_facts import Engine, Host  # noqa: E402
+
+from nyxdiffusion import card_pictures, web  # noqa: E402
+from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
+from nyxdiffusion.references import References  # noqa: E402
+
+KEY = "k" * 32
+TOO_LARGE = 64 * 1024 * 1024 + 1  # web.MAX_IMPORT and references.MAX_BYTES, one byte over
+# A second pack: "Plain" again (the same name in another file is another card) and a Unicode name.
+OTHER_PACK = (u"\ufeffname,prompt,negative_prompt,description,category\r\n"
+              u"\"Plain\",\"plain too\",\"\",\"\",\"\"\r\n"
+              u"\"\u0422\u0443\u0448\u044c \u58a8\",\"ink\",\"\",\"\",\"Looks\"\r\n")
+INK = {"source": "pack.csv", "name": "STYLE_Ink_Wash"}
+PLAIN = {"source": "pack.csv", "name": "Plain"}
+OTHER_PLAIN = {"source": "other.csv", "name": "Plain"}
+UNICODE = {"source": "other.csv", "name": u"\u0422\u0443\u0448\u044c \u58a8"}
+TRNS_NOTE = "known: the engine carries a source's tRNS through convert('RGB'), the server writes none"
+
+
+def enc(image, kind, **options):
+    out = io.BytesIO()
+    image.save(out, kind, **options)
+    return out.getvalue()
+
+
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+
+def png_by_hand(width, height, rows, before=(), after=(), colour=2):
+    """A PNG written chunk by chunk: `before` and `after` the IDAT, rows filtered with none."""
+    head = chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, colour, 0, 0, 0))
+    data = zlib.compress(b"".join(b"\x00" + row for row in rows))
+    return b"\x89PNG\r\n\x1a\n" + head + b"".join(before) + chunk(b"IDAT", data) + b"".join(after) + chunk(b"IEND", b"")
+
+
+def bomb():
+    """A grey PNG of more pixels than twice Pillow's MAX_IMAGE_PIXELS, a few hundred KB."""
+    width = height = 13400
+    squeeze = zlib.compressobj(9)
+    row = b"\x00" * (width + 1)
+    data = b"".join(squeeze.compress(row) for _ in range(height)) + squeeze.flush()
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", data)
+            + chunk(b"IEND", b""))
+
+
+def text_info(**texts):
+    info = PngImagePlugin.PngInfo()
+    for key, value in texts.items():
+        info.add_text(key, value)
+    return info
+
+
+def zipped(text):
+    info = PngImagePlugin.PngInfo()
+    info.add_text("parameters", text, zip=True)
+    return info
+
+
+A1111 = ("a red fox\nNegative prompt: blurry\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras, CFG scale: 6.5, Seed: 1234, "
+         "Size: 64x80, Model: dream, Clip skip: 2, Extra: \"a, b\"")
+
+
+def records_of(folder):
+    library = Library(folder)
+    try:
+        return dict((record["id"], dict(record)) for record in library._records.values())
+    finally:
+        library.close()
+
+
+class Both(unittest.TestCase):
+    """A data folder, a copy of it, the engine's Works on one and nyxd-serve on the other."""
+    maxDiff = None
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="nyxdiffusion-import-")
+        self.engine_folder = os.path.join(self.root, "engine")
+        self.server_folder = os.path.join(self.root, "server")
+        self.styles = os.path.join(self.root, "styles")
+        os.makedirs(self.styles)
+        with io.open(os.path.join(self.styles, "pack.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(PACK)
+        with io.open(os.path.join(self.styles, "other.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(OTHER_PACK)
+        self.process = None
+        self.works = None
+        self.engine = None
+        self.rng = np.random.default_rng(7)
+
+    def tearDown(self):
+        if self.process is not None:
+            self.process.kill()
+            self.process.wait()
+        if self.engine is not None:
+            self.engine.shutdown()
+            self.engine.server_close()
+        if self.works is not None:
+            self.works.library.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def noise(self, width, height, channels=3):
+        shape = (height, width, channels) if channels > 1 else (height, width)
+        return self.rng.integers(0, 256, shape, dtype=np.uint8)
+
+    def start(self):
+        shutil.copytree(self.engine_folder, self.server_folder)
+        self.works = web.Works(Host(), self.engine_folder, self.styles)
+        self.engine = Engine(self.works, KEY)
+        threading.Thread(target=self.engine.serve_forever, daemon=True).start()
+        self.port = free_port()
+        self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]), "--data", self.server_folder,
+                                         "--code", REPO, "--styles", self.styles], env=dict(os.environ, NYXD_WORKER_KEY=KEY),
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
+                    return
+            except OSError:
+                time.sleep(0.05)
+        self.fail("nyxd-serve did not start")
+
+    def ask(self, path, data, kind="application/json"):
+        """(status, answer) of one POST to nyxd-serve; data is bytes or a body to send as JSON."""
+        data = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data, method="POST")
+        request.add_header("Content-Type", kind)
+        request.add_header("Origin", "http://127.0.0.1:%d" % self.port)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as answer:
+                self.assertEqual(lowered(answer.headers).get("cache-control"), "no-store", path)
+                return answer.status, json.loads(answer.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read().decode("utf-8"))
+
+    def same_json(self, server, engine, where):
+        """Equal as JSON text: every key, in the same order."""
+        self.assertEqual(json.dumps(list(server), ensure_ascii=False), json.dumps(list(engine), ensure_ascii=False), where)
+
+    def same_picture(self, engine_path, server_path, where, trns=False):
+        """The same mode, size and pixels, and the same info of the file. trns: the known
+        tRNS difference applies (the engine's file has a transparent colour, the server's none)."""
+        with Image.open(engine_path) as engine, Image.open(server_path) as server:
+            self.assertEqual((server.mode, server.size), (engine.mode, engine.size), where)
+            self.assertEqual(np.asarray(server).tobytes(), np.asarray(engine).tobytes(), where)
+            engine_info, server_info = dict(engine.info), dict(server.info)
+        if trns:
+            # Known (troubles log, "The engine carries a source's tRNS into a library PNG").
+            self.assertIn("transparency", engine_info, TRNS_NOTE + ": " + where)
+            self.assertNotIn("transparency", server_info, TRNS_NOTE + ": " + where)
+            engine_info.pop("transparency")
+        self.assertEqual(server_info, engine_info, where)
+
+    def leftovers(self, folder):
+        """Lock and temporary files anywhere under a data folder."""
+        found = []
+        for place, _dirs, files in os.walk(folder):
+            found += [os.path.join(place, name) for name in files if name.endswith((".lock", ".tmp"))]
+        return found
+
+
+class ImportTest(Both):
+    def build(self):
+        """Sheets enough that each new one throws the oldest away, and two picked pictures
+        with variants of a tool each."""
+        library = Library(self.engine_folder)
+        base = {"prompt": "p", "steps": 20, "cfg": 5.0, "seed": 1, "width": 40, "height": 48}
+        for number in range(KEEP_SHEETS):
+            library.add(Image.new("RGB", (40, 48), (number, 2, 3)), dict(base, seed=number), "%032x" % (number + 1))
+            time.sleep(0.01)
+        ids = {}
+        ids["a"] = library.add(Image.new("RGB", (40, 48)), dict(base, prompt="parent a"), "%032x" % 99)["id"]
+        ids["b"] = library.add(Image.new("RGB", (40, 48), (9, 9, 9)), dict(base, prompt="parent b"), "%032x" % 99)["id"]
+        library.mark(ids["a"], {"picked": True})
+        library.mark(ids["b"], {"picked": True})
+        for parent in ("a", "b"):
+            ids[parent + "v"] = [library.add(Image.new("RGB", (40, 48), (value, 0, 0)), dict(base, fixed="anatomy"), "x", parent=ids[parent],
+                                             kind="variant")["id"] for value in range(3)]
+        ids["final"] = library.add(Image.new("RGB", (40, 48), (1, 1, 1)), dict(base, fixed="repaint"), "x", parent=ids["a"], kind="final")["id"]
+        library.close()
+        with io.open(os.path.join(self.engine_folder, "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"prompt": "last", "count": 3}))
+        return ids
+
+    def import_cases(self):
+        noise = self.noise
+        palette = Image.fromarray(noise(50, 30)).convert("P")
+        palette.info["transparency"] = 5
+        rgb_trns = Image.fromarray(noise(20, 10))
+        rgb_trns.info["transparency"] = (1, 2, 3)
+        grey_trns = Image.fromarray(noise(20, 10, 1), "L")
+        grey_trns.info["transparency"] = 7
+        la = Image.fromarray(np.dstack([noise(33, 21, 1), noise(33, 21, 1)]), "LA")
+        itxt = PngImagePlugin.PngInfo()
+        itxt.add_itxt("parameters", u"\u043b\u0438\u0441\u0430 \U0001f98a\nSteps: 9, Seed: 4, Size: 5x6", lang="ru", tkey=u"\u043f")
+        rows = [bytes(noise(6, 1).tobytes()) for _ in range(4)]
+        after = png_by_hand(6, 4, rows, after=[chunk(b"tEXt", b"parameters\x00late words\nSteps: 7, Seed: 3")])
+        whole = enc(Image.fromarray(noise(64, 64)), "PNG")
+        broken_crc = bytearray(png_by_hand(6, 4, rows, before=[chunk(b"tEXt", b"parameters\x00words")]))
+        broken_crc[33 + 8 + len(b"parameters\x00words")] ^= 0xFF  # the text chunk's checksum
+        gif_frames = [Image.fromarray(noise(16, 16)).convert("P") for _ in range(2)]
+        animated = io.BytesIO()
+        gif_frames[0].save(animated, "GIF", save_all=True, append_images=gif_frames[1:])
+        cmyk = Image.fromarray(noise(40, 30, 4), "CMYK")
+        return [
+            # (label, bytes, query, trns): trns, the known tRNS difference of the troubles log applies.
+            ("a1111", enc(Image.fromarray(noise(64, 80)), "PNG", pnginfo=text_info(parameters=A1111)), {"name": "fox.png"}, False),
+            ("utf words, name of 300", enc(Image.fromarray(noise(30, 20)), "PNG",
+                                           pnginfo=text_info(parameters=u"\u043b\u0438\u0441\u0430 \u0432 \u043b\u0435\u0441\u0443\nSteps: 12, Seed: 9, Size: 3x4")),
+             {"name": "x" * 300}, False),
+            ("itxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=itxt), {}, False),
+            ("ztxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=zipped("words\nSteps: 11, Seed: 5")), {}, False),
+            ("only a prompt", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="just words")), {}, False),
+            ("only a negative", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="Negative prompt: ugly")), {}, False),
+            ("blank words", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="  \n\t ")), {}, False),
+            ("another text key", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(Comment="Steps: 3, Seed: 2")), {}, False),
+            ("no text", enc(Image.fromarray(noise(9, 7)), "PNG"), {"name": "C:\\photos\\holiday.png"}, False),
+            ("words after the picture data", after, {}, False),
+            ("1x1", enc(Image.new("RGB", (1, 1), (200, 10, 30)), "PNG"), {}, False),
+            ("1x1 rgba", enc(Image.new("RGBA", (1, 1), (200, 10, 30, 0)), "PNG"), {}, False),
+            ("rgba", enc(Image.fromarray(noise(700, 500, 4), "RGBA"), "PNG"), {}, False),
+            ("palette with trns", enc(palette, "PNG"), {}, True),
+            ("palette", enc(Image.fromarray(noise(50, 30)).convert("P"), "PNG"), {}, False),
+            ("rgb with trns", enc(rgb_trns, "PNG"), {}, True),
+            ("grey with trns", enc(grey_trns, "PNG"), {}, True),
+            ("la", enc(la, "PNG"), {}, False),
+            ("16 bit", enc(Image.fromarray(noise(40, 30, 1).astype(np.uint16) * 257), "PNG"), {}, False),
+            ("grey long", enc(Image.fromarray(noise(500, 2, 1), "L"), "PNG"), {}, False),
+            ("jpeg into a sheet", enc(Image.fromarray(noise(1200, 900)), "JPEG", quality=90), {"sheet": "%032x" % 99}, False),
+            ("grey jpeg", enc(Image.fromarray(noise(31, 17, 1), "L"), "JPEG"), {}, False),
+            ("progressive jpeg", enc(Image.fromarray(noise(45, 33)), "JPEG", progressive=True, quality=70), {}, False),
+            ("cmyk jpeg", enc(cmyk, "JPEG", quality=95), {}, False),
+            ("webp lossless rgba", enc(Image.fromarray(noise(90, 60, 4), "RGBA"), "WEBP", lossless=True), {}, False),
+            ("webp lossy", enc(Image.fromarray(noise(40, 30)), "WEBP", quality=80), {}, False),
+            ("gif", enc(Image.fromarray(noise(40, 40)).convert("P"), "GIF"), {}, False),
+            ("animated gif", animated.getvalue(), {}, False),
+            ("bmp, a sheet not hex", enc(Image.fromarray(noise(37, 19)), "BMP"), {"sheet": "NOTHEX"}, False),
+            ("tiff", enc(Image.fromarray(noise(21, 13)), "TIFF"), {}, False),
+            ("sheet in capitals", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "%032X" % 0xABCDEF}, False),
+            ("sheet of 33", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "a" * 33}, False),
+            ("name with a path", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": "../../etc/passwd"}, False),
+            ("unicode name", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png"}, False),
+            ("junk", b"not a picture at all", {}, False),
+            ("empty", b"", {}, False),
+            ("png signature alone", b"\x89PNG\r\n\x1a\n", {}, False),
+            ("jpeg start alone", b"\xff\xd8\xff", {}, False),
+            ("png cut short", whole[:len(whole) // 2], {}, False),
+            ("png with a broken checksum", bytes(broken_crc), {}, False),
+            ("more pixels than Pillow opens", bomb(), {}, False),
+            ("too large", b"\x89PNG\r\n\x1a\n" + b"\x00" * (TOO_LARGE - 8), {}, False),
+        ]
+
+    def import_both(self, data, query):
+        sheet = query.get("sheet", "")
+        given = sheet if (len(sheet) == 32 and all(c in "0123456789abcdef" for c in sheet)) else None
+        engine = self.works.answer_import(data, query.get("name", ""), given)
+        server = self.ask("/import?" + urllib.parse.urlencode(query), data, "application/octet-stream")
+        return engine, server, given
+
+    def plain(self, answer, sheet_given):
+        """An import's answer with what is made new each time (id, time, a new sheet) blanked,
+        and the record's params in sorted order: the server writes "refs" elsewhere among them
+        (test_params_in_the_engines_order holds that apart)."""
+        answer = json.loads(json.dumps(answer))
+        if isinstance(answer, dict) and "picture" in answer:
+            answer["picture"]["id"] = ""
+            answer["picture"]["created"] = 0
+            answer["picture"]["params"] = dict(sorted(answer["picture"]["params"].items()))
+            if not sheet_given:
+                answer["picture"]["sheet"] = ""
+        return answer
+
+    def test_pictures_taken_in(self):
+        self.build()
+        self.start()
+        for label, data, query, trns in self.import_cases():
+            with self.subTest(label):
+                engine, server, given = self.import_both(data, query)
+                self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
+                if engine[0] != 200:
+                    continue
+                if not given:
+                    self.assertRegex(server[1]["picture"]["sheet"], "^[0-9a-f]{32}$")
+                    self.assertNotEqual(server[1]["picture"]["sheet"], engine[1]["picture"]["sheet"])
+                for end in (".png", "-thumb.jpg"):
+                    self.same_picture(os.path.join(self.engine_folder, "images", engine[1]["picture"]["id"] + end),
+                                      os.path.join(self.server_folder, "images", server[1]["picture"]["id"] + end), label + end,
+                                      trns=trns and end == ".png")
+        # The sheets thrown away are the same, their files gone, the records the same.
+        engine_records, server_records = records_of(self.engine_folder), records_of(self.server_folder)
+        self.assertEqual(len(server_records), len(engine_records))
+        for key, record in engine_records.items():
+            if key in server_records:
+                self.assertEqual(server_records[key], record, key)
+        gone = lambda records: sorted(one["params"].get("seed") for one in records.values() if one.get("gone"))  # noqa: E731
+        self.assertEqual(gone(server_records), gone(engine_records))
+        self.assertTrue(gone(server_records), "imports threw old sheets away")
+        gone_ids = set(key for key, one in server_records.items() if one.get("gone"))
+        self.assertEqual([name for name in os.listdir(os.path.join(self.server_folder, "images")) if name.split(".")[0].split("-")[0] in gone_ids], [])
+        # The imports, in the order made, hold the same records.
+        newest = lambda records: [self.plain({"picture": one}, False)["picture"]  # noqa: E731
+                                  for one in sorted(records.values(), key=lambda one: one["created"]) if one["params"].get("imported") is not None]
+        self.assertEqual(newest(server_records), newest(engine_records))
+        self.assertEqual(self.leftovers(self.server_folder), [])
+
+    def test_params_in_the_engines_order(self):
+        """The record's params keep the engine's key order: taking "count" out of the cleaned
+        request must shift the keys after it (Map::shift_remove), not swap the last key into its
+        place (Map::remove is a swap_remove with preserve_order)."""
+        self.build()
+        self.start()
+        data = enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(parameters=A1111))
+        engine, server, _ = self.import_both(data, {"name": "a.png"})
+        self.assertEqual(list(server[1]["picture"]["params"]), list(engine[1]["picture"]["params"]))
+
+    def test_known_differences_in_the_words(self):
+        """The A1111 line with a seed past 64 bits and a NaN CFG: known (troubles log, "Huge
+        numbers in the A1111 line"). The server holds the seed at i64 and leaves a NaN CFG out,
+        so the cleaner's default applies; the rest is the engine's."""
+        self.build()
+        self.start()
+        words = "a cat\nSteps: 12, CFG scale: nan, Seed: 99999999999999999999, Size: 8x8"
+        data = enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(parameters=words))
+        engine, server, _ = self.import_both(data, {})
+        self.assertEqual(server[0], 200)
+        self.assertEqual(engine[0], 200)
+        request = server[1]["request"]
+        self.assertEqual(request["prompt"], "a cat")
+        self.assertEqual(request["steps"], 12)
+        self.assertEqual(request["cfg"], self.works.clean({})["cfg"], "a NaN CFG is left out: the default")
+        self.assertIsInstance(request["seed"], int)
+        self.assertLessEqual(abs(request["seed"]), 2 ** 63)
+        for key in set(request) - {"seed", "cfg"}:
+            self.assertEqual(request[key], engine[1]["request"][key], key)
+
+    def test_choosing_a_variant(self):
+        ids = self.build()
+        self.start()
+
+        def both(body, raw=None):
+            engine = self.works.answer_promote(json.loads(json.dumps(body)))
+            server = self.ask("/fix/promote", raw if raw is not None else body)
+            self.same_json(server, engine, repr(body if raw is None else raw))
+            return server
+
+        for body in [{"id": ids["a"], "variant": ids["bv"][0]},           # a variant of another parent
+                     {"id": ids["a"], "variant": ids["a"]},               # the picture itself
+                     {"id": ids["a"], "variant": ids["final"]},           # a version, not a variant
+                     {"id": ids["bv"][0], "variant": ids["bv"][0]},
+                     {"id": "", "variant": ids["av"][0]},                 # no picture named
+                     {"id": ids["a"]}, {"variant": ids["av"][0]}, {},
+                     {"id": 5, "variant": 7}, {"id": None, "variant": None}, {"id": [ids["a"]], "variant": [ids["av"][0]]},
+                     {"id": ids["a"], "variant": "0" * 32}, {"id": ids["a"], "variant": "../" + ids["av"][0]}]:
+            self.assertEqual(both(body)[0], 404, body)
+        # A body that is no JSON object is read as an empty one, as the engine read a POST.
+        for raw in (b"not json", b"[1]", b"", b"null"):
+            self.assertEqual(both({}, raw)[0], 404, raw)
+        chosen = both({"id": ids["a"], "variant": ids["av"][1]})
+        self.assertEqual(chosen[0], 200)
+        self.assertEqual(chosen[1]["picture"]["kind"], "final")
+        # The other variants went with the choice; the one chosen is no longer a variant.
+        for variant in (ids["av"][0], ids["av"][2], ids["av"][1]):
+            self.assertEqual(both({"id": ids["a"], "variant": variant})[0], 404, variant)
+        # The other picture's variants are untouched, and can still be chosen.
+        self.assertEqual(both({"id": ids["b"], "variant": ids["bv"][2]})[0], 200)
+        engine_records, server_records = records_of(self.engine_folder), records_of(self.server_folder)
+        self.assertEqual(server_records, engine_records)
+        self.assertEqual(server_records[ids["a"]]["station"], "letter")
+        self.assertEqual(server_records[ids["b"]]["station"], "letter")
+        for folder in (self.engine_folder, self.server_folder):
+            left = sorted(name for name in os.listdir(os.path.join(folder, "images"))
+                          if name.startswith(tuple(ids["av"][:1] + ids["av"][2:] + ids["bv"][:2])))
+            self.assertEqual(left, [], folder)
+            self.assertTrue(os.path.isfile(os.path.join(folder, "images", ids["av"][1] + ".png")))
+        self.assertEqual(self.leftovers(self.server_folder), [])
+
+
+class ReferencesTest(Both):
+    def build(self):
+        library = Library(self.engine_folder)
+        base = {"prompt": "p", "steps": 20, "cfg": 5.0, "width": 40, "height": 48}
+        noise = self.noise
+        ids = {}
+        ids["pruned"] = library.add(Image.fromarray(noise(20, 20)), dict(base, seed=1), "%032x" % 1000)["id"]
+        for number in range(KEEP_SHEETS):  # the first sheet is thrown away
+            library.add(Image.new("RGB", (8, 8), (number, 0, 0)), dict(base, seed=number), "%032x" % (number + 1))
+        ids["big"] = library.add(Image.fromarray(noise(1900, 2600)), dict(base, seed=7, cards=[INK]), "s1")["id"]
+        ids["sub"] = library.add(Image.fromarray(noise(200, 300)), dict(base, seed=3, subseed=11, cards=[UNICODE, OTHER_PLAIN]), "s1")["id"]
+        ids["noseed"] = library.add(Image.fromarray(noise(500, 90)), dict(base), "s1")["id"]
+        ids["final"] = library.add(Image.fromarray(noise(384, 512)), dict(base, fixed="repaint"), "x", parent=ids["big"], kind="final",
+                                   made_from=ids["big"])["id"]
+        ids["variant"] = library.add(Image.fromarray(noise(30, 40)), dict(base, fixed="hands"), "x", parent=ids["final"], kind="variant")["id"]
+        ids["seed0"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=0), "s2")["id"]
+        ids["seed float"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=1.5), "s2")["id"]
+        ids["seed text"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=u"\u0441\u0438\u0434"), "s2")["id"]
+        ids["seed true"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=True), "s2")["id"]
+        ids["seed -1"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=-1), "s2")["id"]
+        ids["seed huge"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=2 ** 62 + 3), "s2")["id"]
+        ids["subseed null"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=4, subseed=None), "s2")["id"]
+        ids["subseed empty"] = library.add(Image.fromarray(noise(10, 12)), dict(base, seed=4, subseed=""), "s2")["id"]
+        ids["rgba"] = library.add(Image.fromarray(noise(2049, 3, 4), "RGBA"), dict(base, seed=8), "s2")["id"]
+        ids["exact"] = library.add(Image.fromarray(noise(2048, 16)), dict(base, seed=9), "s2")["id"]
+        library.close()
+        self.assertTrue(records_of(self.engine_folder)[ids["pruned"]].get("gone"))
+        return ids
+
+    def card_both(self, engine, server, where, trns=False):
+        """Answers of a card kept: the same but for the card's id and time; the cards listed in
+        the same order; its picture and thumbnail the same to the pixel."""
+        self.assertEqual(server[0], engine[0], where)
+        if engine[0] != 200:
+            self.same_json(server, engine, where)
+            return
+        bare = lambda card: dict((k, v) for k, v in card.items() if k not in ("id", "created"))  # noqa: E731
+        self.assertEqual(json.dumps(bare(server[1]["card"])), json.dumps(bare(engine[1]["card"])), where)
+        self.assertEqual(list(server[1]), ["card", "cards"], where)
+        self.assertEqual(list(server[1]["card"]), list(engine[1]["card"]), where)
+        self.assertEqual([bare(card) for card in server[1]["cards"]], [bare(card) for card in engine[1]["cards"]], where)
+        self.assertEqual(server[1]["cards"][0]["id"], server[1]["card"]["id"], "the newest first: " + where)
+        for end in (".png", "-thumb.jpg"):
+            self.same_picture(os.path.join(self.engine_folder, "references", engine[1]["card"]["id"] + end),
+                              os.path.join(self.server_folder, "references", server[1]["card"]["id"] + end), where + end,
+                              trns=trns and end == ".png")
+
+    def same_index(self):
+        """references/index.json alike but for ids and times, and the engine reads the
+        server's cards as its own."""
+        def index(folder):
+            with io.open(os.path.join(folder, "references", "index.json"), encoding="utf-8") as handle:
+                saved = json.load(handle)
+            return [dict((k, v) for k, v in card.items() if k not in ("id", "created")) for card in saved["cards"]]
+        self.assertEqual(index(self.server_folder), index(self.engine_folder))
+        read = References(os.path.join(self.server_folder, "references")).list()
+        self.assertEqual(len(read), len(self.works.references.list()))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.server_folder, "references"))),
+                         sorted(["index.json"] + [card["id"] + end for card in read for end in (".png", "-thumb.jpg")]))
+        self.assertEqual(self.leftovers(self.server_folder), [])
+
+    def test_adding_from_a_file(self):
+        self.build()
+        self.start()
+        noise = self.noise
+        palette = Image.fromarray(noise(25, 25)).convert("P")
+        palette.info["transparency"] = 3
+        cases = [
+            # (label, bytes, name, trns): trns, the known tRNS difference applies to the card's PNG too.
+            ("jpeg wider than the most", enc(Image.fromarray(noise(3000, 900)), "JPEG", quality=92), "C:\\photos\\holiday.jpeg", False),
+            ("png rgba, path and long name", enc(Image.fromarray(noise(30, 40, 4), "RGBA"), "PNG"), "dir/" + "n" * 120 + ".png", False),
+            ("no name", enc(Image.fromarray(noise(10, 10)), "PNG"), "", False),
+            ("posix path", enc(Image.fromarray(noise(3, 4)), "PNG"), "/home/me/pics/cat.final.webp", False),
+            ("only an ending", enc(Image.fromarray(noise(3, 4)), "PNG"), ".png", False),
+            ("folder alone", enc(Image.fromarray(noise(3, 4)), "PNG"), "some/dir/", False),
+            ("trailing dot", enc(Image.fromarray(noise(3, 4)), "PNG"), "name.", False),
+            ("unicode name", enc(Image.fromarray(noise(3, 4)), "PNG"), u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png", False),
+            ("name of 80", enc(Image.fromarray(noise(3, 4)), "PNG"), "b" * 80 + ".png", False),
+            ("name of 81", enc(Image.fromarray(noise(3, 4)), "PNG"), "c" * 81, False),
+            ("1x1", enc(Image.new("RGB", (1, 1), (3, 4, 5)), "PNG"), "dot", False),
+            ("2048 square", enc(Image.fromarray(noise(2048, 2048)), "PNG"), "edge", False),
+            ("2049 by 1", enc(Image.fromarray(noise(2049, 1)), "PNG"), "line", False),
+            ("1 by 3000", enc(Image.fromarray(noise(1, 3000, 1), "L"), "PNG"), "column", False),
+            ("la", enc(Image.fromarray(np.dstack([noise(9, 7, 1), noise(9, 7, 1)]), "LA"), "PNG"), "la", False),
+            ("palette with trns", enc(palette, "PNG"), "palette", True),
+            ("16 bit", enc(Image.fromarray(noise(12, 9, 1).astype(np.uint16) * 257), "PNG"), "deep", False),
+            ("cmyk jpeg", enc(Image.fromarray(noise(20, 14, 4), "CMYK"), "JPEG", quality=95), "cmyk", False),
+            ("webp", enc(Image.fromarray(noise(40, 30, 4), "RGBA"), "WEBP", lossless=True), "webp", False),
+            ("gif", enc(Image.fromarray(noise(20, 20)).convert("P"), "GIF"), "gif", False),
+            ("bmp", enc(Image.fromarray(noise(13, 7)), "BMP"), "bmp", False),
+            ("junk", b"xx", "a", False),
+            ("empty", b"", "a", False),
+            ("png cut short", enc(Image.fromarray(noise(64, 64)), "PNG")[:300], "cut", False),
+            ("more pixels than Pillow opens", bomb(), "bomb", False),
+            ("too large", b"\xff\xd8" + b"\x00" * (TOO_LARGE - 2), "big", False),
+        ]
+        for label, data, name, trns in cases:
+            with self.subTest(label):
+                engine = self.works.answer_reference_add(data, name)
+                server = self.ask("/references/add?" + urllib.parse.urlencode({"name": name}), data, "application/octet-stream")
+                self.card_both(engine, server, label, trns)
+        self.same_index()
+
+    def test_adding_from_the_library(self):
+        ids = self.build()
+        self.start()
+        for label in ("big", "sub", "noseed", "final", "variant", "seed0", "seed float", "seed text", "seed true", "seed -1", "seed huge",
+                      "subseed null", "subseed empty", "rgba", "exact", "pruned"):
+            with self.subTest(label):
+                body = {"id": ids[label]}
+                self.card_both(self.works.answer_reference_from(body), self.ask("/references/from", body), label)
+        for label, body in [("unknown", {"id": "0" * 32}), ("empty id", {"id": ""}), ("no id", {}), ("number", {"id": 5}),
+                            ("list", {"id": [ids["big"]]}), ("path", {"id": "../" + ids["big"]})]:
+            with self.subTest(label):
+                engine = self.works.answer_reference_from(body)
+                self.assertEqual(engine[0], 404)
+                self.same_json(self.ask("/references/from", body), engine, label)
+        for raw in (b"junk", b"[1]", b""):
+            with self.subTest(raw):
+                self.same_json(self.ask("/references/from", raw), self.works.answer_reference_from({}), repr(raw))
+        self.same_index()
+
+
+class CardPictureTest(Both):
+    def build(self):
+        library = Library(self.engine_folder)
+        base = {"prompt": "p", "steps": 20, "cfg": 5.0, "width": 40, "height": 48}
+        noise = self.noise
+        ids = {}
+        ids["pruned"] = library.add(Image.fromarray(noise(20, 20)), dict(base, cards=[PLAIN]), "%032x" % 1000)["id"]
+        for number in range(KEEP_SHEETS):
+            library.add(Image.new("RGB", (8, 8), (number, 0, 0)), dict(base, seed=number), "%032x" % (number + 1))
+        ids["big"] = library.add(Image.fromarray(noise(1900, 2600)), dict(base, seed=7, cards=[INK]), "s1")["id"]
+        ids["sub"] = library.add(Image.fromarray(noise(200, 300)), dict(base, seed=3, cards=[UNICODE, OTHER_PLAIN]), "s1")["id"]
+        ids["final"] = library.add(Image.fromarray(noise(384, 512)), dict(base, fixed="repaint"), "x", parent=ids["big"], kind="final",
+                                   made_from=ids["big"])["id"]
+        ids["variant"] = library.add(Image.fromarray(noise(30, 40)), dict(base, fixed="hands"), "x", parent=ids["final"], kind="variant")["id"]
+        ids["own cards"] = library.add(Image.fromarray(noise(30, 40)), dict(base, fixed="hands", cards=[PLAIN]), "x", parent=ids["big"],
+                                       kind="final")["id"]
+        ids["wide"] = library.add(Image.fromarray(noise(333, 100)), dict(base, cards=[INK, PLAIN, 5, "Plain", None]), "s2")["id"]
+        ids["tall"] = library.add(Image.fromarray(noise(10, 900)), dict(base, cards=[PLAIN]), "s2")["id"]
+        ids["exact"] = library.add(Image.fromarray(noise(300, 400)), dict(base, cards=[PLAIN]), "s2")["id"]
+        ids["tiny"] = library.add(Image.new("RGB", (1, 1), (9, 8, 7)), dict(base, cards=[OTHER_PLAIN]), "s2")["id"]
+        ids["rgba"] = library.add(Image.fromarray(noise(50, 60, 4), "RGBA"), dict(base, cards=[UNICODE]), "s2")["id"]
+        ids["nocard"] = library.add(Image.fromarray(noise(60, 60)), dict(base, cards=[{"name": "STYLE_Ink_Wash"}]), "s2")["id"]
+        ids["cards not a list"] = library.add(Image.fromarray(noise(6, 6)), dict(base, cards={"source": "pack.csv", "name": "Plain"}), "s2")["id"]
+        ids["orphan"] = library.add(Image.fromarray(noise(6, 6)), dict(base, fixed="x"), "x", parent="f" * 32, kind="final")["id"]
+        library.close()
+        return ids
+
+    def choose_both(self, body, raw=None):
+        engine = self.works.answer_card_picture_choose(json.loads(json.dumps(body)))
+        server = self.ask("/cards/picture/choose", raw if raw is not None else body)
+        where = repr(body if raw is None else raw)
+        self.assertEqual(server[0], engine[0], where)
+        if engine[0] == 200:
+            # "pv" is the shown file's time in whole seconds: each side's own file.
+            key = card_pictures.key_of(engine[1]["card"]["source"], engine[1]["card"]["name"])
+            for folder, answer in ((self.engine_folder, engine), (self.server_folder, server)):
+                self.assertEqual(answer[1]["card"]["pv"], int(os.path.getmtime(os.path.join(folder, "card_pictures", key + ".chosen.webp"))), where)
+                answer[1]["card"]["pv"] = 0
+            with io.open(os.path.join(self.engine_folder, "card_pictures", key + ".chosen.webp"), "rb") as handle:
+                made = handle.read()
+            with io.open(os.path.join(self.server_folder, "card_pictures", key + ".chosen.webp"), "rb") as handle:
+                self.assertEqual(handle.read(), made, "the WebP byte for byte: " + where)
+        self.same_json(server, engine, where)
+        return server
+
+    def test_choosing_a_cards_picture(self):
+        ids = self.build()
+        self.start()
+        for label, body, status in [
+            ("a final: the draft's cards", dict(INK, picture=ids["final"]), 200),
+            ("a variant of a final", dict(INK, picture=ids["variant"]), 200),
+            ("a wide one", dict(INK, picture=ids["wide"]), 200),         # replaces the one chosen: Undo keeps it
+            ("again, not made with", dict(INK, picture=ids["sub"]), 400),
+            ("a version with cards of its own", dict(INK, picture=ids["own cards"]), 400),
+            ("its own cards", dict(PLAIN, picture=ids["own cards"]), 200),
+            ("not made with", dict(PLAIN, picture=ids["sub"]), 400),
+            ("the same name in another pack", dict(OTHER_PLAIN, picture=ids["wide"]), 400),
+            ("the other pack's own", dict(OTHER_PLAIN, picture=ids["sub"]), 200),
+            ("unicode card", dict(UNICODE, picture=ids["rgba"]), 200),
+            ("a card without a source", dict(INK, picture=ids["nocard"]), 400),
+            ("cards that are no list", dict(PLAIN, picture=ids["cards not a list"]), 400),
+            ("a parent not there", dict(PLAIN, picture=ids["orphan"]), 400),
+            ("no such card", {"source": "pack.csv", "name": "Nope", "picture": ids["sub"]}, 404),
+            ("no such pack", {"source": "nope.csv", "name": "Plain", "picture": ids["wide"]}, 404),
+            ("a pack named by a path", {"source": "../styles/pack.csv", "name": "Plain", "picture": ids["wide"]}, 404),
+            ("no card at all", {"picture": ids["wide"]}, 404),
+            ("no picture", dict(PLAIN, picture="f" * 32), 404),
+            ("no picture named", dict(PLAIN), 404),
+            ("a picture thrown away", dict(PLAIN, picture=ids["pruned"]), 404),
+            ("a picture by a number", dict(PLAIN, picture=5), 404),
+            ("tall", dict(PLAIN, picture=ids["tall"]), 200),
+            ("exactly 3:4", dict(PLAIN, picture=ids["exact"]), 200),
+            ("1x1", dict(OTHER_PLAIN, picture=ids["tiny"]), 200),
+            ("plain at last", dict(PLAIN, picture=ids["wide"]), 200),
+        ]:
+            with self.subTest(label):
+                self.assertEqual(self.choose_both(body)[0], status, label)
+        for raw in (b"junk", b"[1]", b""):
+            with self.subTest(raw):
+                self.choose_both({}, raw)
+
+        def index(folder):
+            """card_pictures.json but for the times things were written."""
+            with io.open(os.path.join(folder, "card_pictures", "card_pictures.json"), encoding="utf-8") as handle:
+                saved = json.load(handle)
+            for entry in saved["cards"].values():
+                for value in entry.values():
+                    if isinstance(value, dict):
+                        value.pop("at", None)
+            return saved
+        self.assertEqual(json.dumps(index(self.server_folder), ensure_ascii=False), json.dumps(index(self.engine_folder), ensure_ascii=False))
+        # Undo's step and what it keeps aside, byte for byte.
+        removed = [os.path.join(folder, "card_pictures", ".removed") for folder in (self.engine_folder, self.server_folder)]
+        self.assertEqual(sorted(os.listdir(removed[1])), sorted(os.listdir(removed[0])))
+        for name in os.listdir(removed[0]):
+            with io.open(os.path.join(removed[0], name), "rb") as engine, io.open(os.path.join(removed[1], name), "rb") as server:
+                if name.endswith(".json"):
+                    self.assertEqual(json.loads(server.read().decode("utf-8")), json.loads(engine.read().decode("utf-8")), name)
+                else:
+                    self.assertEqual(server.read(), engine.read(), name)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.server_folder, "card_pictures"))),
+                         sorted(os.listdir(os.path.join(self.engine_folder, "card_pictures"))))
+        self.assertEqual(self.leftovers(self.server_folder), [])
+
+    def test_parents_in_a_ring(self):
+        """Known (troubles log, "Choosing a card's picture walked the parents without end on a
+        ring"): the engine's loop never ends on a damaged library whose parents form a ring, so
+        it is not asked; the server stops at a record it has seen and refuses."""
+        library = Library(self.engine_folder)
+        base = {"prompt": "p", "width": 8, "height": 8}
+        first = library.add(Image.new("RGB", (8, 8)), dict(base), "s")["id"]
+        second = library.add(Image.new("RGB", (8, 8)), dict(base, fixed="x"), "x", parent=first, kind="final")["id"]
+        with library._lock:
+            library._records[first]["parent"] = second
+            library._touch(first)
+            library._save()
+        library.close()
+        self.start()
+        started = time.time()
+        self.assertEqual(self.ask("/cards/picture/choose", dict(PLAIN, picture=second)),
+                         (400, {"error": "That picture was not made with this card."}))
+        self.assertLess(time.time() - started, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

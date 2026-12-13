@@ -209,7 +209,7 @@ fn text_of(value: Option<&Value>, limit: usize) -> Option<String> {
 }
 
 /// `os.path.basename` of the engine's host (Windows): after the last / or \, and after a drive.
-fn basename(path: &str) -> &str {
+pub(crate) fn basename(path: &str) -> &str {
     let rest = path.rsplit(['/', '\\']).next().unwrap_or(path);
     if rest.len() == path.len() {
         let mut chars = path.chars();

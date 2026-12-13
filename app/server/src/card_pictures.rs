@@ -21,6 +21,7 @@ use sha1::Sha1;
 
 use crate::library::truthy;
 use crate::lockfile::Held;
+use crate::pictures::{self, Pixels};
 use crate::py;
 
 /// card_pictures.BASE and NEGATIVE: the words card pictures are made in before a run keeps its own.
@@ -29,6 +30,28 @@ const NEGATIVE: &str = "lowres, bad anatomy, text";
 const MODEL_FIELDS: [&str; 5] = ["checkpoint", "sampler", "scheduler", "steps", "cfg"];
 
 const KINDS: [&str; 2] = ["chosen", "made"];
+/// The size of a card's own picture (3 : 4, as Style Grid's thumbnails) and its WebP quality.
+const SIZE: (u32, u32) = (384, 512);
+const QUALITY: f32 = 85.0;
+
+/// `fit`: a picture cut to its middle at 3 : 4 and made SIZE.
+fn fit(picture: &Pixels) -> Pixels {
+    let (width, height) = (picture.width, picture.height);
+    let want = f64::from(SIZE.0) / f64::from(SIZE.1);
+    let shape = f64::from(width) / f64::from(height);
+    let cut = if shape > want {
+        let cut = py::round_whole(f64::from(height) * want) as u32;
+        let left = (width - cut) / 2;
+        pictures::crop(picture, left, 0, cut, height)
+    } else if shape < want {
+        let cut = py::round_whole(f64::from(width) / want) as u32;
+        let top = (height - cut) / 2;
+        pictures::crop(picture, 0, top, width, cut)
+    } else {
+        picture.clone()
+    };
+    pictures::resize(&cut, SIZE.0, SIZE.1, pictures::Filter::Lanczos, [0.0, 0.0, f64::from(cut.width), f64::from(cut.height)])
+}
 const STYLE_GRID_EXTS: [&str; 5] = [".webp", ".png", ".jpg", ".jpeg", ".gif"];
 
 /// `key_of`: sha1 of "<source>\n<name>", its first 20 hex digits.
@@ -341,6 +364,34 @@ impl CardPictures {
         KINDS.into_iter().filter(|kind| entry.is_some_and(|entry| truthy(entry.get(*kind))) && self.file(key, kind).is_file()).collect()
     }
 
+    /// `put`: a picture kept as a card's chosen or made one ("chosen" or "made"), cut to 3 : 4
+    /// and made SIZE, replacing the one it had. undoable: the step Undo takes back.
+    pub fn put(&self, source: &str, name: &str, kind: &'static str, picture: &Pixels, record: Map<String, Value>, undoable: bool) -> std::io::Result<()> {
+        let fitted = fit(picture);
+        std::fs::create_dir_all(&self.folder)?;
+        let _held = self.hold();
+        let mut data = whole(&self.index());
+        let key = key_of(source, name);
+        let had = truthy(entry_of(&mut data, source, name).get(kind)) && self.file(&key, kind).is_file();
+        if undoable {
+            if had {
+                self.keep_removed(&mut data, &[(key.clone(), kind)]);
+            } else {
+                self.keep_removed(&mut data, &[]);
+                self.note_step(&[json!({"key": key, "kind": kind, "source": source, "name": name, "new": true})]);
+            }
+        }
+        let file = self.file(&key, kind);
+        let mut temp = file.clone().into_os_string();
+        temp.push(".tmp");
+        std::fs::write(&temp, crate::pictures::webp(&fitted, QUALITY))?;
+        std::fs::rename(&temp, &file)?;
+        let mut record = record;
+        record.insert("at".into(), json!(py::local_time_text(py::seconds_now())));
+        entry_of(&mut data, source, name).insert(kind.to_string(), Value::Object(record));
+        self.save(&data)
+    }
+
     /// `remove`: the picture on show taken off when it is chosen or made. Its kind, or None.
     pub fn remove(&self, source: &str, name: &str) -> Option<&'static str> {
         let _held = self.hold();
@@ -382,7 +433,7 @@ impl CardPictures {
         if hidden {
             entry.insert("hidden".into(), json!(true));
         } else {
-            entry.remove("hidden");
+            entry.shift_remove("hidden");
         }
         let _ = self.save(&data);
         true
@@ -408,7 +459,7 @@ impl CardPictures {
                 if truthy(item.get("hidden")) {
                     entry.insert("hidden".into(), json!(true));
                 } else {
-                    entry.remove("hidden");
+                    entry.shift_remove("hidden");
                 }
                 put.push(if truthy(item.get("hidden")) { "hidden" } else { "shown" }.into());
                 card = Some((source, name));

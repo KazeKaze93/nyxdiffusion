@@ -1,5 +1,6 @@
-//! What the server reads of the add-ons (nyxdiffusion/addons.py keeps them: installs, switches,
-//! checks): which are on, and the files of one kind in them. Only read here, never changed.
+//! What the server reads of the add-ons, as nyxdiffusion/addons.py reads them: which are on,
+//! and the files of one kind in them. Installing, checking and switching them is
+//! addon_store.rs.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -7,12 +8,12 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-const MANIFEST: &str = "nyxdiffusion-addon.json";
-const STATE: &str = "addons.json";
-const MAX_MANIFEST: u64 = 64 * 1024;
-const API: i64 = 1;
+pub(crate) const MANIFEST: &str = "nyxdiffusion-addon.json";
+pub(crate) const STATE: &str = "addons.json";
+pub(crate) const MAX_MANIFEST: u64 = 64 * 1024;
+pub(crate) const API: i64 = 1;
 
-static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{1,62}$").unwrap());
+pub(crate) static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{1,62}$").unwrap());
 
 /// Whether a path is a link or a junction, not a plain file or folder (or is not there).
 pub fn linked(path: &Path) -> bool {
@@ -32,9 +33,9 @@ pub fn linked(path: &Path) -> bool {
 }
 
 /// A text of a manifest as the add-on code reads it: runs of white space made one space, cut.
-fn text(value: Option<&Value>, limit: usize) -> String {
+pub(crate) fn text(value: Option<&Value>, limit: usize) -> String {
     match value.and_then(Value::as_str) {
-        Some(given) => given.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(limit).collect(),
+        Some(given) => given.split(crate::py::is_space).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ").chars().take(limit).collect(),
         None => String::new(),
     }
 }

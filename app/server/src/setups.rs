@@ -282,8 +282,8 @@ impl Setups {
         let Some(mut setup) = self.get(&py::id_text(body.get("id"))) else {
             return (404, json!({"error": "There is no such setup."}));
         };
-        setup.remove("id");
-        setup.remove("addon");
+        setup.shift_remove("id");
+        setup.shift_remove("addon");
         let mut asked = Map::new();
         asked.insert("setup".into(), Value::Object(setup));
         self.answer_set(&asked)
@@ -333,8 +333,8 @@ impl Setups {
     /// (file name, bytes) of a saved setup to hand out.
     pub fn file(&self, id: &str) -> Option<(String, Vec<u8>)> {
         let mut setup = self.get(id)?;
-        setup.remove("id");
-        setup.remove("addon");
+        setup.shift_remove("id");
+        setup.shift_remove("addon");
         Some((file_name(&setup), py::dumps(&Value::Object(setup)).into_bytes()))
     }
 }

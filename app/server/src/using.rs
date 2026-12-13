@@ -29,7 +29,7 @@ fn text_of(value: Option<&Value>) -> String {
 /// `Works._recipe_cards`: a recipe's cards made ready for this host, as (prompt, negative,
 /// picks). A card this host does not have, or has with other words, has its words written into
 /// the texts; its name goes into `loose`.
-fn recipe_cards(here: &Here, prompt: String, negative: String, cards: Option<&Value>, loose: &mut Vec<String>) -> (String, String, Vec<Value>) {
+pub(crate) fn recipe_cards(here: &Here, prompt: String, negative: String, cards: Option<&Value>, loose: &mut Vec<String>) -> (String, String, Vec<Value>) {
     let (mut prompt, mut negative) = (prompt, negative);
     let mut picks = Vec::new();
     for card in cards.and_then(Value::as_array).into_iter().flatten() {
@@ -290,7 +290,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
 
 /// The pairs of names.json for one key, in the file's order (Works.names keeps a dict, whose
 /// order is the file's).
-fn pairs_in_order(data: &std::path::Path, key: &str) -> Vec<(String, String)> {
+pub(crate) fn pairs_in_order(data: &std::path::Path, key: &str) -> Vec<(String, String)> {
     let Ok(raw) = std::fs::read_to_string(data.join("names.json")) else { return Vec::new() };
     let Ok(Value::Object(read)) = serde_json::from_str::<Value>(&raw) else { return Vec::new() };
     match read.get(key) {
