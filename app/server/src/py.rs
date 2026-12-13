@@ -503,3 +503,29 @@ mod printable_tests {
         assert_eq!(super::repr(&json!("it's")), "\"it's\"");
     }
 }
+
+/// The ASCII digit of a decimal digit (Unicode category Nd, what Python's \\d and int() take):
+/// Nd characters come in runs of ten, 0 to 9, so its value is how far into its run it is.
+pub fn decimal_value(digit: char) -> char {
+    use unicode_general_category::{get_general_category, GeneralCategory};
+    let mut back = 0u32;
+    let mut at = digit as u32;
+    while let Some(before) = at.checked_sub(1).and_then(char::from_u32) {
+        if get_general_category(before) != GeneralCategory::DecimalNumber {
+            break;
+        }
+        back += 1;
+        at -= 1;
+    }
+    char::from_digit(back % 10, 10).unwrap_or('0')
+}
+
+/// `int()` of decimal digits as a JSON number: past u64 an f64 (a known difference: the engine
+/// writes the whole integer).
+pub fn int_of_digits(digits: &str) -> Option<serde_json::Value> {
+    let ascii: String = digits.chars().map(decimal_value).collect();
+    match ascii.parse::<u64>() {
+        Ok(number) => Some(serde_json::json!(number)),
+        Err(_) => ascii.parse::<f64>().ok().map(|number| serde_json::json!(number)),
+    }
+}

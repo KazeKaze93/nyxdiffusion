@@ -415,12 +415,13 @@ class AdjustRoutesTest(unittest.TestCase):
         found = dict(((method, path), kind) for method, path, kind, _ in web.routes(self.works, {}))
         # The pictures of Adjust and its job of a look on many are the app's server's (app/server/src/grade.rs).
         for path in ("/adjust/preview", "/adjust/keep", "/adjust/auto-levels", "/adjust/neutral", "/adjust/colours",
-                     "/adjust/colours/file", "/adjust/luts/add", "/adjust/every", "/adjust/take-back"):
+                     "/adjust/colours/file", "/adjust/luts/add", "/adjust/every", "/adjust/take-back", "/adjust/folder"):
             self.assertNotIn(("POST", path), found)
         # Listing, deleting and putting back LUTs are the server's (app/server/src/luts.rs).
         for method, path in (("GET", "/adjust/luts"), ("POST", "/adjust/luts/delete"), ("POST", "/adjust/luts/restore")):
             self.assertNotIn((method, path), found)
-        self.assertEqual(found[("POST", "/adjust/folder")], "json")
+        # A folder is still finished by the engine (a model runs).
+        self.assertEqual(found[("POST", "/finish/folder")], "json")
         # The looks are the app's server's (tests/test_looks_rust.py).
         self.assertNotIn(("GET", "/adjust/looks"), found)
 

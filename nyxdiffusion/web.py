@@ -318,10 +318,9 @@ class Works(object):
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
         # Wildcard lists for __name__ in the words: the user's folder first, then the add-ons'.
         self.wildcard_folder = os.path.join(self.folder, "wildcards")
-        # Pictures edited in another program: a folder watched for their saves (edits.py).
+        # Pictures edited in another program (edits.py). The server answers the routes and watches
+        # the folder (edits.rs); the engine never watches it, or a save would come back twice.
         self.edits = edits.Edits(os.path.join(self.folder, "edits"), self._bring_edit)
-        if self.edits.watched():
-            self.edits.start()
         self.recipes = recipes.Recipes(os.path.join(self.folder, "recipes"), lambda: self.addons.files("recipes"))
         # How the page is laid out (setups.py): the setup in use and the saved ones.
         self.setups = setups.Setups(self.folder, lambda: self.addons.files("setups"))
@@ -1035,6 +1034,9 @@ class Works(object):
                  "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
                  "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
+                 # The ways for a model the host does not list (asked by name all the same): the
+                 # host takes such a name for a checkpoint.
+                 "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
                  "modelFolders": model_folders_of(self.host),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
@@ -4170,16 +4172,9 @@ def routes(works, tools):
         # The job line is the app's server's (app/server/src/jobs.rs, tests/test_jobs_rust.py):
         # it asks here what the jobs being run have made, and tells a cancelled one to stop.
         ("GET", "/worker/jobs/live", "json", works.answer_worker_live),
-        ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
-        ("GET", "/references", "json", works.answer_references),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
-        ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
-        ("POST", "/edits/editors", "json", wants_client(works.answer_editors)),
-        ("POST", "/edits/open", "json", wants_client(works.answer_edit_open)),
-        ("GET", "/edits/state", "json", works.answer_edits_state),
-        ("POST", "/edits/take", "bytes", works.answer_edit_take),
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/fix/keep", "json", keep),
         ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
@@ -4191,7 +4186,6 @@ def routes(works, tools):
         ("POST", "/video/sound", "json", works.answer_video_sound),
         ("POST", "/audio", "json", works.answer_audio),
         ("POST", "/mesh", "json", works.answer_mesh),
-        ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
@@ -4223,10 +4217,6 @@ def lettering_routes(lettering, works):
         session = lettering.get_session(parts["id"])
         return None if session is None else ("thumb.jpg", lettering.session_thumb(session), "image/jpeg")
 
-    def picture_thumb(parts):
-        found = lettering.output_thumb(folders(), parts.get("path", ""))
-        return None if found is None else ("thumb.jpg", found, "image/jpeg")
-
     def here_only(answer):
         def route(given):
             if not is_loopback(str(given.get(CLIENT) or "")):
@@ -4237,11 +4227,6 @@ def lettering_routes(lettering, works):
     def upload(data, query):
         return lettering.answer_upload(data, query.get("name", ""), query.get("tray", "") == "1")
 
-    def font(parts):  # the font is named in the query: ?name=
-        path = lettering.list_fonts().get(parts.get("name", ""))
-        # A font file can be swapped for another of the same name: kept for a day, not for good.
-        return (path, "application/octet-stream", "max-age=86400") if path and os.path.isfile(path) else None
-
     def image(parts):
         session = lettering.get_session(parts["id"])
         if session is None or parts["which"] not in ("original", "result"):
@@ -4250,7 +4235,6 @@ def lettering_routes(lettering, works):
 
     return [
         ("GET", "/letter/options", "json", lambda query: (200, lettering.options_payload())),
-        ("GET", "/letter/font", "file", font),
         ("GET", "/letter/image/{id}/{which}", "picture", image),
         ("GET", "/letter/thumb/{id}", "picture", thumb),
         ("POST", "/letter/settings", "json", lettering.answer_settings),
@@ -4259,12 +4243,9 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
         ("POST", "/letter/page/place", "json", lettering.answer_page_place),
         ("POST", "/letter/page/export", "json", lambda body: lettering.answer_page_export(body, pages_root)),
-        ("GET", "/letter/page/saved", "json", lambda query: (200, {"pages": lettering.saved_pages(pages_root)})),
         ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
-        ("GET", "/letter/page/recent", "json", lambda query: (200, {"images": works.page_pictures()})),
-        ("GET", "/letter/page/thumb", "picture", picture_thumb),
         ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(body, folders())),
         ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
     ]
@@ -4310,9 +4291,6 @@ def add_aiohttp(table, found):
             answer = await threaded(handler, dict(query, **parts))
             if answer is None:
                 return reply(NOT_HERE)
-            if kind == "file":
-                return aio.FileResponse(answer[0], headers={"Content-Type": answer[1],
-                                                            "Cache-Control": answer[2] if len(answer) > 2 else FOREVER})
             return aio.Response(body=answer[1], content_type=answer[2] if len(answer) > 2 else "image/png", headers={"Cache-Control": "no-store"})
         return route
 
