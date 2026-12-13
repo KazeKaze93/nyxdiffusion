@@ -3375,12 +3375,17 @@ class Works(object):
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
         colours = request.get("colours") or []
-        mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
-        drawn = segment.from_data_url(request.get("mask"), image.size)
-        if drawn is not None:
-            mask = ImageChops.lighter(mask, drawn)
-        if colours:
-            image = canvas.paint_colours(image, colours)
+        prepared = canvas.prepared_repaint(request.get("prepared"), image)
+        if prepared is not None:
+            # Made by the app's server when the job was asked for (fix_prep.rs).
+            mask, image = prepared
+        else:
+            mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
+            drawn = segment.from_data_url(request.get("mask"), image.size)
+            if drawn is not None:
+                mask = ImageChops.lighter(mask, drawn)
+            if colours:
+                image = canvas.paint_colours(image, colours)
         took = ""
         if request.get("take"):
             image, took = fill.fill(image, mask, self._lama())
@@ -3553,7 +3558,8 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
-        larger, spots = canvas.extended(image, request["sides"])
+        # Made by the app's server when the job was asked for (fix_prep.rs), else here.
+        larger, spots = canvas.prepared_extend(request.get("prepared"), image, request["sides"]) or canvas.extended(image, request["sides"])
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
         params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
         sheet = dict(params, turbo=True) if request.get("turbo") else params
