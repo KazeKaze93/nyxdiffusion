@@ -30,7 +30,7 @@ pub const API_ENV: &str = "NYXD_HF";
 pub const KEY_ENV: &str = "HF_TOKEN";
 pub const KEY_FILE: &str = "hf-token.json";
 const NAME: &str = "Hugging Face";
-const AGENT: &str = "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)";
+pub(crate) const AGENT: &str = "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)";
 const UNREADABLE: &str = "Hugging Face's answer could not be read.";
 pub const GATED: &str = "This model is gated: ask for access on its page on Hugging Face, then give NyxDiffusion your token.";
 /// Models on a page of the search.
@@ -112,7 +112,7 @@ async fn fetch(url: String, site: &Site) -> Done<(Value, Option<String>)> {
     Ok((value, next))
 }
 
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     text.bytes()
         .map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") })
         .collect()

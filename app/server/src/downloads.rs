@@ -129,6 +129,8 @@ pub enum Source {
     Civitai(Value),
     /// A file of a Hugging Face repository.
     Hub,
+    /// A file of another public site, asked for with no key: its name for the messages.
+    Web(&'static str),
 }
 
 impl Source {
@@ -139,6 +141,7 @@ impl Source {
                 Site::civitai(&civitai.key, &civitai.host, true)
             }
             Source::Hub => crate::hf::site(data),
+            Source::Web(name) => Site::web(name),
         }
     }
 }

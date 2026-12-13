@@ -955,16 +955,31 @@ export interface CivitaiDownload {
   model: number | string
   name: string
   file: string
-  /** One of the listed kinds, or for Hugging Face also diffusion_models, text_encoders, vae. */
-  kind: ModelKind | HubKind
+  /** One of the listed kinds, for Hugging Face also diffusion_models, text_encoders, vae; a
+   * font family's file: fonts. */
+  kind: ModelKind | HubKind | 'fonts'
   folder: string
   size: number | null
   done: number
   path: string
   /** Set for a file not from Civitai. */
-  source?: 'huggingface'
-  /** The file's path in its Hugging Face repository. */
+  source?: 'huggingface' | 'fonts'
+  /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
+}
+
+/** A font of Google's collection, as GET /fonts/catalog lists it. */
+export interface CatalogFont {
+  id: string
+  family: string
+  category: string
+  subsets: string[]
+  weights: (number | string)[]
+  styles: string[]
+  variable: boolean
+  license: string
+  /** Its files are in the data folder's fonts. */
+  fetched: boolean
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */
