@@ -316,6 +316,22 @@ class AdjustFolderTest(Both):
                 found.append((picture["params"], picture["width"], picture["height"], picture.get("kind")))
         return sorted(found, key=lambda one: json.dumps(one, sort_keys=True))
 
+    def next_job(self):
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/worker/jobs/next" % self.port)
+        request.add_header("x-nyxd-worker-key", KEY)
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return json.loads(answer.read().decode("utf-8"))["job"]
+
+    def names_of(self, folder, pictures):
+        """The files a job's pictures were taken in from, in the job's order."""
+        if folder is None:
+            return [self.works.library.get(source)["params"]["imported"] for source, _graded in pictures]
+        works = web.Works(Host(), folder)
+        try:
+            return [works.library.get(source)["params"]["imported"] for source, _graded in pictures]
+        finally:
+            works.library.close()
+
     def test_refusals_say_the_same(self):
         empty = os.path.join(self.root, "empty")
         os.makedirs(empty)
@@ -339,7 +355,8 @@ class AdjustFolderTest(Both):
         self.assertEqual(self.submitted, [])
 
     def test_a_folder_taken_in_and_its_job(self):
-        for name, data in [("b.png", png((10, 200, 30))), ("A.JPG", None), ("c.webp", None), ("skip.txt", b"x"),
+        # "Z.png" goes last by the engine's order (lower case) and first by bytes.
+        for name, data in [("b.png", png((10, 200, 30))), ("Z.png", png((40, 40, 40))), ("A.JPG", None), ("c.webp", None), ("skip.txt", b"x"),
                            ("bad.jpeg", b"\xff\xd8 nope"), (u"фото.PNG", png((1, 2, 3), (8, 8), "RGBA"))]:
             path = os.path.join(self.pictures, name)
             if data is None:
@@ -358,6 +375,12 @@ class AdjustFolderTest(Both):
             kind, request, count = self.submitted.pop()
             self.assertEqual((answer["job"]["kind"], answer["job"]["total"]), (kind, count))
             self.assertEqual(answer["job"]["label"], request["label"])
+            # The pictures in the job in the order of the folder's files, as the engine has them.
+            handed = self.next_job()
+            self.assertEqual(handed["request"]["look"], request["look"])
+            self.assertEqual(handed["request"]["stack"], request["stack"])
+            self.assertEqual(self.names_of(self.server_folder, handed["request"]["pictures"]),
+                             self.names_of(None, request["pictures"]), folder)
         self.assertEqual(self.records(self.server_folder), self.records(self.works))
 
 
@@ -491,6 +514,58 @@ class EditsTest(Both):
             server_records.library.close()
 
 
+class EditsWaitTest(EditsTest):
+    def test_a_file_still_being_written_is_left_alone(self):
+        draft, final, _imported = self.made()
+        self.start()
+        self.patch_launch(lambda editor, path: None)
+        status, opened = self.post("/edits/open", {"id": final, "editor": "system"})
+        self.assertEqual(status, 200)
+        path = os.path.join(self.server_folder, "edits", opened["file"])
+        # An editor writing for five seconds: the file changes every fifth of a second.
+        end = time.time() + 5
+        n = 0
+        while time.time() < end:
+            Image.new("RGB", (40, 30), (n % 250, 0, 0)).save(path, "PNG")
+            now = time.time()
+            os.utime(path, (now, now))
+            n += 1
+            time.sleep(0.2)
+        self.assertEqual(self.get("/edits/state?id=" + draft)[1]["changes"], 0)
+        # The engine's reference leaves it alone too, looked at half a second after a change.
+        self.works.answer_edit_open({"id": final, "editor": "system", web.CLIENT: "127.0.0.1"})
+        engine_path = os.path.join(self.engine_folder, "edits", opened["file"])
+        Image.new("RGB", (40, 30), (1, 2, 3)).save(engine_path, "PNG")
+        self.assertEqual(self.works.edits.look(os.stat(engine_path).st_mtime + 0.5), [])
+        # Left alone, it comes back.
+        end = time.time() + 15
+        while time.time() < end and not self.get("/edits/state?id=" + draft)[1]["changes"]:
+            time.sleep(0.3)
+        self.assertEqual(self.get("/edits/state?id=" + draft)[1]["changes"], 1)
+
+    def test_a_state_that_names_no_draft_brings_nothing(self):
+        draft, final, _imported = self.made()
+        folder = os.path.join(self.engine_folder, "edits")
+        os.makedirs(folder)
+        # Edited by hand or left by an older run: the "draft" of an entry is a final, or gone.
+        files = {"a.png": {"draft": final, "from": final, "stamp": [0.0, 0.0]},
+                 "b.png": {"draft": "0" * 32, "from": final, "stamp": [0.0, 0.0]}}
+        for name in files:
+            Image.new("RGB", (40, 30), (7, 8, 9)).save(os.path.join(folder, name), "PNG")
+            os.utime(os.path.join(folder, name), (time.time() - 60, time.time() - 60))
+        with io.open(os.path.join(folder, "edits.json"), "w", encoding="utf-8") as handle:
+            json.dump({"editor": "", "files": files}, handle, indent=1)
+        self.start()
+        time.sleep(5)   # two looks of the server's watcher at least
+        self.assertEqual(self.get("/edits/state?id=" + final)[1], {"changes": 0, "newest": ""})
+        self.assertEqual(self.works.edits.look(time.time()), [])
+        with io.open(os.path.join(self.server_folder, "edits", "edits.json"), encoding="utf-8") as handle:
+            server = json.load(handle)
+        with io.open(os.path.join(self.engine_folder, "edits", "edits.json"), encoding="utf-8") as handle:
+            engine = json.load(handle)
+        self.assertEqual(server, engine)
+
+
 # ---------------------------------------------------------------- Letter's glue
 
 class LetterTest(Both):
@@ -532,6 +607,9 @@ class LetterTest(Both):
         Image.new("RGBA", (50, 700), (200, 20, 30, 40)).save(os.path.join(images, "tall.webp"))
         os.makedirs(os.path.join(images, "dir.png"))
         Image.new("RGB", (8, 8)).save(os.path.join(self.root, "outside.png"))
+        # A folder beside the library's whose name starts as its does: not inside it.
+        os.makedirs(images + "-x")
+        Image.new("RGB", (8, 8)).save(os.path.join(images + "-x", "near.png"))
         self.start()
         lettering = web.attach_lettering(self.engine_folder)
         folders = [self.works.library.images]
@@ -552,7 +630,8 @@ class LetterTest(Both):
                 self.assertLessEqual(difference.max(), 8, name)
         refused = ["", os.path.join(self.root, "outside.png"), os.path.join(engine_images, "..", "..", "outside.png"),
                    os.path.join(engine_images, "missing.png"), os.path.join(engine_images, "dir.png"),
-                   os.path.join(engine_images, "notes.txt"), engine_images, "images/" + ids[0] + ".png"]
+                   os.path.join(engine_images, "notes.txt"), engine_images, "images/" + ids[0] + ".png",
+                   os.path.join(engine_images + "-x", "near.png")]
         for path in refused:
             status, _headers, body = self.raw("GET", "/letter/page/thumb?path=" + urllib.parse.quote(server_path(path)))
             self.assertIsNone(lettering.output_thumb(folders, path), path)
@@ -635,6 +714,68 @@ class FontsTest(Both):
                 continue
             status, _headers, body = self.raw("GET", "/letter/font?" + urllib.parse.urlencode({"name": name}))
             self.assertEqual((status, json.loads(body.decode("utf-8"))), NOT_HERE, name)
+
+
+class FontNamesTest(Both):
+    """Fonts whose name tables are made to reach every rule of FreeType's choice of a name: WWS
+    names with and without the OS/2 WWS bit, typographic names, Macintosh and Unicode names
+    only, English and other languages, characters past ASCII, no family at all."""
+
+    CASES = [
+        # (file, [(name id, platform, encoding, language, text)], fsSelection bit 8)
+        ("wws-off.ttf", [(1, 3, 1, 0x409, "Plain One"), (2, 3, 1, 0x409, "Regular"), (16, 3, 1, 0x409, "Typo One"),
+                         (17, 3, 1, 0x409, "Heavy"), (21, 3, 1, 0x409, "Wws One"), (22, 3, 1, 0x409, "Wide")], False),
+        ("wws-on.ttf", [(1, 3, 1, 0x409, "Plain Two"), (2, 3, 1, 0x409, "Regular"), (16, 3, 1, 0x409, "Typo Two"),
+                        (17, 3, 1, 0x409, "Heavy"), (21, 3, 1, 0x409, "Wws Two"), (22, 3, 1, 0x409, "Wide")], True),
+        ("typo-only.ttf", [(1, 3, 1, 0x409, "Plain Three"), (2, 3, 1, 0x409, "Bold"), (16, 3, 1, 0x409, "Typo Three")], False),
+        ("mac-only.ttf", [(1, 1, 0, 0, u"Mac Café"), (2, 1, 0, 0, "Italic")], False),
+        ("mac-roman.ttf", [(1, 1, 0, 2, "Mac Roman"), (2, 1, 0, 2, "Regular")], False),
+        ("past-ascii.ttf", [(1, 3, 1, 0x409, u"Café Шrift"), (2, 3, 1, 0x409, u"Fettß")], False),
+        ("russian-only.ttf", [(1, 3, 1, 0x419, u"Шрифт Ru"), (2, 3, 1, 0x419, "Regular")], False),
+        ("russian-and-mac.ttf", [(1, 3, 1, 0x419, u"Шрифт Two"), (1, 1, 0, 0, "Mac English"),
+                                 (2, 3, 1, 0x419, "Regular")], False),
+        ("english-and-mac.ttf", [(1, 3, 1, 0x409, "Win English"), (1, 1, 0, 3, "Mac Other"), (2, 3, 1, 0x409, "Regular")], False),
+        ("uk-after-us.ttf", [(1, 3, 1, 0x409, "Us Name"), (1, 3, 1, 0x809, "Uk Name"), (2, 3, 1, 0x409, "Regular")], False),
+        ("unicode-only.ttf", [(1, 0, 3, 0, "Unicode Only"), (2, 0, 3, 0, "Regular")], False),
+        ("upper-regular.ttf", [(1, 3, 1, 0x409, "Upper Case"), (2, 3, 1, 0x409, "REGULAR")], False),
+        ("no-family.ttf", [(2, 3, 1, 0x409, "Bold")], False),
+        ("empty-style.ttf", [(1, 3, 1, 0x409, "Empty Style")], False),
+    ]
+
+    def make(self, folder):
+        from fontTools.ttLib import TTFont
+        base = os.path.join(REPO, "fonts", "bundled", sorted(os.listdir(os.path.join(REPO, "fonts", "bundled")))[0])
+        for file, records, wws in self.CASES:
+            font = TTFont(base)
+            table = font["name"]
+            table.names = [record for record in table.names if record.nameID not in (1, 2, 4, 6, 16, 17, 21, 22)]
+            for name_id, platform, encoding, language, text in records:
+                table.setName(text, name_id, platform, encoding, language)
+            selection = font["OS/2"].fsSelection
+            font["OS/2"].fsSelection = (selection | 256) if wws else (selection & ~256)
+            font.save(os.path.join(folder, file))
+
+    def test_each_name_as_the_engine_reads_it(self):
+        from nyxdiffusion.tools.lettering import fonts
+        code = os.path.join(self.root, "code")
+        os.makedirs(os.path.join(code, "fonts"))
+        self.make(os.path.join(code, "fonts"))
+        self.code = code
+        self.start()
+        kept = (fonts.FONTS_DIR, fonts.BUNDLED_DIR)
+        try:
+            fonts.FONTS_DIR, fonts.BUNDLED_DIR = os.path.join(code, "fonts"), os.path.join(code, "fonts", "bundled")
+            listed = fonts.list_fonts()
+            named = dict((os.path.basename(path), name) for name, path in listed.items()
+                         if os.path.dirname(path) == os.path.join(code, "fonts"))   # the system's own come after
+        finally:
+            fonts.FONTS_DIR, fonts.BUNDLED_DIR = kept
+        self.assertEqual(sorted(named), sorted(case[0] for case in self.CASES))
+        for file, name in sorted(named.items()):
+            status, _headers, body = self.raw("GET", "/letter/font?" + urllib.parse.urlencode({"name": name}))
+            self.assertEqual(status, 200, (file, name))
+            with io.open(os.path.join(code, "fonts", file), "rb") as handle:
+                self.assertEqual(body, handle.read(), (file, name))
 
 
 if __name__ == "__main__":
