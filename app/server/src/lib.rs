@@ -338,6 +338,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
             &format!("{PREFIX}/adjust/colours/file"),
             axum::routing::post(adjust_colours_file).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
         )
+        .route(&format!("{PREFIX}/worker/pictures/keep"), axum::routing::post(worker_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
+        .route(&format!("{PREFIX}/worker/pictures/carried"), axum::routing::post(worker_carried).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
         .route(&format!("{PREFIX}/worker/adjust/grade"), axum::routing::post(worker_adjust_grade).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/addons"), get(addons_list))
         .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
@@ -2012,6 +2014,119 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 
 /// POST /worker/adjust/grade {id, source, stack, look}: one picture of the engine's job of
 /// putting a look on many (Works._run_adjust): {"picture": the new version, or null}.
+/// The most a picture handed over by the engine may weigh: 8192 x 8192 in RGB and alpha, and its
+/// words.
+const MAX_HANDED: usize = 8192 * 8192 * 4 + 64 * 1024 * 1024;
+/// The most pixels a picture handed over may have.
+const MOST_PIXELS: u64 = 8192 * 8192;
+
+/// A picture the engine hands over: 4 bytes of length (little-endian), that much JSON with at
+/// least {width, height, alpha}, then its RGB bytes row by row, then its alpha bytes when it has
+/// one. The JSON and the picture, or why they cannot be read.
+fn handed_picture(body: &[u8]) -> Result<(serde_json::Map<String, Value>, library::Made), &'static str> {
+    let bad = "That picture could not be read.";
+    let Some(length) = body.get(..4).map(|four| u32::from_le_bytes([four[0], four[1], four[2], four[3]]) as usize) else { return Err(bad) };
+    let Some(json_part) = body.get(4..4 + length) else { return Err(bad) };
+    let Ok(Value::Object(given)) = serde_json::from_slice::<Value>(json_part) else { return Err(bad) };
+    let side = |key: &str| given.get(key).filter(|value| py::is_int(Some(value))).and_then(Value::as_u64).filter(|side| (1..=65535).contains(side));
+    let (Some(width), Some(height)) = (side("width"), side("height")) else { return Err(bad) };
+    if width * height > MOST_PIXELS {
+        return Err("That picture is too large to keep.");
+    }
+    let alpha = given.get("alpha") == Some(&Value::Bool(true));
+    let pixels = &body[4 + length..];
+    let area = (width * height) as usize;
+    if pixels.len() != area * 3 + if alpha { area } else { 0 } {
+        return Err(bad);
+    }
+    let rgb = pictures::Pixels::new(width as u32, height as u32, 3, pixels[..area * 3].to_vec());
+    Ok((given, library::Made { rgb, alpha: alpha.then(|| pixels[area * 3..].to_vec()) }))
+}
+
+/// The file an engine made for a film, a sound or a mesh, named as it names them in the
+/// library's images folder (<32 hex>.making.<ending>), with the ending of the record's key.
+fn making_file(data: &std::path::Path, key: &str, name: &str) -> Option<std::path::PathBuf> {
+    let ending = library::beside_ending(key)?;
+    let pattern = regex::Regex::new(r"^[0-9a-f]{32}\.making\.(mp4|flac|glb)$").expect("a fixed pattern");
+    if !pattern.is_match(name) || !name.ends_with(&format!(".{ending}")) {
+        return None;
+    }
+    let path = data.join("images").join(name);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    (meta.is_file() && !meta.file_type().is_symlink()).then_some(path)
+}
+
+/// POST /worker/pictures/keep: a picture the engine made, kept as `Library.add` keeps it (and a
+/// film's, sound's or mesh's cover with its file beside it, as `_add_beside`). The body is a
+/// handed picture (handed_picture) whose JSON has {params, sheet, infotext, kind, parent,
+/// made_from} and, for a file beside it, beside {key, file, about}. Answers {"record"}.
+async fn worker_keep(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let (given, made) = match handed_picture(&body) {
+        Ok(read) => read,
+        Err(why) => return error(StatusCode::BAD_REQUEST, why),
+    };
+    let Some(Value::Object(params)) = given.get("params").cloned() else { return error(StatusCode::BAD_REQUEST, "A picture is kept with its params.") };
+    let beside = match given.get("beside") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(beside)) => {
+            let key = match beside.get("key").and_then(Value::as_str) {
+                Some("video") => "video",
+                Some("audio") => "audio",
+                Some("mesh") => "mesh",
+                _ => return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture."),
+            };
+            let name = beside.get("file").and_then(Value::as_str).unwrap_or_default();
+            let Some(file) = making_file(&shared.config.data, key, name) else {
+                return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture.");
+            };
+            Some(library::Beside { key, about: beside.get("about").cloned().unwrap_or(json!({})), file })
+        }
+        Some(_) => return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture."),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (sheet, infotext, kind, parent, made_from) = (text("sheet"), text("infotext"), text("kind"), text("parent"), text("made_from"));
+        let keep = library::Keep { sheet: &sheet, infotext: &infotext, kind: &kind, parent: &parent, made_from: &made_from };
+        let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
+        let record = match beside {
+            Some(beside) => library.add_beside(&made, params, &keep, beside, &card_of)?,
+            None => library.add(&made, params, &keep, &card_of)?,
+        };
+        Ok(json!({"record": record}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /worker/pictures/carried: a picture shown half-way, made whole (`Library.carried_on`
+/// with a picture). The body is a handed picture whose JSON has {id}. Answers {"record"}, null
+/// for a picture that is not there.
+async fn worker_carried(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let (given, made) = match handed_picture(&body) {
+        Ok(read) => read,
+        Err(why) => return error(StatusCode::BAD_REQUEST, why),
+    };
+    let id = importing::text_or_empty(given.get("id"));
+    let answer = ask_library(&shared, move |library, packs| {
+        let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
+        Ok(json!({"record": library.carried_on(&id, &made, &card_of)?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
 async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();

@@ -541,6 +541,10 @@ pub fn png(picture: &Pixels, texts: &[(&str, &str)]) -> Vec<u8> {
             _ => png::ColorType::Rgb,
         });
         encoder.set_depth(png::BitDepth::Eight);
+        // zlib's level 6 (as Pillow) with a filter chosen for each row, as Pillow's encoder
+        // chooses it: a fixed filter makes a picture a third bigger.
+        encoder.set_compression(png::Compression::Default);
+        encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
         for (key, value) in texts {
             if value.chars().all(|c| (c as u32) < 256) {
                 let _ = encoder.add_text_chunk(key.to_string(), value.to_string());
