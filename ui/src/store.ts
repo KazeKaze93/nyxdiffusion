@@ -758,7 +758,8 @@ ${one.name}`, one])) } }))
         // A model that arrived: the shelf, its counts and the host's lists of names follow.
         const arrived = jobs.filter((job) => job.state === 'done' && !before.some((was) => was.id === job.id && was.state === 'done'))
         if (arrived.length && before.length) {
-          for (const kind of new Set(arrived.map((job) => job.kind))) void get().readModels(kind, true).catch(() => undefined)
+          const listed = arrived.map((job) => job.kind).filter((kind): kind is ModelKind => kind === 'checkpoints' || kind === 'loras' || kind === 'embeddings')
+          for (const kind of new Set(listed)) void get().readModels(kind, true).catch(() => undefined)
           void api
             .options()
             .then((fresh) => {

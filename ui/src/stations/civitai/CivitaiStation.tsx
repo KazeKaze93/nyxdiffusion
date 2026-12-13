@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiInstalled, CivitaiItem, ModelEntry } from '@/types'
 
+import { HubStation, SourceSwitch, keepSource, storedSource, type Source } from './HubStation'
 import { DownloadsPart, KeyRow, UpdatesPart, UpdatesList } from './LeftParts'
 import { ModelPage } from './ModelPage'
 import { t } from '@/lib/i18n'
@@ -53,7 +54,17 @@ function useIndex(): ModelEntry[] {
   return useMemo(() => [...(models.checkpoints ?? []), ...(models.loras ?? []), ...(models.embeddings ?? [])], [models])
 }
 
+/** The models station: Civitai, or Hugging Face beside it (ROADMAP 3a). */
 export function CivitaiStation() {
+  const [source, setSourceNow] = useState<Source>(storedSource)
+  const setSource = (next: Source) => {
+    setSourceNow(next)
+    keepSource(next)
+  }
+  return source === 'huggingface' ? <HubStation source={source} onSource={setSource} /> : <CivitaiSearch onSource={setSource} />
+}
+
+function CivitaiSearch({ onSource }: { onSource: (source: Source) => void }) {
   const options = useStore((state) => state.options)
   const checkpoints = useStore((state) => state.models.checkpoints)
   const index = useIndex()
@@ -164,6 +175,7 @@ export function CivitaiStation() {
     <div className="flex min-h-0 min-w-0 flex-1">
       {/* The left column: what to look for, downloads, updates, the key. */}
       <aside aria-label={t('Search Civitai')} className="scroll-thin flex w-[280px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3">
+        <SourceSwitch source="civitai" onChange={onSource} />
         <label className="relative block">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input

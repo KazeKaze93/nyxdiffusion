@@ -949,15 +949,60 @@ export interface CivitaiDownload {
   id: string
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   error: string
-  version: number
-  model: number
+  /** A Civitai version; null for another source's file. */
+  version: number | null
+  /** Civitai's model id, or a Hugging Face repository's name. */
+  model: number | string
   name: string
   file: string
-  kind: ModelKind
+  /** One of the listed kinds, or for Hugging Face also diffusion_models, text_encoders, vae. */
+  kind: ModelKind | HubKind
   folder: string
-  size: number
+  size: number | null
   done: number
   path: string
+  /** Set for a file not from Civitai. */
+  source?: 'huggingface'
+  /** The file's path in its Hugging Face repository. */
+  remote?: string
+}
+
+/** Where a file from Hugging Face can go: the host's folder of each kind. */
+export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae'
+
+/** A repository on Hugging Face, as the search lists it. */
+export interface HubItem {
+  id: string
+  downloads: number
+  likes: number
+  pipeline: string
+  tags: string[]
+  gated: boolean
+  updated: string
+}
+
+/** A model file of a repository, and where it most likely goes ('' when nothing tells). */
+export interface HubFile {
+  path: string
+  size: number | null
+  sha256: string
+  kind: HubKind | ''
+  /** One part of a model split in several: not taken. */
+  split: boolean
+}
+
+export interface HubModel {
+  id: string
+  rev: string
+  gated: boolean
+  pipeline: string
+  tags: string[]
+  license: string
+  downloads: number
+  likes: number
+  files: HubFile[]
+  /** Whether a token is kept. */
+  token: boolean
 }
 
 export interface CivitaiKey {

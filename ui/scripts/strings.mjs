@@ -68,6 +68,18 @@ if (fs.existsSync(rust)) {
     }
   }
 }
+// The app's own server (app/server/src): the sentences it says to the page, values as {0}, which
+// the page translates as they arrive, as it does the engine's.
+const serverRust = path.join(app, 'server', 'src')
+if (fs.existsSync(serverRust)) {
+  for (const name of fs.readdirSync(serverRust).filter((one) => one.endsWith('.rs'))) {
+    const source = fs.readFileSync(path.join(serverRust, name), 'utf8').replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+    for (const found of source.matchAll(/"([A-Z][a-z’']* [^"\\]{8,}[.?])"/g)) {
+      const text = numbered(found[1])
+      if (!texts.has(text)) texts.set(text, 'server')
+    }
+  }
+}
 const splash = path.join(app, 'splash')
 if (fs.existsSync(splash)) {
   const html = fs.readFileSync(path.join(splash, 'index.html'), 'utf8')

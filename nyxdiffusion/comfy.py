@@ -25,7 +25,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import audio, batching, lora_blocks, merging, mesh, mixing, sampling, tiled, video
-from .host import Host
+from .host import PART_KINDS, Host
 from .shared import tensors_of
 
 STOPPED = "ComfyUI was told to stop while the pass was running."
@@ -692,6 +692,20 @@ class ComfyHost(Host):
             return {}
         found = {}
         for kind in ("checkpoints", "loras", "embeddings"):
+            try:
+                found[kind] = list(folder_paths.get_folder_paths(kind))
+            except Exception:
+                found[kind] = []
+        return found
+
+    def part_folders(self):
+        """ComfyUI's own folders of diffusion models, text encoders and VAEs."""
+        try:
+            import folder_paths
+        except ImportError:
+            return {}
+        found = {}
+        for kind in PART_KINDS:
             try:
                 found[kind] = list(folder_paths.get_folder_paths(kind))
             except Exception:

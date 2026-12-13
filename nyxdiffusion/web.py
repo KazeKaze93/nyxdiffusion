@@ -255,6 +255,18 @@ def model_folders_of(host):
     return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in model_index.KINDS)
 
 
+def part_folders_of(host):
+    # type: (Any) -> Dict[str, List[str]]
+    """The folders of the parts of a model loaded in parts, for downloads into them (hf.rs)."""
+    from .host import PART_KINDS
+
+    try:
+        found = host.part_folders() or {}
+    except Exception:
+        found = {}
+    return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in PART_KINDS)
+
+
 def is_loopback(address):
     # type: (str) -> bool
     """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
@@ -1033,7 +1045,7 @@ class Works(object):
                  # host takes such a name for a checkpoint.
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
-                 "modelFolders": model_folders_of(self.host),
+                 "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()

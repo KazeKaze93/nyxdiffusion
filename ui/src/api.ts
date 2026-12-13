@@ -10,6 +10,9 @@ import type {
   TurboState,
   AxisForm,
   CivitaiDownload,
+  HubItem,
+  HubModel,
+  HubKind,
   CivitaiInstalled,
   CivitaiItem,
   CivitaiKey,
@@ -440,6 +443,14 @@ export const api = {
   setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
   /** Sends the sha256 of the installed models of a kind to Civitai: only on the user's press. */
   civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[]; reading?: number }>('/civitai/installed', { kind }),
+  /** Hugging Face's repositories by words, a filter and an order; `next` asks for the next page. */
+  hfSearch: (query: Record<string, string>, signal?: AbortSignal) =>
+    fetch(`${BASE}/hf/search?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ models: HubItem[]; next: string | null }>(response)),
+  hfModel: (id: string, signal?: AbortSignal) =>
+    fetch(`${BASE}/hf/model?id=${encodeURIComponent(id)}`, { signal }).then((response) => unwrap<HubModel>(response)),
+  hfDownload: (id: string, path: string, kind: HubKind, folder = '') => post<CivitaiDownload>('/hf/download', { id, path, kind, folder }),
+  hfKey: () => get<CivitaiKey>('/hf/key'),
+  setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
     post<DraftPreview>('/civitai/post/preview', body),
   draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>
