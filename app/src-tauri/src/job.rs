@@ -111,10 +111,39 @@ mod imp {
 }
 
 /// Starts the command's process in a process group of its own, which `Job` ends as a whole.
+/// On Linux it is also told to end (SIGTERM) when the app itself dies, killed or crashed, as
+/// Windows' job object does: `Job` is then never asked. That word comes when the thread that
+/// started it ends; the engine's and the install's are started by the thread that waits for
+/// them, so it lives as long as they do. What the engine starts in turn is not told (it is in
+/// the group, which a kill of the app does not reach).
 #[cfg(not(windows))]
 pub fn own_group(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
     command.process_group(0);
+    #[cfg(target_os = "linux")]
+    {
+        let parent = std::process::id();
+        // SAFETY: between fork and exec only prctl and getppid run, both async-signal-safe.
+        unsafe {
+            command.pre_exec(move || end_with_parent(parent));
+        }
+    }
+}
+
+/// In the child before exec: SIGTERM when the parent dies, and an error (no start) when it died
+/// already, before the word was asked for.
+#[cfg(target_os = "linux")]
+fn end_with_parent(parent: u32) -> std::io::Result<()> {
+    // SAFETY: plain system calls with no pointers.
+    unsafe {
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if libc::getppid() as u32 != parent {
+            return Err(std::io::Error::other("the app ended while the engine was being started"));
+        }
+    }
+    Ok(())
 }
 
 pub use imp::Job;
