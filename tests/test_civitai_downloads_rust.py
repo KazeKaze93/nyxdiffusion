@@ -375,7 +375,7 @@ class DownloadsTest(CivitaiRig):
                 handler.send_header("Content-Range", "bytes %d-%d/%d" % (start + shift, len(whole) - 1, len(whole)))
             else:
                 handler.send_response(200)
-            handler.send_header("Content-Length", str(len(whole) - start))
+            handler.send_header("Content-Length", str(len(whole) - start - (shift if given and ranges else 0)))
             handler.end_headers()
             n = len(asked) - 1
             end = start + cuts[n] if n < len(cuts) and cuts[n] is not None else len(whole)
@@ -411,9 +411,11 @@ class DownloadsTest(CivitaiRig):
 
     def test_the_rest_from_another_place_is_not_kept(self):
         asked = []
+        # Whole and well formed, but 10 bytes on: taken, it would make a file 10 bytes short.
         self.script(12, file_answer=self.store(asked, cuts=[5000], shift=10))
         jobs, files = self.alone([{"version": 12}])
         self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("failed", "Civitai gave the rest of the file from another place; it is not kept."))
+        self.assertEqual(asked, [None, "bytes=5000-"], "refused at the first rest, not tried again")
         self.assertEqual(files, {})
 
     def test_breaks_that_keep_bringing_more_go_on_past_three(self):
@@ -501,8 +503,9 @@ class DownloadsTest(CivitaiRig):
             time.sleep(0.02)
         time.sleep(0.5)   # in the 3 s pause after the second break
         self.assertEqual(self.ask("POST", "/civitai/downloads/cancel", {"id": answer["id"]})[1], {"cancelled": True})
+        cancelled = time.time()
         while self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"] == "running":
-            self.assertLess(time.time(), end)
+            self.assertLess(time.time(), cancelled + 1, "the pause is not waited out")
             time.sleep(0.02)
         self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"], "cancelled")
         self.assertEqual(len(asked), 2, "no try after the cancel")
