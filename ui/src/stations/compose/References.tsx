@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Search } from 'lucide-react'
 
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
 
+import { OpenverseDialog, Attribution } from './OpenverseDialog'
 import { PoseEditor } from './PoseEditor'
 import { t } from '@/lib/i18n'
 
@@ -35,6 +36,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
   const { addReference, toggleRef, deleteReference } = useStore.getState()
   const file = useRef<HTMLInputElement>(null)
   const [sure, setSure] = useState<string | null>(null)
+  const [finding, setFinding] = useState(false)
   const full = chosen.length >= 3
   const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
   return (
@@ -76,6 +78,15 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
         >
           <span className="text-xl leading-none">+</span>
           {t('Add a picture')}</button>
+        {!picking && (
+          <button
+            type="button"
+            onClick={() => setFinding(true)}
+            className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <Search className="size-5" aria-hidden />
+            {t('Find on Openverse')}</button>
+        )}
         {cards.map((card) => {
           const on = !picking && chosen.some((pick) => pick.id === card.id)
           return (
@@ -99,6 +110,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                 <img src={api.referenceUrl(card.id, 'thumb')} alt="" loading="lazy" className="aspect-[3/4] w-full object-cover" />
                 <span className="block truncate px-2 py-1 text-left text-xs">{card.name || t('Picture')}</span>
               </button>
+              <Attribution card={card} className="px-1 pt-0.5" />
               {on && (
                 <span className="pointer-events-none absolute left-1.5 top-1.5 rounded bg-chosen px-1.5 py-0.5 text-[11px] font-medium text-black">
                   {t('Chosen')}</span>
@@ -129,6 +141,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           )
         })}
       </div>
+      <OpenverseDialog open={finding} onClose={() => setFinding(false)} />
       <p className={cn('mt-4 max-w-xl text-[11px] leading-snug text-muted-foreground', picking && 'hidden')}>
         {t('A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.')}</p>
     </div>

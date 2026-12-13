@@ -303,6 +303,33 @@ export interface ReferenceCard {
   created: number
   /** A pose set by hand, whose skeleton the card's picture is. */
   pose?: { figures: PoseFigure[]; width: number; height: number }
+  /** A picture found on Openverse: where it came from, who made it, its licence. */
+  source?: OpenverseSource
+}
+
+/** Who made a picture found on Openverse, under which licence, and where it is. */
+export interface OpenverseSource {
+  site?: 'Openverse'
+  id: string
+  title: string
+  creator: string
+  creatorUrl: string
+  /** cc0, pdm, by or by-sa. */
+  license: string
+  licenseVersion: string
+  licenseUrl: string
+  /** The picture's page on its own site. */
+  landing: string
+  attribution: string
+  provider: string
+  url: string
+  width: number | null
+  height: number | null
+}
+
+/** A result of GET /openverse/search. */
+export interface OpenversePicture extends OpenverseSource {
+  thumbnail: string
 }
 
 /** A point of a pose in shares of the frame, or a hidden one. */

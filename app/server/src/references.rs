@@ -93,6 +93,16 @@ pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 /// `References.add`: a picture kept as a reference card, made smaller when larger than
 /// MAX_SIDE; `pose` a pose set by hand. The card.
 pub fn add(data: &Path, picture: &crate::pictures::Pixels, name: &str, pose: Option<Value>) -> std::io::Result<Map<String, Value>> {
+    let mut more = Map::new();
+    if let Some(pose) = pose {
+        more.insert("pose".into(), pose);
+    }
+    add_with(data, picture, name, more)
+}
+
+/// `add`, with more about the card kept in it (a pose set by hand, where a found picture came
+/// from and under which licence).
+pub fn add_with(data: &Path, picture: &crate::pictures::Pixels, name: &str, more: Map<String, Value>) -> std::io::Result<Map<String, Value>> {
     use crate::pictures;
     let picture = if picture.width.max(picture.height) > MAX_SIDE { pictures::thumbnail(picture, MAX_SIDE) } else { picture.clone() };
     let id = crate::library::token();
@@ -102,9 +112,7 @@ pub fn add(data: &Path, picture: &crate::pictures::Pixels, name: &str, pose: Opt
     card.insert("width".into(), picture.width.into());
     card.insert("height".into(), picture.height.into());
     card.insert("created".into(), serde_json::json!(py::seconds_now()));
-    if let Some(pose) = pose {
-        card.insert("pose".into(), pose);
-    }
+    card.extend(more);
     std::fs::create_dir_all(folder(data))?;
     let index = folder(data).join("index.json");
     let mut lock = index.clone().into_os_string();
