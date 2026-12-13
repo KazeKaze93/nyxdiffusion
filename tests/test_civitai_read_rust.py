@@ -387,7 +387,7 @@ class CivitaiReadTest(CivitaiRig):
         shas = dict(("m%d" % n, ("%064x" % (n + 1)).upper() if n % 2 else "%064x" % (n + 1)) for n in range(6))
         for name, sha in shas.items():
             self.lora(name, sha)
-        self.lora("nohash", None)
+        # A model with no sidecar is the server's alone: it works out its hash (below).
         self.lora("sub/z_last", "f" * 64)
         # First by its file, though not by its hash; its version is 102.0, the model's newest 102.
         self.lora("a_first", "e" * 64)
@@ -416,6 +416,65 @@ class CivitaiReadTest(CivitaiRig):
         self.installed({})
         for body in ({"kind": "bad"}, {"kind": 5}, {"kind": "Loras"}, {"kind": "checkpoints"}, {"kind": ""}):
             self.installed(body)
+
+    def test_models_with_no_sidecar_are_found_by_the_hash_the_server_works_out(self):
+        import hashlib
+        self.lora("known", "a" * 64)
+        self.lora("by hand", None)
+        self.lora("sub/by hand too", None)
+        path = os.path.join(self.loras, "by hand.safetensors")
+        with open(path, "rb") as handle:
+            sha = hashlib.sha256(handle.read()).hexdigest()
+        with open(os.path.join(self.loras, "sub", "by hand too.safetensors"), "rb") as handle:
+            sha_too = hashlib.sha256(handle.read()).hexdigest()
+        sent = []
+
+        def by_hash(handler):
+            asked = json.loads(Stand.seen[-1][3])
+            sent.append(sorted(asked))
+            return ok([{"id": 500, "modelId": None, "name": "v", "files": [{"hashes": {"SHA256": sha.upper()}}]}] if sha in asked else [])
+
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = by_hash
+        # First: only the sidecar's hash goes; the two are being read.
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"})
+        self.assertEqual((status, made["models"], made["reading"]), (200, [], 2))
+        self.assertEqual(sent, [["a" * 64]])
+        end = time.time() + 10
+        while "reading" in made:
+            self.assertLess(time.time(), end, "the hashes were not worked out")
+            time.sleep(0.05)
+            status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"})
+        self.assertEqual(sent[-1], sorted(["a" * 64, sha, sha_too]))
+        self.assertEqual([(row["file"], row["version"]) for row in made["models"]], [("by hand.safetensors", 500)])
+        with open(os.path.join(self.server_folder, "model-hashes.json"), encoding="utf-8") as handle:
+            kept = json.load(handle)
+        self.assertEqual(sorted(entry["sha256"] for entry in kept["files"].values()), sorted([sha, sha_too]))
+        # A new server reads them from the cache at once.
+        port = self.serve({})
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
+        self.assertNotIn("reading", made)
+        self.assertEqual([row["file"] for row in made["models"]], ["by hand.safetensors"])
+        # A file changed by hand is read again, and its new hash goes.
+        with open(path, "ab") as handle:
+            handle.write(b"more")
+        with open(path, "rb") as handle:
+            changed = hashlib.sha256(handle.read()).hexdigest()
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
+        self.assertEqual((made["reading"], made["models"]), (1, []))
+        while "reading" in made:
+            self.assertLess(time.time(), end + 10)
+            time.sleep(0.05)
+            status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
+        self.assertIn(changed, sent[-1])
+        self.assertNotIn(sha, sent[-1])
+        # Another kind with nothing to read says nothing of reading; an error neither.
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "embeddings"}, port=port)
+        self.assertEqual((status, made), (200, {"kind": "embeddings", "models": []}))
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = (429, {}, b"")
+        os.remove(os.path.join(self.server_folder, "model-hashes.json"))
+        port = self.serve({})
+        status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"}, port=port)
+        self.assertEqual((status, made), (502, {"error": "Civitai asks for fewer requests just now: try again in a minute."}))
 
     def test_installed_when_civitai_names_versions_only(self):
         for n in range(150):

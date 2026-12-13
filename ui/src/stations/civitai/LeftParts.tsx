@@ -139,16 +139,21 @@ export function UpdatesPart({
 }) {
   const [asking, setAsking] = useState('')
   const [problem, setProblem] = useState('')
+  // Model files with no hash beside them, still being read by the app: found on a later press.
+  const [reading, setReading] = useState(0)
   const newer = updates?.filter((one) => one.update).length ?? 0
   const ask = async () => {
     setProblem('')
     const found: CivitaiInstalled[] = []
+    let unread = 0
     try {
       for (const kind of kinds.length ? kinds : (['checkpoints', 'loras', 'embeddings'] as ModelKind[])) {
         setAsking(KIND_OF[kind])
         const answer = await api.civitaiInstalled(kind)
         found.push(...answer.models.map((one) => ({ ...one, kind })))
+        unread += answer.reading ?? 0
       }
+      setReading(unread)
       onAnswer(found)
     } catch (error) {
       setProblem((error as Error).message)
@@ -174,6 +179,11 @@ export function UpdatesPart({
         </div>
       )}
       <span className="text-[11px] text-muted-foreground">{t('Sends the hashes of your model files to Civitai. Only when you press it.')}</span>
+      {reading > 0 && !asking && (
+        <span className="text-[11px] text-muted-foreground">
+          {t('{0} model files with no hash beside them are still being read. Press again in a little while to look for them too.', reading)}
+        </span>
+      )}
       {problem && <span className="text-xs text-destructive">{problem}</span>}
     </div>
   )
