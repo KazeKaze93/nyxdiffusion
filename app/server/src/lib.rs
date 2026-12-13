@@ -20,6 +20,7 @@ pub mod adjust;
 pub mod cards;
 pub mod civitai;
 pub mod downloads;
+pub mod hashes;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
@@ -179,6 +180,7 @@ struct Shared {
     /// Held while card-favourites.json is read and written.
     favourites: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
+    hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
     downloads: Arc<downloads::Downloads>,
@@ -211,6 +213,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let data_folder = config.data.clone();
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
+        hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))) };
@@ -1103,7 +1106,9 @@ async fn civitai_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
 }
 
 /// The installed models of a kind that Civitai knows by their sha256 (sent only when the page
-/// asks), from the folders the engine's host facts give.
+/// asks), from the folders the engine's host facts give. A model with no sha256 in its sidecar
+/// gets the one worked out in the background (hashes.rs); "reading" says how many of the kind's
+/// files are still being read, when any are.
 async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let facts = match facts_of(&shared).await {
         Ok(facts) => facts,
@@ -1113,9 +1118,29 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
         Ok(kind) => kind,
         Err((status, answer)) => return answered(status, answer),
     };
-    let (index, listed) = (shared.model_index.clone(), kind.clone());
-    let entries = on_files(move || index.list(&listed, &models::folders_of(&facts, &listed), "")).await;
-    let (status, answer) = civitai::answer_installed(&shared.config.data, &kind, &entries).await;
+    let (index, listed, hashes) = (shared.model_index.clone(), kind.clone(), shared.hashes.clone());
+    let (entries, reading) = on_files(move || {
+        let mut reading = 0;
+        let entries: Vec<Value> = index
+            .listed(&listed, &models::folders_of(&facts, &listed), "")
+            .into_iter()
+            .map(|(mut entry, path)| {
+                if entry.get("sha256").and_then(Value::as_str).is_some_and(str::is_empty) {
+                    match hashes.sha_of(&path) {
+                        Some(sha) => entry["sha256"] = json!(sha),
+                        None => reading += 1,
+                    }
+                }
+                entry
+            })
+            .collect();
+        (entries, reading)
+    })
+    .await;
+    let (status, mut answer) = civitai::answer_installed(&shared.config.data, &kind, &entries).await;
+    if status == 200 && reading > 0 {
+        answer["reading"] = json!(reading);
+    }
     answered(status, answer)
 }
 

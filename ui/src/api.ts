@@ -439,7 +439,7 @@ export const api = {
   civitaiKey: () => get<CivitaiKey>('/civitai/key'),
   setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
   /** Sends the sha256 of the installed models of a kind to Civitai: only on the user's press. */
-  civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[] }>('/civitai/installed', { kind }),
+  civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[]; reading?: number }>('/civitai/installed', { kind }),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
     post<DraftPreview>('/civitai/post/preview', body),
   draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>

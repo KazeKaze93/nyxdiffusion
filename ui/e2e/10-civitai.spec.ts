@@ -158,3 +158,31 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await page.keyboard.press('Escape')
   for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: false } })
 })
+
+test('section 12: model files still being read for their hash are counted under Look for newer versions', async ({ page }) => {
+  await civitai(page, [])
+  let reading = { checkpoints: 1, loras: 2, embeddings: 0 } as Record<string, number>
+  const kinds: string[] = []
+  await page.route('**/nyxdiffusion/civitai/installed', (route: Route) => {
+    const kind = (route.request().postDataJSON() as { kind: string }).kind
+    kinds.push(kind)
+    const answer: Record<string, unknown> = { kind, models: [] }
+    if (reading[kind]) answer.reading = reading[kind]
+    return route.fulfill({ json: answer })
+  })
+  await open(page)
+  await goTo(page, 'Civitai')
+  // The kinds chosen on the station are asked (LoRAs at first); their counts add up.
+  await page.getByRole('button', { name: 'Look for newer versions…' }).click()
+  const line = page.getByText(/model files with no hash beside them are still being read/)
+  await expect(line).toBeVisible()
+  const asked = [...new Set(kinds)]
+  const expected = asked.reduce((sum, kind) => sum + (reading[kind] ?? 0), 0)
+  expect(expected).toBeGreaterThan(0)
+  await expect(line).toHaveText(`${expected} model files with no hash beside them are still being read. Press again in a little while to look for them too.`)
+  // Read by the next press: the line goes.
+  reading = { checkpoints: 0, loras: 0, embeddings: 0 }
+  await page.getByRole('button', { name: 'Look for newer versions…' }).click()
+  await expect(page.getByRole('button', { name: 'Look for newer versions…' })).toBeEnabled()
+  await expect(line).toHaveCount(0)
+})

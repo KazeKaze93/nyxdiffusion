@@ -2,6 +2,7 @@
  "code": "zh-CN",
  "name": "简体中文",
  "strings": {
+  "{0} model files with no hash beside them are still being read. Press again in a little while to look for them too.": "还有 {0} 个旁边没有哈希的模型文件正在读取。稍后再按一次，也会查找它们。",
   " · {0} skipped: {1}.": " · 跳过 {0} 张：{1}。",
   " · {0}% of the picture": " · 占图片的 {0}%",
   " · about {0} left": " · 约剩 {0}",
