@@ -2,6 +2,7 @@
  "code": "ru",
  "name": "Русский",
  "strings": {
+  "{0} model files with no hash beside them are still being read. Press again in a little while to look for them too.": "Файлов моделей без хеша рядом, которые ещё читаются: {0}. Нажмите снова чуть позже, чтобы поискать и их.",
   " · {0} skipped: {1}.": " · пропущено {0}: {1}.",
   " · {0}% of the picture": " · {0}% картинки",
   " · about {0} left": " · осталось около {0}",

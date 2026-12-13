@@ -393,10 +393,15 @@ impl ModelIndex {
     /// The models of a kind in these folders, by folder and name; with a query, those whose
     /// name, title, trigger words, description or tags hold every word of it (ModelIndex.list).
     pub fn list(&self, kind: &str, folders: &[String], query: &str) -> Vec<Value> {
+        self.listed(kind, folders, query).into_iter().map(|(entry, _)| entry).collect()
+    }
+
+    /// `list`, each entry with the path its file was found at.
+    pub fn listed(&self, kind: &str, folders: &[String], query: &str) -> Vec<(Value, PathBuf)> {
         if !KINDS.contains(&kind) {
             return Vec::new();
         }
-        let mut made: Vec<Value> = Vec::new();
+        let mut made: Vec<(Value, PathBuf)> = Vec::new();
         {
             let mut held = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut lock = self.path.clone().into_os_string();
@@ -426,7 +431,7 @@ impl ModelIndex {
                     cached.files.insert(key.clone(), json!({"stamp": stamp, "entry": describe(kind, &root, &path)}));
                     changed = true;
                 }
-                made.push(cached.files[&key].get("entry").cloned().unwrap_or(Value::Null));
+                made.push((cached.files[&key].get("entry").cloned().unwrap_or(Value::Null), path.clone()));
             }
             if changed {
                 let text = py::dumps_line(&json!({"version": 3, "files": cached.files}));
@@ -438,7 +443,7 @@ impl ModelIndex {
         let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
         let words: Vec<String> = query.to_lowercase().split(py::is_space).filter(|word| !word.is_empty()).map(str::to_string).collect();
         if !words.is_empty() {
-            made.retain(|entry| {
+            made.retain(|(entry, _)| {
                 let tags: Vec<String> = entry.get("tags").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
                 let text = [text_of(entry, "name"), text_of(entry, "title"), text_of(entry, "triggers"), text_of(entry, "description"), tags.join(" ")]
                     .join(" ")
@@ -446,7 +451,7 @@ impl ModelIndex {
                 words.iter().all(|word| text.contains(word.as_str()))
             });
         }
-        made.sort_by_cached_key(|entry| (text_of(entry, "folder").to_lowercase(), text_of(entry, "name").to_lowercase()));
+        made.sort_by_cached_key(|(entry, _)| (text_of(entry, "folder").to_lowercase(), text_of(entry, "name").to_lowercase()));
         made
     }
 
