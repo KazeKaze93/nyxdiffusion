@@ -1,6 +1,9 @@
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
+  CatalogFont,
+  OpenversePicture,
+  HdriItem,
   PoseFigure,
   Finds,
   MergeRecipe,
@@ -10,6 +13,9 @@ import type {
   TurboState,
   AxisForm,
   CivitaiDownload,
+  HubItem,
+  HubModel,
+  HubKind,
   CivitaiInstalled,
   CivitaiItem,
   CivitaiKey,
@@ -84,6 +90,19 @@ async function unwrap<T>(response: Response): Promise<T> {
   return body as T
 }
 
+/** Danbooru's tags fetched again (GET /tags/refresh). `updated`: when danbooru.csv was written, in seconds. */
+export type TagRefresh = {
+  state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
+  phase: '' | 'tags' | 'aliases' | 'writing'
+  pages: number
+  of: number
+  tags: number
+  aliases: number
+  error: string
+  updated: number | null
+  file: string
+}
+
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
 const post = <T,>(path: string, body: unknown) =>
@@ -134,6 +153,22 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
+  fontCatalog: (query: { q: string; category: string; subset: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number }>(response)),
+  fetchFont: (id: string) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id }),
+  hdriCatalog: (query: { q: string; category: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/hdri/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ hdris: HdriItem[]; total: number }>(response)),
+  fetchHdri: (id: string, resolution: string) => post<CivitaiDownload>('/hdri/download', { id, resolution }),
+  hdriList: () => get<{ hdris: { id: string; resolution: string; file: string }[] }>('/hdri/list'),
+  hdriUrl: (file: string) => `${BASE}/hdri/file?name=${encodeURIComponent(file)}`,
+  openverseSearch: (query: { q: string; page: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/openverse/search?${new URLSearchParams(query)}`, { signal }).then((response) =>
+      unwrap<{ pictures: OpenversePicture[]; page: number; pages: number; count: number }>(response),
+    ),
+  openverseTake: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/openverse/take', { id }),
+  tagRefresh: () => get<TagRefresh>('/tags/refresh'),
+  startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),
+  cancelTagRefresh: () => post<{ cancelled: boolean }>('/tags/refresh/cancel', {}),
   /** The editors on this machine, when the page is on it; from another machine none. */
   editors: () => post<{ local: boolean; editors: { id: string; name: string }[]; chosen: string; folder: string }>('/edits/editors', {}),
   /** A version opened in another program; what is saved there comes back as a new version. */
@@ -440,6 +475,14 @@ export const api = {
   setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
   /** Sends the sha256 of the installed models of a kind to Civitai: only on the user's press. */
   civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[]; reading?: number }>('/civitai/installed', { kind }),
+  /** Hugging Face's repositories by words, a filter and an order; `next` asks for the next page. */
+  hfSearch: (query: Record<string, string>, signal?: AbortSignal) =>
+    fetch(`${BASE}/hf/search?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ models: HubItem[]; next: string | null }>(response)),
+  hfModel: (id: string, signal?: AbortSignal) =>
+    fetch(`${BASE}/hf/model?id=${encodeURIComponent(id)}`, { signal }).then((response) => unwrap<HubModel>(response)),
+  hfDownload: (id: string, path: string, kind: HubKind, folder = '') => post<CivitaiDownload>('/hf/download', { id, path, kind, folder }),
+  hfKey: () => get<CivitaiKey>('/hf/key'),
+  setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
     post<DraftPreview>('/civitai/post/preview', body),
   draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>

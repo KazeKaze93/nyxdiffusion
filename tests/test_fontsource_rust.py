@@ -1,0 +1,271 @@
+"""Fonts from Google's collection (app/server/src/fontsource.rs), against a stand-in Fontsource
+and a stand-in of Google's fonts repository: GET /fonts/catalog and POST /fonts/download, whose
+files go through the download line (GET /civitai/downloads) into <data>/fonts/<family>/.
+
+Held: the catalogue filtered by words, kind and script, kept and capped, odd entries left out;
+a family's files named by its METADATA.pb in its licence's folder, fetched with the licence's
+text beside them; refusals that ask nothing; a family there already; a family partly there; a
+fetched font in Letter's list on the server and in the engine's.
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from test_civitai_read_rust import CivitaiRig, Stand, ok  # noqa: E402
+from test_library_rust import REPO, setUpModule  # noqa: E402,F401
+
+from nyxdiffusion import web  # noqa: E402
+
+AGENT = "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)"
+WHICH = "Which font? Give its Fontsource id."
+# A font not bundled and not among Letter's known system fonts, so a fetched one is what is found.
+FONT = next((path for path in (os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "arial.ttf"),
+                               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/Library/Fonts/Arial.ttf") if os.path.isfile(path)), None)
+FONT_BYTES = open(FONT, "rb").read() if FONT else b"\x00\x01\x00\x00" + b"\x00" * 60
+LICENCE = b"SIL OPEN FONT LICENSE Version 1.1\n"
+
+
+def entry(font_id, family, category="display", subsets=("latin",), licence="OFL-1.1", **more):
+    made = {"id": font_id, "family": family, "subsets": list(subsets), "weights": [400], "styles": ["normal"], "defSubset": "latin",
+            "variable": False, "lastModified": "2025-09-08", "category": category, "license": licence, "type": "google"}
+    made.update(more)
+    return made
+
+
+CATALOGUE = [entry("bangers", "Bangers"), entry("comic-neue", "Comic Neue", "handwriting", ("latin", "cyrillic")),
+             entry("roboto-slab", "Roboto Slab", "serif", ("latin", "cyrillic", "greek"), licence="Apache-2.0"),
+             entry("gpl-font", "Gpl Font", licence="GPL-3.0"),
+             entry("Bad Id", "Bad"), entry("no-family", ""), {"id": "no-licence", "family": "No Licence"}, "not an object"]
+
+
+class FontsTest(CivitaiRig):
+
+    def setUp(self):
+        self.old_env = {name: os.environ.get(name) for name in ("NYXD_FONTSOURCE", "NYXD_GOOGLE_FONTS")}
+        place = "http://127.0.0.1:%d" % self.stand.server_address[1]
+        os.environ["NYXD_FONTSOURCE"] = place
+        os.environ["NYXD_GOOGLE_FONTS"] = place + "/repo"
+        CivitaiRig.setUp(self)
+        self.agents = []
+        self.script(CATALOGUE)
+
+    def tearDown(self):
+        CivitaiRig.tearDown(self)
+        for name, value in self.old_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+    def script(self, catalogue):
+        def seen(answer):
+            def handler(handler):
+                self.agents.append(handler.headers.get("User-Agent"))
+                return answer
+            return handler
+        Stand.script[("GET", "/v1/fonts")] = seen(ok(catalogue))
+        Stand.script[("GET", "/repo/ofl/bangers/METADATA.pb")] = seen((200, {}, b'name: "Bangers"\nfonts {\n  filename: "Bangers-Regular.ttf"\n}\n'))
+        Stand.script[("GET", "/repo/ofl/bangers/OFL.txt")] = seen((200, {}, LICENCE))
+        Stand.script[("GET", "/repo/ofl/bangers/Bangers-Regular.ttf")] = seen((200, {}, FONT_BYTES))
+        Stand.script[("GET", "/repo/apache/robotoslab/METADATA.pb")] = seen((200, {}, b'fonts {\n  filename: "RobotoSlab[wght].ttf"\n}\n'))
+        Stand.script[("GET", "/repo/apache/robotoslab/LICENSE.txt")] = seen((200, {}, b"Apache License\n"))
+        Stand.script[("GET", "/repo/apache/robotoslab/RobotoSlab%5Bwght%5D.ttf")] = seen((200, {}, FONT_BYTES))
+
+    def paths(self):
+        return [path.partition("?")[0] for _method, path, *_rest in Stand.seen]
+
+    def family(self, name):
+        return os.path.join(self.server_folder, "fonts", name)
+
+    def ended(self):
+        end = time.time() + 30
+        while any(job["state"] in ("waiting", "running") for job in self.ask("GET", "/civitai/downloads")[1]["jobs"]):
+            self.assertLess(time.time(), end, "the downloads did not end")
+            time.sleep(0.02)
+        return self.ask("GET", "/civitai/downloads")[1]["jobs"]
+
+    # ------------------------------------------------------------ the catalogue
+
+    def test_the_catalogue(self):
+        status, answer = self.ask("GET", "/fonts/catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual([font["id"] for font in answer["fonts"]], ["bangers", "comic-neue", "roboto-slab", "gpl-font"])
+        self.assertEqual(answer["total"], 4)
+        self.assertEqual(answer["fonts"][1], {"id": "comic-neue", "family": "Comic Neue", "category": "handwriting", "subsets": ["latin", "cyrillic"],
+                                              "weights": [400], "styles": ["normal"], "variable": False, "license": "OFL-1.1", "fetched": False})
+        self.assertEqual(self.paths(), ["/v1/fonts"])
+        self.assertEqual(Stand.seen[0][1], "/v1/fonts?type=google")
+        self.assertEqual(self.agents, [AGENT])
+
+        cases = [("q=ROBO", ["roboto-slab"]), ("q=%20comic%20", ["comic-neue"]), ("q=nothing", []), ("category=serif", ["roboto-slab"]),
+                 ("subset=cyrillic", ["comic-neue", "roboto-slab"]), ("subset=greek&category=serif&q=slab", ["roboto-slab"]),
+                 ("subset=cyrillic&category=display", []), ("category=", ["bangers", "comic-neue", "roboto-slab", "gpl-font"])]
+        for query, ids in cases:
+            status, answer = self.ask("GET", "/fonts/catalog?" + query)
+            self.assertEqual((status, [font["id"] for font in answer["fonts"]], answer["total"]), (200, ids, len(ids)), query)
+        self.assertEqual(self.paths(), ["/v1/fonts"], "the catalogue is kept, not asked for again")
+        for wrong in ("icons", "Serif", "x"):
+            self.assertEqual(self.ask("GET", "/fonts/catalog?category=" + wrong), (400, {"error": "That is not a kind of font the list has."}))
+
+    def test_a_long_catalogue_is_cut(self):
+        self.script([entry("font-%d" % n, "Font %d" % n) for n in range(350)])
+        status, answer = self.ask("GET", "/fonts/catalog")
+        self.assertEqual((status, len(answer["fonts"]), answer["total"]), (200, 300, 350))
+
+    def test_a_catalogue_that_cannot_be_read(self):
+        for answer in ((200, {}, b"<html>"), ok({"fonts": []}), ok([]), ok(["only", "strings"])):
+            Stand.script[("GET", "/v1/fonts")] = answer
+            port = self.serve({})
+            self.assertEqual(self.ask("GET", "/fonts/catalog", port=port), (502, {"error": "Fontsource's answer could not be read."}), answer)
+        Stand.script[("GET", "/v1/fonts")] = (503, {}, b"")
+        self.assertEqual(self.ask("GET", "/fonts/catalog", port=self.serve({})), (502, {"error": "Fontsource answered 503."}))
+
+    # ------------------------------------------------------------ fetching a family
+
+    def test_a_family_fetched(self):
+        status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual((answer["family"], [job["file"] for job in answer["jobs"]]), ("Bangers", ["OFL.txt", "Bangers-Regular.ttf"]))
+        self.assertEqual({(job["kind"], job["folder"], job["source"], job["name"], job["model"]) for job in answer["jobs"]},
+                         {("fonts", self.family("Bangers"), "fonts", "Bangers", "bangers")})
+        jobs = self.ended()
+        self.assertEqual([job["state"] for job in jobs], ["done", "done"])
+        with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
+            self.assertEqual(handle.read(), LICENCE)
+        with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
+            self.assertEqual(handle.read(), FONT_BYTES)
+        # The two files come at once (two download slots), in either order.
+        self.assertEqual(self.paths()[:2], ["/v1/fonts", "/repo/ofl/bangers/METADATA.pb"])
+        self.assertEqual(sorted(self.paths()[2:]), ["/repo/ofl/bangers/Bangers-Regular.ttf", "/repo/ofl/bangers/OFL.txt"])
+        self.assertEqual(set(self.agents), {AGENT})
+        self.assertEqual([seen[2] for seen in Stand.seen], [None] * 4, "no key goes anywhere")
+
+        # Listed as fetched; asked again, refused with nothing asked.
+        self.assertTrue(next(font for font in self.ask("GET", "/fonts/catalog")[1]["fonts"] if font["id"] == "bangers")["fetched"])
+        Stand.seen[:] = []
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (400, {"error": "Bangers is there already."}))
+        self.assertEqual(self.paths(), ["/repo/ofl/bangers/METADATA.pb"])
+
+    def test_the_licence_says_the_folder(self):
+        status, answer = self.ask("POST", "/fonts/download", {"id": "roboto-slab"})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual([job["file"] for job in answer["jobs"]], ["LICENSE.txt", "RobotoSlab[wght].ttf"])
+        self.assertEqual([job["state"] for job in self.ended()], ["done", "done"])
+        self.assertTrue(os.path.isfile(os.path.join(self.family("Roboto Slab"), "RobotoSlab[wght].ttf")))
+        self.assertIn("/repo/apache/robotoslab/RobotoSlab%5Bwght%5D.ttf", self.paths())
+
+    def test_a_family_partly_there(self):
+        os.makedirs(self.family("Bangers"))
+        with open(os.path.join(self.family("Bangers"), "OFL.txt"), "wb") as handle:
+            handle.write(b"kept as it is")
+        status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
+        self.assertEqual((status, [job["file"] for job in answer["jobs"]]), (200, ["Bangers-Regular.ttf"]))
+        self.ended()
+        with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
+            self.assertEqual(handle.read(), b"kept as it is")
+
+    def test_the_fonts_there_and_the_licence_not(self):
+        # Only the licence is fetched; the font files are left as they are.
+        os.makedirs(self.family("Bangers"))
+        with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "wb") as handle:
+            handle.write(b"kept as it is")
+        status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
+        self.assertEqual((status, [job["file"] for job in answer["jobs"]]), (200, ["OFL.txt"]))
+        self.ended()
+        with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
+            self.assertEqual(handle.read(), LICENCE)
+        with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"kept as it is")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (400, {"error": "Bangers is there already."}))
+
+    def test_refusals(self):
+        for body in ({}, {"id": ""}, {"id": "Roboto"}, {"id": "../x"}, {"id": "a/b"}, {"id": 7}, {"id": "x" * 101}, "odd"):
+            self.assertEqual(self.ask("POST", "/fonts/download", body), (400, {"error": WHICH}), body)
+        self.assertEqual(Stand.seen, [])
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "nowhere"}), (404, {"error": "Fontsource has no such font."}))
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "gpl-font"}),
+                         (400, {"error": "NyxDiffusion takes fonts under the OFL, Apache or Ubuntu licences only."}))
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "comic-neue"}), (404, {"error": "This font's files are not in Google's fonts repository."}))
+        for metadata in (b"", b'fonts {\n  filename: "../evil.ttf"\n}\n', b'  filename: "readme.md"\n'):
+            Stand.script[("GET", "/repo/ofl/bangers/METADATA.pb")] = (200, {}, metadata)
+            self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (404, {"error": "This font's files are not in Google's fonts repository."}), metadata)
+        Stand.script[("GET", "/repo/ofl/bangers/METADATA.pb")] = (500, {}, b"")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (502, {"error": "Google Fonts answered 500."}))
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"], [])
+        self.assertFalse(os.path.exists(os.path.join(self.server_folder, "fonts")))
+
+    @unittest.skipUnless(FONT, "no font file on this computer to fetch")
+    def test_a_fetched_font_is_in_letters_list(self):
+        from nyxdiffusion.tools.lettering import fonts as letter_fonts
+
+        found = {}
+        here = tempfile.mkdtemp(prefix="nyxdiffusion-font-")
+        try:
+            shutil.copy(FONT, os.path.join(here, "Bangers-Regular.ttf"))
+            letter_fonts._scan(here, found)
+        finally:
+            shutil.rmtree(here, ignore_errors=True)
+        (name,) = found
+        self.assertEqual(self.ask("GET", "/letter/font?name=" + name.replace(" ", "%20"))[0], 404)
+        self.ask("POST", "/fonts/download", {"id": "bangers"})
+        self.ended()
+        status, data = self.fetch("/letter/font?name=" + name.replace(" ", "%20"))
+        self.assertEqual((status, data), (200, FONT_BYTES))
+
+    def fetch(self, path):
+        import urllib.error
+        import urllib.request
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=30) as answer:
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+
+class EngineFontsTest(unittest.TestCase):
+    """The engine draws with the fetched families too (web.addon_fonts)."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp(prefix="nyxdiffusion-fonts-")
+        self.was = dict(web._FONT_ADDONS)
+
+    def tearDown(self):
+        web._FONT_ADDONS.clear()
+        web._FONT_ADDONS.update(self.was)
+        shutil.rmtree(self.data, ignore_errors=True)
+
+    def test_the_folders_of_fetched_families(self):
+        self.assertEqual(web.fetched_font_folders(self.data), [])
+        root = os.path.join(self.data, "fonts")
+        for name in ("Zeta", "Alpha"):
+            os.makedirs(os.path.join(root, name))
+        with open(os.path.join(root, "a file.ttf"), "wb") as handle:
+            handle.write(b"not a folder")
+        self.assertEqual(web.fetched_font_folders(self.data), [os.path.join(root, "Alpha"), os.path.join(root, "Zeta")])
+
+    @unittest.skipUnless(FONT, "no font file on this computer")
+    def test_in_the_engines_list(self):
+        class Addons(object):
+            folder = os.path.join(self.data, "addons")
+
+            def font_folders(self):
+                return []
+        web._FONT_ADDONS.update({"addons": Addons(), "stamp": None, "fonts": {}})
+        self.assertEqual(web.addon_fonts(), {})
+        family = os.path.join(self.data, "fonts", "Some Family")
+        os.makedirs(family)
+        shutil.copy(FONT, os.path.join(family, "Some-Regular.ttf"))
+        listed = web.addon_fonts()
+        self.assertEqual(list(listed.values()), [os.path.join(family, "Some-Regular.ttf")])
+        web._FONT_ADDONS["addons"] = None
+        self.assertEqual(web.addon_fonts(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

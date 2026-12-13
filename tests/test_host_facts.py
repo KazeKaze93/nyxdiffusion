@@ -63,7 +63,9 @@ class EngineSideTest(unittest.TestCase):
         facts = self.works.host_facts()
         self.assertEqual(sorted(facts), sorted(["model", "models", "loras", "loraAliases", "vaes", "samplers", "schedulers", "upscalers", "defaults", "batches",
                                                 "transparent", "merges", "detail", "detectors", "controls", "references", "sampling",
-                                                "samplingOptions", "modelFolders", "rev", "unlistedReferences"]))
+                                                "samplingOptions", "modelFolders", "partFolders", "rev", "unlistedReferences"]))
+        # The parts' folders always name each kind, empty where the host has none.
+        self.assertEqual(sorted(facts["partFolders"]), ["diffusion_models", "text_encoders", "vae"])
         self.assertEqual(facts["models"], self.host.models())
         self.assertEqual(facts["samplers"], self.host.samplers())
         self.assertEqual(facts["controls"], self.works._control_types())
@@ -121,6 +123,25 @@ class EngineSideTest(unittest.TestCase):
     def test_the_route(self):
         found = [(method, path, kind) for method, path, kind, _ in web.routes(self.works, {})]
         self.assertIn(("GET", "/host/facts", "json"), found)
+
+
+class PartFoldersTest(unittest.TestCase):
+    def test_each_kind_named_whatever_the_host_says(self):
+        class Says:
+            def part_folders(self):
+                return {"vae": ["x", 3], "other": ["y"], "text_encoders": None}
+
+        class Fails:
+            def part_folders(self):
+                raise RuntimeError("no")
+
+        self.assertEqual(web.part_folders_of(Says()), {"diffusion_models": [], "text_encoders": [], "vae": ["x", "3"]})
+        empty = {"diffusion_models": [], "text_encoders": [], "vae": []}
+        self.assertEqual(web.part_folders_of(Fails()), empty)
+        self.assertEqual(web.part_folders_of(FakeHost()), empty, "a host with no models folder")
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(web.part_folders_of(FakeHost(models=folder)),
+                             dict((kind, [os.path.join(folder, kind)]) for kind in ("diffusion_models", "text_encoders", "vae")))
 
 
 class Engine(http.server.ThreadingHTTPServer):

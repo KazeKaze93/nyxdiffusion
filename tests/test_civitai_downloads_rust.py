@@ -523,25 +523,80 @@ class DownloadsTest(CivitaiRig):
     def test_cancelling(self):
         # Larger than the engine's 1 MB reads, which it does not stop in the middle of.
         big = CONTENT * 40
-        self.script(12, file_answer=self.slow(pieces=40, content=big), files=[dict(self.version(12)["files"][0], hashes={})])
+        # Two slow ones: the third waits on either side (the engine runs one, the server two).
+        for number in (12, 14):
+            self.script(number, file_answer=self.slow(pieces=40, content=big), files=[dict(self.version(number)["files"][0], hashes={})])
         self.script(13)
 
         def during(cancel, listed):
             jobs = listed()
-            self.assertEqual(cancel(jobs[1]["id"]), {"cancelled": True})       # waiting
-            self.assertEqual(cancel(jobs[1]["id"]), {"cancelled": False})      # already
+            self.assertEqual(listed()[2]["state"], "waiting")
+            self.assertEqual(cancel(jobs[2]["id"]), {"cancelled": True})       # waiting
+            self.assertEqual(cancel(jobs[2]["id"]), {"cancelled": False})      # already
             end = time.time() + 10
             while not (listed()[0]["state"] == "running" and listed()[0]["done"] > 0):
                 self.assertLess(time.time(), end)
                 time.sleep(0.01)
             self.assertEqual(cancel(jobs[0]["id"]), {"cancelled": True})       # running
+            self.assertEqual(cancel(jobs[1]["id"]), {"cancelled": True})       # running or waiting
             self.assertEqual(cancel("nothing"), {"cancelled": False})
             self.assertEqual(cancel(""), {"cancelled": False})
 
-        _answers, jobs, files = self.both([{"version": 12}, {"version": 13}], during=during, keep_progress=False)
-        self.assertEqual([job["state"] for job in jobs], ["cancelled", "cancelled"])
-        self.assertEqual(files, {})
+        # Each side on its own: the second job runs on the server and waits in the engine, so
+        # what they ask of Civitai differs; what is left is the same.
+        bodies = [{"version": 12}, {"version": 14}, {"version": 13}]
+        for side in (self.engine_round, self.server_round):
+            Stand.seen[:] = []
+            _answers, jobs = side(bodies, during)
+            self.assertEqual([job["state"] for job in jobs], ["cancelled", "cancelled", "cancelled"], side.__name__)
+            self.assertEqual(self.files(), {}, side.__name__)
+            self.assertNotIn("/files/model13.bin", [path for _method, path, *_rest in self.requests()], "a cancelled waiting job was fetched")
         self.assertEqual(self.ask("POST", "/civitai/downloads/cancel", "odd"), (200, {"cancelled": False}))
+
+    # ------------------------------------------------------------ two at a time (the server only)
+
+    def test_the_server_runs_two_at_a_time(self):
+        """Two run at once and the rest wait their turn, in the order asked; a small file is not
+        held behind a large one. The engine ran one at a time, so this is the server's alone."""
+        big = CONTENT * 40
+        for number in (21, 22, 23):
+            self.script(number, file_answer=self.slow(pieces=20, content=big), files=[dict(self.version(number)["files"][0], hashes={})])
+        self.script(24)
+        listed = lambda: self.ask("GET", "/civitai/downloads")[1]["jobs"][start:]  # noqa: E731
+        start = len(self.ask("GET", "/civitai/downloads")[1]["jobs"])
+        for number in (21, 22, 23):
+            self.assertEqual(self.ask("POST", "/civitai/download", {"version": number})[0], 200)
+        seen = set()
+        most = 0
+        end = time.time() + 30
+        while any(job["state"] in ("waiting", "running") for job in listed()):
+            states = [job["state"] for job in listed()]
+            running = states.count("running")
+            most = max(most, running)
+            seen.add(tuple(states))
+            if states[:2] == ["running", "running"]:
+                self.assertEqual(states[2], "waiting", "a third started while two ran")
+            self.assertLess(time.time(), end)
+            time.sleep(0.01)
+        self.assertEqual(most, 2)
+        self.assertIn(("running", "running", "waiting"), seen)
+        self.assertEqual([job["state"] for job in listed()], ["done"] * 3)
+
+        # A small file asked after a large one ends while the large one still runs.
+        self.script(25, file_answer=self.slow(pieces=40, content=big), files=[dict(self.version(25)["files"][0], hashes={})])
+        start = len(self.ask("GET", "/civitai/downloads")[1]["jobs"])
+        self.assertEqual(self.ask("POST", "/civitai/download", {"version": 25})[0], 200)
+        self.assertEqual(self.ask("POST", "/civitai/download", {"version": 24})[0], 200)
+        end = time.time() + 30
+        while listed()[1]["state"] != "done":
+            self.assertNotIn(listed()[1]["state"], ("failed", "cancelled"))
+            self.assertLess(time.time(), end)
+            time.sleep(0.01)
+        self.assertEqual(listed()[0]["state"], "running")
+        while listed()[0]["state"] == "running":
+            self.assertLess(time.time(), end)
+            time.sleep(0.02)
+        self.assertEqual(listed()[0]["state"], "done")
 
     # ------------------------------------------------------------ the engine
 

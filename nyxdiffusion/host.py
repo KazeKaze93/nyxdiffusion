@@ -12,6 +12,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
+# The parts a model loaded in parts is made of, by the host's folder for each.
+PART_KINDS = ("diffusion_models", "text_encoders", "vae")
+
 
 def inpaint_controlnet(names):
     # type: (List[str]) -> str
@@ -56,6 +59,12 @@ class Host(object):
         # type: () -> Dict[str, List[str]]
         """Where the host keeps its models, for the index of them (model_index.py):
         {"checkpoints": [folder, ...], "loras": [...], "embeddings": [...]}."""
+        return {}
+
+    def part_folders(self):
+        # type: () -> Dict[str, List[str]]
+        """Where the parts of a model loaded in parts are kept, for downloads into them:
+        {"diffusion_models": [folder, ...], "text_encoders": [...], "vae": [...]}."""
         return {}
 
     def make_room(self, size):
@@ -472,6 +481,11 @@ class FakeHost(Host):
         if not self.models_folder:
             return {}
         return dict((kind, [os.path.join(self.models_folder, kind)]) for kind in ("checkpoints", "loras", "embeddings"))
+
+    def part_folders(self):
+        if not self.models_folder:
+            return {}
+        return dict((kind, [os.path.join(self.models_folder, kind)]) for kind in PART_KINDS)
 
     def samplers(self):
         return ["Euler a", "Euler"]
