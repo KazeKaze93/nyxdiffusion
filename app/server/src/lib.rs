@@ -23,6 +23,7 @@ pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontsource;
+pub mod openverse;
 pub mod polyhaven;
 pub mod hf;
 pub mod edits;
@@ -316,6 +317,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
         .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
         .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
+        .route(&format!("{PREFIX}/openverse/search"), get(openverse_search))
+        .route(&format!("{PREFIX}/openverse/take"), axum::routing::post(openverse_take))
         .route(&format!("{PREFIX}/hdri/download"), axum::routing::post(hdri_download))
         .route(&format!("{PREFIX}/hdri/list"), get(hdri_list))
         .route(&format!("{PREFIX}/hdri/file"), get(hdri_file))
@@ -1198,6 +1201,17 @@ async fn fonts_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
 
 async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let (status, answer) = fontsource::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+/// Openly licensed pictures found on Openverse, one kept as a reference card (openverse.rs).
+async fn openverse_search(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = openverse::answer_search(&card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn openverse_take(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = openverse::answer_take(&shared.config.data, &object_of(&body)).await;
     answered(status, answer)
 }
 

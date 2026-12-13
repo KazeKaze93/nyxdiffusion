@@ -204,3 +204,58 @@ test('in a tab of its own the page asks before it is left while Repaint holds st
   await page.getByRole('button', { name: 'Clear', exact: true }).click()
   await expect.poll(held).toBe(false)
 })
+test('a reference picture found on Openverse is kept as a card with who made it and its licence', async ({ page }) => {
+  // Openverse stands in through the page's requests: the search, and the card the server would keep.
+  const asked: Record<string, string>[] = []
+  const taken: unknown[] = []
+  const picture = (id: string, license: string, title: string) => ({
+    id, title, creator: 'Kenneth Moore', creatorUrl: 'https://www.flickr.com/photos/k', license, licenseVersion: license === 'cc0' ? '1.0' : '2.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/2.0/', landing: 'https://www.flickr.com/photos/k/1', attribution: `"${title}" by Kenneth Moore`,
+    provider: 'flickr', url: 'https://example.com/a.jpg', thumbnail: '', width: 40, height: 30,
+  })
+  const one = picture('94f51e61-f870-47f7-bdec-49cd2eb5f173', 'by', 'Lighthouse')
+  await page.route('**/nyxdiffusion/openverse/search?*', (route) => {
+    const query = Object.fromEntries(new URL(route.request().url()).searchParams)
+    asked.push(query)
+    return query.q === 'nothing'
+      ? route.fulfill({ json: { pictures: [], page: 1, pages: 0, count: 0 } })
+      : route.fulfill({ json: { pictures: [one, picture('bf8a5968-c8cb-4e7c-85f7-766d759addd7', 'cc0', 'Sea')], page: Number(query.page), pages: 3, count: 50 } })
+  })
+  await page.route('**/nyxdiffusion/openverse/take', async (route) => {
+    taken.push(route.request().postDataJSON())
+    const { cards } = await (await route.fetch({ url: route.request().url().replace('/openverse/take', '/references'), method: 'GET' })).json()
+    const card = { id: 'f'.repeat(32), name: 'Lighthouse', width: 40, height: 30, created: 1, source: { site: 'Openverse', ...one } }
+    return route.fulfill({ json: { card, cards: [card, ...cards] } })
+  })
+  await open(page)
+  await goTo(page, 'Compose')
+  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^Reference pictures/ }).click()
+  await page.getByRole('button', { name: 'Find on Openverse' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reference pictures from Openverse' })
+  await expect(dialog).toContainText('Made using Openverse; not endorsed or certified by Openverse.')
+  await expect(dialog).toContainText('Say what to look for.')
+  await dialog.getByRole('searchbox', { name: 'Search Openverse' }).fill('nothing')
+  await expect(dialog).toContainText('Nothing on Openverse matches.')
+  await dialog.getByRole('searchbox', { name: 'Search Openverse' }).fill('lighthouse')
+  const found = dialog.getByRole('list', { name: 'Pictures on Openverse' }).getByRole('listitem')
+  await expect(found).toHaveCount(2)
+  await expect(found.nth(0)).toContainText('Kenneth Moore · CC BY 2.0')
+  await expect(found.nth(1)).toContainText('Kenneth Moore · CC0')
+  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '1', use: 'change' })
+  await dialog.getByRole('switch', { name: 'Only pictures that may also be sold' }).click()
+  await expect.poll(() => asked.at(-1)).toEqual({ q: 'lighthouse', page: '1', use: 'commercial' })
+  await expect(dialog).toContainText('Page 1 of 3')
+  await dialog.getByRole('button', { name: 'Next' }).click()
+  await expect(dialog).toContainText('Page 2 of 3')
+  expect(asked.at(-1)).toEqual({ q: 'lighthouse', page: '2', use: 'commercial' })
+
+  await found.nth(0).getByRole('button', { name: 'Keep as a reference card' }).click()
+  await expect(found.nth(0).getByRole('button', { name: 'Kept as a card' })).toBeDisabled()
+  expect(taken).toEqual([{ id: one.id }])
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  // The card is in the grid with its attribution, linked to the picture's page and its licence.
+  await expect(page.getByRole('button', { name: 'Lighthouse: press to put into the request' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Kenneth Moore' })).toHaveAttribute('href', 'https://www.flickr.com/photos/k/1')
+  await expect(page.getByRole('link', { name: 'CC BY 2.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/2.0/')
+})

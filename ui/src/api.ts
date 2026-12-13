@@ -2,6 +2,7 @@ import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   CatalogFont,
+  OpenversePicture,
   HdriItem,
   PoseFigure,
   Finds,
@@ -160,6 +161,11 @@ export const api = {
   fetchHdri: (id: string, resolution: string) => post<CivitaiDownload>('/hdri/download', { id, resolution }),
   hdriList: () => get<{ hdris: { id: string; resolution: string; file: string }[] }>('/hdri/list'),
   hdriUrl: (file: string) => `${BASE}/hdri/file?name=${encodeURIComponent(file)}`,
+  openverseSearch: (query: { q: string; page: string; use: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/openverse/search?${new URLSearchParams(query)}`, { signal }).then((response) =>
+      unwrap<{ pictures: OpenversePicture[]; page: number; pages: number; count: number }>(response),
+    ),
+  openverseTake: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/openverse/take', { id }),
   tagRefresh: () => get<TagRefresh>('/tags/refresh'),
   startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),
   cancelTagRefresh: () => post<{ cancelled: boolean }>('/tags/refresh/cancel', {}),
