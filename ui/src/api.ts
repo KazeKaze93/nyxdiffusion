@@ -87,6 +87,19 @@ async function unwrap<T>(response: Response): Promise<T> {
   return body as T
 }
 
+/** Danbooru's tags fetched again (GET /tags/refresh). `updated`: when danbooru.csv was written, in seconds. */
+export type TagRefresh = {
+  state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
+  phase: '' | 'tags' | 'aliases' | 'writing'
+  pages: number
+  of: number
+  tags: number
+  aliases: number
+  error: string
+  updated: number | null
+  file: string
+}
+
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
 const post = <T,>(path: string, body: unknown) =>
@@ -137,6 +150,9 @@ export const api = {
     }).then((response) => unwrap<{ rating: string; words: string }>(response)),
   /** The booru tags offered while the words are typed: the tagger's list and the data folder's tags/*.csv. */
   tagList: () => get<{ tags: [string, number, number, string][]; sources: string[]; folder: string }>('/tags/list'),
+  tagRefresh: () => get<TagRefresh>('/tags/refresh'),
+  startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),
+  cancelTagRefresh: () => post<{ cancelled: boolean }>('/tags/refresh/cancel', {}),
   /** The editors on this machine, when the page is on it; from another machine none. */
   editors: () => post<{ local: boolean; editors: { id: string; name: string }[]; chosen: string; folder: string }>('/edits/editors', {}),
   /** A version opened in another program; what is saved there comes back as a new version. */

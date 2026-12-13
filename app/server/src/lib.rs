@@ -21,6 +21,7 @@ pub mod cards;
 pub mod civitai;
 pub mod downloads;
 pub mod hashes;
+pub mod danbooru;
 pub mod hf;
 pub mod edits;
 pub mod fonts;
@@ -184,6 +185,7 @@ struct Shared {
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
+    refresh: Arc<danbooru::Refresh>,
     downloads: Arc<downloads::Downloads>,
     luts: Arc<luts::Luts>,
     addons: Arc<addon_store::Store>,
@@ -215,7 +217,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))) };
     if shared.edits.watched() {
@@ -307,6 +309,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
+        .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
+        .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
         .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
@@ -1158,6 +1162,21 @@ async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     let given = object_of(&body);
     let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
+}
+
+/// The refresh of Danbooru's tags into the data folder's tags (danbooru.rs). Needs no engine.
+async fn tags_refresh(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || shared.refresh.answer(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn tags_refresh_start(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = shared.refresh.start(&shared.config.data, &object_of(&body));
+    answered(status, answer)
+}
+
+async fn tags_refresh_cancel(State(shared): State<Shared>) -> Response {
+    answered(200, serde_json::json!({"cancelled": shared.refresh.cancel()}))
 }
 
 /// Hugging Face's models by the page's words and filter (hf.rs).
