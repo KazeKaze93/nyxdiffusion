@@ -2,13 +2,17 @@
 //! Python, hidden, with its output in Logs/engine.log. The own Python is installed first when it
 //! is not there yet. It listens on a port of its own; the page is served by the app's server
 //! (nyxd-server), which passes on to the engine what it does not answer itself.
-//! The shell waits for the page to answer, then shows it; when the engine stops on its own, the
-//! shell says so and keeps the log's last lines.
+//! The shell waits for the page to answer, then shows it. When the engine stops on its own after
+//! it was ready, it is started again, up to three times with a pause that grows (`again`); a run
+//! of ten minutes counts the tries anew. Only then, or when it stops while starting (a broken
+//! setup is not mended by trying again), the shell says so and keeps the log's last lines.
+//! Each start writes engine.log; the logs of the four runs before are kept (`turn_logs`).
 
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,6 +28,32 @@ use crate::settings::{self, Settings};
 
 const KEPT_LINES: usize = 5000;
 const STARTING_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// The pauses before the engine is started again after it stopped on its own, one per try.
+const PAUSES: [u64; 3] = [2, 8, 30];
+/// A run at least this long counts the tries from the first again.
+const RAN_LONG: Duration = Duration::from_secs(10 * 60);
+/// The logs kept of the runs before this one: engine.1.log (the last) to engine.4.log.
+const OLD_LOGS: usize = 4;
+
+/// After the engine stopped on its own, having been ready for `ran`, with `tries` starts again
+/// behind it: the tries counted with this one and the pause before it, or None when it is not
+/// started again.
+pub fn again(tries: u32, ran: Duration) -> Option<(u32, Duration)> {
+    let tries = if ran >= RAN_LONG { 0 } else { tries };
+    PAUSES.get(tries as usize).map(|pause| (tries + 1, Duration::from_secs(*pause)))
+}
+
+/// The engine's logs moved on by one run before a start writes engine.log anew: engine.log to
+/// engine.1.log and so on, the oldest dropped. engine.previous.log, the one log older versions
+/// kept, goes too.
+pub fn turn_logs(logs: &Path) {
+    let name = |number: usize| if number == 0 { logs.join("engine.log") } else { logs.join(format!("engine.{number}.log")) };
+    let _ = std::fs::remove_file(name(OLD_LOGS));
+    for number in (0..OLD_LOGS).rev() {
+        let _ = std::fs::rename(name(number), name(number + 1));
+    }
+    let _ = std::fs::remove_file(logs.join("engine.previous.log"));
+}
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -53,6 +83,8 @@ struct Inner {
     url: String,
     run: u64,
     job: Option<Arc<Job>>,
+    /// How many times in a row the engine was started again after it stopped on its own.
+    tries: u32,
 }
 
 pub struct Engine {
@@ -69,7 +101,7 @@ pub struct Engine {
 impl Engine {
     pub fn new(worker: nyxd_server::Worker, page_port: u16, worker_key: String) -> Engine {
         Engine {
-            inner: Mutex::new(Inner { phase: Phase::Stopped, message: String::new(), url: String::new(), run: 0, job: None }),
+            inner: Mutex::new(Inner { phase: Phase::Stopped, message: String::new(), url: String::new(), run: 0, job: None, tries: 0 }),
             lines: Arc::new(Mutex::new(VecDeque::new())),
             worker,
             page_port,
@@ -109,11 +141,18 @@ impl Engine {
             inner.phase = Phase::Starting;
             inner.message = "Starting the engine".into();
             inner.url.clear();
+            inner.tries = 0;
             inner.run
         };
         self.lines.lock().unwrap().clear();
         let app = app.clone();
-        std::thread::spawn(move || run_engine(app, run));
+        std::thread::spawn(move || {
+            // Each run hands on the next one when the engine is started again.
+            let mut run = run;
+            while let Some(next) = run_engine(app.clone(), run) {
+                run = next;
+            }
+        });
     }
 
     /// Stop the engine and everything it started. It is not said to have failed.
@@ -219,16 +258,19 @@ fn record(lines: &Lines, log: &Log, app: &AppHandle, line: String) {
     let _ = app.emit("engine-line", Line { line });
 }
 
-fn fail(app: &AppHandle, run: u64, message: &str) {
+/// The engine failed: said on the start page, and not started again (no next run).
+fn fail(app: &AppHandle, run: u64, message: &str) -> Option<u64> {
     let state = app.state::<crate::AppState>();
     state.places.note(&format!("engine failed: {message}"));
     if state.engine.set(run, Phase::Failed, message) {
         state.engine.worker.clear();
         crate::show_splash(app, "failed");
     }
+    None
 }
 
-fn run_engine(app: AppHandle, run: u64) {
+/// One run of the engine, to its end. The number of the next run when it is started again.
+fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     let state = app.state::<crate::AppState>();
     let places: &Places = &state.places;
     let engine = &state.engine;
@@ -260,7 +302,7 @@ fn run_engine(app: AppHandle, run: u64) {
     let port = free_port(0);
 
     let log_path = places.engine_log();
-    let _ = std::fs::rename(&log_path, places.logs.join("engine.previous.log"));
+    turn_logs(&places.logs);
     let log: Log = Arc::new(Mutex::new(File::create(&log_path).ok()));
 
     // One job object for the install and the engine: stopping kills whichever runs.
@@ -268,7 +310,7 @@ fn run_engine(app: AppHandle, run: u64) {
     {
         let mut inner = engine.inner.lock().unwrap();
         if inner.run != run {
-            return;
+            return None;
         }
         inner.job = job.clone();
     }
@@ -284,7 +326,7 @@ fn run_engine(app: AppHandle, run: u64) {
             let say = |line: String| record(&engine.lines, &log, &app, line);
             let made = own_python.make(&uv, &lock, job.as_ref(), &say);
             if !engine.is_current(run) {
-                return;
+                return None;
             }
             if let Err(message) = made {
                 return fail(&app, run, &message);
@@ -347,7 +389,7 @@ fn run_engine(app: AppHandle, run: u64) {
             job.kill();
         }
         let _ = child.kill();
-        return;
+        return None;
     }
 
     // ComfyUI goes on when a node pack fails to import; without NyxDiffusion it would never
@@ -385,7 +427,7 @@ fn run_engine(app: AppHandle, run: u64) {
     let url = format!("http://127.0.0.1:{}/", engine.page_port);
     loop {
         if !engine.is_current(run) {
-            return;
+            return None;
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -414,7 +456,7 @@ fn run_engine(app: AppHandle, run: u64) {
     {
         let mut inner = engine.inner.lock().unwrap();
         if inner.run != run {
-            return;
+            return None;
         }
         inner.phase = Phase::Ready;
         inner.message.clear();
@@ -423,13 +465,119 @@ fn run_engine(app: AppHandle, run: u64) {
     engine.worker.set(port);
     places.note(&format!("engine ready on port {port}, the page at {url}"));
     crate::show_page(&app, &url);
+    let ready = Instant::now();
 
     let status = child.wait();
-    if engine.is_current(run) {
-        let how = match status {
-            Ok(status) => format!("The engine stopped ({status})."),
-            Err(error) => format!("The engine stopped: {error}"),
-        };
-        fail(&app, run, &how);
+    if !engine.is_current(run) {
+        return None;
+    }
+    let how = match status {
+        Ok(status) => format!("The engine stopped ({status})."),
+        Err(error) => format!("The engine stopped: {error}"),
+    };
+    // What the engine had started goes with it before it is started again.
+    if let Some(job) = &job {
+        job.kill();
+    }
+    let tries = engine.inner.lock().unwrap().tries;
+    let Some((tries, pause)) = again(tries, ready.elapsed()) else {
+        places.note(&format!("{how} Not started again after {} tries.", PAUSES.len()));
+        return fail(&app, run, &format!("The engine stopped {} times in a row, so it is not started again. The lines above say why.", PAUSES.len() + 1));
+    };
+    engine.worker.clear();
+    places.note(&format!("{how} Started again in {} s, try {tries}.", pause.as_secs()));
+    record(&engine.lines, &log, &app, format!("{how} Started again in {} s.", pause.as_secs()));
+    {
+        let mut inner = engine.inner.lock().unwrap();
+        if inner.run != run {
+            return None;
+        }
+        inner.tries = tries;
+        inner.phase = Phase::Starting;
+        inner.message = format!("The engine stopped. Starting it again in {} s, try {tries} of {}.", pause.as_secs(), PAUSES.len());
+        inner.url.clear();
+        inner.job = None;
+    }
+    crate::show_splash(&app, "start");
+    let until = Instant::now() + pause;
+    while Instant::now() < until {
+        if !engine.is_current(run) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let mut inner = engine.inner.lock().unwrap();
+    if inner.run != run {
+        return None;
+    }
+    inner.run += 1;
+    inner.message = "Starting the engine".into();
+    Some(inner.run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_engine_is_started_again_three_times_with_a_pause_that_grows() {
+        let quick = Duration::from_secs(5);
+        assert_eq!(again(0, quick), Some((1, Duration::from_secs(2))));
+        assert_eq!(again(1, quick), Some((2, Duration::from_secs(8))));
+        assert_eq!(again(2, quick), Some((3, Duration::from_secs(30))));
+        assert_eq!(again(3, quick), None);
+        assert_eq!(again(40, quick), None);
+    }
+
+    #[test]
+    fn a_long_run_counts_the_tries_anew() {
+        assert_eq!(again(3, RAN_LONG), Some((1, Duration::from_secs(2))));
+        assert_eq!(again(2, RAN_LONG + Duration::from_secs(1)), Some((1, Duration::from_secs(2))));
+        assert_eq!(again(3, RAN_LONG - Duration::from_millis(1)), None);
+        assert_eq!(again(1, RAN_LONG - Duration::from_millis(1)), Some((2, Duration::from_secs(8))));
+    }
+
+    fn logs_of(folder: &Path) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&path).unwrap()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn the_logs_of_the_four_runs_before_are_kept() {
+        let folder = std::env::temp_dir().join(format!("nyxd-logs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // A first start: nothing to move.
+        turn_logs(&folder);
+        assert!(logs_of(&folder).is_empty());
+        std::fs::write(folder.join("engine.previous.log"), "older version").unwrap();
+        std::fs::write(folder.join("shell.log"), "shell").unwrap();
+        for run in 1..=6 {
+            turn_logs(&folder);
+            std::fs::write(folder.join("engine.log"), format!("run {run}")).unwrap();
+        }
+        let names = |pairs: &[(&str, &str)]| pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        assert_eq!(
+            logs_of(&folder),
+            names(&[
+                ("engine.1.log", "run 5"),
+                ("engine.2.log", "run 4"),
+                ("engine.3.log", "run 3"),
+                ("engine.4.log", "run 2"),
+                ("engine.log", "run 6"),
+                ("shell.log", "shell"),
+            ])
+        );
+        // A gap (a log removed by hand) moves on as a gap.
+        std::fs::remove_file(folder.join("engine.2.log")).unwrap();
+        turn_logs(&folder);
+        let after: Vec<String> = logs_of(&folder).into_iter().map(|(name, text)| format!("{name}={text}")).collect();
+        assert_eq!(after, ["engine.1.log=run 6", "engine.2.log=run 5", "engine.4.log=run 3", "shell.log=shell"]);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -2542,6 +2542,8 @@
   "The engine did not answer in 15 minutes.": "Движок не ответил за 15 минут.",
   "The engine stopped": "Движок остановился",
   "The engine stopped ({0}).": "Движок остановился ({0}).",
+  "The engine stopped {0} times in a row, so it is not started again. The lines above say why.": "Движок остановился {0} раза подряд, больше его не запускаем. Причина в строках выше.",
+  "The engine stopped. Starting it again in {0} s, try {1} of {2}.": "Движок остановился. Запускаем снова через {0} с, попытка {1} из {2}.",
   "The engine stopped while starting ({0}).": "Движок остановился при запуске ({0}).",
   "The engine wrote nothing.": "Движок ничего не написал.",
   "The face of": "Лицо с картинки",

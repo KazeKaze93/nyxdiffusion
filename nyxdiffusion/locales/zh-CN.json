@@ -2542,6 +2542,8 @@
   "The engine did not answer in 15 minutes.": "引擎 15 分钟内没有响应。",
   "The engine stopped": "引擎已停止",
   "The engine stopped ({0}).": "引擎已停止（{0}）。",
+  "The engine stopped {0} times in a row, so it is not started again. The lines above say why.": "引擎连续停止了 {0} 次，不再重新启动。原因见上方的日志行。",
+  "The engine stopped. Starting it again in {0} s, try {1} of {2}.": "引擎已停止。将在 {0} 秒后重新启动，第 {1} 次，共 {2} 次。",
   "The engine stopped while starting ({0}).": "引擎在启动时停止了（{0}）。",
   "The engine wrote nothing.": "引擎什么也没输出。",
   "The face of": "脸部来源",

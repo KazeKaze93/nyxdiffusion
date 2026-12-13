@@ -27,7 +27,7 @@ The page is served by the shell's server at `http://127.0.0.1:8190/` (the port i
 | `settings.rs` | `settings.toml`: the port and the folder of models with its layout (Stability Matrix's or ComfyUI's). A settings file of an earlier version that named a ComfyUI install is migrated: that install's `models` becomes the folder of models |
 | `detect.rs` | What is already on the machine: folders of models, ComfyUI installs (whose preprocessor models, text tool models and Style Grid packs are copied once into `Engine/preprocessors`, `Engine/textfix` and `Library/style_grid`, and whose `extra_model_paths.yaml` is copied to `Engine/extra_model_paths.yaml`, read by the engine too), and the data of NyxxWorks, the earlier name |
 | `python.rs` | NyxDiffusion's own Python in `Engine/python`, installed by uv from `app/python/python.lock` |
-| `engine.rs` | Starting the engine with that Python and its arguments, its log in `Logs/engine.log`, noticing when it stops |
+| `engine.rs` | Starting the engine with that Python and its arguments, its log in `Logs/engine.log` (the four runs before kept as `engine.1.log` to `engine.4.log`), noticing when it stops: after it was ready it is started again up to three times, after 2, 8 and 30 s (a run of ten minutes counts anew); one that stops while starting is not |
 | `job.rs` | The engine's processes in one Windows job object, or in process groups elsewhere, so they end with the app |
 | `report.rs` | The report of a problem for a GitHub issue: the app, the system, the graphics card, the own Python, the engine's last lines, the user's name taken out of paths, and the issue's address |
 | `words.rs` | The tray's and the dialogs' texts in the chosen language, read with the server's `locales` module |
