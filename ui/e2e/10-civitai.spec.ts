@@ -186,3 +186,65 @@ test('section 12: model files still being read for their hash are counted under 
   await expect(page.getByRole('button', { name: 'Look for newer versions…' })).toBeEnabled()
   await expect(line).toHaveCount(0)
 })
+
+test('section 3a: Hugging Face beside Civitai: its search, a model’s files, where each goes, a download', async ({ page }) => {
+  await civitai(page, [])
+  const searched: URLSearchParams[] = []
+  const downloads: Record<string, unknown>[] = []
+  await page.route('**/nyxdiffusion/hf/search?*', (route: Route) => {
+    searched.push(new URL(route.request().url()).searchParams)
+    return route.fulfill({
+      json: {
+        models: [{ id: 'maker/look', downloads: 41200, likes: 3100, pipeline: 'text-to-image', tags: ['lora'], gated: true, updated: '2026-12-01T10:00:00Z' }],
+        next: null,
+      },
+    })
+  })
+  await page.route('**/nyxdiffusion/hf/model?*', (route: Route) =>
+    route.fulfill({
+      json: {
+        id: 'maker/look', rev: 'a'.repeat(40), gated: true, pipeline: 'text-to-image', tags: ['lora'], license: 'openrail', downloads: 41200, likes: 3100, token: false,
+        files: [
+          { path: 'look.safetensors', size: 228589568, sha256: 'ab'.repeat(32), kind: 'loras', split: false },
+          { path: 'model-00001-of-00002.safetensors', size: 5, sha256: '', kind: '', split: true },
+          { path: 'weights.bin', size: 2048, sha256: '', kind: '', split: false },
+        ],
+      },
+    }),
+  )
+  await page.route('**/nyxdiffusion/hf/key', (route: Route) => route.fulfill({ json: { set: false, from: '', end: '' } }))
+  await page.route('**/nyxdiffusion/hf/download', (route: Route) => {
+    downloads.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: { id: 'h1', state: 'waiting', error: '', version: null, model: 'maker/look', name: 'maker/look', file: 'look.safetensors', kind: 'loras', folder: '', size: 228589568, done: 0, path: '', source: 'huggingface', remote: 'look.safetensors' } })
+  })
+  await open(page)
+  await goTo(page, 'Civitai')
+  await page.getByRole('group', { name: 'Source' }).getByRole('button', { name: 'Hugging Face' }).click()
+  await expect(page.getByRole('option', { name: /maker\/look/ })).toBeVisible()
+  expect(searched[searched.length - 1].get('sort')).toBe('downloads')
+  await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'LoRA' }).click()
+  await expect.poll(() => searched[searched.length - 1].get('filter')).toBe('lora')
+  await page.getByRole('searchbox', { name: 'Search Hugging Face' }).fill('flux')
+  await expect.poll(() => searched[searched.length - 1].get('q')).toBe('flux')
+
+  await page.getByRole('option', { name: /maker\/look/ }).click()
+  const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })
+  await expect(side.getByRole('heading', { name: 'maker/look' })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'Its page on Hugging Face' })).toHaveAttribute('href', 'https://huggingface.co/maker/look')
+  await expect(side).toContainText('Gated: ask for access on its page')
+  await expect(side).toContainText('One part of a model split in several: not taken.')
+  const files = side.getByRole('list', { name: 'Model files' }).getByRole('listitem')
+  await expect(files).toHaveCount(3)
+  // Where nothing tells, the user picks before the download is offered.
+  await expect(files.nth(2).getByRole('button', { name: 'Download' })).toBeDisabled()
+  await files.nth(0).getByRole('button', { name: 'Download' }).click()
+  await expect.poll(() => downloads.length).toBe(1)
+  expect(downloads[0]).toEqual({ id: 'maker/look', path: 'look.safetensors', kind: 'loras', folder: '' })
+
+  // The source is kept: the station opens on Hugging Face again, and goes back to Civitai.
+  await open(page)
+  // The page opens again on the side it was on.
+  await expect(page.getByRole('searchbox', { name: 'Search Hugging Face' })).toBeVisible()
+  await page.getByRole('group', { name: 'Source' }).getByRole('button', { name: 'Civitai' }).click()
+  await expect(page.getByRole('searchbox', { name: 'Search Civitai' })).toBeVisible()
+})

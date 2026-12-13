@@ -18,6 +18,8 @@
 //!   restart, goes on from it, since the sha256 tells at the end whether the pieces make the
 //!   file. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
+//! - The same line takes the other sources' files (`Source`): Hugging Face's (hf.rs) are checked
+//!   by the sha256 Hugging Face lists, or by their size where it lists none, and get no sidecar.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::civitai::{self, number_of, same, text_or, truthy, unreachable, Civitai, Done, Trouble};
+use crate::civitai::{self, number_of, same, text_or, truthy, unreachable_at, Civitai, Done, Site, Trouble};
 use crate::{models, py};
 
 /// How long a download may go without a byte coming (urllib's timeout=120).
@@ -117,13 +119,47 @@ fn fetchable(url: &Value) -> Option<&str> {
 
 // ------------------------------------------------------------------ the jobs
 
+/// Where a download comes from: who is asked for it, with the key of the moment it starts.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// A Civitai version's file: a sidecar and a preview go beside it.
+    Civitai(Value),
+    /// A file of a Hugging Face repository.
+    Hub,
+}
+
+impl Source {
+    fn site(&self, data: &Path) -> Site {
+        match self {
+            Source::Civitai(_) => {
+                let civitai = Civitai::new(data);
+                Site::civitai(&civitai.key, &civitai.host, true)
+            }
+            Source::Hub => crate::hf::site(data),
+        }
+    }
+}
+
+/// A file to fetch, as a source hands it to the line.
+pub struct Wanted {
+    pub shown: Map<String, Value>,
+    pub target: String,
+    pub url: String,
+    /// The sha256 the source lists, "" when it lists none.
+    pub sha: String,
+    /// The size the source lists, checked where it lists no sha256.
+    pub size: Option<u64>,
+    pub source: Source,
+}
+
 struct Job {
     shown: Map<String, Value>,
     /// Where it goes, as os.path.join gives it, to tell two jobs for one file.
     target: String,
     url: String,
     sha: String,
-    version: Value,
+    size: Option<u64>,
+    source: Source,
     stop: bool,
 }
 
@@ -256,17 +292,25 @@ impl Downloads {
         }
         let name = safe_name(file["name"].as_str().unwrap_or(""));
         let target = folder.join(&name).to_string_lossy().into_owned();
+        let sha = text_or(file.get("sha256"));
         let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": version["id"], "model": version["model"],
                            "name": if truthy(version.get("modelName")) { version["modelName"].clone() } else { version["name"].clone() },
                            "file": name, "kind": kind, "folder": folder.to_string_lossy(), "size": file["size"], "done": 0, "path": ""});
         let Value::Object(shown) = shown else { unreachable!("a JSON object") };
+        self.enqueue(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version) })
+    }
+
+    /// A file put in the line, unless it is there already or a job is fetching it.
+    pub fn enqueue(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
+        let Wanted { shown, target, url, sha, size, source } = wanted;
         let start = {
             let mut state = self.state();
             let busy = state.jobs.iter().any(|one| one.target == target && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")));
             if Path::new(&target).exists() || busy {
-                return refuse(format!("{name} is there already; NyxDiffusion does not write over a file."));
+                let name = shown.get("file").and_then(Value::as_str).unwrap_or("The file");
+                return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
             }
-            state.jobs.push(Job { shown: shown.clone(), target, url, sha: text_or(file.get("sha256")), version, stop: false });
+            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, stop: false });
             !std::mem::replace(&mut state.working, true)
         };
         if start {
@@ -284,7 +328,7 @@ impl Downloads {
                 match state.jobs.iter_mut().find(|job| job.shown["state"] == json!("waiting")) {
                     Some(job) => {
                         job.shown.insert("state".into(), json!("running"));
-                        Some((job.shown.clone(), job.url.clone(), job.sha.clone(), job.version.clone()))
+                        Some((job.shown.clone(), job.url.clone(), job.sha.clone(), job.size, job.source.clone()))
                     }
                     None => {
                         state.working = false;
@@ -292,9 +336,9 @@ impl Downloads {
                     }
                 }
             };
-            let Some((shown, url, sha, version)) = next else { return };
+            let Some((shown, url, sha, size, source)) = next else { return };
             let id = shown["id"].as_str().unwrap_or("").to_string();
-            let ended = self.download(&id, &shown, url, &sha, &version).await;
+            let ended = self.download(&id, &shown, url, &sha, size, &source).await;
             self.set(&id, |job| match ended {
                 Ok(()) => {
                     job.insert("state".into(), json!("done"));
@@ -314,7 +358,9 @@ impl Downloads {
         self.state().jobs.iter().any(|job| job.shown["id"] == json!(id) && job.stop)
     }
 
-    async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, version: &Value) -> Result<(), Ended> {
+    async fn download(&self, id: &str, shown: &Map<String, Value>, url: String, sha: &str, size: Option<u64>, source: &Source) -> Result<(), Ended> {
+        let site = source.site(&self.data);
+        let said = site.name.clone();
         let folder = PathBuf::from(shown["folder"].as_str().unwrap_or(""));
         let name = shown["file"].as_str().unwrap_or("");
         let target = folder.join(name);
@@ -323,7 +369,6 @@ impl Downloads {
         let part = PathBuf::from(part);
         let came = async {
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
-            let civitai = Civitai::new(&self.data);
             // What an earlier download of this file left, when the sha256 can tell at the end
             // whether it and the rest make the file.
             let mut kept = !sha.is_empty() && part.is_file();
@@ -353,10 +398,10 @@ impl Downloads {
                 if self.stopped(id) {
                     return Err(Ended::Stopped);
                 }
-                let answer = match civitai::open_from(url.clone(), None, &civitai.key, &civitai.host, true, WAIT, written).await {
+                let answer = match civitai::open_at(url.clone(), None, &site, WAIT, written).await {
                     Ok(answer) => answer,
                     Err(_) if kept => {
-                        // Civitai does not give the rest of what was left (416 for a whole
+                        // The site does not give the rest of what was left (416 for a whole
                         // file, the file changed): once, from the start.
                         kept = false;
                         start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
@@ -374,7 +419,7 @@ impl Downloads {
                     let range = answer.headers().get(header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).and_then(range_start);
                     match range {
                         Some((start, whole)) if start == written => size = whole.unwrap_or(if declared > 0 { written + declared } else { 0 }),
-                        _ => return Err(Ended::Failed("Civitai gave the rest of the file from another place; it is not kept.".into())),
+                        _ => return Err(Ended::Failed(format!("{said} gave the rest of the file from another place; it is not kept."))),
                     }
                 } else if written > 0 {
                     // The whole file again: it starts over.
@@ -396,9 +441,9 @@ impl Downloads {
                         return Err(Ended::Stopped);
                     }
                     let frame = match tokio::time::timeout(WAIT, body.frame()).await {
-                        Err(_) => break Some(unreachable("timed out").said()),
+                        Err(_) => break Some(unreachable_at(&said, "timed out").said()),
                         Ok(None) => break None,
-                        Ok(Some(Err(error))) => break Some(unreachable(error).said()),
+                        Ok(Some(Err(error))) => break Some(unreachable_at(&said, error).said()),
                         Ok(Some(Ok(frame))) => frame,
                     };
                     let Ok(data) = frame.into_data() else { continue };
@@ -422,12 +467,15 @@ impl Downloads {
                 }
             }
             drop(out);
-            Ok(hex(&digest.finalize()))
+            Ok((hex(&digest.finalize()), written))
         };
         let kept = async {
-            let found = came.await?;
+            let (found, written) = came.await?;
             if !sha.is_empty() && found != sha {
-                return Err(Ended::Failed("The file that came is not the one Civitai lists (its sha256 differs); it is not kept.".into()));
+                return Err(Ended::Failed(format!("The file that came is not the one {said} lists (its sha256 differs); it is not kept.")));
+            }
+            if sha.is_empty() && size.is_some_and(|size| size != written) {
+                return Err(Ended::Failed(format!("The file that came is not the size {said} lists; it is not kept.")));
             }
             if target.exists() {
                 return Err(Ended::Failed(format!("{name} appeared while it was downloading; NyxDiffusion does not write over a file.")));
@@ -450,6 +498,7 @@ impl Downloads {
         self.set(id, |job| {
             job.insert("path".into(), json!(target.to_string_lossy()));
         });
+        let Source::Civitai(version) = source else { return Ok(()) };
         let stem = folder.join(split_ending(name).0).to_string_lossy().into_owned();
         let side = PathBuf::from(format!("{stem}.json"));
         if !side.exists() {

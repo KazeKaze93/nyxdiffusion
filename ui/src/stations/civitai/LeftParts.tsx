@@ -9,6 +9,7 @@ import { useStore } from '@/store'
 import type { CivitaiDownload, CivitaiInstalled, CivitaiKey, ModelEntry, ModelKind } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
+import { HUB_KIND_WORDS } from './HubStation'
 import { t } from '@/lib/i18n'
 
 /* The left column's lower parts on the Civitai station (handoff 15d §3.5–3.7). */
@@ -16,11 +17,15 @@ import { t } from '@/lib/i18n'
 /** Finished jobs hidden by `Clear finished`: in the page only, until it is reloaded. */
 const cleared = new Set<string>()
 
+const LISTED = ['checkpoints', 'loras', 'embeddings']
+
 const folderOf = (job: CivitaiDownload) => {
+  if (!LISTED.includes(job.kind)) return `${HUB_KIND_WORDS[job.kind]}/`
   const parts = job.folder.replace(/\\/g, '/').split('/')
   // The kind's folder and what is under it, as the shelf calls them.
   const at = parts.findIndex((part) => /^(lora|loras|stable-diffusion|checkpoints|embeddings)$/i.test(part))
-  return `${(at >= 0 ? [KIND_OF[job.kind], ...parts.slice(at + 1)] : [KIND_OF[job.kind]]).join('/')}/`
+  const kind = KIND_OF[job.kind as ModelKind]
+  return `${(at >= 0 ? [kind, ...parts.slice(at + 1)] : [kind]).join('/')}/`
 }
 
 /** Civitai's downloads, one at a time, in order. */
@@ -32,7 +37,8 @@ export function DownloadsPart() {
   const again = async (job: CivitaiDownload) => {
     try {
       cleared.add(job.id)
-      await api.civitaiDownload(job.version, 0, '')
+      if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind)
+      else await api.civitaiDownload(job.version ?? 0, 0, '')
     } catch (error) {
       useStore.setState({ error: (error as Error).message })
     }
@@ -75,7 +81,7 @@ export function DownloadsPart() {
                 {job.state === 'failed' && <span className="shrink-0 text-[11px] text-destructive">{t('failed')}</span>}
                 {job.state === 'cancelled' && <span className="shrink-0 text-[11px] text-muted-foreground">{t('cancelled')}</span>}
               </div>
-              {job.state === 'waiting' && <span className="text-[11px] text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size)}</span>}
+              {job.state === 'waiting' && <span className="text-[11px] text-muted-foreground">{t('after the one running ·')}{' '}{shortSize(job.size ?? 0)}</span>}
               {job.state === 'running' && (
                 <>
                   <div
@@ -89,24 +95,25 @@ export function DownloadsPart() {
                     <div className="h-full bg-foreground transition-[width] duration-300" style={{ width: `${job.size ? Math.min(100, (job.done / job.size) * 100) : 0}%` }} />
                   </div>
                   <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size)} {' '}{t('· into')}{' '}{folderOf(job)}
+                    {Math.round(job.done / 1024 ** 2)} {' '}{t('of')}{' '}{shortSize(job.size ?? 0)} {' '}{t('· into')}{' '}{folderOf(job)}
                   </span>
                 </>
               )}
               {job.state === 'done' && (
                 <>
                   <span className="break-all text-[11px] text-muted-foreground">{job.path}</span>
-                  <button
+                  {LISTED.includes(job.kind) && <button
                     type="button"
                     className={cn(QUIET_LINK, 'self-start')}
                     onClick={async () => {
                       const { readModels, showOnShelf } = useStore.getState()
-                      const models = await readModels(job.kind, true).catch(() => [] as ModelEntry[])
+                      const kind = job.kind as ModelKind
+                      const models = await readModels(kind, true).catch(() => [] as ModelEntry[])
                       const entry = models.find((one) => one.file.replace(/\\/g, '/').toLowerCase().endsWith(job.file.toLowerCase()))
-                      showOnShelf(job.kind, entry?.file ?? '')
+                      showOnShelf(kind, entry?.file ?? '')
                     }}
                   >
-                    {t('Show on the shelf')}</button>
+                    {t('Show on the shelf')}</button>}
                 </>
               )}
               {job.state === 'failed' && (

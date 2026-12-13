@@ -863,6 +863,17 @@ pub fn folders_of(facts: &Value, kind: &str) -> Vec<String> {
     facts.get("modelFolders").and_then(|folders| folders.get(kind)).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
 }
 
+/// The folders a downloaded file of a kind may go to: the listed kinds' ("modelFolders"), or the
+/// folders of the parts a model loaded in parts is made of ("partFolders": diffusion models,
+/// text encoders, VAEs).
+pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
+    let listed = folders_of(facts, kind);
+    if !listed.is_empty() {
+        return listed;
+    }
+    facts.get("partFolders").and_then(|folders| folders.get(kind)).and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect()
+}
+
 /// GET /models (Works.answer_models): query kind, q, sort, favourites.
 pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Option<&[HashMap<String, Use>; 2]>, query: &HashMap<String, String>) -> (u16, Value) {
     let given = |key: &str| query.get(key).cloned().unwrap_or_default();

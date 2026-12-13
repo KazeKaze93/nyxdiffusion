@@ -1,0 +1,282 @@
+"""Hugging Face Hub as a second source of models (app/server/src/hf.rs), against a stand-in Hub:
+GET/POST /hf/key, GET /hf/search, GET /hf/model and POST /hf/download, whose files go through
+the download line Civitai's go through (GET /civitai/downloads).
+
+Held: what is asked of the Hub and what is not (nothing for a request refused on its face),
+the token only on the Hub's own host and never on the file store it redirects to, pages by the
+Link header, the model files of a listing and where each likely goes, gated repositories, files
+checked by sha256 or by size, split files, refusals, a break gone on from, and the folders of
+the parts of a model (diffusion models, text encoders, VAEs) from the host's facts.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from test_civitai_read_rust import CivitaiRig, Stand, ok  # noqa: E402
+from test_library_rust import setUpModule  # noqa: E402,F401
+
+CONTENT = bytes(range(256)) * 400
+SHA = hashlib.sha256(CONTENT).hexdigest()
+SMALL = b'{"tiny": true}' * 10
+REV = "0123456789abcdef0123456789abcdef01234567"
+TOKEN = "hf_" + "a1B2" * 9
+GATED = "This model is gated: ask for access on its page on Hugging Face, then give NyxDiffusion your token."
+
+
+def listing(**more):
+    made = {"id": "maker/look", "sha": REV, "gated": False, "pipeline_tag": "text-to-image", "downloads": 9, "likes": 2,
+            "tags": ["diffusers", "lora", "region:us", "license:openrail"], "cardData": {"license": "creativeml-openrail-m"},
+            "siblings": [{"rfilename": "README.md", "size": 10},
+                         {"rfilename": "look.safetensors", "size": len(CONTENT), "lfs": {"sha256": SHA.upper(), "size": len(CONTENT)}},
+                         {"rfilename": "vae/diffusion_pytorch_model.safetensors", "size": len(SMALL)},
+                         {"rfilename": "model-00001-of-00002.safetensors", "size": 5, "lfs": {"sha256": "ab" * 32}},
+                         {"rfilename": "../evil.safetensors", "size": 5},
+                         {"rfilename": 7}]}
+    made.update(more)
+    return made
+
+
+class HubTest(CivitaiRig):
+    def setUp(self):
+        self.old = {name: os.environ.pop(name, None) for name in ("NYXD_HF", "HF_TOKEN")}
+        os.environ["NYXD_HF"] = "http://127.0.0.1:%d" % self.stand.server_address[1]
+        self.parts = None
+        CivitaiRig.setUp(self)
+        self.parts = os.path.join(self.root, "models", "diffusion_models")
+        os.makedirs(self.parts)
+        self.works.host.part_folders = lambda: {"diffusion_models": [self.parts], "text_encoders": [], "vae": []}
+
+    def tearDown(self):
+        CivitaiRig.tearDown(self)
+        for name, value in self.old.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+
+    def script(self, info=None, file_answer=None, small_answer=None):
+        Stand.script[("GET", "/api/models/maker/look")] = ok(info or listing())
+        Stand.script[("GET", "/maker/look/resolve/%s/look.safetensors" % REV)] = (302, {"Location": "/cdn/look"}, b"")
+        Stand.script[("GET", "/cdn/look")] = file_answer or (200, {}, CONTENT)
+        Stand.script[("GET", "/maker/look/resolve/%s/vae/diffusion_pytorch_model.safetensors" % REV)] = small_answer or (200, {}, SMALL)
+
+    def asked(self):
+        return [(method, path, auth) for method, path, auth, _body, _accept in Stand.seen]
+
+    def finished(self, answer):
+        status, job = answer
+        self.assertEqual(status, 200, job)
+        end = time.time() + 30
+        while True:
+            jobs = [one for one in self.ask("GET", "/civitai/downloads")[1]["jobs"] if one["id"] == job["id"]]
+            if jobs[0]["state"] not in ("waiting", "running"):
+                return jobs[0]
+            self.assertLess(time.time(), end, "the download did not end")
+            time.sleep(0.02)
+
+    def on_disk(self, folder):
+        found = {}
+        for here, _folders, names in os.walk(folder):
+            for name in names:
+                with open(os.path.join(here, name), "rb") as handle:
+                    found[os.path.relpath(os.path.join(here, name), folder).replace("\\", "/")] = handle.read()
+        return found
+
+    # ------------------------------------------------------------ the token
+
+    def test_the_token_is_kept_shown_by_its_end_and_taken_away(self):
+        self.assertEqual(self.ask("GET", "/hf/key"), (200, {"set": False, "from": "", "end": ""}))
+        for wrong in ["abc", "hf_short", "hf_" + "a" * 7, "xx_" + "a" * 20, "hf_" + "a b" * 5, "hf_" + "a" * 201]:
+            self.assertEqual(self.ask("POST", "/hf/key", {"key": wrong}),
+                             (400, {"error": "That does not look like a Hugging Face token: it starts with hf_."}), wrong)
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": "  %s  " % TOKEN}), (200, {"set": True, "from": "file", "end": TOKEN[-4:]}))
+        with open(os.path.join(self.server_folder, "hf-token.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {"key": TOKEN})
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": ""}), (200, {"set": False, "from": "", "end": ""}))
+        self.assertFalse(os.path.exists(os.path.join(self.server_folder, "hf-token.json")))
+        self.assertEqual(self.ask("POST", "/hf/key", {}), (200, {"set": False, "from": "", "end": ""}), "nothing to take away")
+        port = self.serve({"HF_TOKEN": TOKEN})
+        self.assertEqual(self.ask("GET", "/hf/key", port=port), (200, {"set": True, "from": "environment", "end": TOKEN[-4:]}))
+        self.assertEqual(Stand.seen, [], "keeping a token asks the Hub nothing")
+
+    # ------------------------------------------------------------ search
+
+    def test_a_search_asks_with_its_filters_and_reads_the_page(self):
+        items = [{"id": "maker/look", "downloads": 9, "likes": 2, "pipeline_tag": "text-to-image", "gated": "manual",
+                  "tags": ["lora", "region:us", "endpoints_compatible"] + ["t%d" % n for n in range(20)], "lastModified": "2026-12-01"},
+                 {"id": "bad id/x"}, {"id": 5}, "text", {"id": "plain", "downloads": "many"}]
+        link = '<http://hub/api/models?sort=likes&cursor=eyJ0Ijo%3D>; rel="next"'
+        Stand.script[("GET", "/api/models")] = (200, {"Content-Type": "application/json", "Link": link}, items)
+        status, answer = self.ask("GET", "/hf/search?q=flux%20dev%26x%3D1&filter=lora&sort=likes")
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer["next"], "eyJ0Ijo%3D")
+        self.assertEqual(answer["models"][0], {"id": "maker/look", "downloads": 9, "likes": 2, "pipeline": "text-to-image",
+                                               "tags": ["lora"] + ["t%d" % n for n in range(9)], "gated": True, "updated": "2026-12-01"})
+        self.assertEqual(answer["models"][1], {"id": "plain", "downloads": 0, "likes": 0, "pipeline": "", "tags": [], "gated": False, "updated": ""})
+        self.assertEqual(len(answer["models"]), 2, "the ones without a usable id are left out")
+        path = Stand.seen[0][1]
+        self.assertIn("search=flux%20dev%26x%3D1", path, "the words cannot add to the query")
+        for part in ["sort=likes", "direction=-1", "limit=30", "filter=lora", "expand%5B%5D=gated"]:
+            self.assertIn(part, path)
+        self.assertIsNone(Stand.seen[0][2], "no token, no Authorization")
+        Stand.seen[:] = []
+        Stand.script[("GET", "/api/models")] = ok([])
+        self.assertEqual(self.ask("GET", "/hf/search?cursor=eyJ0Ijo%253D&filter=gguf"), (200, {"models": [], "next": None}))
+        self.assertIn("cursor=eyJ0Ijo%3D", Stand.seen[0][1])
+        self.assertIn("library=gguf", Stand.seen[0][1])
+        self.assertIn("sort=downloads", Stand.seen[0][1], "the default order")
+        Stand.seen[:] = []
+        self.ask("GET", "/hf/search?filter=text-to-image")
+        self.assertIn("pipeline_tag=text-to-image", Stand.seen[0][1])
+
+    def test_a_search_refused_on_its_face_asks_nothing(self):
+        for query, why in [("filter=nsfw", "That is not a filter the search has."), ("sort=random", "That is not an order the search has."),
+                           ("cursor=a%26b%3Dc", "That page cannot be asked for."), ("cursor=" + "a" * 1001, "That page cannot be asked for.")]:
+            self.assertEqual(self.ask("GET", "/hf/search?" + query), (400, {"error": why}), query)
+        self.assertEqual(Stand.seen, [])
+
+    def test_what_the_hub_answers_wrongly_is_said_plainly(self):
+        for answer, want in [(ok({"not": "a list"}), (502, {"error": "Hugging Face's answer could not be read."})),
+                             ((200, {}, b"<html>"), (502, {"error": "Hugging Face's answer could not be read."})),
+                             ((429, {}, b""), (502, {"error": "Hugging Face asks for fewer requests just now: try again in a minute."})),
+                             ((500, {}, b""), (502, {"error": "Hugging Face answered 500."}))]:
+            Stand.script[("GET", "/api/models")] = answer
+            self.assertEqual(self.ask("GET", "/hf/search"), want, answer)
+        port = self.serve({"NYXD_HF": "http://127.0.0.1:1"})
+        status, answer = self.ask("GET", "/hf/search", port=port)
+        self.assertEqual(status, 502)
+        self.assertTrue(answer["error"].startswith("Hugging Face cannot be reached: "), answer)
+
+    # ------------------------------------------------------------ a model
+
+    def test_a_models_files_and_where_each_goes(self):
+        self.script()
+        status, answer = self.ask("GET", "/hf/model?id=maker/look")
+        self.assertEqual(status, 200, answer)
+        self.assertEqual({key: answer[key] for key in ("id", "rev", "gated", "pipeline", "tags", "license", "downloads", "likes", "token")},
+                         {"id": "maker/look", "rev": REV, "gated": False, "pipeline": "text-to-image", "tags": ["diffusers", "lora"],
+                          "license": "creativeml-openrail-m", "downloads": 9, "likes": 2, "token": False})
+        self.assertEqual(answer["files"], [
+            {"path": "look.safetensors", "size": len(CONTENT), "sha256": SHA, "kind": "loras", "split": False},
+            {"path": "vae/diffusion_pytorch_model.safetensors", "size": len(SMALL), "sha256": "", "kind": "vae", "split": False},
+            {"path": "model-00001-of-00002.safetensors", "size": 5, "sha256": "ab" * 32, "kind": "loras", "split": True}])
+        self.assertEqual(Stand.seen[0][1], "/api/models/maker/look?blobs=true")
+        Stand.script[("GET", "/api/models/maker/look")] = ok(listing(cardData=None, sha="main; rm", siblings="x"))
+        status, answer = self.ask("GET", "/hf/model?id=maker/look")
+        self.assertEqual((answer["license"], answer["rev"], answer["files"]), ("openrail", "main", []), "license from the tags, no usable sha")
+
+    def test_a_model_asked_wrongly_or_not_there(self):
+        for bad in ["", "a/b/c", "../x", "a%20b/c", "a/b%3Fx%3D1"]:
+            self.assertEqual(self.ask("GET", "/hf/model?id=" + bad), (400, {"error": "That is not the name of a model on Hugging Face (owner/name)."}), bad)
+        self.assertEqual(Stand.seen, [])
+        self.assertEqual(self.ask("GET", "/hf/model?id=maker/none"), (404, {"error": "Hugging Face has no such thing."}))
+        Stand.script[("GET", "/api/models/maker/look")] = ok(["a list"])
+        self.assertEqual(self.ask("GET", "/hf/model?id=maker/look"), (502, {"error": "Hugging Face's answer could not be read."}))
+
+    # ------------------------------------------------------------ downloads
+
+    def test_a_file_comes_checked_by_its_sha256_and_the_token_stays_on_the_hub(self):
+        self.script()
+        self.ask("POST", "/hf/key", {"key": TOKEN})
+        Stand.seen[:] = []
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras", "folder": "hub/../x"}))
+        self.assertEqual((job["state"], job["error"], job["source"], job["file"], job["kind"], job["model"], job["size"], job["done"]),
+                         ("done", "", "huggingface", "look.safetensors", "loras", "maker/look", len(CONTENT), len(CONTENT)))
+        self.assertEqual(self.on_disk(self.loras), {"hub/x/look.safetensors": CONTENT}, "no sidecar, no preview")
+        self.assertEqual(self.asked(), [("GET", "/api/models/maker/look?blobs=true", "Bearer " + TOKEN),
+                                        ("GET", "/maker/look/resolve/%s/look.safetensors" % REV, "Bearer " + TOKEN),
+                                        ("GET", "/cdn/look", None)])
+
+    def test_a_small_file_is_checked_by_its_size(self):
+        self.script()
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "vae/diffusion_pytorch_model.safetensors", "kind": "loras"}))
+        self.assertEqual(job["state"], "done", job)
+        self.assertEqual(self.on_disk(self.loras), {"look-diffusion_pytorch_model.safetensors": SMALL}, "the repository's name before a plain name")
+        os.remove(os.path.join(self.loras, "look-diffusion_pytorch_model.safetensors"))
+        self.script(small_answer=(200, {}, SMALL + b"!"))
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "vae/diffusion_pytorch_model.safetensors", "kind": "loras"}))
+        self.assertEqual((job["state"], job["error"]), ("failed", "The file that came is not the size Hugging Face lists; it is not kept."))
+        self.assertEqual(self.on_disk(self.loras), {}, "nothing left, no .part")
+
+    def test_a_file_that_is_not_the_one_listed_is_not_kept(self):
+        self.script(file_answer=(200, {}, CONTENT[:-1] + b"x"))
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
+        self.assertEqual((job["state"], job["error"]),
+                         ("failed", "The file that came is not the one Hugging Face lists (its sha256 differs); it is not kept."))
+        self.assertEqual(self.on_disk(self.loras), {})
+
+    def test_a_break_is_gone_on_from(self):
+        tries = []
+
+        def file(handler):
+            tries.append(handler.headers.get("Range"))
+            if len(tries) == 1:
+                handler.send_response(200)
+                handler.send_header("Content-Length", str(len(CONTENT)))
+                handler.end_headers()
+                handler.wfile.write(CONTENT[:40000])
+                handler.wfile.flush()
+                handler.connection.close()
+                return "written"
+            start = int(handler.headers["Range"][6:-1])
+            return (206, {"Content-Range": "bytes %d-%d/%d" % (start, len(CONTENT) - 1, len(CONTENT))}, CONTENT[start:])
+        self.script(file_answer=file)
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
+        self.assertEqual(job["state"], "done", job)
+        self.assertEqual(tries, [None, "bytes=40000-"])
+        self.assertEqual(self.on_disk(self.loras), {"look.safetensors": CONTENT})
+
+    def test_gated_models(self):
+        self.script(info=listing(gated="manual"))
+        self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}), (400, {"error": GATED}))
+        self.assertEqual([path for _method, path, _auth in self.asked()], ["/api/models/maker/look?blobs=true"], "the file is not asked for")
+        self.ask("POST", "/hf/key", {"key": TOKEN})
+        Stand.script[("GET", "/maker/look/resolve/%s/look.safetensors" % REV)] = (401, {"X-Error-Code": "GatedRepo"}, b"")
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
+        self.assertEqual((job["state"], job["error"]), ("failed", GATED), "a token not let in yet")
+        Stand.script[("GET", "/maker/look/resolve/%s/look.safetensors" % REV)] = (403, {}, b"")
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
+        self.assertEqual((job["state"], job["error"]), ("failed", GATED))
+        self.assertEqual(self.on_disk(self.loras), {})
+
+    def test_a_download_refused_before_it_starts(self):
+        self.script()
+        body = {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}
+        for change, want in [({"id": "a/b/c"}, (400, "That is not the name of a model on Hugging Face (owner/name).")),
+                             ({"path": "../look.safetensors"}, (400, "Which file? Give its path in the repository.")),
+                             ({"path": ""}, (400, "Which file? Give its path in the repository.")),
+                             ({"kind": "upscalers"}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs.")),
+                             ({"kind": None}, (400, "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs.")),
+                             ({"path": "README.md"}, (400, "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin).")),
+                             ({"path": "model-00001-of-00002.safetensors"},
+                              (400, "This file is one part of a model split in several; NyxDiffusion takes models in one file."))]:
+            given = dict(body, **change)
+            self.assertEqual(self.ask("POST", "/hf/download", given), (want[0], {"error": want[1]}), change)
+        self.assertEqual(Stand.seen, [], "none of them asks the Hub")
+        self.assertEqual(self.ask("POST", "/hf/download", dict(body, path="other.safetensors")),
+                         (404, {"error": "Hugging Face's listing of this model has no such file."}))
+        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="checkpoints")), (400, {"error": "The host has no folder for checkpoints."}))
+        self.assertEqual(self.ask("POST", "/hf/download", dict(body, kind="vae")), (400, {"error": "The host has no folder for vae."}))
+        with open(os.path.join(self.loras, "look.safetensors"), "wb") as handle:
+            handle.write(b"mine")
+        self.assertEqual(self.ask("POST", "/hf/download", body),
+                         (400, {"error": "look.safetensors is there already; NyxDiffusion does not write over a file."}))
+        with open(os.path.join(self.loras, "look.safetensors"), "rb") as handle:
+            self.assertEqual(handle.read(), b"mine")
+        self.assertFalse(any("/resolve/" in path for _method, path, _auth in self.asked()))
+
+    def test_parts_of_a_model_go_to_their_own_folders(self):
+        self.script()
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "diffusion_models"}))
+        self.assertEqual(job["state"], "done", job)
+        self.assertEqual(self.on_disk(self.parts), {"look.safetensors": CONTENT})
+        self.assertEqual(self.on_disk(self.loras), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,6 +21,7 @@ pub mod cards;
 pub mod civitai;
 pub mod downloads;
 pub mod hashes;
+pub mod hf;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
@@ -313,6 +314,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/download"), axum::routing::post(civitai_download))
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
+        .route(&format!("{PREFIX}/hf/key"), get(hf_key).post(hf_key_set))
+        .route(&format!("{PREFIX}/hf/search"), get(hf_search))
+        .route(&format!("{PREFIX}/hf/model"), get(hf_model))
+        .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
         .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
@@ -1141,6 +1146,39 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
     if status == 200 && reading > 0 {
         answer["reading"] = json!(reading);
     }
+    answered(status, answer)
+}
+
+async fn hf_key(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || hf::shown(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+/// Hugging Face's models by the page's words and filter (hf.rs).
+async fn hf_search(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = hf::answer_search(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn hf_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = hf::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+/// A file of a Hugging Face repository into the host's folder of the kind asked for, through the
+/// download line Civitai's files go through.
+async fn hf_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = hf::answer_download(&shared.downloads, &shared.config.data, &facts, &object_of(&body)).await;
     answered(status, answer)
 }
 
