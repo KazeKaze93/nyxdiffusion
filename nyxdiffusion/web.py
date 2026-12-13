@@ -3,6 +3,7 @@
 Everything a route does is a plain function that returns (status, body), so the tests can
 call it directly. register_aiohttp() adds the routes to the engine's aiohttp application.
 """
+import base64
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ from .card_pictures import CardPictures, StyleGrid
 from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
+from . import jobs as jobs_module
 from .jobs import Job, make_queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
@@ -304,7 +306,9 @@ class Works(object):
         self.folder = folder or DATA_DIR
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, looks, recipes) switched on (addons.py).
-        self.addons = Addons(os.path.join(self.folder, "addons"))
+        # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
+        # change (answer_worker_addons_changed) and asks why one could not be loaded.
+        self.addons = Addons(os.path.join(self.folder, "addons"), clean=jobs_module.SERVER is None)
         self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
@@ -337,7 +341,7 @@ class Works(object):
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
-        self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"))
+        self.luts = luts.Luts(os.path.join(self.folder, "luts"), lambda: self.addons.files("luts"), clean=False)
         self.addons.changed.append(self.luts.forget)
         # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
         self.addons.changed.append(self.load_addon_sampling)
@@ -785,6 +789,24 @@ class Works(object):
         return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray(),
                      "cut": has_model}
 
+    def answer_worker_figure(self, body):
+        """For the app's server, which lays a collage: the figure of each picture body["ids"]
+        names, as a grey PNG in base64, and in "model" whether the host has a background
+        removal model at all. A picture that is gone is left out."""
+        has_model = bool(self._background_model())
+        masks = {}  # type: Dict[str, str]
+        ids = (body or {}).get("ids") if isinstance(body, dict) else None
+        for picture_id in ids if has_model and isinstance(ids, list) else []:
+            image = self.library.open(str(picture_id)) if isinstance(picture_id, str) else None
+            if image is None:
+                continue
+            mask = self._figure(image)[0]
+            if mask is not None:
+                buffer = io.BytesIO()
+                mask.convert("L").save(buffer, "PNG")
+                masks[picture_id] = base64.b64encode(buffer.getvalue()).decode("ascii")
+        return 200, {"model": has_model, "masks": masks}
+
     def answer_cutout(self, body):
         """The newest version of a picture with its background taken away: a PNG with alpha,
         by the host's background removal model (body["id"])."""
@@ -1006,7 +1028,9 @@ class Works(object):
             can_detail = bool(detail.available())
         except Exception:
             can_detail = False
-        facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "vaes": list(self.host.vaes()),
+        # "loraAliases": other names the host takes for a LoRA ({alias: name}), for reading a picture's file.
+        facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "loraAliases": dict(self.host.lora_aliases()),
+                 "vaes": list(self.host.vaes()),
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
@@ -2964,6 +2988,16 @@ class Works(object):
         """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
         return 200, {"jobs": self.queue.live(), "model": self.host.model()}
 
+    def answer_worker_addons_changed(self, _body=None):
+        """For the app's server: an add-on was switched, added or removed: load again what the
+        add-ons give (their sampling options and code, LUTs, fonts)."""
+        self.addons._tell()
+        return 200, {"failed": dict(self.addons.failed)}
+
+    def answer_worker_addons_failed(self, _query=None):
+        """For the app's server: why each add-on that is on could not be loaded."""
+        return 200, {"failed": dict(self.addons.failed)}
+
     def answer_worker_stop(self, body):
         """For the app's server: a job this engine runs was cancelled on the page."""
         body = body if isinstance(body, dict) else {}
@@ -4025,10 +4059,17 @@ class Works(object):
         for picture_id, source in job.request["pictures"]:
             if job.stop or not self._carry_on(source, lambda: job.stop):
                 return
-            record = self.library.get(picture_id)
-            final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+            if isinstance(self.queue, jobs_module.ServerQueue):
+                # The app's server grades the picture (POST /worker/adjust/grade) and marks it.
+                final = self.queue.ask("POST", "/worker/adjust/grade", {
+                    "id": picture_id, "source": source, "stack": job.request["stack"],
+                    "look": job.request.get("look") or ""}, timeout=3600.0).get("picture")
+            else:
+                record = self.library.get(picture_id)
+                final = self._graded(record, source, job.request["stack"], job.request.get("look") or "") if record else None
+                if final is not None:
+                    self.library.mark(picture_id, {"station": "letter"})
             if final is not None:
-                self.library.mark(picture_id, {"station": "letter"})
                 job.pictures.append(final["id"])
             job.done += 1
 
@@ -4064,13 +4105,6 @@ class Works(object):
         return path, "image/jpeg" if size == "thumb" else "image/png"
 
 
-def sheet_of(value):
-    # type: (str) -> Optional[str]
-    """A sheet named by the page for a picture taken in (Add all to the library as one sheet): a
-    sheet's own id, or None for a sheet of its own."""
-    return value if re.match(r"^[0-9a-f]{32}$", value or "") else None
-
-
 def routes(works, tools):
     """Everything NyxDiffusion answers, as a list of (method, path, kind, handler), free of any
     web framework: the A1111 family serves them through FastAPI, ComfyUI through aiohttp.
@@ -4093,9 +4127,6 @@ def routes(works, tools):
         if tool is None:
             return 400, {"error": "There is no such tool."}
         return works.answer_keep(body, tool.result_image)
-
-    def sized(find):
-        return lambda parts: find(parts["id"], parts["size"]) if parts["size"] in ("thumb", "full") else None
 
     # The setups (/setup, /setups and what is done to them) are the app's server's too
     # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py. So are Adjust's
@@ -4142,12 +4173,7 @@ def routes(works, tools):
         ("GET", "/cards/pictures/settings", "json", works.answer_card_pictures_settings),
         ("GET", "/references", "json", works.answer_references),
         ("GET", "/controls/preview", "picture", works.answer_control_preview),
-        ("GET", "/mockups", "json", works.answer_mockups),
         ("GET", "/merge/blocks", "json", works.answer_merge_blocks),
-        ("GET", "/mockups/thumb", "picture", works.mockup_thumb),
-        ("GET", "/reference/{id}/{size}", "file", sized(works.reference_file)),
-        ("POST", "/import", "bytes", lambda data, query: works.answer_import(data, query.get("name", ""), sheet_of(query.get("sheet", "")))),
-        ("POST", "/picture/read", "bytes", lambda data, query: works.answer_picture_read(data, query.get("name", ""))),
         ("POST", "/tags", "bytes", works.answer_tags),
         ("POST", "/describe", "bytes", works.answer_describe),
         ("POST", "/edits/editors", "json", wants_client(works.answer_editors)),
@@ -4155,49 +4181,26 @@ def routes(works, tools):
         ("GET", "/edits/state", "json", works.answer_edits_state),
         ("POST", "/edits/take", "bytes", works.answer_edit_take),
         ("POST", "/words/write-out", "json", works.answer_write_out),
-        ("POST", "/references/add", "bytes", lambda data, query: works.answer_reference_add(data, query.get("name", ""))),
         ("POST", "/fix/keep", "json", keep),
-        ("GET", "/adjust/luts", "json", works.answer_luts),
-        ("POST", "/adjust/luts/add", "bytes", lambda data, query: works.answer_lut_add(data, query.get("name", ""))),
-        ("POST", "/adjust/colours/file", "bytes", lambda data, query: works.answer_colours_file(data, query.get("name", ""))),
-        ("POST", "/adjust/preview", "made", works.answer_adjust_preview),
-        ("POST", "/folder/open", "json", wants_client(works.answer_open_folder)),
-        ("GET", "/addons", "json", works.answer_addons),
-        ("GET", "/addons/{id}/cover", "picture", lambda parts: works.addon_cover_picture(parts["id"])),
-        ("POST", "/addons/stage", "bytes", lambda data, query: works.answer_addon_stage(data)),
-        ("POST", "/addons/confirm", "json", works.answer_addon_confirm),
-        ("POST", "/addons/cancel", "json", works.answer_addon_cancel),
-        ("POST", "/addons/switch", "json", works.answer_addon_switch),
-        ("POST", "/addons/remove", "json", works.answer_addon_remove),
-        ("POST", "/addons/folder", "json", wants_client(works.answer_addons_folder)),
+        ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
+        ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/video", "json", works.answer_video),
-        ("GET", "/videos", "json", works.answer_videos),
         ("POST", "/video/finish", "json", works.answer_video_finish),
         ("POST", "/video/frame", "json", works.answer_video_frame),
         ("POST", "/video/sound", "json", works.answer_video_sound),
         ("POST", "/audio", "json", works.answer_audio),
-        ("GET", "/sounds", "json", works.answer_sounds),
         ("POST", "/mesh", "json", works.answer_mesh),
-        ("GET", "/meshes", "json", works.answer_meshes),
         ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/mockup", works.answer_mockup), ("/collage", works.answer_collage), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend), ("/fix/promote", works.answer_promote),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
-                           ("/cards/picture/choose", works.answer_card_picture_choose),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
-                           ("/references/from", works.answer_reference_from),
-                           ("/adjust/keep", works.answer_adjust_keep), ("/adjust/auto-levels", works.answer_adjust_auto_levels),
-                           ("/adjust/neutral", works.answer_adjust_neutral), ("/adjust/every", works.answer_adjust_every),
-                           ("/adjust/take-back", works.answer_adjust_take_back),
-                           ("/adjust/luts/delete", works.answer_lut_delete), ("/adjust/luts/restore", works.answer_lut_restore), ("/adjust/colours", works.answer_colours),
                            ("/regions/from-pose", works.answer_regions_from_pose),
-                           ("/pose/read", works.answer_pose_read),
-                           ("/pose/save", works.answer_pose_save),
-                           ("/references/delete", works.answer_reference_delete)):
+                           ("/pose/read", works.answer_pose_read)):
         found.append(("POST", path, "json", function))
     return found
 

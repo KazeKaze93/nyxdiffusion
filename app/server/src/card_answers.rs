@@ -218,6 +218,49 @@ pub fn answer_use_style_grid(cards: &Cards, pictures: &CardPictures, places: &Pl
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
 }
 
+/// POST /cards/picture/choose: body {source, name, picture}: a picture of the library as the
+/// card's own, only one made with that card (or a version of one).
+pub fn answer_choose(cards: &Cards, pictures: &CardPictures, places: &Places, library: &crate::library::Library, body: &Map<String, Value>) -> Result<(u16, Value), crate::library::Trouble> {
+    let Some((source, name)) = card_in_body(cards, places, body) else { return Ok(no_card()) };
+    let id = text_of(body.get("picture"));
+    let not_there = || (404, json!({"error": "That picture is not in the library."}));
+    let Some(record) = library.record(&id)? else { return Ok(not_there()) };
+    // A finished or fixed version was made with the cards of the draft it comes from.
+    let mut made: Vec<Map<String, Value>> = Vec::new();
+    let mut seen = Some(record.clone());
+    // Each record once: a chain of parents that runs in a ring ends (the engine's loop did not).
+    let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+    while let Some(one) = seen.take() {
+        if !visited.insert(text_of(one.get("id"))) {
+            break;
+        }
+        made = match one.get("params").and_then(|params| params.get("cards")) {
+            Some(Value::Array(listed)) => listed.iter().filter_map(|card| card.as_object().cloned()).collect(),
+            _ => Vec::new(),
+        };
+        if !made.is_empty() {
+            break;
+        }
+        let parent = one.get("parent").filter(|parent| truthy(Some(parent))).cloned();
+        if let Some(parent) = parent.filter(|parent| Some(parent) != one.get("id")) {
+            seen = library.record(&py_str(&parent))?;
+        }
+    }
+    let wanted = (json!(source), json!(name));
+    if !made.iter().any(|one| (one.get("source").cloned().unwrap_or(Value::Null), one.get("name").cloned().unwrap_or(Value::Null)) == wanted) {
+        return Ok((400, json!({"error": "That picture was not made with this card."})));
+    }
+    let Some(picture) = library.open(&id)? else { return Ok(not_there()) };
+    let created = record.get("created").filter(|created| truthy(Some(created))).and_then(Value::as_f64).unwrap_or_else(py::seconds_now);
+    let mut kept = Map::new();
+    kept.insert("from".into(), json!(id));
+    kept.insert("made".into(), json!(py::local_time_text(created)));
+    if pictures.put(&source, &name, "chosen", &picture, kept, true).is_err() {
+        return Ok((500, json!({"error": "The card's picture could not be saved."})));
+    }
+    Ok((200, json!({"card": card_shows(cards, pictures, places, &source, &name)})))
+}
+
 /// POST /cards/picture/undo.
 pub fn answer_undo(cards: &Cards, pictures: &CardPictures, places: &Places) -> (u16, Value) {
     let Some((source, name, put)) = pictures.undo() else {

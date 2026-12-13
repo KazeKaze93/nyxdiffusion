@@ -1,0 +1,933 @@
+//! The add-ons as the page keeps them (nyxdiffusion/addons.py, `Addons` and `check`): listed with
+//! what is in them, a .zip unpacked into <data>/addons/.incoming and checked there, moved in when
+//! the page says so, switched on and off, removed. Which are on, and which add-ons' code is
+//! trusted, is <data>/addons.json, written as Python writes it. The engine reads the add-ons'
+//! sampling options and code: it is told after each change (`/worker/addons/changed`), and says
+//! why an add-on that is on could not be loaded (`/worker/addons/failed`).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+
+use crate::addons::{linked, text, API, ID, MANIFEST, MAX_MANIFEST, STATE};
+use crate::py;
+
+const KINDS: [(&str, &[&str]); 11] = [
+    ("cards", &[".csv"]),
+    ("luts", &[".cube"]),
+    ("fonts", &[".ttf", ".otf", ".ttc"]),
+    ("looks", &[".json"]),
+    ("recipes", &[".json"]),
+    ("setups", &[".json"]),
+    ("sampling", &[".json", ".py"]),
+    ("wildcards", &[".txt"]),
+    ("mockups", &[".json", ".png", ".jpg", ".jpeg", ".webp"]),
+    ("themes", &[".json"]),
+    ("locales", &[".json"]),
+];
+const CODE: &str = ".py";
+const MAX_SETTINGS: usize = 16;
+const BESIDE: [&str; 6] = [".png", ".jpg", ".jpeg", ".webp", ".md", ".txt"];
+const BESIDE_NAMES: [&str; 3] = ["license", "licence", "copying"];
+pub const COVERS: [&str; 4] = ["cover.png", "cover.jpg", "cover.jpeg", "cover.webp"];
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_FILES: usize = 5000;
+const INCOMING: &str = ".incoming";
+const TRUST: &str = "runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Switch it on only if you trust whoever made it.";
+const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+const TEMPLATE_FILE: u64 = 64 * 1024;
+const TEMPLATE_SIDE: u32 = 4096;
+
+fn pattern(cell: &'static std::sync::OnceLock<Regex>, text: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(text).expect("a fixed pattern"))
+}
+
+fn option_name() -> &'static Regex {
+    static P: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&P, r"^[a-z0-9][a-z0-9-]{0,39}$")
+}
+
+fn setting_name() -> &'static Regex {
+    static P: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&P, r"^[a-z_][a-z0-9_]{0,40}$")
+}
+
+fn core_module() -> &'static Regex {
+    static P: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&P, r"^nodes_[a-z0-9_]+$")
+}
+
+fn core_class() -> &'static Regex {
+    static P: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    pattern(&P, r"^[A-Za-z][A-Za-z0-9_]{0,80}$")
+}
+
+/// What the page is told: a refusal, or that the user must trust the add-on's code first.
+#[derive(Debug)]
+pub enum Said {
+    Refused(String),
+    Trust(String),
+}
+
+fn refused<T>(why: impl Into<String>) -> Result<T, Said> {
+    Err(Said::Refused(why.into()))
+}
+
+fn trust(name: &str) -> Said {
+    Said::Trust(format!("“{name}” {TRUST}"))
+}
+
+fn base(path: &Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+fn ends_with_any(low: &str, endings: &[&str]) -> bool {
+    endings.iter().any(|ending| low.ends_with(ending))
+}
+
+/// A file read as JSON as `io.open(path, encoding="utf-8-sig")` and `json.load` read it.
+fn json_file(path: &Path) -> Option<Value> {
+    let raw = std::fs::read(path).ok()?;
+    let text = std::str::from_utf8(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok()?;
+    serde_json::from_str(text).ok()
+}
+
+/// `read_manifest`: the manifest of an add-on folder, checked.
+pub fn read_manifest(folder: &Path) -> Result<Map<String, Value>, Said> {
+    let path = folder.join(MANIFEST);
+    if !path.is_file() {
+        return refused(format!("There is no {MANIFEST} in it: that is not an add-on."));
+    }
+    if std::fs::metadata(&path).map_or(0, |meta| meta.len()) > MAX_MANIFEST {
+        return refused(format!("Its {MANIFEST} is too big."));
+    }
+    let Some(given) = json_file(&path) else { return refused(format!("Its {MANIFEST} is not JSON that can be read.")) };
+    let Value::Object(given) = given else { return refused(format!("Its {MANIFEST} is not a JSON object.")) };
+    let id = match given.get("id") {
+        Some(Value::String(id)) if py::matches(&ID, id) => id.clone(),
+        _ => return refused("Its id must be 2 to 63 small Latin letters, digits and dashes, starting with a letter or digit."),
+    };
+    let api = match given.get("api") {
+        Some(Value::Number(number)) if number.is_i64() => number.as_i64().unwrap_or_default(),
+        // Past i64 but within u64: newer, named as given (Python keeps every digit).
+        Some(Value::Number(number)) if number.is_u64() => {
+            return refused(format!("It is made for a newer NyxDiffusion (add-on api {number}; this one has {API})."));
+        }
+        _ => return refused(format!("Its manifest does not say which api it is made for (\"api\": {API}).")),
+    };
+    if api > API {
+        return refused(format!("It is made for a newer NyxDiffusion (add-on api {api}; this one has {API})."));
+    }
+    let name = text(given.get("name"), 80);
+    if name.is_empty() {
+        return refused("Its manifest has no name.");
+    }
+    let permissions = match given.get("permissions") {
+        Some(Value::Array(items)) => items.clone(),
+        _ => Vec::new(),
+    };
+    if let Some(unknown) = permissions.iter().find(|one| one.as_str() != Some("code")) {
+        let shown = text(Some(&json!(py::py_str(unknown))), 40);
+        return refused(format!("Its manifest asks for a permission this NyxDiffusion does not know: {shown}."));
+    }
+    let version = text(given.get("version"), 40);
+    Ok(json!({"id": id, "name": name, "version": if version.is_empty() { "0".to_string() } else { version },
+              "author": text(given.get("author"), 80), "url": text(given.get("url"), 300),
+              "license": text(given.get("license"), 80), "description": text(given.get("description"), 600),
+              "api": api, "code": permissions.iter().any(|one| one.as_str() == Some("code"))})
+    .as_object()
+    .cloned()
+    .unwrap_or_default())
+}
+
+/// `_allowed`: whether a file at this place in an add-on is one it may have.
+fn allowed(relative: &str) -> bool {
+    let parts: Vec<&str> = relative.split('/').collect();
+    let low = parts[parts.len() - 1].to_lowercase();
+    if parts.len() == 1 {
+        return low == MANIFEST || ends_with_any(&low, &BESIDE) || BESIDE_NAMES.contains(&low.as_str());
+    }
+    parts.len() == 2 && KINDS.iter().any(|(kind, endings)| *kind == parts[0] && ends_with_any(&low, endings))
+}
+
+type Found = HashMap<&'static str, Vec<PathBuf>>;
+
+/// `files_of`: the files of an add-on by kind, walked as os.walk walks it.
+fn files_of(folder: &Path) -> Result<Found, Said> {
+    let mut found: Found = KINDS.iter().map(|(kind, _)| (*kind, Vec::new())).collect();
+    let (mut count, mut size) = (0usize, 0u64);
+    walk(folder, folder, &mut found, &mut count, &mut size)?;
+    for files in found.values_mut() {
+        files.sort_by_key(|path| base(path).to_lowercase());
+    }
+    Ok(found)
+}
+
+fn walk(top: &Path, root: &Path, found: &mut Found, count: &mut usize, size: &mut u64) -> Result<(), Said> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Ok(()) };
+    let (mut folders, mut names) = (Vec::new(), Vec::new());
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            folders.push(path);
+        } else {
+            names.push(path);
+        }
+    }
+    for path in &folders {
+        if linked(path) {
+            return refused(format!("It has a link in it ({}): links are not taken.", base(path)));
+        }
+    }
+    for path in &names {
+        let relative = path.strip_prefix(top).map(|rest| rest.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        if linked(path) {
+            return refused(format!("It has a link in it ({relative}): links are not taken."));
+        }
+        if !allowed(&relative) {
+            return refused(format!(
+                "It has a file an add-on may not have: {relative}. Add-ons hold data only: packs, LUTs, fonts, looks and recipes in their folders."
+            ));
+        }
+        *count += 1;
+        *size += std::fs::metadata(path).map_or(0, |meta| meta.len());
+        if *count > MAX_FILES || *size > MAX_BYTES {
+            return refused(format!("It is too big: at most {MAX_FILES} files and 2 GB."));
+        }
+        let kind = relative.split('/').next().unwrap_or("");
+        if let Some(files) = KINDS.iter().find(|(one, _)| *one == kind).and_then(|(one, _)| found.get_mut(one)) {
+            files.push(path.clone());
+        }
+    }
+    for path in folders {
+        walk(top, &path, found, count, size)?;
+    }
+    Ok(())
+}
+
+/// A number as `_number` takes one: not a bool, not NaN.
+fn number(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(number)) => number.as_f64().filter(|value| !value.is_nan()),
+        _ => None,
+    }
+}
+
+/// `os.path.basename(code) != code` on Windows: a slash, a backslash or a drive.
+fn not_a_bare_name(code: &str) -> bool {
+    code.contains(['/', '\\']) || code.chars().nth(1) == Some(':')
+}
+
+/// `read_option`, as far as checking goes: the option's name, or why it is refused.
+fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
+    let place = format!("sampling/{}", base(path));
+    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
+    let name = match given.get("name") {
+        Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
+        _ => return refused(format!("{place}: its name must be 1 to 40 small Latin letters, digits and dashes.")),
+    };
+    let models = given.get("models").cloned().unwrap_or(json!("any"));
+    let at = given.get("place").cloned().unwrap_or(json!("guidance"));
+    if !["unet", "dit", "any"].iter().any(|one| models == json!(one)) {
+        return refused(format!("{place}: \"models\" is unet, dit or any."));
+    }
+    if !["model", "guidance"].iter().any(|one| at == json!(one)) {
+        return refused(format!("{place}: \"place\" is model or guidance."));
+    }
+    let given_node = given.get("node").filter(|value| !value.is_null());
+    let given_code = given.get("code").filter(|value| !value.is_null());
+    if given_node.is_none() == given_code.is_none() {
+        return refused(format!("{place} names either a \"node\" of ComfyUI's core or its \"code\", one of them."));
+    }
+    if let Some(node) = given_node {
+        let parts: Vec<&str> = node.as_str().map(|node| node.split('.').collect()).unwrap_or_default();
+        if parts.len() != 2 || !py::matches(core_module(), parts[0]) || !py::matches(core_class(), parts[1]) {
+            return refused(format!("{place}: \"node\" is a node of ComfyUI's core as module.Class, as nodes_cfg.CFGZeroStar."));
+        }
+    } else {
+        let code = given_code.and_then(Value::as_str).unwrap_or("");
+        if given_code.and_then(Value::as_str).is_none() || not_a_bare_name(code) || !code.ends_with(CODE) {
+            return refused(format!("{place}: \"code\" is the name of a .py beside it."));
+        }
+        if !folder.join("sampling").join(code).is_file() {
+            return refused(format!("{place}: its code {code} is not there."));
+        }
+    }
+    let empty = json!({});
+    let settings = given.get("settings").unwrap_or(&empty);
+    let Some(settings) = settings.as_object().filter(|settings| settings.len() <= MAX_SETTINGS) else {
+        return refused(format!("{place}: \"settings\" is an object of at most {MAX_SETTINGS} settings."));
+    };
+    for (key, spec) in settings {
+        let Some(spec) = spec.as_object().filter(|spec| py::matches(setting_name(), key) && spec.contains_key("default")) else {
+            return refused(format!("{place}: the setting {} needs a name of small letters, digits and _, and a default.", text(Some(&json!(key)), 40)));
+        };
+        match &spec["default"] {
+            Value::Bool(_) => {}
+            Value::String(default) => {
+                let fits = match spec.get("choices") {
+                    Some(Value::Array(choices)) => {
+                        !choices.is_empty()
+                            && choices.len() <= 40
+                            && choices.iter().all(|one| one.as_str().is_some_and(|one| one.chars().count() <= 60))
+                            && choices.iter().any(|one| one.as_str() == Some(default))
+                    }
+                    _ => false,
+                };
+                if !fits {
+                    return refused(format!("{place}: the setting {key} is a choice: its choices must hold its default."));
+                }
+            }
+            default => {
+                let fits = match (number(Some(default)), number(spec.get("min")), number(spec.get("max"))) {
+                    (Some(value), Some(low), Some(high)) => low <= value && value <= high,
+                    _ => false,
+                };
+                if !fits {
+                    return refused(format!(
+                        "{place}: the setting {key} is a number with min <= default <= max, a true or false, or a choice."
+                    ));
+                }
+            }
+        }
+    }
+    Ok(name)
+}
+
+/// `code_hash`: a hash of an add-on's code files, names and contents.
+pub fn code_hash(folder: &Path) -> String {
+    let mut digest = Sha256::new();
+    let place = folder.join("sampling");
+    let mut names: Vec<String> = std::fs::read_dir(&place)
+        .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    names.sort();
+    for name in names {
+        if name.to_lowercase().ends_with(CODE) {
+            digest.update(name.as_bytes());
+            digest.update(b"\0");
+            digest.update(std::fs::read(place.join(&name)).unwrap_or_default());
+            digest.update(b"\0");
+        }
+    }
+    digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `mockups._corners`: four [x, y] points of numbers.
+fn corners(given: Option<&Value>) -> Option<Vec<(f64, f64)>> {
+    let points = given?.as_array().filter(|points| points.len() == 4)?;
+    points
+        .iter()
+        .map(|point| {
+            let pair = point.as_array().filter(|pair| pair.len() == 2)?;
+            Some((number(pair.first())?, number(pair.get(1))?))
+        })
+        .collect()
+}
+
+/// `mockups._area`, by the shoelace formula.
+fn area(corners: &[(f64, f64)]) -> f64 {
+    let mut total = 0.0;
+    for (index, (x, y)) in corners.iter().enumerate() {
+        let (nx, ny) = corners[(index + 1) % 4];
+        total += x * ny - nx * y;
+    }
+    total / 2.0
+}
+
+/// The size of a picture as `Image.open(...).size` reads it from its head.
+pub fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// `mockups.read_template`, as far as checking goes: why a template is refused.
+pub fn check_template(path: &Path) -> Result<(), String> {
+    read_template(path).map(|_| ())
+}
+
+/// A mock-up template as its .json says, checked against the picture beside it.
+pub struct Template {
+    pub name: String,
+    pub picture: PathBuf,
+    pub size: (u32, u32),
+    pub corners: Vec<(f64, f64)>,
+    pub light: f64,
+    pub mask: Option<PathBuf>,
+}
+
+/// `mockups.read_template`: a template's .json read and checked; Err with why it is refused.
+pub fn read_template(path: &Path) -> Result<Template, String> {
+    let name = base(path);
+    if std::fs::metadata(path).map_or(0, |meta| meta.len()) > TEMPLATE_FILE {
+        return Err(format!("{name} is too large for a template."));
+    }
+    let Some(given) = json_file(path) else { return Err(format!("{name} is not a template that can be read.")) };
+    let Value::Object(given) = given else { return Err(format!("{name} is not a template.")) };
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let stem = py::splitext(&name).0.to_string();
+    let Some(picture) = PICTURES.iter().map(|ending| folder.join(format!("{stem}{ending}"))).find(|path| path.is_file()) else {
+        return Err(format!("{name} has no picture beside it ({stem}.png, .jpg or .webp)."));
+    };
+    let Some((width, height)) = picture_size(&picture) else { return Err(format!("The picture of {name} cannot be read.")) };
+    if width.max(height) > TEMPLATE_SIDE {
+        return Err(format!("The picture of {name} is larger than {TEMPLATE_SIDE} pixels."));
+    }
+    let Some(corners) = corners(given.get("corners")) else {
+        return Err(format!("{name} needs \"corners\": four [x, y] points, top left first."));
+    };
+    if corners.iter().any(|(x, y)| !(0.0 <= *x && *x <= width as f64 && 0.0 <= *y && *y <= height as f64)) {
+        return Err(format!("A corner of {name} is outside its picture."));
+    }
+    if area(&corners) < 64.0 * 64.0 {
+        return Err(format!("The place of {name} is too small, or its corners are not in order."));
+    }
+    let light = given.get("light").cloned().unwrap_or(json!(1.0));
+    let Some(light) = number(Some(&light)).filter(|light| (0.0..=1.0).contains(light)) else {
+        return Err(format!("\"light\" of {name} is from 0 to 1."));
+    };
+    let mut mask = None;
+    if let Some(given) = given.get("mask").filter(|mask| !mask.is_null()) {
+        let fits = given.as_str().filter(|mask| {
+            !not_a_bare_name(mask) && ends_with_any(&mask.to_lowercase(), &PICTURES) && folder.join(mask).is_file()
+        });
+        let Some(fits) = fits else {
+            return Err(format!("\"mask\" of {name} is a picture beside it."));
+        };
+        mask = Some(folder.join(fits));
+    }
+    let shown = match given.get("name") {
+        Some(Value::String(text)) if !py::strip(text).is_empty() => py::strip(text).chars().take(80).collect(),
+        _ => stem,
+    };
+    Ok(Template { name: shown, picture, size: (width, height), corners, light, mask })
+}
+
+/// Whether a font file can be read: one face at least.
+fn font_readable(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|data| ttf_parser::Face::parse(&data, 0).is_ok())
+}
+
+/// `read_recipe`: a recipe file of an add-on (a BOM is let).
+fn recipe_readable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.len() <= crate::recipes::MAX_FILE)
+        && json_file(path).and_then(|given| crate::recipes::clean(&given)).is_some()
+}
+
+/// `check`: read all of an add-on as the app will, and say what is in it; refused with the
+/// first thing wrong.
+pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
+    let mut manifest = read_manifest(folder)?;
+    let found = files_of(folder)?;
+    let mut cards = 0;
+    for path in &found["cards"] {
+        let read = crate::cards::read_pack(path, "");
+        if read.is_empty() {
+            return refused(format!("cards/{} has no cards that can be read.", base(path)));
+        }
+        cards += read.len();
+    }
+    for path in &found["luts"] {
+        let data = std::fs::read(path).unwrap_or_default();
+        if let Err(why) = crate::luts::read_cube_said(&data, &base(path)) {
+            return refused(format!("luts/{}: {why}", base(path)));
+        }
+    }
+    for path in &found["fonts"] {
+        if !font_readable(path) {
+            return refused(format!("fonts/{} is not a font that can be read.", base(path)));
+        }
+    }
+    let mut looks = 0;
+    for path in &found["looks"] {
+        let given = crate::looks::looks_in(path);
+        if given.is_empty() {
+            return refused(format!("looks/{} holds no looks.", base(path)));
+        }
+        for look in &given {
+            if let Err(crate::adjust::Refused(why)) = crate::looks::clean(look) {
+                return refused(format!("looks/{}: {why}", base(path)));
+            }
+        }
+        looks += given.len();
+    }
+    for path in &found["recipes"] {
+        if !recipe_readable(path) {
+            return refused(format!("recipes/{} is not a recipe.", base(path)));
+        }
+    }
+    let code_files: Vec<&PathBuf> = found["sampling"].iter().filter(|path| base(path).to_lowercase().ends_with(CODE)).collect();
+    if let Some(first) = code_files.first() {
+        if manifest.get("code") != Some(&json!(true)) {
+            return refused(format!(
+                "It has code (sampling/{}), but its manifest does not say so (\"permissions\": [\"code\"]).",
+                base(first)
+            ));
+        }
+    }
+    let mut names = Vec::new();
+    for path in found["sampling"].iter().filter(|path| !base(path).to_lowercase().ends_with(CODE)) {
+        names.push(read_option(path, folder)?);
+    }
+    let unique: std::collections::HashSet<&String> = names.iter().collect();
+    if unique.len() != names.len() {
+        return refused("Two of its sampling options have one name.");
+    }
+    let mut templates = 0;
+    for path in found["mockups"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")) {
+        check_template(path).or_else(|why| refused(format!("mockups/{why}")))?;
+        templates += 1;
+    }
+    for path in &found["setups"] {
+        if crate::setups::read_file(path).is_none() {
+            return refused(format!("setups/{} is not a setup of the page.", base(path)));
+        }
+    }
+    for path in &found["themes"] {
+        if crate::themes::read(path).is_none() {
+            return refused(format!("themes/{} is not a theme: it sets no colour the page has.", base(path)));
+        }
+    }
+    for path in &found["locales"] {
+        if crate::locales::read(path).is_none() {
+            return refused(format!("locales/{} is not a translation: it has no code or no text.", base(path)));
+        }
+    }
+    let count = |kind: &str| found[kind].len();
+    manifest.insert(
+        "contents".into(),
+        json!({"locales": count("locales"), "themes": count("themes"), "packs": count("cards"), "cards": cards, "luts": count("luts"),
+               "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "mockups": templates,
+               "setups": count("setups")}),
+    );
+    Ok(manifest)
+}
+
+/// `unpack`: a .zip unpacked into `into`; the folder of the add-on in it (the zip's top, or the
+/// one folder it has).
+fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
+    const BROKEN: &str = "That .zip could not be unpacked.";
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(data)) else { return refused("That file is not a .zip.") };
+    let mut entries: Vec<(usize, String, u64)> = Vec::new();
+    let mut total = 0u64;
+    for at in 0..archive.len() {
+        let Ok(file) = archive.by_index_raw(at) else { return refused(BROKEN) };
+        // As zipfile gives a name: cut at a NUL, with backslashes made slashes (on Windows).
+        let raw = file.name().map(|name| name.to_string()).unwrap_or_default();
+        let shown = raw.split('\0').next().unwrap_or("").replace('\\', "/");
+        if shown.ends_with('/') {
+            continue;
+        }
+        let attributes = file.external_attributes();
+        total += file.size();
+        entries.push((at, shown, u64::from(attributes)));
+    }
+    if entries.len() > MAX_FILES || total > MAX_BYTES {
+        return refused(format!("It is too big: at most {MAX_FILES} files and 2 GB."));
+    }
+    let mut names = Vec::new();
+    for (_, shown, attributes) in &entries {
+        let name = shown.clone();
+        let parts: Vec<&str> = name.split('/').collect();
+        if name.starts_with('/') || name.contains(':') || parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
+            return refused(format!("It has a file outside its own folder ({shown})."));
+        }
+        if (attributes >> 16) & 0o170000 == 0o120000 {
+            return refused(format!("It has a link in it ({shown}): links are not taken."));
+        }
+        names.push(name);
+    }
+    let tops: std::collections::HashSet<&str> = names.iter().map(|name| name.split('/').next().unwrap_or("")).collect();
+    let mut prefix = String::new();
+    if !names.iter().any(|name| name == MANIFEST) && tops.len() == 1 {
+        let top = tops.iter().next().copied().unwrap_or("");
+        if names.iter().any(|name| *name == format!("{top}/{MANIFEST}")) {
+            prefix = format!("{top}/");
+        }
+    }
+    let root = into.join("addon");
+    std::fs::create_dir_all(&root).or_else(|_| refused(BROKEN))?;
+    for ((at, shown, _), name) in entries.iter().zip(&names) {
+        if !prefix.is_empty() && !name.starts_with(&prefix) {
+            continue;
+        }
+        let target = name[prefix.len()..].split('/').fold(root.clone(), |path, part| path.join(part));
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).or_else(|_| refused(BROKEN))?;
+        }
+        let Ok(mut file) = archive.by_index(*at) else { return refused(BROKEN) };
+        let declared = file.size();
+        let mut out = std::fs::File::create(&target).or_else(|_| refused(BROKEN))?;
+        let mut limited = std::io::Read::take(&mut file, declared + 1);
+        let written = std::io::copy(&mut limited, &mut out).or_else(|_| refused(BROKEN))?;
+        if written > declared {
+            return refused(format!("It is not what its own listing says it is ({shown})."));
+        }
+    }
+    Ok(root)
+}
+
+/// An add-on unpacked and checked: where it is, and what `check` said of it.
+type Staged = (PathBuf, Map<String, Value>);
+/// Every file of an add-on: its place, time and size.
+type Stamp = Vec<(String, u128, u64)>;
+/// What `check` said of an add-on, while its files stay the same.
+type Seen = (Stamp, Map<String, Value>);
+
+/// The add-ons of a data folder, as `addons.Addons` keeps them.
+pub struct Store {
+    folder: PathBuf,
+    state_path: PathBuf,
+    lock: Mutex<()>,
+    staged: Mutex<HashMap<String, Staged>>,
+    seen: Mutex<HashMap<String, Seen>>,
+}
+
+impl Store {
+    /// What was being added when the app stopped is dropped, and the add-ons marked to be
+    /// removed (a file of theirs was in use) are removed now.
+    pub fn new(data: &Path) -> Store {
+        let store = Store {
+            folder: data.join("addons"),
+            state_path: data.join(STATE),
+            lock: Mutex::new(()),
+            staged: Mutex::new(HashMap::new()),
+            seen: Mutex::new(HashMap::new()),
+        };
+        let _ = std::fs::remove_dir_all(store.folder.join(INCOMING));
+        let mut state = store.state();
+        let removed = list_of(&state, "remove");
+        for id in &removed {
+            if py::matches(&ID, id) {
+                let _ = std::fs::remove_dir_all(store.folder.join(id));
+            }
+        }
+        if !removed.is_empty() {
+            let left: Vec<Value> = removed.iter().filter(|id| store.folder.join(id).is_dir()).map(|id| json!(id)).collect();
+            state.insert("remove".into(), Value::Array(left));
+            store.save(&state);
+        }
+        store
+    }
+
+    /// `_state`.
+    fn state(&self) -> Map<String, Value> {
+        let given = std::fs::read(&self.state_path)
+            .ok()
+            .and_then(|raw| String::from_utf8(raw).ok())
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|given| given.as_object().cloned())
+            .unwrap_or_default();
+        let strings = |key: &str| -> Value {
+            match given.get(key) {
+                Some(Value::Array(items)) => Value::Array(items.iter().filter(|item| item.is_string()).cloned().collect()),
+                _ => json!([]),
+            }
+        };
+        let trusted: Map<String, Value> = match given.get("trusted") {
+            Some(Value::Object(trusted)) => trusted.iter().filter(|(_, value)| value.is_string()).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            _ => Map::new(),
+        };
+        json!({"version": 1, "on": strings("on"), "remove": strings("remove"), "trusted": trusted}).as_object().cloned().unwrap_or_default()
+    }
+
+    fn save(&self, state: &Map<String, Value>) {
+        let _ = py::write_whole(&self.state_path, &py::dumps(&Value::Object(state.clone())));
+    }
+
+    /// `_folders`: the ids of the add-on folders here, by name.
+    fn folders(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.folder) else { return Vec::new() };
+        let removed = list_of(&self.state(), "remove");
+        let mut found: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+            .filter(|name| py::matches(&ID, name) && !removed.contains(name))
+            .filter(|name| self.folder.join(name).is_dir() && !linked(&self.folder.join(name)))
+            .collect();
+        found.sort();
+        found
+    }
+
+    fn on(&self) -> Vec<String> {
+        let wanted = list_of(&self.state(), "on");
+        self.folders().into_iter().filter(|id| wanted.contains(id)).collect()
+    }
+
+    fn trusted(&self, id: &str) -> bool {
+        self.state()["trusted"].get(id).and_then(Value::as_str) == Some(code_hash(&self.folder.join(id)).as_str())
+    }
+
+    /// `list`: every add-on here with what is in it and whether it is on; one that cannot be
+    /// read says why. `failed`: why an add-on that is on could not be loaded, as the engine says.
+    pub fn list(&self, failed: &Map<String, Value>) -> Vec<Value> {
+        let on = self.on();
+        let mut listing = Vec::new();
+        for id in self.folders() {
+            let folder = self.folder.join(&id);
+            let stamp = stamp(&folder);
+            let about = {
+                let mut seen = self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                match seen.get(&id) {
+                    Some((kept, about)) if *kept == stamp => about.clone(),
+                    _ => {
+                        let about = match check(&folder).and_then(|about| match about.get("id").and_then(Value::as_str) {
+                            Some(said) if said == id => Ok(about),
+                            said => refused(format!("Its folder is {id}, but its manifest says its id is {}.", said.unwrap_or(""))),
+                        }) {
+                            Ok(mut about) => {
+                                about.insert("problem".into(), json!(""));
+                                about
+                            }
+                            Err(Said::Refused(why) | Said::Trust(why)) => json!({"id": id, "name": id, "version": "", "author": "", "url": "",
+                                "license": "", "description": "", "contents": {}, "problem": why})
+                            .as_object()
+                            .cloned()
+                            .unwrap_or_default(),
+                        };
+                        seen.insert(id.clone(), (stamp, about.clone()));
+                        about
+                    }
+                }
+            };
+            let cover = COVERS.iter().any(|name| folder.join(name).is_file());
+            let code = about.get("code").is_some_and(|code| crate::library::truthy(Some(code)));
+            let is_on = on.contains(&id);
+            let mut shown = about;
+            shown.insert("on".into(), json!(is_on));
+            shown.insert("cover".into(), json!(cover));
+            shown.insert("code".into(), json!(code));
+            shown.insert("trusted".into(), json!(code && self.trusted(&id)));
+            let why = if is_on { failed.get(&id).cloned().unwrap_or(json!("")) } else { json!("") };
+            shown.insert("failed".into(), why);
+            listing.push(Value::Object(shown));
+        }
+        listing
+    }
+
+    /// `cover`: the cover picture of an add-on, or None.
+    pub fn cover(&self, id: &str) -> Option<PathBuf> {
+        if !py::matches(&ID, id) {
+            return None;
+        }
+        let folder = self.folder.join(id);
+        COVERS.iter().map(|name| folder.join(name)).find(|path| path.is_file())
+    }
+
+    /// `switch`: on (checked first) or off. Code not trusted as it is now is switched on only
+    /// with trust. Returns whether anything changed for the engine.
+    pub fn switch(&self, id: &str, on: bool, trusting: bool) -> Result<(), Said> {
+        if !self.folders().iter().any(|one| one == id) {
+            return refused("There is no such add-on.");
+        }
+        let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self.state();
+        if on {
+            let folder = self.folder.join(id);
+            let about = check(&folder)?;
+            let said = about.get("id").and_then(Value::as_str).unwrap_or("");
+            if said != id {
+                return refused(format!("Its folder is {id}, but its manifest says its id is {said}."));
+            }
+            let hash = code_hash(&folder);
+            if about.get("code") == Some(&json!(true)) && state["trusted"].get(id).and_then(Value::as_str) != Some(hash.as_str()) {
+                if !trusting {
+                    return Err(trust(about.get("name").and_then(Value::as_str).unwrap_or(id)));
+                }
+                if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
+                    trusted.insert(id.to_string(), json!(hash));
+                }
+            }
+        }
+        let mut listed: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
+        if on {
+            listed.push(json!(id));
+        }
+        state.insert("on".into(), Value::Array(listed));
+        self.save(&state);
+        Ok(())
+    }
+
+    /// `stage`: a .zip unpacked and checked, waiting for `confirm`.
+    pub fn stage(&self, data: &[u8], failed: &Map<String, Value>) -> Result<Value, Said> {
+        let token = token();
+        let place = self.folder.join(INCOMING).join(&token);
+        std::fs::create_dir_all(&place).or_else(|_| refused("The add-on could not be unpacked."))?;
+        let made = unpack(data, &place).and_then(|root| check(&root).map(|about| (root, about)));
+        let (root, about) = match made {
+            Ok(made) => made,
+            Err(why) => {
+                let _ = std::fs::remove_dir_all(&place);
+                return Err(why);
+            }
+        };
+        let id = about.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let replaces = if self.folders().contains(&id) {
+            let here = self.list(failed).into_iter().find(|item| item.get("id") == Some(&json!(id)));
+            let version = here.as_ref().and_then(|here| here.get("version")).filter(|version| crate::library::truthy(Some(version)));
+            version.cloned().unwrap_or(json!("?"))
+        } else {
+            Value::Null
+        };
+        self.staged.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(token.clone(), (root, about.clone()));
+        Ok(json!({"token": token, "addon": about, "replaces": replaces}))
+    }
+
+    /// `confirm`: a staged add-on moved in, in place of the one of its id, and switched on.
+    pub fn confirm(&self, token: &str, trusting: bool) -> Result<Map<String, Value>, Said> {
+        let staged = {
+            let mut staged = self.staged.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some((_, about)) = staged.get(token) {
+                if about.get("code") == Some(&json!(true)) && !trusting {
+                    return Err(trust(about.get("name").and_then(Value::as_str).unwrap_or("")));
+                }
+            }
+            staged.remove(token)
+        };
+        let Some((root, about)) = staged else { return refused("That add-on is not waiting any more: add it again.") };
+        let id = about.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let target = self.folder.join(&id);
+        let place = root.parent().map(Path::to_path_buf).unwrap_or_default();
+        let moved = (|| {
+            let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
+                return refused("The add-on that is there now is in use: switch it off, restart the app and add it again.");
+            }
+            std::fs::rename(&root, &target).or_else(|_| refused("The add-on could not be moved in."))?;
+            let mut state = self.state();
+            let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
+            on.push(json!(id));
+            let remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| *other != id).map(Value::String).collect();
+            state.insert("on".into(), Value::Array(on));
+            state.insert("remove".into(), Value::Array(remove));
+            if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
+                trusted.shift_remove(&id);
+                if about.get("code") == Some(&json!(true)) {
+                    trusted.insert(id.clone(), json!(code_hash(&target)));
+                }
+            }
+            self.save(&state);
+            Ok(())
+        })();
+        let _ = std::fs::remove_dir_all(&place);
+        moved?;
+        self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+        Ok(about)
+    }
+
+    /// `cancel`: a staged add-on dropped.
+    pub fn cancel(&self, token: &str) {
+        let staged = self.staged.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(token);
+        if let Some((root, _)) = staged {
+            if let Some(place) = root.parent() {
+                let _ = std::fs::remove_dir_all(place);
+            }
+        }
+    }
+
+    /// `remove`, first half: the add-on switched off and its trust forgotten. The engine is told
+    /// before `delete` takes its files away.
+    pub fn take_off(&self, id: &str) -> Result<(), Said> {
+        if !self.folders().iter().any(|one| one == id) {
+            return refused("There is no such add-on.");
+        }
+        {
+            let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.state();
+            let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
+            state.insert("on".into(), Value::Array(on));
+            if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
+                trusted.shift_remove(id);
+            }
+            self.save(&state);
+        }
+        Ok(())
+    }
+
+    /// `remove`, second half: an add-on's folder deleted, or, when a file of it is in use,
+    /// hidden and deleted when the app starts next. Returns whether it is gone now.
+    pub fn delete(&self, id: &str) -> bool {
+        let folder = self.folder.join(id);
+        let _ = remove_all(&folder);
+        let gone = !folder.exists();
+        if !gone {
+            let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.state();
+            let mut remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| other != id).map(Value::String).collect();
+            remove.push(json!(id));
+            state.insert("remove".into(), Value::Array(remove));
+            self.save(&state);
+        }
+        self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+        gone
+    }
+}
+
+/// `shutil.rmtree(path, ignore_errors=True)`: as much as can be deleted.
+fn remove_all(path: &Path) -> std::io::Result<()> {
+    if let Ok(entries) = std::fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let inner = entry.path();
+            if inner.is_dir() && !linked(&inner) {
+                let _ = remove_all(&inner);
+            } else {
+                let _ = std::fs::remove_file(&inner).or_else(|_| std::fs::remove_dir(&inner));
+            }
+        }
+    }
+    std::fs::remove_dir(path)
+}
+
+fn list_of(state: &Map<String, Value>, key: &str) -> Vec<String> {
+    state.get(key).and_then(Value::as_array).map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// `_stamp`: every file's place, time and size, to see an add-on changed.
+fn stamp(folder: &Path) -> Stamp {
+    let mut found = Vec::new();
+    let mut waiting = vec![folder.to_path_buf()];
+    while let Some(root) = waiting.pop() {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !linked(&path) {
+                    waiting.push(path);
+                }
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let when = meta.modified().ok().and_then(|when| when.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |when| when.as_nanos());
+            found.push((path.strip_prefix(folder).map(|rest| rest.to_string_lossy().to_string()).unwrap_or_default(), when, meta.len()));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// 32 hex digits, as `uuid.uuid4().hex`.
+fn token() -> String {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_places_a_file_may_have() {
+        assert!(allowed("nyxdiffusion-addon.json"));
+        assert!(allowed("cover.PNG") && allowed("LICENSE") && allowed("readme.md"));
+        assert!(allowed("luts/warm.CUBE") && allowed("sampling/x.py"));
+        assert!(!allowed("luts/a/b.cube") && !allowed("luts/x.py") && !allowed("run.exe") && !allowed("other/x.json"));
+        assert!(not_a_bare_name("a/b.py") && not_a_bare_name("C:b.py") && !not_a_bare_name("b.py"));
+    }
+}

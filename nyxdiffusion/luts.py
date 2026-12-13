@@ -241,8 +241,10 @@ class Luts(object):
     their LUTs are listed and used as well, with "addon" (the add-on's name), and cannot be
     deleted here. A LUT that is here and in an add-on is the one here."""
 
-    def __init__(self, folder, extra=None):
-        # type: (str, Optional[Callable[[], List[Tuple[str, str, str]]]]) -> None
+    def __init__(self, folder, extra=None, clean=True):
+        # type: (str, Optional[Callable[[], List[Tuple[str, str, str]]]], bool) -> None
+        """clean: remove the tables deleted before. Not in the app, whose server deletes LUTs
+        and keeps them to put back (app/server/src/luts.rs)."""
         self.folder = folder
         self._extra = extra or (lambda: [])
         self._cubes = {}  # type: Dict[str, Tuple[Any, Dict[str, Any]]]
@@ -250,7 +252,7 @@ class Luts(object):
         self._prepared = OrderedDict()  # type: OrderedDict
         self._deleted = {}  # type: Dict[str, Dict[str, Any]]
         try:
-            for name in os.listdir(folder):
+            for name in os.listdir(folder) if clean else []:
                 if name.endswith(DELETED):
                     os.remove(os.path.join(folder, name))
         except OSError:
@@ -271,7 +273,9 @@ class Luts(object):
             return []
         found = []
         for entry in saved.get("luts", []) if isinstance(saved, dict) else []:
-            if isinstance(entry, dict) and is_id(entry.get("id")) and os.path.isfile(self._path(entry["id"]) or ""):
+            # An entry without what a LUT is shown with (an index edited by hand) is left out.
+            if isinstance(entry, dict) and is_id(entry.get("id")) and os.path.isfile(self._path(entry["id"]) or "") \
+                    and isinstance(entry.get("name"), str) and all(key in entry for key in ("kind", "size", "created")):
                 found.append(entry)
         return found
 

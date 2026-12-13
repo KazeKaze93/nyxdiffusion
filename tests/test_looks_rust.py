@@ -296,7 +296,8 @@ class RouteTest(unittest.TestCase):
             paths = [route[1] for route in web.routes(works, {})]
             for gone in ("/adjust/looks", "/adjust/looks/save", "/adjust/looks/rename", "/adjust/looks/delete", "/adjust/looks/restore"):
                 self.assertNotIn(gone, paths)
-            self.assertIn("/adjust/luts", paths)
+            # The engine's routes are still read: one it keeps is there.
+            self.assertIn("/adjust/folder", paths)
         finally:
             works.library.close()
             shutil.rmtree(works.folder, ignore_errors=True)

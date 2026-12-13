@@ -19,6 +19,12 @@ const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "
 /// library.ADJUSTED: params["fixed"] of a version Adjust made.
 const ADJUSTED: &str = "adjust";
 
+/// `web.carried`: a version's params as a tool other than Adjust carries them into what it
+/// makes: without Adjust's grade, which is of that version alone.
+pub fn carried(params: &Map<String, Value>) -> Map<String, Value> {
+    params.iter().filter(|(key, value)| key.as_str() != "adjust" && !(key.as_str() == "fixed" && **value == json!(ADJUSTED))).map(|(key, value)| (key.clone(), value.clone())).collect()
+}
+
 /// What a recipe is made with on this host: its facts, its cards and where they are.
 pub struct Here<'a> {
     pub facts: &'a Value,

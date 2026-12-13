@@ -1,6 +1,6 @@
 # HTTP routes
 
-Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` the setups, Adjust's looks, the keeping of recipes (listing, renaming, deleting, taking in, handing out) and the library's own routes (marked *server* below: the sheets and the tray, marks, versions, search, statistics, and the files of pictures, films, sounds and meshes) are answered by the server itself (`app/server`, Rust, `library.rs` reading the engine's `library.db`); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
+Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/nyxdiffusion/...` by default. The page, `/static/*`, `/themes`, `/locales`, `/locale` the setups, Adjust's looks, the keeping of recipes (listing, renaming, deleting, taking in, handing out) and the library's own routes and every other route marked *server* below (the sheets and the tray, marks, versions, search, statistics, the files of pictures, films, sounds and meshes, taking pictures in, reference cards, collages, mock-ups, add-ons, LUTs and Adjust's pictures) are answered by the server itself (`app/server`, Rust; `library.rs` reads the engine's `library.db`, `grade.rs` puts Adjust's changes on a picture as the engine's `adjust.py` does); every other route goes on to the engine (`nyxdiffusion/engine.py`), whose table is `routes()` in `nyxdiffusion/web.py`, each route a plain function of `Works` that returns `(status, body)`. While no engine runs, those answer 503.
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
@@ -88,8 +88,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /picture/versions` *server* | `id`: a draft or any version of it | `draft`, and `versions` in the order they were made: the draft and its live finished, fixed, adjusted and lettered versions (a variant only once chosen), each with `id`, `kind`, `made` (`draft`, `finished`, `fixed`, `adjusted`, `lettered`), `tool` (the tool of Fix, or `enlarge`), `look` (the look an adjusted version was given), `width`, `height` and `from`, the version it was made from; a finished one also `finish`, how it was finished (`tiles`, `tiles_not` among it). A version kept before `from` was written, or whose source is gone, gets `adjust.from` or the version before it. 404 for a picture not in the library |
 | `POST /mark` *server* | `id`, and any of `picked`, `rejected`, `station` | Pick or reject a picture, or move it to a station |
 | `GET /image/{id}/{size}` *server* | | A picture; `size` is `thumb` or `full`. Never changes, so the browser keeps it (`max-age=31536000, immutable`), except a picture shown half-way (`no-store`) |
-| `POST /import?name=&sheet=` | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
-| `POST /picture/read?name=` | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
+| `POST /import?name=&sheet=` *server* | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
+| `POST /picture/read?name=` *server* | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
 | `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
 | `POST /edits/editors` | | `local` (the page is on the engine's machine), `editors` (`id`, `name`: the editors installed, the program PNG files open with last; none from another machine), `chosen`, `folder` |
 | `POST /edits/open` | `{id, editor}`: a version, an editor's id | the version saved into `<data>/edits` and opened in the editor, the editor remembered; each save of that file comes back as a new version. 403 from another machine |
@@ -98,7 +98,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /words/write-out` | `{words, width, height, seed, model?}` (seed -1: any) | `text` (the words with TIPO's after them), `added`, `model`, `seed`; 404 when no TIPO model is on disk (`options.tipo`) |
 | `GET /tags/list` *server* | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
-| `POST /folder/open` | | Open the data folder on the engine's machine, only from that machine |
+| `POST /folder/open` *server* | | Open the data folder on the engine's machine, only from that machine |
 
 ## Video
 
@@ -107,7 +107,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | Route | Body | What it does |
 |---|---|---|
 | `POST /video` | `model`, `prompt`, and any of `width`, `height`, `seconds`, `count`, `seed` (-1: any), `fast`, `first`, `last` (ids of pictures in the library) | A sheet of films as a job of kind `video`: `job`, `sheet`. Each film is the next seed. A picture to start on is used only by a family that takes one, a picture to end on only by MiniMax H3. 400 with no video model, an unknown one, no words, or a picture that is not in the library any more |
-| `GET /videos` | | `sheets` of films, newest first, each film with `video` {`frames`, `fps`, `seconds`, `sound`} and `finished` (the id of its newest finished version, or `""`); `keep` |
+| `GET /videos` *server* | | `sheets` of films, newest first, each film with `video` {`frames`, `fps`, `seconds`, `sound`} and `finished` (the id of its newest finished version, or `""`); `keep` |
 | `POST /video/finish` | `id`: a draft film | The film made again as it was asked, with the same seed and the full steps of its model, without the fast LoRA: a job whose film is kept as its `final` version. 404 for a picture that is not a draft film |
 | `POST /video/frame` | `id`: a film; `at`: the second | The frame shown at that second as a picture of its own, picked: `picture`, its `params.frame_of` {`id`, `at`} naming the film |
 | `GET /library/{id}/video` *server* | | The `.mp4` of a film, answered in ranges for a player |
@@ -119,7 +119,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | Route | Body | What it does |
 |---|---|---|
 | `POST /audio` | `model`, `prompt`, and any of `seconds`, `count`, `seed` (-1: any), `steps`; for ACE-Step `lyrics` (empty: an instrumental), `bpm`, `key`, `meter`, `language` | A sheet of sounds as a job of kind `audio`: `job`, `sheet`. Each sound is the next seed. 400 with no audio model, an unknown one or no words |
-| `GET /sounds` | | `sheets` of sounds, newest first, each with `audio` {`seconds`, `rate`, `channels`}; `keep` |
+| `GET /sounds` *server* | | `sheets` of sounds, newest first, each with `audio` {`seconds`, `rate`, `channels`}; `keep` |
 | `GET /library/{id}/sound` *server* | | The `.flac` of a sound |
 | `POST /video/sound` | `id`: a film; `sound`: a sound | The film with that sound under it (the picture copied as it is, the sound cut where the film ends): a new film on the same sheet, its `params.sound_of` naming the sound. 404 for a film or a sound not in the library |
 
@@ -130,7 +130,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | Route | Body | What it does |
 |---|---|---|
 | `POST /mesh` | `model`, `image` (a picture in the library), and any of `detail`, `faces` (0: all), `cut`, `texture`, `count`, `seed` (-1: any), `steps` | A sheet of 3D models as a job of kind `mesh`: `job`, `sheet`. Each model is the next seed; its cover is the model seen from three quarters. 400 with no 3D model, an unknown one, or a picture that is not in the library any more |
-| `GET /meshes` | | `sheets` of 3D models, newest first, each with `mesh` {`vertices`, `faces`} and `params.image`, the picture it was made from; `keep` |
+| `GET /meshes` *server* | | `sheets` of 3D models, newest first, each with `mesh` {`vertices`, `faces`} and `params.image`, the picture it was made from; `keep` |
 | `GET /library/{id}/mesh` *server* | | The `.glb` of a 3D model |
 
 ## Cards
@@ -144,7 +144,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /cards/picture` *server* | `source`, `name`, `v` | The picture a card shows: chosen, else made, else Style Grid's thumbnail unless hidden; each card of `/cards/find` carries `picture` (its source), `pv`, `stylegrid`, `made` and `hidden`, and each group `without` (hidden ones count as without) |
 | `POST /cards/pictures/about` *server* | `cards` (500 at most) | `cards`, in the order asked: `{source, name, title, category, picture, pv}`; a card no pack has gives `picture` `""` and its name as `title` |
 | `GET /cards/made-with` *server* | `source`, `name` | Library pictures made with the card, picked first then newest, each `{id, picked, cards, at}` |
-| `POST /cards/picture/choose` | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
+| `POST /cards/picture/choose` *server* | `source`, `name`, `picture` | Keep a library picture as the card's chosen one; refused unless it was made with the card. Undoable |
 | `POST /cards/picture/use-style-grid` *server* | `source`, `name` | Drop the chosen and made pictures so Style Grid's shows. Undoable |
 | `POST /cards/picture/remove` *server* | `source`, `name` | Drop the chosen or made picture on show. Undoable |
 | `POST /cards/picture/hide` *server* | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
@@ -158,13 +158,13 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /references` | `model` | `cards`, and `ways`: what this host can follow with that model (the loaded one when none is named), each `{kind, with}` |
-| `POST /references/add?name=` | an image file | Keep a picture from outside as a reference card |
-| `POST /references/from` | `id` | Keep a picture of the library as a reference card |
-| `POST /references/delete` | `id` | |
-| `GET /reference/{id}/{size}` | | A reference picture; `thumb` or `full` |
+| `POST /references/add?name=` *server* | an image file | Keep a picture from outside as a reference card |
+| `POST /references/from` *server* | `id` | Keep a picture of the library as a reference card |
+| `POST /references/delete` *server* | `id` | |
+| `GET /reference/{id}/{size}` *server* | | A reference picture; `thumb` or `full` |
 | `POST /regions/from-pose` | `ref`, `width`, `height` | Regions from the figures of a Pose reference card, read by the host's pose estimator with the card fitted to the frame: `map`, `figures`, `skeleton` and maybe `note` (`nyxdiffusion/pose_regions.py`) |
 | `POST /pose/read` | `ref`, `width`, `height` | The figures of a Pose reference card in a frame of that size, to set its pose by hand: `{figures, width, height}`, each figure `{body: 18 points, left, right: 21 each or none, face}`, a point `[x, y]` in shares of the frame or `null`. A card that is a pose set by hand gives its own figures fitted to the frame; a picture is read by the host's pose estimator, and `note` says when it can read none |
-| `POST /pose/save` | `figures`, `width`, `height`, `name` | Keep a pose set by hand as a reference card of its own, its picture the skeleton as an OpenPose preprocessor draws it; four figures at most. `{card, cards}`; the card has `pose` |
+| `POST /pose/save` *server* | `figures`, `width`, `height`, `name` | Keep a pose set by hand as a reference card of its own, its picture the skeleton as an OpenPose preprocessor draws it; four figures at most. `{card, cards}`; the card has `pose` |
 
 ## Fix
 
@@ -173,16 +173,16 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /fix/repaint` | `id`, `strokes`, `colours`, `prompt`, `count`, `strength`, `inpaint`, `soft` | Repaint a spot of a picked picture as several variants. None of them replaces the picture yet. `colours` are strokes painted solid before the pass. `take: true` takes the thing in the spot away instead: the spot filled from around it (LaMa when on disk, else OpenCV), then gone over at `strength` 0 to 0.8 (0.3 by default; 0 is the fill alone, one picture), `prompt` optional, no `colours`. `options.repaint.take` gives the strength, its limits and `lama`, LaMa's file or `""`. `mask`, a PNG data URL from `/fix/mask`, is a spot on its own or added to the strokes. `face`, a reference card's id, puts the face of that card on in the spot (not with `take`), where `options.repaint.face.can`: the face on the card is found by the face detector and followed by the model's own attention; `prompt` is optional, by default the picture's people and quality tags with `face, portrait`; `options.repaint.face.strength` is the strength it starts with |
 | `POST /fix/mask` | `id`, and `points` `[{x, y, on}]` or `find` (`face`, `hand`, `body`) | A mask of a thing on the newest version of a picked picture: by clicks on it with SAM or SAM 2 (`on: false` marks what is not the thing), or every face, hand or body the host's detectors find. Answers `mask` (PNG data URL, white on the thing), `score` or `found`, and `model`. `options.repaint.mask` gives `sam`, the model folder or `""`, `finds`, and `cutout`, the background removal model or `""`. `find` `figure` and `background` use that model and give a grey mask, soft at the edge |
 | `POST /fix/cutout` | `id` | The newest version of a picked picture with the background taken away: a PNG with alpha, by the host's background removal model (BiRefNet in the `background_removal` folder of the models). 404 with `error` when there is none |
-| `POST /collage` | `width`, `height` (256 to 2048), `background` (`{colour: "#rrggbb"}` or `{id}`), `pieces` `[{id, x, y, width, cut, flip}]` (at most 12, the first lowest; x and y the middle on the canvas) | Pictures laid on a canvas made into a new picture, picked: `{picture, tray, cut}`. `cut` says whether the host had a background removal model to cut the pieces out with; without one they go on whole. Its words are the pieces' then the background picture's, its settings those of the first piece |
+| `POST /collage` *server* | `width`, `height` (256 to 2048), `background` (`{colour: "#rrggbb"}` or `{id}`), `pieces` `[{id, x, y, width, cut, flip}]` (at most 12, the first lowest; x and y the middle on the canvas) | Pictures laid on a canvas made into a new picture, picked: `{picture, tray, cut}`. `cut` says whether the host had a background removal model to cut the pieces out with; without one they go on whole. Its words are the pieces' then the background picture's, its settings those of the first piece |
 | `GET /themes` | | `{themes: [{id, name, base, tokens, from}], folder}`: the themes made by others, of `<data>/themes` and then of the add-ons that are on (`from` the add-on's name, `""` for the folder); `tokens` only the page's own colour variables, each as `"H S% L%"`. `folder` is where a theme of one's own goes |
 | `GET /locales` | | `{languages: [{code, name, from, count}], folder}`: the languages the page can be in besides English: the built-in ones, `<data>/locales` and the add-ons that are on, one row for each code (`from` `""` built in, `"own"` the data folder, else the add-on's name; `count` how many texts all its files have together). `folder` is where a translation of one's own goes |
 | `GET /locale` | `code` | `{code, strings, server}`: the texts of one language, keyed by the English, the data folder's and the add-ons' files over the built-in one; `server` the sentences of the server (`nyxdiffusion/locales/server.json`) it has, which the page translates in every answer, exactly or with their `{0}` values found. 404 when there is no file of that code |
-| `GET /mockups` | | `{templates: [{id, name, width, height, from}]}`: the templates of mock-ups, the app's own (`poster`, `framed`, `phone`, `book`) and those of the add-ons that are on (`<add-on>/<name>`, `from` the add-on) |
-| `GET /mockups/thumb` | `id` | A small JPEG of a template |
-| `POST /mockup` | `id`, `template` | The newest version of a picture put on a template: a PNG as large as the template, the middle of the picture cut to its place, in its perspective and under its light |
+| `GET /mockups` *server* | | `{templates: [{id, name, width, height, from}]}`: the templates of mock-ups, the app's own (`poster`, `framed`, `phone`, `book`) and those of the add-ons that are on (`<add-on>/<name>`, `from` the add-on) |
+| `GET /mockups/thumb` *server* | `id` | A small JPEG of a template |
+| `POST /mockup` *server* | `id`, `template` | The newest version of a picture put on a template: a PNG as large as the template, the middle of the picture cut to its place, in its perspective and under its light |
 | `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
 | `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint` | Grow the canvas; the model draws the new margins. Variants larger than the picture |
-| `POST /fix/promote` | `id`, `variant` | A variant becomes the newest version of the picked picture |
+| `POST /fix/promote` *server* | `id`, `variant` | A variant becomes the newest version of the picked picture |
 | `POST /fix/keep` | `tool`, `session`, `id`, `from` | Keep what the anatomy tool, the text tool or the Letter station made of a picture. `from` is the version the tool was opened on; one that is not a live version of that picture is written as unknown |
 
 Every new version records what it was made from: a finish its draft, a variant of Repaint, Redraw or Extend the version it was made from, a Keep its `from`, a grade its `source`. `GET /picture/versions` lists them.
@@ -202,24 +202,24 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `POST /adjust/preview` | `id`, `source`, `stack`, `long` (400 to 1600) | The grade on `source` at `long` pixels on its longer side, as a JPEG |
-| `POST /adjust/keep` | `id`, `source`, `stack`, `look` | The grade at full size as a new version of the tray picture `id`; `look` names the look it was given, if any |
-| `POST /adjust/auto-levels` | `source` | Levels per channel that clip 0.1 % at each end |
-| `POST /adjust/neutral` | `source`, `stack`, `x`, `y` (0 to 1) | The temperature and tint that make that patch grey, read after the stack's steps before white balance |
+| `POST /adjust/preview` *server* | `id`, `source`, `stack`, `long` (400 to 1600) | The grade on `source` at `long` pixels on its longer side, as a JPEG |
+| `POST /adjust/keep` *server* | `id`, `source`, `stack`, `look` | The grade at full size as a new version of the tray picture `id`; `look` names the look it was given, if any |
+| `POST /adjust/auto-levels` *server* | `source` | Levels per channel that clip 0.1 % at each end |
+| `POST /adjust/neutral` *server* | `source`, `stack`, `x`, `y` (0 to 1) | The temperature and tint that make that patch grey, read after the stack's steps before white balance |
 | `GET /adjust/looks` *server* | | `looks`: kept grades by name, without brush parts |
 | `POST /adjust/looks/save` *server* | `name`, `stack` | Keep a look; answers `looks` |
 | `POST /adjust/looks/rename` *server* | `name`, `to` | |
 | `POST /adjust/looks/delete` *server* | `name` | Answers `deleted`, for `restore` |
 | `POST /adjust/looks/restore` *server* | `look` | Put a deleted look back |
-| `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look |
+| `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look. The engine runs the job and asks the server for each picture (`POST /worker/adjust/grade` {`id`, `source`, `stack`, `look`}, with the worker key): the server grades it and answers `picture`, the new version or null |
 | `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the engine runs on; the originals are only read |
 | `POST /adjust/take-back` | `job` | Take back what such a job made: each version only while it is still the newest of its picture. Answers `taken`, `left`, `tray` |
-| `GET /adjust/luts` | | `luts`: the `.cube` files taken in |
-| `POST /adjust/luts/add?name=` | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |
-| `POST /adjust/luts/delete` | `id` | Answers `deleted` |
-| `POST /adjust/luts/restore` | `id` | Put a deleted LUT back |
-| `POST /adjust/colours` | `id` | The colours of the newest version of a picture as the `colour_match` step takes them: `{name, mean, spread}`, mean and spread of L, a, b |
-| `POST /adjust/colours/file?name=` | a picture file | The same of a file; nothing is kept |
+| `GET /adjust/luts` *server* | | `luts`: the `.cube` files taken in |
+| `POST /adjust/luts/add?name=` *server* | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |
+| `POST /adjust/luts/delete` *server* | `id` | Answers `deleted` |
+| `POST /adjust/luts/restore` *server* | `id` | Put a deleted LUT back |
+| `POST /adjust/colours` *server* | `id` | The colours of the newest version of a picture as the `colour_match` step takes them: `{name, mean, spread}`, mean and spread of L, a, b |
+| `POST /adjust/colours/file?name=` *server* | a picture file | The same of a file; nothing is kept |
 
 ## Settings
 
