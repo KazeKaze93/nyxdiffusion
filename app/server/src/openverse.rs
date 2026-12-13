@@ -6,9 +6,10 @@
 //!   for each address), no scraping of its catalogue (only what the user searches and picks is
 //!   asked for), and an app must say it is made using Openverse but not endorsed or certified by
 //!   it: the page says so where it searches.
-//! - The rights are each picture's own licence: only those that allow changes are offered (CC0,
-//!   public domain, BY, BY-SA, and with "commercial" only those that allow that too). The card
-//!   keeps the title, creator, licence and source page, and the page shows them under it.
+//! - The rights are each picture's own licence: only those that allow changes and any use are
+//!   asked for (CC0, public domain, BY, BY-SA; Openverse's own "modification" filter lets
+//!   non-commercial ones through). The card keeps the title, creator, licence and source page,
+//!   and the page shows them under it.
 //! - Pictures marked mature are left out. The picture itself comes from the provider's own
 //!   site (Flickr, Wikimedia...), up to references::MAX_BYTES.
 //! - For tests, the address: NYXD_OPENVERSE.
@@ -34,7 +35,6 @@ const CHANGEABLE: [&str; 4] = ["cc0", "pdm", "by", "by-sa"];
 const UNREADABLE: &str = "Openverse's answer could not be read.";
 const WORDS: &str = "Say what to look for.";
 const PAGE_WRONG: &str = "That page cannot be asked for.";
-const USES: &str = "That is not a use the search knows.";
 const WHICH: &str = "Which picture? Give its Openverse id.";
 const NOT_FREE: &str = "This picture's licence does not let it be changed; it is not taken.";
 
@@ -86,8 +86,7 @@ fn shown(one: &Value) -> Option<Value> {
     }))
 }
 
-/// GET /openverse/search?q&page&use: twenty pictures a page; `use` "change" (the usual) or
-/// "commercial" (those that may be sold too).
+/// GET /openverse/search?q&page: twenty pictures a page.
 pub async fn answer_search(query: &std::collections::HashMap<String, String>) -> (u16, Value) {
     let words = query.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
     if words.is_empty() || words.chars().count() > 200 {
@@ -97,12 +96,7 @@ pub async fn answer_search(query: &std::collections::HashMap<String, String>) ->
         Ok(page) if (1..=MOST_PAGES).contains(&page) => page,
         _ => return (400, json!({"error": PAGE_WRONG})),
     };
-    let licence_type = match query.get("use").map(String::as_str).unwrap_or("change") {
-        "change" | "" => "modification",
-        "commercial" => "commercial,modification",
-        _ => return (400, json!({"error": USES})),
-    };
-    let url = format!("{}/v1/images/?q={}&page={page}&page_size={PAGE}&license_type={licence_type}&mature=false", base(), crate::hf::quote(&words));
+    let url = format!("{}/v1/images/?q={}&page={page}&page_size={PAGE}&license={}&mature=false", base(), crate::hf::quote(&words), CHANGEABLE.join(","));
     let found = match fetch_json(url).await {
         Ok(found) => found,
         Err(trouble) => return trouble.answer(),
