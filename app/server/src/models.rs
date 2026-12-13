@@ -652,7 +652,97 @@ pub fn note_of(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str)
     Value::Object(FIELDS.iter().filter_map(|field| found.get(*field).map(|value| (field.to_string(), value.clone()))).collect())
 }
 
+// ------------------------------------------------------------------ the Merge station's blocks
+
+/// `merging.block_of`: the block a weight of the UNet belongs to, IN00…, M00, OUT00…, BASE.
+fn block_of(key: &str) -> String {
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    let block = BLOCK.get_or_init(|| Regex::new(r"^(?:model\.)?(?:diffusion_model\.)?(input_blocks|middle_block|output_blocks)\.(\d+)\.").unwrap());
+    let Some(found) = block.captures(key) else { return "BASE".into() };
+    match &found[1] {
+        "middle_block" => "M00".into(),
+        part => {
+            // int() of the digits; past i64 they cannot name a real block, kept as written.
+            let number = found[2].trim_start_matches('0');
+            let number = if number.is_empty() { "0" } else { number };
+            let head = if part == "input_blocks" { "IN" } else { "OUT" };
+            if number.len() < 2 { format!("{head}0{number}") } else { format!("{head}{number}") }
+        }
+    }
+}
+
+/// `merging._order`.
+fn block_order(block: &str) -> (u8, u128) {
+    if block == "BASE" {
+        return (0, 0);
+    }
+    let head = if block.starts_with("IN") { 1 } else if block == "M00" { 2 } else { 3 };
+    let digits: String = block.chars().filter(char::is_ascii_digit).collect();
+    (head, digits.parse().unwrap_or(0))
+}
+
+/// `merging.blocks_of`: the UNet blocks of a checkpoint file, in order; none when its header
+/// cannot be read or it has no such UNet.
+pub fn blocks_of(path: &Path) -> Vec<String> {
+    let (_, names) = read_header(path);
+    let mut found: Vec<String> = Vec::new();
+    for name in names.iter().filter(|name| name.starts_with("model.diffusion_model.")) {
+        let block = block_of(name);
+        if !found.contains(&block) {
+            found.push(block);
+        }
+    }
+    if !found.iter().any(|block| block != "BASE") {
+        return Vec::new();
+    }
+    found.sort_by_cached_key(|block| block_order(block));
+    found
+}
+
+/// `GET /merge/blocks` (Works.answer_merge_blocks): query["model"], a checkpoint the host lists;
+/// its file found as ComfyUI's folder_paths.get_full_path finds it, the first checkpoint folder
+/// that holds it.
+pub fn answer_merge_blocks(facts: &Value, name: &str) -> (u16, Value) {
+    let listed = facts.get("models").and_then(Value::as_array).is_some_and(|models| models.iter().any(|one| one.as_str() == Some(name)));
+    if !listed {
+        return (404, json!({"error": "That checkpoint is not here."}));
+    }
+    if !truthy(facts.get("merges")) {
+        return (200, json!({"blocks": []}));
+    }
+    let file = folders_of(facts, "checkpoints").iter().map(|folder| Path::new(folder).join(name)).find(|path| path.is_file());
+    (200, json!({"blocks": file.map(|path| blocks_of(&path)).unwrap_or_default()}))
+}
+
 // ------------------------------------------------------------------ the answers
+
+/// `Works._checkpoints_by_name(...).get(name)[0]`: the index entry of a checkpoint the host
+/// lists as `name`, matched by its path without the host's [hash], else by its file alone.
+/// None when the host does not list that name or the index has no such file.
+pub fn checkpoint_entry(index: &ModelIndex, facts: &Value, name: &str) -> Option<Value> {
+    static HASH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let hash = HASH.get_or_init(|| regex::Regex::new(r"\s*\[[0-9a-fA-F]+\]\s*$").unwrap());
+    let listed = facts.get("models").and_then(Value::as_array).is_some_and(|models| models.iter().any(|one| one.as_str() == Some(name)));
+    if !listed {
+        return None;
+    }
+    let mut by_path: Vec<(String, Value)> = Vec::new();
+    for entry in index.list("checkpoints", &folders_of(facts, "checkpoints"), "") {
+        let path = entry.get("file").map(py::py_str).unwrap_or_default().replace('\\', "/").to_lowercase();
+        // A dict keeps the first place of a key and the last value.
+        match by_path.iter_mut().find(|(kept, _)| *kept == path) {
+            Some(found) => found.1 = entry,
+            None => by_path.push((path, entry)),
+        }
+    }
+    let path = hash.replace(name, "").replace('\\', "/").to_lowercase();
+    let file = path.rsplit('/').next().unwrap_or("").to_string();
+    by_path
+        .iter()
+        .find(|(kept, _)| *kept == path)
+        .or_else(|| by_path.iter().find(|(kept, _)| kept.rsplit('/').next() == Some(file.as_str())))
+        .map(|(_, entry)| entry.clone())
+}
 
 /// The folders of a kind in the host's facts.
 pub fn folders_of(facts: &Value, kind: &str) -> Vec<String> {
