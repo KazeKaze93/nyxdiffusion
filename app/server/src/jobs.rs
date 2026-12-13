@@ -173,7 +173,10 @@ impl Line {
         self.with(|jobs| {
             let job = jobs.iter_mut().find(|one| one.state == "waiting")?;
             job.state = "running".into();
-            Some(job.handed())
+            let handed = job.handed();
+            // What was made before the pass is the engine's now: not kept here as well.
+            job.request.shift_remove("prepared");
+            Some(handed)
         })
     }
 
@@ -208,7 +211,9 @@ impl Line {
                 Some(other) => {
                     jobs[at].state = "paused".into();
                     jobs[other].state = "running".into();
-                    Some((Some(jobs[other].handed()), stop))
+                    let handed = jobs[other].handed();
+                    jobs[other].request.shift_remove("prepared");
+                    Some((Some(handed), stop))
                 }
             }
         })
@@ -291,5 +296,28 @@ impl Line {
     /// Whether a job is in the engine's hands now.
     pub fn held(&self) -> bool {
         self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "running" | "paused")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_prepared_goes_to_the_engine_once_and_is_not_kept() {
+        let line = Line::default();
+        let mut request = Map::new();
+        request.insert("label".into(), json!("Repaint"));
+        request.insert("prepared".into(), json!({"mask": "data:image/png;base64,AAAA"}));
+        let first = line.submit("repaint", request.clone(), 1);
+        line.submit("sheet", request, 1);
+        let handed = line.take_next().expect("a job waits");
+        assert_eq!(handed["request"]["prepared"]["mask"], json!("data:image/png;base64,AAAA"));
+        let id = first["id"].as_str().unwrap_or_default().to_string();
+        assert!(line.get(&id).is_some_and(|job| !job.request.contains_key("prepared") && job.request.contains_key("label")));
+        // A job handed while another yields to it is not kept either.
+        let (other, _) = line.yield_to(&id).expect("the job is there");
+        assert_eq!(other.expect("the sheet runs meanwhile")["request"]["prepared"]["mask"], json!("data:image/png;base64,AAAA"));
+        assert!(line.state().len() == 2 && line.with(|jobs| jobs.iter().all(|job| !job.request.contains_key("prepared"))));
     }
 }

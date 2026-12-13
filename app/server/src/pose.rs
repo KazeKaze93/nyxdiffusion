@@ -33,7 +33,7 @@ const EDGE: f64 = 0.01;
 /// web.LIMITS of the frame.
 const SIDE: (f64, f64) = (256.0, 2048.0);
 
-type Point = Option<[f64; 2]>;
+pub type Point = Option<[f64; 2]>;
 
 pub struct Figure {
     body: Vec<Point>,
@@ -55,7 +55,11 @@ fn point(value: &Value) -> Point {
     let pair = value.as_array().filter(|pair| pair.len() >= 2)?;
     // A boolean is no number here (serde never reads one as such), nor is NaN.
     let number = |value: &Value| value.as_f64().filter(|value| !value.is_nan());
-    let (x, y) = (number(&pair[0])?, number(&pair[1])?);
+    fitted_point(number(&pair[0])?, number(&pair[1])?)
+}
+
+/// `_point` of two numbers: within the frame, each rounded to 5 places, or None.
+pub fn fitted_point(x: f64, y: f64) -> Point {
     if !((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
         return None;
     }

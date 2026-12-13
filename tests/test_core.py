@@ -1609,9 +1609,10 @@ class RecipesTest(Temp):
         self.assertEqual([(entry["id"], entry["name"], entry["note"]) for entry in listed], [(recipe["id"], "Autumn", "")])
         self.assertEqual(works.answer_recipe_delete({"id": recipe["id"]})[1]["recipes"], [])
 
-    def test_the_cards_and_tokens_of_a_region_reach_that_region_only(self):
+    def test_the_cards_of_a_region_reach_that_region_only(self):
+        # (What a region's tokens draw is drawn by the app's server: test_expand_rust.py.)
         works = Works(FakeHost(), self.folder, self.packs())
-        regions = {"prompts": ["red hair", "blue hair, {sg:scene}"], "negatives": ["", "short hair"], "ratios": [1, 1],
+        regions = {"prompts": ["red hair", "blue hair"], "negatives": ["", "short hair"], "ratios": [1, 1],
                    "cards": [[{"source": "one.csv", "name": "CLOTHES_Coat"}, {"source": "one.csv", "name": "nope"}], []]}
         pictures = self.sheet(works, prompt="2girls", count=3, regions=regions)
         for picture in pictures:
@@ -1621,23 +1622,17 @@ class RecipesTest(Temp):
             self.assertEqual(given["negatives"][0], "trees")
             self.assertNotIn("coat", given["prompts"][1] + picture["params"]["prompt"])
             self.assertEqual(given["cards"], [[{"source": "one.csv", "name": "CLOTHES_Coat"}], []])
-            # The words as written are kept, the token too.
-            self.assertEqual(given["own"], {"prompts": ["red hair", "blue hair, {sg:scene}"], "negatives": ["", "short hair"]})
-            # The token of the second part is drawn for each picture and listed with its part.
-            drawn = picture["params"]["drawn"]
-            self.assertEqual(len(drawn), 1)
-            self.assertEqual((drawn[0]["category"], drawn[0]["region"]), ("scene", 1))
-            card = works.cards.get(drawn[0]["source"], drawn[0]["name"])
-            self.assertEqual(given["prompts"][1], "blue hair, " + card["prompt"])
-            self.assertNotIn("{sg:", given["prompts"][1])
+            # The words as written are kept; the second part, with no cards, is as written.
+            self.assertEqual(given["own"], {"prompts": ["red hair", "blue hair"], "negatives": ["", "short hair"]})
+            self.assertEqual((given["prompts"][1], given["negatives"][1]), ("blue hair", "short hair"))
         # The form and recipes get the parts' words as written and their cards apart.
         recipe = works.answer_recipe_from({"id": pictures[0]["id"]})[1]["recipe"]
         kept = recipe["request"]["regions"]
-        self.assertEqual(kept["prompts"], ["red hair", "blue hair, {sg:scene}"])
+        self.assertEqual(kept["prompts"], ["red hair", "blue hair"])
         self.assertEqual([[card["prompt"] for card in part] for part in kept["cards"]], [["red coat, (scarf:1.2)"], []])
         use = works.answer_recipe_use({"id": recipe["id"]})[1]
         self.assertEqual(use["request"]["regions"]["cards"], [[{"source": "one.csv", "name": "CLOTHES_Coat"}], []])
-        self.assertEqual(use["request"]["regions"]["prompts"], ["red hair", "blue hair, {sg:scene}"])
+        self.assertEqual(use["request"]["regions"]["prompts"], ["red hair", "blue hair"])
         # A sheet with axes puts the parts' cards in as well.
         status, answer = works.answer_matrix({"request": {"prompt": "2girls", "seed": 3, "regions": regions},
                                               "x": {"kind": "cfg", "values": "3\n7"}})

@@ -28,7 +28,7 @@ from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefus
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from . import jobs as jobs_module
-from .jobs import Job, make_queue
+from .jobs import Job, ServerQueue, make_queue
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, video
@@ -144,15 +144,6 @@ def sampling_table():
             entry["settings"].append(setting)
         table.append(entry)
     return table
-
-
-def has_tokens(request):
-    # type: (Dict[str, Any]) -> bool
-    """Whether a request's words, or the words of one of its regions, have Style Grid tokens,
-    variants or wildcard lists: what each picture draws for itself."""
-    given = request.get("regions") or {}
-    texts = [request.get("prompt"), request.get("negative")] + list(given.get("prompts") or []) + list(given.get("negatives") or [])
-    return any(wildcards.has_tokens(text) or wildcards.has_variants(text) for text in texts)
 
 
 def carried(params):
@@ -337,6 +328,10 @@ class Works(object):
         # Drafts on Civitai through its MCP server (civitai_post.py): a client for each sending.
         self.civitai_mcp = lambda: civitai_post.Mcp(self.civitai_key.get)
         self.queue = make_queue(self._run, host.progress, host.interrupt)
+        # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
+        # engine on its own keeps them itself.
+        if isinstance(self.queue, ServerQueue):
+            self.library.keeper = self.queue.hand
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
@@ -1163,19 +1158,13 @@ class Works(object):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
 
-        if job.kind == "matrix":
-            # A sheet with axes: one picture for each cell, each with a request of its own.
-            for number, cell in enumerate(request["cells"]):
+        if request.get("cells") is not None:
+            # A sheet with axes, or one whose words draw cards, variants or wildcard lists: one
+            # picture for each cell, each with a request of its own. The server drew what each
+            # draws when the job was asked for (app/server/src/wildcards.rs).
+            for cell in request["cells"]:
                 if job.stop:
                     return
-                self.host.generate(self._with_references(self._drawn(cell, int(cell["seed"]), number)), 1, on_image, lambda: job.stop)
-            return
-        if has_tokens(request):
-            # Style Grid's {sg:...} tokens: each picture draws its own cards, so one at a time.
-            for index in range(job.total):
-                if job.stop:
-                    return
-                cell = self._drawn(dict(request, seed=int(request["seed"]) + index), int(request["seed"]), index)
                 self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
             return
         self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
@@ -1337,41 +1326,6 @@ class Works(object):
                 except Exception:  # never more than time lost: the finish does it itself
                     traceback.print_exc()
             job.done += 1
-
-    def _drawn(self, request, seed, index):
-        # type: (Dict[str, Any], int, int) -> Dict[str, Any]
-        """A request with Style Grid's {sg:...} tokens of its words replaced by the cards drawn
-        for picture index of a sheet of seed (nyxdiffusion.wildcards), the cards in "drawn".
-        The negative takes the cards the prompt drew. The words of each region are drawn the
-        same way, for the same seed and index, a part's negative taking what its own words drew;
-        their cards are in "drawn" with "region": the part's number. As it was when it has no
-        tokens."""
-        if not has_tokens(request):
-            return request
-        by_category = self.cards.by_category()
-        lists = self.wildcard_lists()
-
-        def draw(text, against):
-            # Variants and wildcard lists first: a list's line may hold a Style Grid token.
-            text = wildcards.expand(str(text or ""), lists, seed, index)
-            against = wildcards.expand(str(against or ""), lists, seed, index, "negative")
-            words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
-            negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
-            return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
-
-        prompt, negative, drawn = draw(request.get("prompt"), request.get("negative"))
-        made = dict(request, prompt=prompt, negative=negative)
-        given = request.get("regions")
-        if given:
-            prompts, negatives = [], []
-            for number, text in enumerate(given["prompts"]):
-                words, against, picks = draw(text, given["negatives"][number])
-                prompts.append(words)
-                negatives.append(against)
-                drawn.extend(dict(pick, region=number) for pick in picks)
-            made["regions"] = dict(given, prompts=prompts, negatives=negatives)
-        made["drawn"] = drawn
-        return made
 
     def wildcard_lists(self):
         # type: () -> Dict[str, List[str]]
@@ -3421,12 +3375,17 @@ class Works(object):
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
         colours = request.get("colours") or []
-        mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
-        drawn = segment.from_data_url(request.get("mask"), image.size)
-        if drawn is not None:
-            mask = ImageChops.lighter(mask, drawn)
-        if colours:
-            image = canvas.paint_colours(image, colours)
+        prepared = canvas.prepared_repaint(request.get("prepared"), image)
+        if prepared is not None:
+            # Made by the app's server when the job was asked for (fix_prep.rs).
+            mask, image = prepared
+        else:
+            mask = canvas.spot_with_colours(image.size, request["strokes"], colours)
+            drawn = segment.from_data_url(request.get("mask"), image.size)
+            if drawn is not None:
+                mask = ImageChops.lighter(mask, drawn)
+            if colours:
+                image = canvas.paint_colours(image, colours)
         took = ""
         if request.get("take"):
             image, took = fill.fill(image, mask, self._lama())
@@ -3599,7 +3558,8 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
-        larger, spots = canvas.extended(image, request["sides"])
+        # Made by the app's server when the job was asked for (fix_prep.rs), else here.
+        larger, spots = canvas.prepared_extend(request.get("prepared"), image, request["sides"]) or canvas.extended(image, request["sides"])
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
         params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
         sheet = dict(params, turbo=True) if request.get("turbo") else params
