@@ -11,12 +11,21 @@
 //! POST /models/note answer as Works.answer_models, Works.model_picture and
 //! Works.answer_model_note did; tests/test_models_read_rust.py and
 //! tests/test_models_notes_rust.py hold the two to one answer.
+//!
+//! A kind's list, once made, is kept with a watch on every folder walked for it (one by one,
+//! so folders linked in from elsewhere are watched too): it is made again only when something
+//! in them changes, when the cache file changes (the engine wrote it, or it was damaged), when a
+//! minute has gone by (a network drive may send no word), or always when the folders cannot be
+//! watched or one of them is not there.
 
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
+
+use notify::Watcher as _;
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -85,8 +94,9 @@ pub fn roots(folders: &[String]) -> Vec<PathBuf> {
 }
 
 /// (root, path) of every model file of the folders, following linked folders, each file once
-/// by where it really is (ModelIndex.files: os.walk, the files of a folder in name order).
-fn files(roots: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+/// by where it really is (ModelIndex.files: os.walk, the files of a folder in name order), and
+/// every folder walked for them, by where it really is.
+fn walked_files(roots: &[PathBuf]) -> (Vec<(PathBuf, PathBuf)>, Vec<PathBuf>) {
     fn walk(root: &Path, folder: &Path, seen: &mut Vec<PathBuf>, walked: &mut Vec<PathBuf>, found: &mut Vec<(PathBuf, PathBuf)>) {
         // A folder reached a second time (a link back up) is not walked again: its files are
         // already in, and Python's walk would not end.
@@ -121,12 +131,48 @@ fn files(roots: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
             walk(root, &inner, seen, walked, found);
         }
     }
-    let (mut seen, mut found) = (Vec::new(), Vec::new());
+    let (mut seen, mut found, mut all) = (Vec::new(), Vec::new(), Vec::new());
     for root in roots {
         let mut walked = Vec::new();
         walk(root, root, &mut seen, &mut walked, &mut found);
+        for folder in walked {
+            if !all.contains(&folder) {
+                all.push(folder);
+            }
+        }
     }
-    found
+    (found, all)
+}
+
+/// How long a kept list is used without a word from its folders.
+const KEPT_FOR: Duration = Duration::from_secs(60);
+/// Lists kept at most (one per kind and set of folders).
+const MOST_KEPT: usize = 16;
+
+/// A kind's list as last made, sorted, with the watch on its folders.
+struct Listing {
+    made: Vec<(Value, PathBuf)>,
+    at: Instant,
+    /// The cache file as it was when the list was made.
+    index: Option<(SystemTime, u64)>,
+    changed: Arc<AtomicBool>,
+    _watch: notify::RecommendedWatcher,
+}
+
+/// A watch on each folder (not into its subfolders, which are watched themselves) that marks
+/// `changed` on any change: a file or folder made, removed, renamed or written. Reading is no
+/// change. None when a folder cannot be watched.
+fn watch(folders: &[PathBuf], changed: Arc<AtomicBool>) -> Option<notify::RecommendedWatcher> {
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if !matches!(event, Ok(notify::Event { kind: notify::EventKind::Access(_), .. })) {
+            changed.store(true, Ordering::SeqCst);
+        }
+    })
+    .ok()?;
+    for folder in folders {
+        watcher.watch(folder, notify::RecursiveMode::NonRecursive).ok()?;
+    }
+    Some(watcher)
 }
 
 // ------------------------------------------------------------------ what a file says
@@ -365,6 +411,11 @@ struct Cached {
 pub struct ModelIndex {
     path: PathBuf,
     cached: Mutex<Option<Cached>>,
+    /// The lists last made, by kind and folders.
+    listings: Mutex<HashMap<String, Listing>>,
+    /// How many lists were made, not taken as kept.
+    #[cfg(test)]
+    made_count: std::sync::atomic::AtomicUsize,
     /// Held while model-notes.json is read and changed.
     notes_lock: Mutex<()>,
 }
@@ -376,7 +427,14 @@ fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
 
 impl ModelIndex {
     pub fn new(data: &Path) -> ModelIndex {
-        ModelIndex { path: data.join("models-index.json"), cached: Mutex::new(None), notes_lock: Mutex::new(()) }
+        ModelIndex {
+            path: data.join("models-index.json"),
+            cached: Mutex::new(None),
+            listings: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            made_count: Default::default(),
+            notes_lock: Mutex::new(()),
+        }
     }
 
     fn read(&self) -> Map<String, Value> {
@@ -401,7 +459,63 @@ impl ModelIndex {
         if !KINDS.contains(&kind) {
             return Vec::new();
         }
+        let key = format!("{kind}\n{}", folders.join("\n"));
+        let kept = {
+            let listings = self.listings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            listings
+                .get(&key)
+                .filter(|listing| !listing.changed.load(Ordering::SeqCst) && listing.at.elapsed() < KEPT_FOR && listing.index == stamp_of(&self.path))
+                .map(|listing| listing.made.clone())
+        };
+        let mut made = match kept {
+            Some(made) => made,
+            None => {
+                // A change between the walk and the watch is seen when the minute is up.
+                let changed = Arc::new(AtomicBool::new(false));
+                let (made, walked) = self.made(kind, folders);
+                #[cfg(test)]
+                self.made_count.fetch_add(1, Ordering::SeqCst);
+                let index = stamp_of(&self.path);
+                let mut listings = self.listings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                listings.remove(&key);
+                // A folder not there yet could not be watched for coming: such a list is made
+                // each time.
+                let all_there = folders.iter().all(|folder| Path::new(folder).is_dir());
+                if let Some(watcher) = watch(&walked, changed.clone()).filter(|_| all_there) {
+                    if listings.len() >= MOST_KEPT {
+                        listings.clear();
+                    }
+                    listings.insert(key, Listing { made: made.clone(), at: Instant::now(), index, changed, _watch: watcher });
+                }
+                made
+            }
+        };
+        let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
+        let words: Vec<String> = query.to_lowercase().split(py::is_space).filter(|word| !word.is_empty()).map(str::to_string).collect();
+        if !words.is_empty() {
+            made.retain(|(entry, _)| {
+                let tags: Vec<String> = entry.get("tags").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
+                let text = [text_of(entry, "name"), text_of(entry, "title"), text_of(entry, "triggers"), text_of(entry, "description"), tags.join(" ")]
+                    .join(" ")
+                    .to_lowercase();
+                words.iter().all(|word| text.contains(word.as_str()))
+            });
+        }
+        made
+    }
+
+    /// The kept lists made older, as a minute going by would.
+    #[cfg(test)]
+    fn age(&self, by: Duration) {
+        for listing in self.listings.lock().unwrap().values_mut() {
+            listing.at -= by;
+        }
+    }
+
+    /// Every model of a kind in these folders, sorted by folder and name, and the folders walked.
+    fn made(&self, kind: &str, folders: &[String]) -> (Vec<(Value, PathBuf)>, Vec<PathBuf>) {
         let mut made: Vec<(Value, PathBuf)> = Vec::new();
+        let walked;
         {
             let mut held = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut lock = self.path.clone().into_os_string();
@@ -413,7 +527,9 @@ impl ModelIndex {
             }
             let cached = held.as_mut().expect("read just now");
             let mut changed = false;
-            for (root, path) in files(&roots(folders)) {
+            let (found, folders_walked) = walked_files(&roots(folders));
+            walked = folders_walked;
+            for (root, path) in found {
                 let Ok(meta) = std::fs::metadata(&path) else { continue };
                 let stem = stem_of(&path);
                 let side = PathBuf::from(format!("{stem}.json"));
@@ -441,18 +557,8 @@ impl ModelIndex {
             }
         }
         let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
-        let words: Vec<String> = query.to_lowercase().split(py::is_space).filter(|word| !word.is_empty()).map(str::to_string).collect();
-        if !words.is_empty() {
-            made.retain(|(entry, _)| {
-                let tags: Vec<String> = entry.get("tags").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
-                let text = [text_of(entry, "name"), text_of(entry, "title"), text_of(entry, "triggers"), text_of(entry, "description"), tags.join(" ")]
-                    .join(" ")
-                    .to_lowercase();
-                words.iter().all(|word| text.contains(word.as_str()))
-            });
-        }
         made.sort_by_cached_key(|(entry, _)| (text_of(entry, "folder").to_lowercase(), text_of(entry, "name").to_lowercase()));
-        made
+        (made, walked)
     }
 
     /// The preview of a model named by its file as list() gives it, or None: only a file inside
@@ -804,4 +910,109 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
         }
     }
     (200, json!({"kind": kind, "models": found}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(index: &ModelIndex, folder: &Path, query: &str) -> Vec<String> {
+        index.list("loras", &[folder.to_string_lossy().into_owned()], query).iter().map(|entry| format!("{}={}", entry["file"].as_str().unwrap(), entry["triggers"].as_str().unwrap())).collect()
+    }
+
+    /// The list once it shows what is wanted: the word from the watch comes a moment later.
+    fn until(index: &ModelIndex, folder: &Path, wanted: &[&str]) {
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let found = names(index, folder, "");
+            if found == wanted {
+                return;
+            }
+            assert!(Instant::now() < end, "the list stayed {found:?}, not {wanted:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_list_is_kept_until_its_folders_change_or_a_minute_goes_by() {
+        let root = std::env::temp_dir().join(format!("nyxd-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, loras) = (root.join("data"), root.join("loras"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&loras).unwrap();
+        std::fs::write(loras.join("a.safetensors"), b"x").unwrap();
+        let index = ModelIndex::new(&data);
+        assert_eq!(names(&index, &loras, ""), ["a.safetensors="]);
+        assert_eq!(index.listings.lock().unwrap().len(), 1);
+        let made = || index.made_count.load(Ordering::SeqCst);
+        // Kept while nothing changed.
+        assert_eq!(made(), 1);
+        assert_eq!(names(&index, &loras, ""), ["a.safetensors="]);
+        assert_eq!(names(&index, &loras, "a"), ["a.safetensors="]);
+        assert_eq!(made(), 1, "the kept list was used");
+        // The cache file changed (the engine wrote it, or it broke): made again, and written whole.
+        std::fs::write(data.join("models-index.json"), "{broken").unwrap();
+        names(&index, &loras, "");
+        assert_eq!(made(), 2);
+        assert!(std::fs::read_to_string(data.join("models-index.json")).unwrap().starts_with("{\"version\": 3"));
+        names(&index, &loras, "");
+        assert_eq!(made(), 2);
+        // A query picks from the kept list.
+        std::fs::write(loras.join("b.safetensors"), b"x").unwrap();
+        until(&index, &loras, &["a.safetensors=", "b.safetensors="]);
+        assert_eq!(names(&index, &loras, "B"), ["b.safetensors="]);
+        assert!(names(&index, &loras, "zzz").is_empty());
+        // A sidecar written in place, a new subfolder with a model, a file removed, one renamed.
+        std::fs::write(loras.join("a.json"), r#"{"activation text": "soft look"}"#).unwrap();
+        until(&index, &loras, &["a.safetensors=soft look", "b.safetensors="]);
+        // The index keeps a sidecar's time in whole seconds (as the engine does): a second on.
+        std::fs::write(loras.join("a.json"), r#"{"activation text": "hard look"}"#).unwrap();
+        std::fs::File::options().write(true).open(loras.join("a.json")).unwrap().set_modified(SystemTime::now() + Duration::from_secs(2)).unwrap();
+        until(&index, &loras, &["a.safetensors=hard look", "b.safetensors="]);
+        std::fs::create_dir_all(loras.join("sub")).unwrap();
+        std::fs::write(loras.join("sub").join("c.safetensors"), b"x").unwrap();
+        until(&index, &loras, &["a.safetensors=hard look", "b.safetensors=", "sub/c.safetensors="]);
+        // The subfolder is watched itself now.
+        std::fs::write(loras.join("sub").join("d.safetensors"), b"x").unwrap();
+        until(&index, &loras, &["a.safetensors=hard look", "b.safetensors=", "sub/c.safetensors=", "sub/d.safetensors="]);
+        std::fs::remove_file(loras.join("b.safetensors")).unwrap();
+        std::fs::rename(loras.join("sub").join("c.safetensors"), loras.join("sub").join("e.safetensors")).unwrap();
+        until(&index, &loras, &["a.safetensors=hard look", "sub/d.safetensors=", "sub/e.safetensors="]);
+        // A minute without a word: made again.
+        names(&index, &loras, "");
+        let before = made();
+        names(&index, &loras, "");
+        assert_eq!(made(), before);
+        index.age(KEPT_FOR - Duration::from_secs(1));
+        names(&index, &loras, "");
+        assert_eq!(made(), before, "not yet a minute");
+        index.age(Duration::from_secs(1));
+        names(&index, &loras, "");
+        assert_eq!(made(), before + 1, "made again after the minute");
+        // Folders not there are never kept: nothing to watch, nothing listed.
+        let none = root.join("none");
+        let before = made();
+        assert!(names(&index, &none, "").is_empty());
+        assert!(names(&index, &none, "").is_empty());
+        assert_eq!(made(), before + 2);
+        // Nor with one there and one not: the one not there is seen as soon as it is made.
+        let both = [loras.to_string_lossy().into_owned(), none.to_string_lossy().into_owned()];
+        assert_eq!(index.list("loras", &both, "").len(), 3);
+        std::fs::create_dir_all(&none).unwrap();
+        std::fs::write(none.join("n.safetensors"), b"x").unwrap();
+        assert_eq!(index.list("loras", &both, "").len(), 4);
+        // Each kind and set of folders is a list of its own, and there are never too many.
+        for n in 0..MOST_KEPT + 3 {
+            let folder = root.join(format!("more{n}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            names(&index, &folder, "");
+            assert!(index.listings.lock().unwrap().len() <= MOST_KEPT);
+        }
+        // Another kind over the same folder is a list of its own.
+        let other: Vec<Value> = index.list("checkpoints", &[loras.to_string_lossy().into_owned()], "");
+        assert_eq!(other.iter().map(|entry| entry["kind"].as_str().unwrap()).collect::<Vec<_>>(), ["checkpoints"; 3]);
+        assert!(index.list("nothing", &[loras.to_string_lossy().into_owned()], "").is_empty());
+        drop(index);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
