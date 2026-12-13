@@ -957,15 +957,24 @@ export interface CivitaiDownload {
   file: string
   /** One of the listed kinds, for Hugging Face also diffusion_models, text_encoders, vae; a
    * font family's file: fonts. */
-  kind: ModelKind | HubKind | 'fonts'
+  kind: ModelKind | HubKind | 'fonts' | 'hdris'
   folder: string
   size: number | null
   done: number
   path: string
   /** Set for a file not from Civitai. */
-  source?: 'huggingface' | 'fonts'
+  source?: 'huggingface' | 'fonts' | 'polyhaven'
   /** The file's path in its Hugging Face repository, or a font family's file name. */
   remote?: string
+}
+
+/** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */
+export interface HdriItem {
+  id: string
+  name: string
+  categories: string[]
+  tags: string[]
+  fetched: string[]
 }
 
 /** A font of Google's collection, as GET /fonts/catalog lists it. */

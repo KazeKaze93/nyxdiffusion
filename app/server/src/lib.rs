@@ -23,6 +23,7 @@ pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontsource;
+pub mod polyhaven;
 pub mod hf;
 pub mod edits;
 pub mod fonts;
@@ -314,6 +315,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
         .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
+        .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
+        .route(&format!("{PREFIX}/hdri/download"), axum::routing::post(hdri_download))
+        .route(&format!("{PREFIX}/hdri/list"), get(hdri_list))
+        .route(&format!("{PREFIX}/hdri/file"), get(hdri_file))
         .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
@@ -1194,6 +1199,32 @@ async fn fonts_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
 async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let (status, answer) = fontsource::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
     answered(status, answer)
+}
+
+/// Poly Haven's HDRIs to choose from, one fetched into the data folder's hdri, those fetched and
+/// their files for the 3D viewer (polyhaven.rs). Need no engine.
+async fn hdri_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = polyhaven::answer_catalog(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn hdri_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = polyhaven::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+async fn hdri_list(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || polyhaven::answer_list(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn hdri_file(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, request: Request) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let data = shared.config.data.clone();
+    match on_files(move || polyhaven::file_of(&data, &name)).await {
+        Some(path) => send_file(path, "application/octet-stream", "max-age=86400", request).await,
+        None => not_here(),
+    }
 }
 
 /// Hugging Face's models by the page's words and filter (hf.rs).

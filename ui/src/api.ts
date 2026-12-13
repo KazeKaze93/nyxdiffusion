@@ -2,6 +2,7 @@ import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   CatalogFont,
+  HdriItem,
   PoseFigure,
   Finds,
   MergeRecipe,
@@ -154,6 +155,11 @@ export const api = {
   fontCatalog: (query: { q: string; category: string; subset: string }, signal?: AbortSignal) =>
     fetch(`${BASE}/fonts/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ fonts: CatalogFont[]; total: number }>(response)),
   fetchFont: (id: string) => post<{ family: string; folder: string; jobs: CivitaiDownload[] }>('/fonts/download', { id }),
+  hdriCatalog: (query: { q: string; category: string }, signal?: AbortSignal) =>
+    fetch(`${BASE}/hdri/catalog?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ hdris: HdriItem[]; total: number }>(response)),
+  fetchHdri: (id: string, resolution: string) => post<CivitaiDownload>('/hdri/download', { id, resolution }),
+  hdriList: () => get<{ hdris: { id: string; resolution: string; file: string }[] }>('/hdri/list'),
+  hdriUrl: (file: string) => `${BASE}/hdri/file?name=${encodeURIComponent(file)}`,
   tagRefresh: () => get<TagRefresh>('/tags/refresh'),
   startTagRefresh: (most: number) => post<TagRefresh>('/tags/refresh', { most }),
   cancelTagRefresh: () => post<{ cancelled: boolean }>('/tags/refresh/cancel', {}),
