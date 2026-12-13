@@ -2752,6 +2752,7 @@ dependencies = [
 name = "nyxdiffusion"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "nyxd-server",
  "serde",
  "serde_json",
