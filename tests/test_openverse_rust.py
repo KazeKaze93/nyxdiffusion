@@ -2,8 +2,8 @@
 Openverse and a stand-in picture site: GET /openverse/search and POST /openverse/take, whose card
 is listed by GET /references with where it came from.
 
-Held: what is asked (the words quoted, twenty a page, only pictures that may be changed, and
-for "commercial" only those that may be sold, never mature ones), results whose licence or
+Held: what is asked (the words quoted, twenty a page, only the licences that allow changes and
+any use, never mature ones), results whose licence or
 marks do not fit left out, odd answers, refusals that ask nothing, and a picture taken: its
 card, its attribution kept in it, its picture read from the provider's site.
 """
@@ -81,7 +81,7 @@ class OpenverseTest(CivitaiRig):
     def test_the_search(self):
         status, answer = self.ask("GET", "/openverse/search?q=" + urllib.parse.quote("red lighthouse & sea"))
         self.assertEqual(status, 200, answer)
-        self.assertEqual(self.queries, [{"q": "red lighthouse & sea", "page": "1", "page_size": "20", "license_type": "modification", "mature": "false"}])
+        self.assertEqual(self.queries, [{"q": "red lighthouse & sea", "page": "1", "page_size": "20", "license": "cc0,pdm,by,by-sa", "mature": "false"}])
         self.assertEqual(self.agents, [AGENT])
         self.assertEqual((answer["page"], answer["pages"], answer["count"]), (1, 50, 240))
         self.assertEqual(answer["pictures"], [{
@@ -89,8 +89,8 @@ class OpenverseTest(CivitaiRig):
             "licenseVersion": "2.0", "licenseUrl": "https://creativecommons.org/licenses/by/2.0/", "landing": "https://www.flickr.com/photos/k/1",
             "attribution": "\"Lighthouse\" by Kenneth Moore is licensed under CC BY 2.0.", "provider": "flickr",
             "url": self.place + "/pictures/lighthouse.png", "thumbnail": self.place + "/v1/images/%s/thumb/" % ID, "width": 40, "height": 30}])
-        self.assertEqual(self.ask("GET", "/openverse/search?q=sea&page=3&use=commercial")[0], 200)
-        self.assertEqual(self.queries[-1], {"q": "sea", "page": "3", "page_size": "20", "license_type": "commercial,modification", "mature": "false"})
+        self.assertEqual(self.ask("GET", "/openverse/search?q=sea&page=3&use=anything")[0], 200)
+        self.assertEqual(self.queries[-1], {"q": "sea", "page": "3", "page_size": "20", "license": "cc0,pdm,by,by-sa", "mature": "false"})
 
     def test_results_that_do_not_fit_are_left_out(self):
         fits = [self.result("%08d-0000-0000-0000-%012d" % (n, n), license=licence) for n, licence in enumerate(["cc0", "pdm", "by-sa", "BY"])]
@@ -106,7 +106,7 @@ class OpenverseTest(CivitaiRig):
         for query, said in (("", "Say what to look for."), ("q=", "Say what to look for."), ("q=%20%20", "Say what to look for."),
                             ("q=" + "x" * 201, "Say what to look for."), ("q=sea&page=0", "That page cannot be asked for."),
                             ("q=sea&page=51", "That page cannot be asked for."), ("q=sea&page=two", "That page cannot be asked for."),
-                            ("q=sea&page=-1", "That page cannot be asked for."), ("q=sea&use=sell", "That is not a use the search knows.")):
+                            ("q=sea&page=-1", "That page cannot be asked for.")):
             self.assertEqual(self.ask("GET", "/openverse/search?" + query), (400, {"error": said}), query)
         self.assertEqual(Stand.seen, [])
         self.assertEqual(self.ask("GET", "/openverse/search?q=" + "x" * 200)[0], 200)

@@ -4,7 +4,6 @@ import { Search } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -27,19 +26,20 @@ export function Attribution({ card, className }: { card: ReferenceCard; classNam
   if (!source) return null
   const licence = licenceName(source.license, source.licenseVersion)
   return (
-    <span className={cn('block truncate text-[10px] leading-tight text-muted-foreground', className)} title={source.attribution}>
+    // The creator's name gives way, the licence always shows.
+    <span className={cn('flex min-w-0 gap-1 whitespace-nowrap text-[10px] leading-tight text-muted-foreground', className)} title={source.attribution}>
       {source.landing ? (
-        <a href={source.landing} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+        <a href={source.landing} target="_blank" rel="noreferrer" className="min-w-0 truncate underline-offset-2 hover:underline">
           {source.creator || t('Unknown')}</a>
       ) : (
-        source.creator || t('Unknown')
+        <span className="min-w-0 truncate">{source.creator || t('Unknown')}</span>
       )}
-      {' · '}
+      <span aria-hidden>·</span>
       {source.licenseUrl ? (
-        <a href={source.licenseUrl} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+        <a href={source.licenseUrl} target="_blank" rel="noreferrer" className="shrink-0 underline-offset-2 hover:underline">
           {licence}</a>
       ) : (
-        licence
+        <span className="shrink-0">{licence}</span>
       )}
     </span>
   )
@@ -48,7 +48,6 @@ export function Attribution({ card, className }: { card: ReferenceCard; classNam
 export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('')
-  const [commercial, setCommercial] = useState(false)
   const [page, setPage] = useState(1)
   const [found, setFound] = useState<{ pictures: OpenversePicture[]; pages: number; count: number } | null>(null)
   const [problem, setProblem] = useState('')
@@ -71,11 +70,11 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
     const control = new AbortController()
     setProblem('')
     api
-      .openverseSearch({ q: asked, page: String(page), use: commercial ? 'commercial' : 'change' }, control.signal)
+      .openverseSearch({ q: asked, page: String(page) }, control.signal)
       .then(setFound)
       .catch((error: Error) => !control.signal.aborted && (setFound(null), setProblem(error.message)))
     return () => control.abort()
-  }, [open, asked, page, commercial])
+  }, [open, asked, page])
 
   const take = async (picture: OpenversePicture) => {
     setTaking(picture.id)
@@ -102,7 +101,7 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
         >
           <Dialog.Title className="text-[15px] font-bold">{t('Reference pictures from Openverse')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed. The card keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
+            {t('Openly licensed pictures from Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything. The card keeps who made the picture and its licence; give them credit where the licence asks for it.')}</p>
           <div className="flex flex-wrap items-center gap-3">
             <label className="relative block w-80">
               <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -110,9 +109,6 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
                 onChange={(event) => setWords(event.target.value)}
                 className="h-8 w-full rounded-md border border-input bg-transparent pl-7 pr-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60" />
             </label>
-            <label className="flex items-center gap-2 text-xs">
-              <Switch checked={commercial} onCheckedChange={(on) => (setCommercial(on), setPage(1))} aria-label={t('Only pictures that may also be sold')} />
-              {t('Only pictures that may also be sold')}</label>
           </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
             {problem && <p className="mb-2 text-xs text-destructive">{problem}</p>}
@@ -130,8 +126,11 @@ export function OpenverseDialog({ open, onClose }: { open: boolean; onClose: () 
                     <li key={picture.id} aria-label={picture.title || t('Picture')} className="flex flex-col gap-1">
                       <img src={picture.thumbnail || picture.url} alt="" loading="lazy" className="aspect-[4/3] w-full rounded-md border bg-muted object-cover" />
                       <span className="truncate text-xs">{picture.title || t('Picture')}</span>
-                      <span className="truncate text-[10px] text-muted-foreground">
-                        {picture.creator || t('Unknown')} · {licenceName(picture.license, picture.licenseVersion)}</span>
+                      <span className="flex min-w-0 gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
+                        <span className="min-w-0 truncate">{picture.creator || t('Unknown')}</span>
+                        <span aria-hidden>·</span>
+                        <span className="shrink-0">{licenceName(picture.license, picture.licenseVersion)}</span>
+                      </span>
                       <Button size="sm" variant={kept ? 'secondary' : 'outline'} className="h-7 text-xs" disabled={kept || taking === picture.id}
                         onClick={() => void take(picture)}>
                         {kept ? t('Kept as a card') : taking === picture.id ? t('Taking…') : t('Keep as a reference card')}</Button>
