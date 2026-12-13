@@ -92,9 +92,16 @@
     show('setup')
     $('root').textContent = info.root
     var saved = info.settings
-    $('python-hint').textContent = info.nvidia
+    var hint = info.nvidia
       ? T("NyxDiffusion's own Python is installed once beside the program: {0}.").replace('{0}', info.python_size)
-      : T('NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.')
+      : info.cards
+        ? T('NyxDiffusion needs an NVIDIA graphics card for now; this computer has {0}.').replace('{0}', info.cards)
+        : T('NyxDiffusion needs an NVIDIA graphics card for now, which this computer does not seem to have.')
+    if (info.nvidia && info.small) {
+      hint += ' ' + T('The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.')
+        .replace('{0}', info.cards).replace('{1}', String(info.small))
+    }
+    $('python-hint').textContent = hint
     fill($('models-root'), info.models, saved.models.root)
     if (info.comfyui.length) {
       $('comfyui-field').hidden = false
