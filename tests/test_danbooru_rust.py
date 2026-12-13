@@ -157,6 +157,14 @@ class RefreshTest(CivitaiRig):
         self.assertEqual([query["page"] for path, query in self.asked if path == "/tags.json"], ["1", "2"])
         self.assertEqual(len(self.held().decode("utf-8").splitlines()), 1500)
 
+    def test_a_short_page_ends_the_tags_before_the_number_asked(self):
+        # Fewer tags on the site than asked: the short page is the last one asked for.
+        self.site(lambda page: tag_page(page, size=400) if page == 2 else tag_page(page), lambda at: [])
+        self.assertEqual(self.ask("POST", "/tags/refresh", {"most": 5000})[0], 200)
+        state = self.ended()
+        self.assertEqual((state["state"], state["tags"]), ("done", 1400))
+        self.assertEqual([query["page"] for path, query in self.asked if path == "/tags.json"], ["1", "2"])
+
     def test_the_number_asked_is_checked(self):
         for wrong in (999, 100001, 0, -1000, 1500.5, "5000", True, [3000], {"n": 3000}):
             self.assertEqual(self.ask("POST", "/tags/refresh", {"most": wrong}), (400, {"error": NUMBER}), wrong)
