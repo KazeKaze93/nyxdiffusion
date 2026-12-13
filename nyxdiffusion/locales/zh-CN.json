@@ -1889,7 +1889,7 @@
   "On the surface": "贴合表面",
   "once (": "，仅一次（磁盘占用",
   "One above the other": "上下排列",
-  "One at a time, in order. The list lives until the host restarts.": "按顺序逐个下载。列表会保留到宿主重启。",
+  "Two at a time, in order. The list lives until the host restarts.": "按顺序每次同时下载两个。列表会保留到宿主重启。",
   "One CFG value on each line.": "每行一个 CFG 值。",
   "One character with several emotions on the same seed: a sheet for a visual novel or stickers.": "同一角色、同一种子下的多种表情：可做视觉小说立绘或表情贴纸的一组图。",
   "One effect: BOOM, THUD x3": "一个音效字：BOOM, THUD x3",

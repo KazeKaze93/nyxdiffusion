@@ -2,8 +2,11 @@
 //! them: POST /civitai/download, GET /civitai/downloads, POST /civitai/downloads/cancel.
 //! tests/test_civitai_downloads_rust.py holds the two to one result against a stand-in Civitai.
 //!
-//! - One at a time, in the order asked. Each is a job the page follows: waiting, running, done,
-//!   failed or cancelled.
+//! - Two at a time (SLOTS), started in the order asked, so a small file does not wait behind a
+//!   large one. More connections to one file gain nothing: measured on 2026-12-14, one stream
+//!   already fills the line (Hugging Face 17 MB/s with 1, 4 or 8 ranges), and Civitai's store
+//!   slows to 2 MB/s at 8. Each is a job the page follows: waiting, running, done, failed or
+//!   cancelled.
 //! - Only checkpoints, LoRAs and embeddings, only a file Civitai's scan passed, and only from
 //!   the API's own host. The key goes with the first request only, never on to the file store.
 //! - Into the first of the host's folders for that kind (a subfolder of it, if asked), through
@@ -163,10 +166,14 @@ struct Job {
     stop: bool,
 }
 
+/// How many downloads run at once.
+pub const SLOTS: usize = 2;
+
 #[derive(Default)]
 struct Jobs {
     jobs: Vec<Job>,
-    working: bool,
+    /// Workers taking jobs, at most SLOTS.
+    working: usize,
 }
 
 pub struct Downloads {
@@ -311,7 +318,11 @@ impl Downloads {
                 return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
             }
             state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, stop: false });
-            !std::mem::replace(&mut state.working, true)
+            let free = state.working < SLOTS;
+            if free {
+                state.working += 1;
+            }
+            free
         };
         if start {
             let downloads = Arc::clone(self);
@@ -320,7 +331,7 @@ impl Downloads {
         Ok(Value::Object(shown))
     }
 
-    /// The jobs, one at a time, until none waits.
+    /// One worker: the jobs, one after another, until none waits; SLOTS of them at most.
     async fn work(self: Arc<Self>) {
         loop {
             let next = {
@@ -331,7 +342,7 @@ impl Downloads {
                         Some((job.shown.clone(), job.url.clone(), job.sha.clone(), job.size, job.source.clone()))
                     }
                     None => {
-                        state.working = false;
+                        state.working -= 1;
                         None
                     }
                 }

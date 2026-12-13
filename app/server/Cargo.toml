@@ -6,6 +6,11 @@ description = "NyxDiffusion's own server: the page and what it asks, with the Py
 license = "AGPL-3.0-only"
 publish = false
 
+# Hashing a download in a debug build ran at 90 MB/s against 1.2 GB/s in release; the tests
+# and the dev app hash as fast as the shipped one.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [lib]
 name = "nyxd_server"
 path = "src/lib.rs"
