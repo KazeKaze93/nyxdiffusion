@@ -297,7 +297,7 @@ class RouteTest(unittest.TestCase):
             for gone in ("/adjust/looks", "/adjust/looks/save", "/adjust/looks/rename", "/adjust/looks/delete", "/adjust/looks/restore"):
                 self.assertNotIn(gone, paths)
             # The engine's routes are still read: one it keeps is there.
-            self.assertIn("/adjust/folder", paths)
+            self.assertIn("/finish/folder", paths)
         finally:
             works.library.close()
             shutil.rmtree(works.folder, ignore_errors=True)

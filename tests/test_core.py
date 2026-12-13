@@ -2163,7 +2163,7 @@ class RouteTableTest(Temp):
         # The server's now (feat/rust-letter): the card pictures' settings, the reference cards'
         # list, a checkpoint's blocks, and a picture edited in another program.
         for moved in (("GET", "/cards/pictures/settings"), ("GET", "/references"), ("GET", "/merge/blocks"), ("POST", "/edits/editors"),
-                      ("POST", "/edits/open"), ("GET", "/edits/state"), ("POST", "/edits/take")):
+                      ("POST", "/edits/open"), ("GET", "/edits/state"), ("POST", "/edits/take"), ("POST", "/adjust/folder")):
             self.assertNotIn(moved, by_path)
         # A reference card's pictures and deleting one are the server's (references.rs).
         self.assertNotIn(("GET", "/reference/{id}/{size}"), by_path)

@@ -4186,7 +4186,6 @@ def routes(works, tools):
         ("POST", "/video/sound", "json", works.answer_video_sound),
         ("POST", "/audio", "json", works.answer_audio),
         ("POST", "/mesh", "json", works.answer_mesh),
-        ("POST", "/adjust/folder", "json", wants_client(works.answer_adjust_folder)),
     ]
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
