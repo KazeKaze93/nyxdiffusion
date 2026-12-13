@@ -272,6 +272,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/pictures/settings"), get(cards_pictures_settings))
         .route(&format!("{PREFIX}/references"), get(references_list))
         .route(&format!("{PREFIX}/merge/blocks"), get(merge_blocks))
+        .route(&format!("{PREFIX}/adjust/folder"), axum::routing::post(adjust_folder))
         .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
         .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
         .route(&format!("{PREFIX}/edits/state"), get(edits_state))
@@ -1915,6 +1916,76 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         request.insert("pictures".into(), Value::Array(pictures));
         request.insert("label".into(), json!(label));
         Ok((200, json!({"job": line.submit("adjust", request, count as i64)})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// Pictures a folder is taken from (`FOLDER_PICTURES`), and at most how many (`MAX_FINISH`).
+const FOLDER_PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+const MAX_FINISH: usize = 64;
+
+/// POST /adjust/folder (Works.answer_adjust_folder): a look, body["look"], on every picture of
+/// body["folder"] on this machine. They are taken into the library as one sheet, as
+/// Works._take_folder does, and each gets a new version with the look in one job of kind
+/// "adjust". The look is checked first, so a refused one reads nothing.
+async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (luts, line, settings) = (shared.luts.clone(), shared.line.clone(), shared.settings.clone());
+    let answer = ask_library(&shared, move |library, packs| {
+        let (name, stack) = match look_to_put(given.get("look"), &luts) {
+            Ok(found) => found,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let folder = py::strip(&importing::text_or_empty(given.get("folder"))).trim_matches('"').to_string();
+        let folder = std::path::PathBuf::from(folder);
+        if folder.as_os_str().is_empty() || !folder.is_dir() {
+            return Ok((400, json!({"error": "There is no such folder."})));
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        names.retain(|file| FOLDER_PICTURES.iter().any(|ending| file.to_lowercase().ends_with(ending)) && folder.join(file).is_file());
+        names.sort_by_cached_key(|file| file.to_lowercase());
+        if names.is_empty() {
+            return Ok((400, json!({"error": "That folder has no pictures."})));
+        }
+        let sheet = library::token();
+        let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
+        let (mut ids, mut skipped): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        for file in names.iter().take(MAX_FINISH) {
+            let path = folder.join(file);
+            if std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) > importing::MAX_IMPORT as u64 {
+                skipped.push(file.clone());
+                continue;
+            }
+            let data = std::fs::read(&path).unwrap_or_default();
+            let (status, made) = importing::answer_import(library, &data, file, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), count.clone(), &|source, name| library.cards.get(&packs, source, name))?;
+            match made.get("picture").and_then(|picture| picture.get("id")).filter(|_| status == 200) {
+                Some(id) => ids.push(py::py_str(id)),
+                None => skipped.push(file.clone()),
+            }
+        }
+        skipped.extend(names.iter().skip(MAX_FINISH).cloned());
+        if ids.is_empty() {
+            return Ok((400, json!({"error": "None of that folder's pictures could be read.", "skipped": skipped})));
+        }
+        let count = ids.len();
+        let label = format!("Putting the look {name} on {count} picture{} of a folder", if count == 1 { "" } else { "s" });
+        let mut request = serde_json::Map::new();
+        request.insert("look".into(), json!(name));
+        request.insert("stack".into(), stack);
+        request.insert("pictures".into(), Value::Array(ids.iter().map(|id| json!([id, id])).collect()));
+        request.insert("label".into(), json!(label));
+        let job = line.submit("adjust", request, count as i64);
+        Ok((200, json!({"job": job, "sheet": sheet, "pictures": count, "skipped": skipped})))
     })
     .await;
     match answer {
