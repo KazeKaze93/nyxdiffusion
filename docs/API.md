@@ -18,7 +18,7 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 | Route | What it gives |
 |---|---|
 | `GET /options` | `host`, `names` (which names of ComfyUI are a sampler or a schedule the A1111 family calls otherwise), `model`, `models`, `loras`, `loraAliases` (other names the host takes for a LoRA in a prompt, each to its name in `loras`: the A1111 family's aliases from a LoRA's `ss_output_name`; empty on the engine), `samplers`, `schedulers`, `upscalers`, `modelDefaults` (each model's family and starting settings), `sampling` (the sampling options in the order they go on: `name`, `label`, `models` `unet`/`dit`/`any`, `hosts` `both`/`comfy`, `clash` `bound`/`regions`, `regionLora`, and `settings` with `key`, `label`, `kind` `number`/`bool`/`choice`, `default`, `min`, `max`, `whole`, `choices`), `checkpointDefaults` (a checkpoint's own settings from its note), `checkpointLines` (the line of models each checkpoint belongs to: `defaults.line` of its note, else Civitai's `baseModel` in its sidecar or its file's name), `defaults` and `settings` (the form as new and as it was last), `finish` and `finishBase`, `limits`, `variation`, `detail`, `repaint`, `redraw`, `extend`, `controls` (the guide types this host has, with their readers, models and settings), `tagger`, `captioners` (the captioners on disk, the first used unless another is asked for), `tipo` (the TIPO models on disk, the smallest first), `gguf` (GGUF models, `nyxdiffusion/gguf_models.py`: `can`, `installed`, `download`, and `waiting`, the GGUF models found that wait for the loader), `axes`, `descriptions` (what every setting means, `nyxdiffusion/describe.py`) |
-| `GET /host/facts` *server* | | What a request is checked against: `model`, `models`, `loras`, `vaes`, `samplers`, `schedulers`, `upscalers`, `defaults` (the host's own sampler and schedule), `batches`, `transparent`, `merges`, `detail` and `detectors`, `controls`, `references` (the ways of following a reference picture for each model, `""` for the loaded one), `sampling` (the add-ons' sampling options), `samplingOptions` (every sampling option in the order they go on, built in or added: `name`, `settings` as `[setting, default, lowest, highest]`), `modelFolders` (`{checkpoints, loras, embeddings}`: the folders each kind is kept in, for `GET /models`) and `rev`, a hash of all of it. The server asks the engine (`Works.host_facts`) and keeps the answer 2 seconds, then asks again with `?rev=`, which the engine answers `{rev, same: true}` when nothing changed; while the engine does not answer it gives the last facts. 503 with no engine, 502 when the engine never answered |
+| `GET /host/facts` *server* | | What a request is checked against: `model`, `models`, `loras`, `vaes`, `samplers`, `schedulers`, `upscalers`, `defaults` (the host's own sampler and schedule), `batches`, `transparent`, `merges`, `detail` and `detectors`, `controls`, `references` (the ways of following a reference picture for each model, `""` for the loaded one), `sampling` (the add-ons' sampling options), `samplingOptions` (every sampling option in the order they go on, built in or added: `name`, `settings` as `[setting, default, lowest, highest]`), `modelFolders` (`{checkpoints, loras, embeddings}`: the folders each kind is kept in, for `GET /models`), `unlistedReferences` (the ways for a model the host does not list) and `rev`, a hash of all of it. The server asks the engine (`Works.host_facts`) and keeps the answer 2 seconds, then asks again with `?rev=`, which the engine answers `{rev, same: true}` when nothing changed; while the engine does not answer it gives the last facts. 503 with no engine, 502 when the engine never answered |
 | `GET /controls/preview` | What the model is shown of a reference card by a guide's reader, before a sheet: query `ref`, `type`, `preprocessor`, `resolution`, `settings`. A picture |
 
 ## Models
@@ -49,7 +49,7 @@ Where `options.merge.can`. A recipe (`nyxdiffusion/merging.py`): `{a, b, c, meth
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /merge/blocks` | `model` | `{blocks}`: the blocks of a checkpoint's UNet that take shares of their own; `[]` for one merged as a whole |
+| `GET /merge/blocks` *server* | `model` | `{blocks}`: the blocks of a checkpoint's UNet that take shares of their own; `[]` for one merged as a whole |
 | `POST /merge/save` | `merge`, `name` | A `merge_save` job: the checkpoint written to `NyxDiffusion/` of the checkpoints folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
 | `POST /merge/extract` | `tuned`, `base`, `rank` (4 to 256, 32), `name` | A `lora_extract` job: the difference as a LoRA with kohya's names, written to `NyxDiffusion/` of the LoRA folder beside `tuned`'s |
 
@@ -91,10 +91,10 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /import?name=&sheet=` *server* | a picture file | Take a picture in as a sheet of one, or into `sheet` (a sheet's id, for several files as one sheet); answers with the request its parameters give |
 | `POST /picture/read?name=` *server* | a picture file | What it says of how it was made, without writing anything: `format` (`a1111`, `comfyui`, `nyxdiffusion`, `none`), `container`, `words`, `negative`, `settings`, `cards` and `own_words` (NyxDiffusion's own text), `loras`, `other` (every other key of the A1111 line), `raw`, `comfy` (`samplers`, `read_from`, `why`), `host` (whether the model, matched by its file, the sampler and the schedule are here; each LoRA and card has `here`) and `take` (its values in this host's terms, only those that can be taken). A JPEG or WebP is read from its EXIF `UserComment` |
 | `POST /tags` | a picture file, or `?id=` of one in the library | Booru tags read off it by a WD tagger, when one is on disk (`options.tagger`) |
-| `POST /edits/editors` | | `local` (the page is on the engine's machine), `editors` (`id`, `name`: the editors installed, the program PNG files open with last; none from another machine), `chosen`, `folder` |
-| `POST /edits/open` | `{id, editor}`: a version, an editor's id | the version saved into `<data>/edits` and opened in the editor, the editor remembered; each save of that file comes back as a new version. 403 from another machine |
-| `GET /edits/state` | `?id=` a picture's draft | `changes` (edits come back so far), `newest` (that picture's newest version made elsewhere) |
-| `POST /edits/take` | a picture file; `?id=` the version it was made from | `picture` (the new version), `tray` |
+| `POST /edits/editors` *server* | | `local` (always: the server answers this machine only), `editors` (`id`, `name`: the editors installed, the program PNG files open with last), `chosen`, `folder` |
+| `POST /edits/open` *server* | `{id, editor}`: a version, an editor's id | the version saved into `<data>/edits` and opened in the editor, the editor remembered; each save of that file comes back as a new version (the server watches the folder, `edits.rs`) |
+| `GET /edits/state` *server* | `?id=` a picture's draft | `changes` (edits come back so far), `newest` (that picture's newest version made elsewhere) |
+| `POST /edits/take` *server* | a picture file; `?id=` the version it was made from | `picture` (the new version), `tray` |
 | `POST /words/write-out` | `{words, width, height, seed, model?}` (seed -1: any) | `text` (the words with TIPO's after them), `added`, `model`, `seed`; 404 when no TIPO model is on disk (`options.tipo`) |
 | `GET /tags/list` *server* | | `tags`: `[name, category, count, aliases]` offered while the words are typed, the most used first (the tagger's `selected_tags.csv` without its ratings, and the tagcomplete-format `.csv` lists of `<data>/tags`), `sources`, `folder` |
 | `POST /describe` | a picture file, or `?id=` of one in the library; `?captioner=` a name of `options.captioners` | `text` (the picture in sentences), `captioner`, `device`; 404 when no captioner is on disk |
@@ -150,14 +150,14 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `POST /cards/picture/hide` *server* | `source`, `name` | Hide Style Grid's picture of the card (its file is not touched); 400 when Style Grid has none. Undoable |
 | `POST /cards/picture/show` *server* | `source`, `name` | Show Style Grid's picture again. Undoable |
 | `POST /cards/picture/undo` *server* | | Put back what the last choose, use-style-grid, remove, hide or show changed |
-| `GET /cards/pictures/settings` | `model` | Kept base words and negative, `model` (the kept model for card pictures: `checkpoint`, `sampler`, `scheduler`, `steps`, `cfg`; `null` before the first run) and `missing` (its checkpoint is no longer on the host), the size for `model` or else the kept checkpoint, seconds measured per size |
+| `GET /cards/pictures/settings` *server* | `model` | Kept base words and negative, `model` (the kept model for card pictures: `checkpoint`, `sampler`, `scheduler`, `steps`, `cfg`; `null` before the first run) and `missing` (its checkpoint is no longer on the host), the size for `model` or else the kept checkpoint, seconds measured per size |
 | `POST /cards/pictures/make` | `cards`, `category`, `label`, `base`, `negative`, `seed`, `model`, `request` | A `card_pictures` job: one picture per card, the card alone over the base words, with `model` (else the kept one, else the request's), one seed for all. The base words and the model are kept as the next defaults. 409 when the checkpoint is not on the host. The job is named `Card pictures · <label or category>` and shows `current`, `currentCategory`, `each` (mean seconds per card so far) and `cards` |
 
 ## Reference pictures
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /references` | `model` | `cards`, and `ways`: what this host can follow with that model (the loaded one when none is named), each `{kind, with}` |
+| `GET /references` *server* | `model` | `cards`, and `ways`: what this host can follow with that model (the loaded one when none is named), each `{kind, with}`, from the host's facts (`unlistedReferences` for a model the host does not list) |
 | `POST /references/add?name=` *server* | an image file | Keep a picture from outside as a reference card |
 | `POST /references/from` *server* | `id` | Keep a picture of the library as a reference card |
 | `POST /references/delete` *server* | `id` | |
@@ -191,8 +191,9 @@ The copied tools keep their own routes under their own prefixes: `/nyxdiffusion/
 
 Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own routes too, with these differences:
 
-- `GET /letter/page/recent` lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` and `page/open` take only files of the library.
-- `page/export`, `page/saved` and `page/load` keep pages in `letter/comic-pages/` of the data folder.
+- `GET /letter/page/recent` *server* lists the pictures in the tray, each in its newest version with no lettering, instead of the host's outputs; `page/thumb` *server* and `page/open` take only files of the library.
+- `page/export`, `page/saved` *server* and `page/load` keep pages in `letter/comic-pages/` of the data folder.
+- `GET /letter/font?name=` *server* gives a font's file by the name Letter's list gives it (`fonts.rs` names fonts as FreeType does for Pillow).
 - `page/specs` and `page/import` name a path on the engine's machine and are answered only from that machine.
 - `POST /letter/page/keep` (`session`, `name`) is NyxDiffusion's own: the page becomes a new picture of its own, a sheet of one, picked and done.
 
@@ -212,7 +213,7 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 | `POST /adjust/looks/delete` *server* | `name` | Answers `deleted`, for `restore` |
 | `POST /adjust/looks/restore` *server* | `look` | Put a deleted look back |
 | `POST /adjust/every` | `look` {`name`, `stack`} | A job of kind `adjust`: every picture in work but kept comic pages gets a new version with the look. The engine runs the job and asks the server for each picture (`POST /worker/adjust/grade` {`id`, `source`, `stack`, `look`}, with the worker key): the server grades it and answers `picture`, the new version or null |
-| `POST /adjust/folder` | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. Only from the machine the engine runs on; the originals are only read |
+| `POST /adjust/folder` *server* | `folder`, `look` | The pictures of a folder taken in as one sheet, as `/finish/folder` does, and the look put on each in one job. The originals are only read |
 | `POST /adjust/take-back` | `job` | Take back what such a job made: each version only while it is still the newest of its picture. Answers `taken`, `left`, `tray` |
 | `GET /adjust/luts` *server* | | `luts`: the `.cube` files taken in |
 | `POST /adjust/luts/add?name=` *server* | a `.cube` file | Take a LUT in; answers `lut`, `already`, `luts` |

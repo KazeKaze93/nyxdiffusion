@@ -632,7 +632,13 @@ class CardPictureTest(Both):
         for name in os.listdir(removed[0]):
             with io.open(os.path.join(removed[0], name), "rb") as engine, io.open(os.path.join(removed[1], name), "rb") as server:
                 if name.endswith(".json"):
-                    self.assertEqual(json.loads(server.read().decode("utf-8")), json.loads(engine.read().decode("utf-8")), name)
+                    # The step but for when each side wrote it (the two may fall in different seconds).
+                    steps = [json.loads(side.read().decode("utf-8")) for side in (server, engine)]
+                    for step in steps:
+                        for entry in step if isinstance(step, list) else []:
+                            if isinstance(entry.get("record"), dict):
+                                entry["record"].pop("at", None)
+                    self.assertEqual(steps[0], steps[1], name)
                 else:
                     self.assertEqual(server.read(), engine.read(), name)
         self.assertEqual(sorted(os.listdir(os.path.join(self.server_folder, "card_pictures"))),
