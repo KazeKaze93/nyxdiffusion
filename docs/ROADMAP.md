@@ -69,15 +69,15 @@ NyxDiffusion's own implementation, on both hosts. The Civitai Browser+ extension
 
 ## 3a. Other sources on the web
 
-Public services that feed the app's own tools, each asked only when the user asks, through the server (`civitai.rs` and `downloads.rs` are the pattern). Chosen 2026-12-12 from the public-apis list.
+Public services that feed the app's own tools, each asked only when the user asks, through the server (`civitai.rs` and `downloads.rs` are the pattern). Chosen 2026-12-12 from the public-apis list; done 2026-12-14. Three sources were swapped for ones whose terms and API fit: raFont for Fontsource and Google's font repository (whole files with their licence, no key), 3DTexel for Poly Haven (CC0 HDRIs with a public API), Unsplash and Pexels for Openverse (no key, openly licensed pictures; Unsplash and Pexels each need a registered key, which every copy of the app would share, and Unsplash asks that its pictures be shown from its own servers, not kept).
 
 | Item | Status | Layers |
 |---|---|---|
-| Hugging Face Hub as a second source of models beside Civitai: search, a model's page and its files, downloads into the host's folder for the kind (base models, text encoders, VAEs, LoRAs) through the same queue, sha256 checked, an optional token kept like the Civitai key | planned | server, page |
-| Danbooru's tag data (names, post counts, aliases; never pictures) to refresh the tag suggestions (`tags.rs`) with one button, beside the tagger's list | planned | server, page |
-| CC0 HDRIs and materials from 3DTexel for lighting and looking at models in the 3D station | planned | server, page |
-| Reference search on Unsplash or Pexels for img2img and IP-Adapter, with the photographer's attribution kept beside the picture | planned | server, page |
-| Fonts from raFont for text put on a picture (the Letter station and captions), downloaded on request into the data folder | planned | server, page |
+| Hugging Face Hub as a second source of models beside Civitai: search, a model's page and its files, downloads into the host's folder for the kind (base models, text encoders, VAEs, LoRAs) through the same queue, sha256 checked, an optional token kept like the Civitai key (`hf.rs`, the source switch on the Civitai station) | done | server, page |
+| Danbooru's tag data (names, post counts, aliases; never pictures) to refresh the tag suggestions with one button in Settings, Tag suggestions: one page a second, written through a `.part` file and put in place only when all came (`danbooru.rs`) | done | server, page |
+| CC0 HDRIs from Poly Haven to light models in the 3D viewer: a list to search, a `.hdr` at 1k or 2k into the data folder's `hdri` through the download queue, the studio's lamps or an HDRI around the model, "Powered by Poly Haven" while one is used (`polyhaven.rs`). Materials were left out: the viewer shows the model's own | done | server, page |
+| Reference pictures from Openverse for img2img and IP-Adapter: openly licensed pictures whose licence allows changes (never mature ones), one kept as a reference card with its creator, licence and source page in the card and under it; "made using Openverse", as its terms ask (`openverse.rs`) | done | server, page |
+| Google's fonts through Fontsource for text put on a picture (the Letter station and captions): a catalogue to search in Settings, Fonts, whole files from Google's font repository with their licence, downloaded on request into the data folder (`fontsource.rs`) | done | server, page |
 
 ## 4. Control and references
 

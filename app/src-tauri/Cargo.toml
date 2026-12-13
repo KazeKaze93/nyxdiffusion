@@ -32,6 +32,10 @@ windows-sys = { version = "0.59", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+# As in app/server/Cargo.toml: downloads hashed at full speed in a debug build too.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1

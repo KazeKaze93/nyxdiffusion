@@ -183,3 +183,107 @@ test('the panels of Compose and Fix: a block hidden keeps what it holds and is s
   await panel.getByRole('button', { name: 'Show the 1 section hidden in Settings' }).click()
   await expect(panel.getByRole('button', { name: 'Strength', exact: true })).toBeVisible()
 })
+
+test('section 3a: Tag suggestions: where the tags come from, Danbooru fetched again with its progress, stopped', async ({ page }) => {
+  const base = { phase: '', pages: 0, of: 0, tags: 0, aliases: 0, error: '', updated: null, file: 'D:/data/tags/danbooru.csv' }
+  let now: Record<string, unknown> = { ...base, state: 'idle' }
+  const started: unknown[] = []
+  let cancels = 0
+  await page.route('**/nyxdiffusion/tags/refresh', (route) => {
+    if (route.request().method() === 'POST') {
+      started.push(route.request().postDataJSON())
+      now = { ...base, state: 'running', phase: 'tags', of: 50 }
+    }
+    return route.fulfill({ json: now })
+  })
+  await page.route('**/nyxdiffusion/tags/refresh/cancel', (route) => {
+    cancels += 1
+    now = { ...base, state: 'cancelled', pages: 3, of: 50, tags: 3000 }
+    return route.fulfill({ json: { cancelled: true } })
+  })
+  await open(page)
+  await openSettings(page)
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
+  await expect(page.getByRole('heading', { name: 'Where the tags come from' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Danbooru’s tags' })).toBeVisible()
+
+  await page.getByRole('combobox', { name: 'How many tags' }).click()
+  await page.getByRole('option', { name: '50 000' }).click()
+  await page.getByRole('button', { name: 'Fetch from Danbooru' }).click()
+  await expect.poll(() => started).toEqual([{ most: 50000 }])
+  await expect(page.getByRole('status')).toHaveText('Tags: page 0 of 50, 0 so far')
+  now = { ...base, state: 'running', phase: 'aliases', pages: 7, of: 0, tags: 50000, aliases: 4210 }
+  await expect(page.getByRole('status')).toHaveText(`Aliases: page 7, 4 210 kept`)
+  await expect(page.getByRole('combobox', { name: 'How many tags' })).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect.poll(() => cancels).toBe(1)
+  await expect(page.getByRole('status')).toHaveText('Stopped; the old list stays.')
+  await expect(page.getByRole('button', { name: 'Fetch from Danbooru' })).toBeEnabled()
+
+  // A failure says why and that the old list stays; a refresh that ends says what came.
+  now = { ...base, state: 'failed', error: 'Danbooru answered 503.' }
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Setups' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
+  await expect(page.getByRole('status')).toHaveText('Danbooru answered 503. The old list stays.')
+  now = { ...base, state: 'done', tags: 100000, aliases: 61000, updated: 1797000000 }
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Setups' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Tag suggestions' }).click()
+  await expect(page.getByRole('status')).toHaveText(`Done: 100 000 tags, 61 000 aliases.`)
+  await expect(page.getByText(/^danbooru\.csv written /)).toBeVisible()
+})
+
+test('section 3a: Fonts: Google’s collection searched by name, kind and script, a family fetched', async ({ page }) => {
+  const font = (id: string, family: string, category: string, subsets: string[], fetched = false) => ({
+    id, family, category, subsets, weights: [400], styles: ['normal'], variable: false, license: 'OFL-1.1', fetched,
+  })
+  const all = [font('bangers', 'Bangers', 'display', ['latin']), font('comic-neue', 'Comic Neue', 'handwriting', ['latin', 'cyrillic']),
+    font('roboto-slab', 'Roboto Slab', 'serif', ['latin', 'cyrillic'], true)]
+  const asked: URLSearchParams[] = []
+  const fetched: unknown[] = []
+  let jobs: Record<string, unknown>[] = []
+  await page.route('**/nyxdiffusion/fonts/catalog?*', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    asked.push(query)
+    const fonts = all.filter((one) => one.family.toLowerCase().includes(query.get('q') ?? '') && (!query.get('category') || one.category === query.get('category'))
+      && (!query.get('subset') || one.subsets.includes(query.get('subset') ?? '')))
+    return route.fulfill({ json: { fonts, total: fonts.length } })
+  })
+  await page.route('**/nyxdiffusion/fonts/download', (route) => {
+    fetched.push(route.request().postDataJSON())
+    jobs = [{ id: 'f1', state: 'running', error: '', version: null, model: 'bangers', name: 'Bangers', file: 'Bangers-Regular.ttf', kind: 'fonts',
+      folder: 'D:/data/fonts/Bangers', size: null, done: 10, path: '', source: 'fonts', remote: 'Bangers-Regular.ttf' }]
+    return route.fulfill({ json: { family: 'Bangers', folder: 'D:/data/fonts/Bangers', jobs } })
+  })
+  await page.route('**/nyxdiffusion/civitai/downloads', (route) => route.fulfill({ json: { jobs } }))
+  await open(page)
+  await openSettings(page)
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Fonts', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Fonts' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  await expect(list.getByRole('listitem', { name: 'Roboto Slab' })).toContainText('Fetched')
+  await expect(list.getByRole('listitem', { name: 'Comic Neue' })).toContainText('Handwriting · Latin, Cyrillic · OFL-1.1')
+
+  await page.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Display' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'All' }).click()
+  await page.getByRole('combobox', { name: 'Script' }).click()
+  await page.getByRole('option', { name: 'Cyrillic' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('searchbox', { name: 'Search fonts' }).fill('comic')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  expect(asked[asked.length - 1].toString()).toBe('q=comic&category=&subset=cyrillic')
+  await page.getByRole('searchbox', { name: 'Search fonts' }).fill('nothing')
+  await expect(page.getByText('No font matches.')).toBeVisible()
+
+  await page.getByRole('searchbox', { name: 'Search fonts' }).fill('')
+  await page.getByRole('combobox', { name: 'Script' }).click()
+  await page.getByRole('option', { name: 'Any script' }).click()
+  await list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Fetch' }).click()
+  await expect.poll(() => fetched).toEqual([{ id: 'bangers' }])
+  await expect(list.getByRole('listitem', { name: 'Bangers' }).getByRole('button', { name: 'Coming…' })).toBeDisabled()
+  // Once its files have come the list is read again and says so.
+  all[0].fetched = true
+  jobs = [{ ...jobs[0], state: 'done', path: 'D:/data/fonts/Bangers/Bangers-Regular.ttf' }]
+  await expect(list.getByRole('listitem', { name: 'Bangers' })).toContainText('Fetched')
+})

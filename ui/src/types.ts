@@ -303,6 +303,33 @@ export interface ReferenceCard {
   created: number
   /** A pose set by hand, whose skeleton the card's picture is. */
   pose?: { figures: PoseFigure[]; width: number; height: number }
+  /** A picture found on Openverse: where it came from, who made it, its licence. */
+  source?: OpenverseSource
+}
+
+/** Who made a picture found on Openverse, under which licence, and where it is. */
+export interface OpenverseSource {
+  site?: 'Openverse'
+  id: string
+  title: string
+  creator: string
+  creatorUrl: string
+  /** cc0, pdm, by or by-sa. */
+  license: string
+  licenseVersion: string
+  licenseUrl: string
+  /** The picture's page on its own site. */
+  landing: string
+  attribution: string
+  provider: string
+  url: string
+  width: number | null
+  height: number | null
+}
+
+/** A result of GET /openverse/search. */
+export interface OpenversePicture extends OpenverseSource {
+  thumbnail: string
 }
 
 /** A point of a pose in shares of the frame, or a hidden one. */
@@ -949,15 +976,84 @@ export interface CivitaiDownload {
   id: string
   state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
   error: string
-  version: number
-  model: number
+  /** A Civitai version; null for another source's file. */
+  version: number | null
+  /** Civitai's model id, or a Hugging Face repository's name. */
+  model: number | string
   name: string
   file: string
-  kind: ModelKind
+  /** One of the listed kinds, for Hugging Face also diffusion_models, text_encoders, vae; a
+   * font family's file: fonts. */
+  kind: ModelKind | HubKind | 'fonts' | 'hdris'
   folder: string
-  size: number
+  size: number | null
   done: number
   path: string
+  /** Set for a file not from Civitai. */
+  source?: 'huggingface' | 'fonts' | 'polyhaven'
+  /** The file's path in its Hugging Face repository, or a font family's file name. */
+  remote?: string
+}
+
+/** An HDRI of Poly Haven, as GET /hdri/catalog lists it; `fetched`: its sizes in the data folder. */
+export interface HdriItem {
+  id: string
+  name: string
+  categories: string[]
+  tags: string[]
+  fetched: string[]
+}
+
+/** A font of Google's collection, as GET /fonts/catalog lists it. */
+export interface CatalogFont {
+  id: string
+  family: string
+  category: string
+  subsets: string[]
+  weights: (number | string)[]
+  styles: string[]
+  variable: boolean
+  license: string
+  /** Its files are in the data folder's fonts. */
+  fetched: boolean
+}
+
+/** Where a file from Hugging Face can go: the host's folder of each kind. */
+export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae'
+
+/** A repository on Hugging Face, as the search lists it. */
+export interface HubItem {
+  id: string
+  downloads: number
+  likes: number
+  pipeline: string
+  tags: string[]
+  gated: boolean
+  updated: string
+}
+
+/** A model file of a repository, and where it most likely goes ('' when nothing tells). */
+export interface HubFile {
+  path: string
+  size: number | null
+  sha256: string
+  kind: HubKind | ''
+  /** One part of a model split in several: not taken. */
+  split: boolean
+}
+
+export interface HubModel {
+  id: string
+  rev: string
+  gated: boolean
+  pipeline: string
+  tags: string[]
+  license: string
+  downloads: number
+  likes: number
+  files: HubFile[]
+  /** Whether a token is kept. */
+  token: boolean
 }
 
 export interface CivitaiKey {

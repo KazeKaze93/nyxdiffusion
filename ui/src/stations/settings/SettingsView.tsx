@@ -10,9 +10,11 @@ import { FIXED, STATION_GROUP, arranged, columnsOf, moved, pinned, usual, withCo
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
+import { FontsSection } from './FontsSection'
+import { TagsSection } from './TagsSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups'
+type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -337,6 +339,8 @@ export function SettingsView() {
     ['compose', t('Compose panel')],
     ['fixPanel', t('Fix panel')],
     ['setups', t('Setups')],
+    ['tags', t('Tag suggestions')],
+    ['fonts', t('Fonts')],
   ]
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -368,6 +372,10 @@ export function SettingsView() {
             />
           ) : section === 'fixPanel' ? (
             <PanelSection place="fixPanel" about={t('The sections of the panel of Anatomy in Fix. A hidden section keeps its values, and the fix is made with them.')} />
+          ) : section === 'tags' ? (
+            <TagsSection />
+          ) : section === 'fonts' ? (
+            <FontsSection />
           ) : (
             <SetupsSection />
           )}

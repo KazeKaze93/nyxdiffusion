@@ -21,6 +21,11 @@ pub mod cards;
 pub mod civitai;
 pub mod downloads;
 pub mod hashes;
+pub mod danbooru;
+pub mod fontsource;
+pub mod openverse;
+pub mod polyhaven;
+pub mod hf;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
@@ -183,6 +188,7 @@ struct Shared {
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
+    refresh: Arc<danbooru::Refresh>,
     downloads: Arc<downloads::Downloads>,
     luts: Arc<luts::Luts>,
     addons: Arc<addon_store::Store>,
@@ -214,7 +220,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, looks, recipes, host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
-        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
+        line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))) };
     if shared.edits.watched() {
@@ -306,6 +312,16 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(&format!("{PREFIX}/tags/list"), get(tags_list))
+        .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
+        .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
+        .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
+        .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
+        .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
+        .route(&format!("{PREFIX}/openverse/search"), get(openverse_search))
+        .route(&format!("{PREFIX}/openverse/take"), axum::routing::post(openverse_take))
+        .route(&format!("{PREFIX}/hdri/download"), axum::routing::post(hdri_download))
+        .route(&format!("{PREFIX}/hdri/list"), get(hdri_list))
+        .route(&format!("{PREFIX}/hdri/file"), get(hdri_file))
         .route(&format!("{PREFIX}/civitai/key"), get(civitai_key).post(civitai_key_set))
         .route(&format!("{PREFIX}/civitai/search"), get(civitai_search))
         .route(&format!("{PREFIX}/civitai/model"), get(civitai_model))
@@ -313,6 +329,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/download"), axum::routing::post(civitai_download))
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
+        .route(&format!("{PREFIX}/hf/key"), get(hf_key).post(hf_key_set))
+        .route(&format!("{PREFIX}/hf/search"), get(hf_search))
+        .route(&format!("{PREFIX}/hf/model"), get(hf_model))
+        .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
         .route(&format!("{PREFIX}/civitai/post/preview"), axum::routing::post(civitai_post_preview))
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
@@ -877,7 +897,9 @@ async fn letter_font(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
     let found = on_files(move || {
         let addons = addons::Addons::of(&shared.config.data);
-        let folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+        let mut folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+        // The families fetched from Google's fonts (fontsource.rs), after the add-ons'.
+        folders.extend(fontsource::folders(&shared.config.data));
         fonts::list_fonts(&shared.config.code, &folders).remove(&name).filter(|path| path.is_file())
     })
     .await;
@@ -1141,6 +1163,103 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
     if status == 200 && reading > 0 {
         answer["reading"] = json!(reading);
     }
+    answered(status, answer)
+}
+
+async fn hf_key(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || hf::shown(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+/// The refresh of Danbooru's tags into the data folder's tags (danbooru.rs). Needs no engine.
+async fn tags_refresh(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || shared.refresh.answer(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn tags_refresh_start(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = shared.refresh.start(&shared.config.data, &object_of(&body));
+    answered(status, answer)
+}
+
+async fn tags_refresh_cancel(State(shared): State<Shared>) -> Response {
+    answered(200, serde_json::json!({"cancelled": shared.refresh.cancel()}))
+}
+
+/// Google's fonts on Fontsource to choose from, and a family fetched into the data folder's
+/// fonts (fontsource.rs). Need no engine.
+async fn fonts_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = fontsource::answer_catalog(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = fontsource::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+/// Openly licensed pictures found on Openverse, one kept as a reference card (openverse.rs).
+async fn openverse_search(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = openverse::answer_search(&card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn openverse_take(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = openverse::answer_take(&shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+/// Poly Haven's HDRIs to choose from, one fetched into the data folder's hdri, those fetched and
+/// their files for the 3D viewer (polyhaven.rs). Need no engine.
+async fn hdri_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = polyhaven::answer_catalog(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn hdri_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = polyhaven::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+async fn hdri_list(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || polyhaven::answer_list(&shared.config.data)).await;
+    answered(200, answer)
+}
+
+async fn hdri_file(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, request: Request) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let data = shared.config.data.clone();
+    match on_files(move || polyhaven::file_of(&data, &name)).await {
+        Some(path) => send_file(path, "application/octet-stream", "max-age=86400", request).await,
+        None => not_here(),
+    }
+}
+
+/// Hugging Face's models by the page's words and filter (hf.rs).
+async fn hf_search(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = hf::answer_search(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+async fn hf_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = hf::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    answered(status, answer)
+}
+
+/// A file of a Hugging Face repository into the host's folder of the kind asked for, through the
+/// download line Civitai's files go through.
+async fn hf_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = hf::answer_download(&shared.downloads, &shared.config.data, &facts, &object_of(&body)).await;
     answered(status, answer)
 }
 

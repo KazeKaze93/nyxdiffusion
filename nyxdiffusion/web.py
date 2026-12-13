@@ -255,6 +255,18 @@ def model_folders_of(host):
     return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in model_index.KINDS)
 
 
+def part_folders_of(host):
+    # type: (Any) -> Dict[str, List[str]]
+    """The folders of the parts of a model loaded in parts, for downloads into them (hf.rs)."""
+    from .host import PART_KINDS
+
+    try:
+        found = host.part_folders() or {}
+    except Exception:
+        found = {}
+    return dict((kind, [str(folder) for folder in (found.get(kind) or [])]) for kind in PART_KINDS)
+
+
 def is_loopback(address):
     # type: (str) -> bool
     """Whether a client address is this machine itself (127.0.0.0/8, ::1, ::ffff:127.x)."""
@@ -1033,7 +1045,7 @@ class Works(object):
                  # host takes such a name for a checkpoint.
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
-                 "modelFolders": model_folders_of(self.host),
+                 "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -4295,14 +4307,28 @@ def attach_lettering(folder):
 _FONT_ADDONS = {"addons": None, "stamp": None, "fonts": {}}  # type: Dict[str, Any]
 
 
+def fetched_font_folders(data):
+    # type: (str) -> List[str]
+    """The families fetched from Google's fonts by the app's server (app/server/src/fontsource.rs):
+    each folder of <data>/fonts, in name order."""
+    root = os.path.join(data, "fonts")
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    return [os.path.join(root, name) for name in names if os.path.isdir(os.path.join(root, name))]
+
+
 def addon_fonts():
     # type: () -> Dict[str, str]
-    """Display name -> path of the fonts of the add-ons that are on, scanned again when one of
-    their font folders changes."""
+    """Display name -> path of the fonts of the add-ons that are on, then of the families fetched
+    into <data>/fonts, scanned again when one of their font folders changes."""
     from .tools.lettering import fonts
 
     addons = _FONT_ADDONS["addons"]
     folders = addons.font_folders() if addons is not None else []
+    if addons is not None:
+        folders = folders + fetched_font_folders(os.path.dirname(addons.folder))
     stamp = tuple((folder, os.path.getmtime(folder)) for folder in folders if os.path.isdir(folder))
     if stamp != _FONT_ADDONS["stamp"]:
         found = {}  # type: Dict[str, str]

@@ -242,13 +242,18 @@ pub fn key_of(data: &Path) -> String {
 }
 
 fn key_with(environment: Option<String>, data: &Path) -> String {
+    kept_key(environment, &data.join(KEY_FILE))
+}
+
+/// A key from the environment's value, else from a `{"key": ...}` file: "" when neither has one.
+pub(crate) fn kept_key(environment: Option<String>, file: &Path) -> String {
     if let Some(found) = environment {
         let found = py::strip(&found);
         if !found.is_empty() {
             return found.to_string();
         }
     }
-    let Ok(text) = std::fs::read_to_string(data.join(KEY_FILE)) else { return String::new() };
+    let Ok(text) = std::fs::read_to_string(file) else { return String::new() };
     match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => py::strip(&text_or(map.get("key"))).to_string(),
         _ => String::new(),
@@ -261,8 +266,13 @@ pub fn shown(data: &Path) -> Value {
 }
 
 fn shown_with(environment: Option<String>, data: &Path) -> Value {
+    shown_key(environment, &data.join(KEY_FILE))
+}
+
+/// What may be shown of a key: whether there is one, where it is from, its last four characters.
+pub(crate) fn shown_key(environment: Option<String>, file: &Path) -> Value {
     let from_environment = environment.as_deref().is_some_and(|given| !py::strip(given).is_empty());
-    let found = key_with(environment, data);
+    let found = kept_key(environment, file);
     let count = found.chars().count();
     json!({"set": !found.is_empty(), "from": if from_environment { "environment" } else if found.is_empty() { "" } else { "file" },
            "end": if count > 8 { found.chars().skip(count - 4).collect::<String>() } else { String::new() }})
@@ -275,20 +285,25 @@ pub fn answer_key_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
 
 fn key_set_with(environment: Option<String>, data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     static FORM: OnceLock<Regex> = OnceLock::new();
+    let form = FORM.get_or_init(|| Regex::new(r"^[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern"));
+    set_key(environment, data, &data.join(KEY_FILE), body, form, "That does not look like a Civitai API key.")
+}
+
+/// Keep the body's "key" in `file` when it has the form, or take the file away for an empty one.
+pub(crate) fn set_key(environment: Option<String>, data: &Path, path: &Path, body: &Map<String, Value>, form: &Regex, wrong: &str) -> (u16, Value) {
     let key = py::strip(&text_or(body.get("key"))).to_string();
-    if !key.is_empty() && !FORM.get_or_init(|| Regex::new(r"^[A-Za-z0-9_\-]{8,200}$").expect("a valid pattern")).is_match(&key) {
-        return (400, json!({"error": "That does not look like a Civitai API key."}));
+    if !key.is_empty() && !form.is_match(&key) {
+        return (400, json!({"error": wrong}));
     }
-    let path = data.join(KEY_FILE);
     let done = if !key.is_empty() {
-        std::fs::create_dir_all(data).and_then(|_| std::fs::write(&path, format!("{{\"key\": \"{key}\"}}")))
+        std::fs::create_dir_all(data).and_then(|_| std::fs::write(path, format!("{{\"key\": \"{key}\"}}")))
     } else if path.exists() {
-        std::fs::remove_file(&path)
+        std::fs::remove_file(path)
     } else {
         Ok(())
     };
     match done {
-        Ok(()) => (200, shown_with(environment, data)),
+        Ok(()) => (200, shown_key(environment, path)),
         Err(error) => (500, json!({"error": format!("The key could not be kept: {error}")})),
     }
 }
@@ -336,7 +351,38 @@ fn joined(url: &Uri, location: &str) -> String {
 }
 
 pub(crate) fn unreachable(why: impl std::fmt::Display) -> Trouble {
-    Trouble::Remote(format!("Civitai cannot be reached: {why}."))
+    unreachable_at("Civitai", why)
+}
+
+pub(crate) fn unreachable_at(name: &str, why: impl std::fmt::Display) -> Trouble {
+    Trouble::Remote(format!("{name} cannot be reached: {why}."))
+}
+
+/// A service on the web as the server asks it: its name in what is said, the host its key goes
+/// to (only there, and never on a redirect), whether JSON is asked for, who asks, and what a
+/// refusal for want of a key says (401, and 403 too where `locked_403`).
+#[derive(Clone, Debug)]
+pub(crate) struct Site {
+    pub name: String,
+    pub host: String,
+    pub key: String,
+    pub json: bool,
+    pub agent: &'static str,
+    pub locked: String,
+    pub locked_403: bool,
+}
+
+impl Site {
+    /// A public site asked for with no key, as NyxDiffusion.
+    pub(crate) fn web(name: &str) -> Site {
+        Site { name: name.into(), host: String::new(), key: String::new(), json: false, agent: crate::hf::AGENT, locked: format!("{name} refused."), locked_403: true }
+    }
+
+    /// Civitai as it was asked before there were other sites: its key and JSON only for its API.
+    pub(crate) fn civitai(key: &str, host: &str, api: bool) -> Site {
+        Site { name: "Civitai".into(), host: host.into(), key: if api { key.into() } else { String::new() }, json: api, agent: AGENT,
+               locked: "Civitai asks for an API key for this.".into(), locked_403: false }
+    }
 }
 
 impl Trouble {
@@ -365,15 +411,21 @@ pub(crate) async fn open(url: String, body: Option<Vec<u8>>, key: &str, host: &s
 /// `open`, asking for the file from byte `from` on (a Range on every hop, so it reaches the file
 /// store Civitai redirects to) when it is not 0.
 pub(crate) async fn open_from(url: String, body: Option<Vec<u8>>, key: &str, host: &str, civitai: bool, wait: Duration, from: u64) -> Done<hyper::Response<hyper::body::Incoming>> {
+    open_at(url, body, &Site::civitai(key, host, civitai), wait, from).await
+}
+
+/// `open_from` for any site.
+pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wait: Duration, from: u64) -> Done<hyper::Response<hyper::body::Incoming>> {
+    let unreachable = |why: &dyn std::fmt::Display| unreachable_at(&site.name, why);
     // As urllib.request.Request takes an address: no spaces around it (the http crate drops a
     // fragment itself).
     let mut url = py::strip(&url).to_string();
     let mut body = body;
     for hop in 0..=MOST_REDIRECTS {
-        let uri: Uri = url.parse().map_err(unreachable)?;
+        let uri: Uri = url.parse().map_err(|error| unreachable(&error))?;
         let posting = body.is_some();
-        let mut request = Request::builder().method(if posting { Method::POST } else { Method::GET }).uri(uri.clone()).header(header::USER_AGENT, AGENT);
-        if civitai {
+        let mut request = Request::builder().method(if posting { Method::POST } else { Method::GET }).uri(uri.clone()).header(header::USER_AGENT, site.agent);
+        if site.json {
             request = request.header(header::ACCEPT, "application/json");
         }
         if posting {
@@ -382,12 +434,12 @@ pub(crate) async fn open_from(url: String, body: Option<Vec<u8>>, key: &str, hos
         if from > 0 {
             request = request.header(header::RANGE, format!("bytes={from}-"));
         }
-        if civitai && hop == 0 && !key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == host) {
-            // Not sent on to another place when Civitai redirects (to its file store).
-            request = request.header(header::AUTHORIZATION, format!("Bearer {key}"));
+        if hop == 0 && !site.key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == site.host) {
+            // Not sent on to another place when the site redirects (to its file store).
+            request = request.header(header::AUTHORIZATION, format!("Bearer {}", site.key));
         }
-        let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(unreachable)?;
-        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable("timed out"))?.map_err(unreachable)?;
+        let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(|error| unreachable(&error))?;
+        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| unreachable(&error))?;
         let status = answer.status();
         if status.is_success() {
             return Ok(answer);
@@ -398,24 +450,26 @@ pub(crate) async fn open_from(url: String, body: Option<Vec<u8>>, key: &str, hos
             (301..=303, _) | (307 | 308, false) => location,
             _ => None,
         };
-        let Some(location) = followed else { return Err(refused(status)) };
+        let Some(location) = followed else { return Err(refused(site, status)) };
         let next = joined(&uri, &location);
         if !(next.starts_with("http://") || next.starts_with("https://")) || hop == MOST_REDIRECTS {
-            return Err(refused(status));
+            return Err(refused(site, status));
         }
         url = next;
         body = None;   // a POST redirected becomes a GET
     }
-    Err(unreachable("too many redirects"))
+    Err(unreachable(&"too many redirects"))
 }
 
-/// What Civitai's refusal is said as (Client._json).
-fn refused(status: StatusCode) -> Trouble {
+/// What a site's refusal is said as (Client._json for Civitai).
+fn refused(site: &Site, status: StatusCode) -> Trouble {
+    let name = &site.name;
     match status.as_u16() {
-        401 => Trouble::Remote("Civitai asks for an API key for this.".into()),
-        404 => Trouble::Missing("Civitai has no such thing.".into()),
-        429 => Trouble::Remote("Civitai asks for fewer requests just now: try again in a minute.".into()),
-        code => Trouble::Remote(format!("Civitai answered {code}.")),
+        401 => Trouble::Remote(site.locked.clone()),
+        403 if site.locked_403 => Trouble::Remote(site.locked.clone()),
+        404 => Trouble::Missing(format!("{name} has no such thing.")),
+        429 => Trouble::Remote(format!("{name} asks for fewer requests just now: try again in a minute.")),
+        code => Trouble::Remote(format!("{name} answered {code}.")),
     }
 }
 

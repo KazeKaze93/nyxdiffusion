@@ -21,6 +21,11 @@ const tagList = () => {
   return listed
 }
 
+/** Ask for the list again the next time (it was fetched anew). */
+export const forgetTagList = () => {
+  listed = null
+}
+
 const MOST = 8
 const CARDS = 3
 
