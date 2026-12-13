@@ -2159,8 +2159,12 @@ class RouteTableTest(Temp):
     def test_a_get_is_answered_from_its_query_and_a_file_by_its_parts(self):
         web, works, table = self.table()
         by_path = dict(((method, path), handler) for method, path, _kind, handler in table)
-        self.assertEqual(by_path[("GET", "/cards/pictures/settings")]({"model": "x"})[0], 200)
         self.assertEqual(by_path[("GET", "/options")]({})[1]["host"], "fake")
+        # The server's now (feat/rust-letter): the card pictures' settings, the reference cards'
+        # list, a checkpoint's blocks, and a picture edited in another program.
+        for moved in (("GET", "/cards/pictures/settings"), ("GET", "/references"), ("GET", "/merge/blocks"), ("POST", "/edits/editors"),
+                      ("POST", "/edits/open"), ("GET", "/edits/state"), ("POST", "/edits/take")):
+            self.assertNotIn(moved, by_path)
         # A reference card's pictures and deleting one are the server's (references.rs).
         self.assertNotIn(("GET", "/reference/{id}/{size}"), by_path)
         self.assertNotIn(("POST", "/references/delete"), by_path)

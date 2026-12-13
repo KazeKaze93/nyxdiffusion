@@ -511,6 +511,13 @@ impl CardPictures {
 
     /// `about_all`: what the page needs of the pictures of many cards, (source, name) each.
     /// path_of(source): the pack's full path.
+    /// `CardPictures.settings`: {base, negative, kept, model, seconds} as the index has them.
+    pub fn settings(&self) -> Map<String, Value> {
+        let _held = self.hold();
+        let data = whole(&self.index());
+        ["base", "negative", "kept", "model", "seconds"].iter().map(|key| (key.to_string(), data[*key].clone())).collect()
+    }
+
     pub fn about_all(&self, cards: &[(String, String)], path_of: &mut dyn FnMut(&str) -> String) -> Vec<Map<String, Value>> {
         let entries = entries(&self.folder.join("card_pictures.json"));
         let at = where_of(self.style_grid.as_deref());

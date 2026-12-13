@@ -16,6 +16,7 @@ pub mod adjust;
 pub mod cards;
 pub mod civitai;
 pub mod downloads;
+pub mod edits;
 pub mod posts;
 pub mod host;
 pub mod request;
@@ -179,6 +180,7 @@ struct Shared {
     luts: Arc<luts::Luts>,
     addons: Arc<addon_store::Store>,
     copies: Arc<Copies>,
+    edits: Arc<edits::Edits>,
 }
 
 impl Shared {
@@ -206,7 +208,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         favourites: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())) };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))) };
+    if shared.edits.watched() {
+        watch_edits(&shared);
+    }
     Router::new()
         .route("/", get(page))
         .route(&format!("{PREFIX}/ui"), get(page))
@@ -264,6 +269,16 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/picture"), get(cards_picture))
         .route(&format!("{PREFIX}/cards/made-with"), get(cards_made_with))
         .route(&format!("{PREFIX}/cards/pictures/about"), axum::routing::post(cards_pictures_about))
+        .route(&format!("{PREFIX}/cards/pictures/settings"), get(cards_pictures_settings))
+        .route(&format!("{PREFIX}/references"), get(references_list))
+        .route(&format!("{PREFIX}/merge/blocks"), get(merge_blocks))
+        .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
+        .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
+        .route(&format!("{PREFIX}/edits/state"), get(edits_state))
+        .route(
+            &format!("{PREFIX}/edits/take"),
+            axum::routing::post(edits_take).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
+        )
         .route(&format!("{PREFIX}/cards/compose"), axum::routing::post(cards_compose))
         .route(&format!("{PREFIX}/cards/favourite"), axum::routing::post(cards_favourite))
         .route(&format!("{PREFIX}/cards/picture/hide"), axum::routing::post(|state, body| cards_hide(state, body, true)))
@@ -656,6 +671,226 @@ async fn cards_made_with(State(shared): State<Shared>, Query(pairs): Query<Vec<(
     };
     match ask_library(&shared, move |library, _| library.made_with(&source, &name)).await {
         Ok(pictures) => answered(200, json!({"pictures": pictures})),
+        Err(response) => response,
+    }
+}
+
+/// The size card pictures are made at (`CARD_PICTURE_SIZE`), and for an SD 1.5 checkpoint.
+const CARD_PICTURE_SIZE: (i64, i64) = (768, 1024);
+const CARD_PICTURE_SMALL: (i64, i64) = (512, 704);
+
+/// {base, negative, kept, model, seconds}, the size pictures would be made at for
+/// query["model"] (else the kept model, else the loaded one), whether the kept model is gone
+/// from the host, and the seconds last measured for that size
+/// (Works.answer_card_pictures_settings).
+async fn cards_pictures_settings(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let query = card_answers::query_of(pairs);
+    let answer = on_files(move || {
+        let mut settings = shared.card_pictures.settings();
+        let kept = settings.get("model").and_then(|model| model.get("checkpoint")).map(py::py_str);
+        let asked = query.get("model").cloned().filter(|name| !name.is_empty()).or_else(|| kept.clone()).unwrap_or_default();
+        let name = if asked.is_empty() { facts.get("model").map(py::py_str).unwrap_or_default() } else { asked };
+        let small = models::checkpoint_entry(&shared.model_index, &facts, &name).is_some_and(|entry| entry.get("base") == Some(&json!("SD 1.5")));
+        let (width, height) = if small { CARD_PICTURE_SMALL } else { CARD_PICTURE_SIZE };
+        // Works._host_checkpoint: the same name, else the same file.
+        let missing = kept.is_some_and(|kept| {
+            let models: Vec<String> = facts.get("models").and_then(Value::as_array).into_iter().flatten().map(py::py_str).collect();
+            !models.iter().any(|found| *found == kept || (!kept.is_empty() && library::model_file(found) == library::model_file(&kept)))
+        });
+        let each = settings.get("seconds").and_then(|seconds| seconds.get(format!("{width}x{height}"))).cloned().unwrap_or(json!(0));
+        settings.insert("missing".into(), json!(missing));
+        settings.insert("width".into(), json!(width));
+        settings.insert("height".into(), json!(height));
+        settings.insert("each".into(), each);
+        Value::Object(settings)
+    })
+    .await;
+    answered(200, answer)
+}
+
+/// The reference cards, and the ways this host can follow one with query["model"], the loaded
+/// model when none is named (Works.answer_references); a model the host does not list is taken
+/// for a checkpoint, as the host takes it.
+async fn references_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let model = card_answers::query_of(pairs).remove("model").unwrap_or_default();
+    let ways = match facts.get("references").and_then(|ways| ways.get(&model)) {
+        Some(found) => found.clone(),
+        None => facts.get("unlistedReferences").cloned().unwrap_or(json!([])),
+    };
+    let data = shared.config.data.clone();
+    let cards = on_files(move || references::listed(&data)).await;
+    answered(200, json!({"cards": cards, "ways": ways}))
+}
+
+/// The blocks of a checkpoint's UNet that take shares of their own (Works.answer_merge_blocks).
+async fn merge_blocks(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let name = card_answers::query_of(pairs).remove("model").unwrap_or_default();
+    let (status, answer) = on_files(move || models::answer_merge_blocks(&facts, &name)).await;
+    answered(status, answer)
+}
+
+// ------------------------------------------------------------------ a picture edited elsewhere
+
+/// A picture edited elsewhere, taken in as the newest version of its picture (Works._bring_edit):
+/// its id, or None when that picture is no longer in the library.
+fn bring_edit(library: &library::Library, packs: &cards::Places, draft: &str, from: &str, opened: pictures::Opened) -> Result<Option<String>, library::Trouble> {
+    let Some(record) = library.record(draft)? else { return Ok(None) };
+    if record.get("kind").map(py::py_str).unwrap_or_else(|| "draft".into()) != "draft" {
+        return Ok(None);
+    }
+    let mut params = making::carried(record.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+    params.insert("fixed".into(), json!("edit"));
+    let sheet = importing::text_or_empty(record.get("sheet"));
+    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from };
+    let made = library::Made { rgb: opened.rgb, alpha: opened.alpha };
+    let added = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
+    Ok(Some(importing::text_or_empty(added.get("id"))))
+}
+
+type Record = serde_json::Map<String, Value>;
+
+/// (the version, its picture's draft) for a version's id (Works._version).
+fn version_and_draft(library: &library::Library, id: &str) -> Result<Option<(Record, Record)>, library::Trouble> {
+    let Some(record) = library.record(id)? else { return Ok(None) };
+    let kind = record.get("kind").map(py::py_str).unwrap_or_else(|| "draft".into());
+    if kind != "draft" && kind != "final" {
+        return Ok(None);
+    }
+    let draft = if kind == "draft" { Some(record.clone()) } else { library.record(&importing::text_or_empty(record.get("parent")))? };
+    Ok(draft.map(|draft| (record, draft)))
+}
+
+/// Watches the folder of edits from now on, once: every WATCH_EVERY seconds what was saved
+/// there and has settled comes back as a version.
+fn watch_edits(shared: &Shared) {
+    if !shared.edits.begin_watching() {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let shared = shared.clone();
+    runtime.spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(edits::WATCH_EVERY)).await;
+            if !shared.edits.watched() {
+                continue;
+            }
+            let (edits, library, packs) = (shared.edits.clone(), shared.library.clone(), shared.packs());
+            let _ = tokio::task::spawn_blocking(move || {
+                edits.look(py::seconds_now(), &|draft, from, opened| bring_edit(&library, &packs, draft, from, opened).ok().flatten())
+            })
+            .await;
+        }
+    });
+}
+
+/// The data folder's edits folder as os.path.realpath gives it.
+fn real_edits_folder(shared: &Shared) -> String {
+    let folder = std::fs::canonicalize(&shared.edits.folder)
+        .or_else(|_| std::fs::canonicalize(&shared.config.data).map(|data| data.join("edits")))
+        .unwrap_or_else(|_| shared.edits.folder.clone());
+    folder.to_string_lossy().trim_start_matches(r"\\?\").to_string()
+}
+
+/// The editors installed (Works.answer_editors). The server takes requests from this machine
+/// only, so the page is always "local".
+async fn edits_editors(State(shared): State<Shared>) -> Response {
+    let answer = on_files(move || {
+        let found = edits::editors();
+        let kept = shared.edits.editor();
+        let chosen = if found.iter().any(|one| one.get("id") == Some(&json!(kept))) { kept } else { found.first().and_then(|one| one.get("id")).map(py::py_str).unwrap_or_default() };
+        let listed: Vec<Value> = found.iter().map(|one| json!({"id": one["id"], "name": one["name"]})).collect();
+        json!({"local": true, "editors": listed, "chosen": chosen, "folder": real_edits_folder(&shared)})
+    })
+    .await;
+    answered(200, answer)
+}
+
+/// Opens a version in another program: body {"id": the version, "editor": its id}
+/// (Works.answer_edit_open).
+async fn edits_open(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let edits = shared.edits.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let Some((record, draft)) = version_and_draft(library, &importing::text_or_empty(given.get("id")))? else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let found = edits::editors();
+        let asked = importing::text_or_empty(given.get("editor"));
+        let kept = edits.editor();
+        let editor = found.iter().find(|one| one.get("id") == Some(&json!(asked))).or_else(|| found.iter().find(|one| one.get("id") == Some(&json!(kept)))).unwrap_or(&found[0]).clone();
+        let record_id = importing::text_or_empty(record.get("id"));
+        let Some(picture) = library.open(&record_id)? else { return Ok((404, json!({"error": "That picture's file is gone."}))) };
+        let params = draft.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let title = match params.get("imported").filter(|value| library::truthy(Some(value))) {
+            Some(imported) => py::py_str(imported),
+            None => format!("seed-{}", params.get("seed").map(py::py_str).unwrap_or_default()),
+        };
+        let draft_id = importing::text_or_empty(draft.get("id"));
+        let name = editor.get("name").map(py::py_str).unwrap_or_default();
+        let saved = edits.save(&picture, &draft_id, &record_id, &title).and_then(|path| edits.choose(&py::py_str(&editor["id"])).map(|_| path));
+        let path = match saved {
+            Ok(path) => path,
+            Err(error) => return Ok((500, json!({"error": format!("{name} could not be started: {error}")}))),
+        };
+        if let Err(error) = edits::launch(&editor, &path) {
+            return Ok((500, json!({"error": format!("{name} could not be started: {error}")})));
+        }
+        let file = path.file_name().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok((200, json!({"file": file, "editor": name, "draft": draft_id})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => {
+            if status == 200 {
+                watch_edits(&shared);
+            }
+            answered(status, answer)
+        }
+        Err(response) => response,
+    }
+}
+
+/// How many edits came back so far, and the newest of a picture: query["id"] its draft
+/// (Works.answer_edits_state).
+async fn edits_state(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let draft = card_answers::query_of(pairs).remove("id").unwrap_or_default();
+    let (changes, newest) = shared.edits.state_of(&draft);
+    answered(200, json!({"changes": changes, "newest": newest}))
+}
+
+/// A file edited elsewhere, dropped on a picture: taken in as its newest version; query["id"]
+/// the version it was made from (Works.answer_edit_take).
+async fn edits_take(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
+    let answer = ask_library(&shared, move |library, packs| {
+        let Some((record, draft)) = version_and_draft(library, &id)? else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        if body.is_empty() || body.len() > importing::MAX_IMPORT {
+            return Ok((400, json!({"error": "That file is empty or too large."})));
+        }
+        let Some(opened) = pictures::open(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
+        let draft_id = importing::text_or_empty(draft.get("id"));
+        let Some(new_id) = bring_edit(library, &packs, &draft_id, &importing::text_or_empty(record.get("id")), opened)? else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        Ok((200, json!({"picture": library.record(&new_id)?, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
 }
