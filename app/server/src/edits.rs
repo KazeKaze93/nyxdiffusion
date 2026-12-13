@@ -79,7 +79,7 @@ fn steam_places(id: &str) -> &'static [&'static str] {
 }
 
 /// `os.path.normpath` on Windows: one kind of separator, no "." and ".." parts, the drive kept.
-fn normpath(path: &str) -> String {
+pub fn normpath(path: &str) -> String {
     if !cfg!(windows) {
         return path.to_string();
     }

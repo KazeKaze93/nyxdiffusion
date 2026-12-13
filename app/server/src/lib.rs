@@ -17,6 +17,7 @@ pub mod cards;
 pub mod civitai;
 pub mod downloads;
 pub mod edits;
+pub mod fonts;
 pub mod posts;
 pub mod host;
 pub mod request;
@@ -273,6 +274,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/references"), get(references_list))
         .route(&format!("{PREFIX}/merge/blocks"), get(merge_blocks))
         .route(&format!("{PREFIX}/adjust/folder"), axum::routing::post(adjust_folder))
+        .route(&format!("{PREFIX}/letter/page/recent"), get(letter_page_recent))
+        .route(&format!("{PREFIX}/letter/page/saved"), get(letter_page_saved))
+        .route(&format!("{PREFIX}/letter/page/thumb"), get(letter_page_thumb))
+        .route(&format!("{PREFIX}/letter/font"), get(letter_font))
         .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
         .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
         .route(&format!("{PREFIX}/edits/state"), get(edits_state))
@@ -740,6 +745,134 @@ async fn merge_blocks(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
     let name = card_answers::query_of(pairs).remove("model").unwrap_or_default();
     let (status, answer) = on_files(move || models::answer_merge_blocks(&facts, &name)).await;
     answered(status, answer)
+}
+
+// ------------------------------------------------------------------ the Letter station's glue
+
+/// The longer side of a thumbnail in Letter's lists (`THUMB`), and the files it lists.
+const LETTER_THUMB: u32 = 192;
+const LETTER_IMAGE_TYPES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+
+/// `os.path.normpath(os.path.abspath(path))`, as text.
+fn absolute_text(path: &std::path::Path) -> String {
+    edits::normpath(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy())
+}
+
+/// `int(os.path.getmtime(path))`, or None when there is no such file.
+fn whole_mtime(path: &std::path::Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(since) => since.as_secs() as i64,
+        Err(before) => -(before.duration().as_secs_f64().ceil() as i64),
+    })
+}
+
+/// The picked pictures for the panels of a comic page, newest first, in the shape of the Letter
+/// tool's list of recent outputs (Works.page_pictures): each in its newest version with no
+/// lettering, with its id in the tray; a comic page kept from Letter is not put into a page.
+async fn letter_page_recent(State(shared): State<Shared>) -> Response {
+    let data = shared.config.data.clone();
+    let answer = ask_library(&shared, move |library, _| {
+        let mut found: Vec<(i64, Value)> = Vec::new();
+        for record in library.tray()? {
+            let params = record.get("params").cloned().unwrap_or(json!({}));
+            if library::truthy(params.get("page")) {
+                continue;
+            }
+            let path = library::picture_file(&data, &importing::text_or_empty(record.get("clean")), false);
+            let Some(mtime) = whole_mtime(&path).filter(|_| path.is_file()) else { continue };
+            let name = match params.get("imported").filter(|value| library::truthy(Some(value))) {
+                Some(imported) => imported.clone(),
+                None => json!(format!("seed {}", params.get("seed").map(py::py_str).unwrap_or_default())),
+            };
+            found.push((mtime, json!({"id": record.get("id"), "path": absolute_text(&path), "name": name, "folder": "Tray", "mtime": mtime})));
+        }
+        found.sort_by_key(|(mtime, _)| -mtime);
+        Ok(found.into_iter().take(60).map(|(_, entry)| entry).collect::<Vec<Value>>())
+    })
+    .await;
+    match answer {
+        Ok(images) => answered(200, json!({"images": images})),
+        Err(response) => response,
+    }
+}
+
+/// The comic pages saved to open again, [{project, number, mtime}] newest first, from
+/// letter/comic-pages of the data folder (lettering's saved_pages).
+async fn letter_page_saved(State(shared): State<Shared>) -> Response {
+    let root = shared.config.data.join("letter");
+    let pages = on_files(move || {
+        static PAGE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let page = PAGE.get_or_init(|| regex::Regex::new(r"^page_(\d+)\.json$").unwrap());
+        let mut found: Vec<(i64, Value)> = Vec::new();
+        let base = root.join("comic-pages");
+        let names = |folder: &std::path::Path| -> Vec<String> {
+            std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+        };
+        for project in names(&base) {
+            let folder = base.join(&project).join("_edit");
+            if !folder.is_dir() {
+                continue;
+            }
+            for name in names(&folder) {
+                // Python's \d matches any decimal digit and int() reads it; page files are ASCII.
+                let Some(number) = page.captures(&name).and_then(|hit| hit[1].parse::<u64>().ok()) else { continue };
+                let mtime = whole_mtime(&folder.join(&name)).unwrap_or(0);
+                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime})));
+            }
+        }
+        found.sort_by_key(|(mtime, _)| -mtime);
+        found.into_iter().map(|(_, entry)| entry).collect::<Vec<Value>>()
+    })
+    .await;
+    answered(200, json!({"pages": pages}))
+}
+
+/// A small JPEG of a library picture named by its path (lettering's output_thumb, the library's
+/// images folder the only one): a path outside it, or not a picture file, is not here.
+async fn letter_page_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let asked = card_answers::query_of(pairs).remove("path").unwrap_or_default();
+    let images = shared.config.data.join("images");
+    let made = on_files(move || -> Option<Result<Vec<u8>, ()>> {
+        if asked.is_empty() {
+            return None;
+        }
+        let path = absolute_text(std::path::Path::new(&asked));
+        let lower = path.to_lowercase();
+        if !LETTER_IMAGE_TYPES.iter().any(|ending| lower.ends_with(ending)) || !std::path::Path::new(&path).is_file() || !images.is_dir() {
+            return None;
+        }
+        let root = absolute_text(&images);
+        let separator = if cfg!(windows) { "\\" } else { "/" };
+        if !path.starts_with(&format!("{root}{separator}")) {
+            return None;
+        }
+        let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::open(&data)) else { return Some(Err(())) };
+        let small = pictures::thumbnail_with(&opened.rgb, LETTER_THUMB, pictures::Filter::Lanczos);
+        Some(Ok(pictures::jpeg(&small, 82)))
+    })
+    .await;
+    match made {
+        None => not_here(),
+        Some(Err(())) => answered(500, json!({"error": "That picture could not be read."})),
+        Some(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+    }
+}
+
+/// A font Letter draws with, by its name in Letter's list (?name=): its file, kept for a day,
+/// not for good, as a font file can be swapped for another of the same name.
+async fn letter_font(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, request: Request) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let found = on_files(move || {
+        let addons = addons::Addons::of(&shared.config.data);
+        let folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+        fonts::list_fonts(&shared.config.code, &folders).remove(&name).filter(|path| path.is_file())
+    })
+    .await;
+    match found {
+        Some(path) => send_file(path, "application/octet-stream", "max-age=86400", request).await,
+        None => not_here(),
+    }
 }
 
 // ------------------------------------------------------------------ a picture edited elsewhere

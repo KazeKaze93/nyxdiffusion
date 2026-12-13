@@ -1073,8 +1073,10 @@ class FixTest(Temp):
         lettering = web.attach_lettering(self.folder)
         paths = aio_paths(lambda routes: web.add_aiohttp(routes, web.lettering_routes(lettering, Works(FakeHost(), self.folder))))
         self.assertEqual(lettering.SETTINGS_FILE, os.path.join(self.folder, "letter-settings.json"))
-        for path in ("/options", "/font", "/settings", "/session", "/image/{id}/{which}", "/render"):
+        for path in ("/options", "/settings", "/session", "/image/{id}/{which}", "/render"):
             self.assertIn("/nyxdiffusion/letter" + path, paths)
+        # A font's file is the server's (fonts.rs): it names the fonts as this list does.
+        self.assertNotIn("/nyxdiffusion/letter/font", paths)
         self.assertFalse(any(path.startswith("/comic_lettering") for path in paths))
         options = lettering.options_payload()
         self.assertIn("Comic Relief Bold", options["fonts"])
@@ -1104,7 +1106,11 @@ class FixTest(Temp):
         # The page's list of pictures is the tray, each in its newest version with no lettering.
         lettered = works.answer_keep({"session": "s", "id": first["id"], "tool": "letter"},
                                      lambda session: Image.new("RGB", (256, 320), (200, 10, 10)))[1]["picture"]
-        listed = by_path[("GET", "/letter/page/recent")]({})[1]["images"]
+        # The list, its thumbnails and the saved pages are the server's (lib.rs, letter_page_*);
+        # Works.page_pictures and lettering.saved_pages stay as what the server is checked against.
+        for moved in ("/letter/page/recent", "/letter/page/thumb", "/letter/page/saved"):
+            self.assertNotIn(("GET", moved), by_path)
+        listed = works.page_pictures()
         self.assertEqual(sorted(entry["path"] for entry in listed),
                          sorted(os.path.normpath(works.library.path(picture["id"])) for picture in (first, second)))
         self.assertNotIn(os.path.normpath(works.library.path(lettered["id"])), [entry["path"] for entry in listed])
@@ -1113,10 +1119,8 @@ class FixTest(Temp):
         kept_page = works.library.add(Image.new("RGB", (64, 64)), {"width": 64, "height": 64, "prompt": "", "imported": "Book page 01",
                                                                     "fixed": "letter", "page": {"project": "Book", "number": 1}}, "pagesheet")
         works.library.mark(kept_page["id"], {"picked": True, "station": "done"})
-        self.assertEqual(sorted(entry["id"] for entry in by_path[("GET", "/letter/page/recent")]({})[1]["images"]),
-                         sorted([first["id"], second["id"]]))
+        self.assertEqual(sorted(entry["id"] for entry in works.page_pictures()), sorted([first["id"], second["id"]]))
         works.library.mark(kept_page["id"], {"picked": False})
-        self.assertIsNotNone(by_path[("GET", "/letter/page/thumb")]({"path": listed[0]["path"]}))
         # Only the library's files open: nothing from elsewhere on the disk.
         outside = os.path.join(self.folder, "outside.png")
         Image.new("RGB", (64, 64)).save(outside)
@@ -1132,7 +1136,7 @@ class FixTest(Temp):
                                                                   "doc": {"size": [800, 600], "layout": layout, "panels": {}}})
         self.assertEqual(status, 200)
         self.assertEqual(os.path.dirname(saved["path"]), os.path.join(self.folder, "letter", "comic-pages", "Book"))
-        self.assertEqual(by_path[("GET", "/letter/page/saved")]({})[1]["pages"][0]["number"], 2)
+        self.assertEqual(lettering.saved_pages(os.path.join(self.folder, "letter"))[0]["number"], 2)
         # Kept, the page is a new picture of its own in the tray, done; the pictures it was made of stay as they were.
         status, kept = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "name": "Book page 02"})
         self.assertEqual(status, 200)
@@ -1145,7 +1149,7 @@ class FixTest(Temp):
         status, again = by_path[("POST", "/letter/page/keep")]({"session": page["session"], "name": "Book page 02",
                                                                 "page": {"project": "Book", "number": 2}})
         self.assertEqual(status, 200)
-        listed = by_path[("GET", "/letter/page/recent")]({})[1]["images"]
+        listed = works.page_pictures()
         self.assertEqual(len(listed), 3)                               # the two pictures and the page kept before
         self.assertNotIn(again["picture"]["id"], [entry["id"] for entry in listed])
         self.assertEqual(again["picture"]["params"]["page"], {"project": "Book", "number": 2})
@@ -2085,7 +2089,7 @@ class RouteTableTest(Temp):
     def test_every_route_is_of_a_known_kind_and_said_once(self):
         web, works, table = self.table()
         table += web.lettering_routes(web.attach_lettering(self.folder), works)
-        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "file", "picture"]))
+        self.assertEqual(set(kind for _method, _path, kind, _handler in table), set(["json", "bytes", "picture"]))   # files are the server's
         seen = [(method, path) for method, path, _kind, _handler in table]
         self.assertEqual(len(seen), len(set(seen)))
         for method, path, _kind, handler in table:
