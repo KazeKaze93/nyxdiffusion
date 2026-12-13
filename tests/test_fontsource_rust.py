@@ -140,7 +140,9 @@ class FontsTest(CivitaiRig):
             self.assertEqual(handle.read(), LICENCE)
         with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
             self.assertEqual(handle.read(), FONT_BYTES)
-        self.assertEqual(self.paths(), ["/v1/fonts", "/repo/ofl/bangers/METADATA.pb", "/repo/ofl/bangers/OFL.txt", "/repo/ofl/bangers/Bangers-Regular.ttf"])
+        # The two files come at once (two download slots), in either order.
+        self.assertEqual(self.paths()[:2], ["/v1/fonts", "/repo/ofl/bangers/METADATA.pb"])
+        self.assertEqual(sorted(self.paths()[2:]), ["/repo/ofl/bangers/Bangers-Regular.ttf", "/repo/ofl/bangers/OFL.txt"])
         self.assertEqual(set(self.agents), {AGENT})
         self.assertEqual([seen[2] for seen in Stand.seen], [None] * 4, "no key goes anywhere")
 
@@ -167,6 +169,20 @@ class FontsTest(CivitaiRig):
         self.ended()
         with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
             self.assertEqual(handle.read(), b"kept as it is")
+
+    def test_the_fonts_there_and_the_licence_not(self):
+        # Only the licence is fetched; the font files are left as they are.
+        os.makedirs(self.family("Bangers"))
+        with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "wb") as handle:
+            handle.write(b"kept as it is")
+        status, answer = self.ask("POST", "/fonts/download", {"id": "bangers"})
+        self.assertEqual((status, [job["file"] for job in answer["jobs"]]), (200, ["OFL.txt"]))
+        self.ended()
+        with open(os.path.join(self.family("Bangers"), "OFL.txt"), "rb") as handle:
+            self.assertEqual(handle.read(), LICENCE)
+        with open(os.path.join(self.family("Bangers"), "Bangers-Regular.ttf"), "rb") as handle:
+            self.assertEqual(handle.read(), b"kept as it is")
+        self.assertEqual(self.ask("POST", "/fonts/download", {"id": "bangers"}), (400, {"error": "Bangers is there already."}))
 
     def test_refusals(self):
         for body in ({}, {"id": ""}, {"id": "Roboto"}, {"id": "../x"}, {"id": "a/b"}, {"id": 7}, {"id": "x" * 101}, "odd"):

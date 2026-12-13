@@ -208,9 +208,6 @@ async fn download(downloads: &Arc<Downloads>, data: &Path, body: &Map<String, Va
     }
     let folder_named = folder_name(&family);
     let folder = data.join(FOLDER).join(&folder_named);
-    if files.iter().all(|file| folder.join(file).is_file()) {
-        return Err(Trouble::Bad(format!("{family} is there already.")));
-    }
     let mut jobs = Vec::new();
     let mut refused = None;
     for file in std::iter::once(licence_file.to_string()).chain(files) {
