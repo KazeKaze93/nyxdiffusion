@@ -359,6 +359,12 @@ async fn fetch(url: String, body: Option<Vec<u8>>, key: &str, host: &str) -> Don
 /// The answer at `url`, its redirects followed as urllib follows them, to be read as it comes;
 /// asked as Client.request asks (`civitai`), or with nothing but who asks (a preview).
 pub(crate) async fn open(url: String, body: Option<Vec<u8>>, key: &str, host: &str, civitai: bool, wait: Duration) -> Done<hyper::Response<hyper::body::Incoming>> {
+    open_from(url, body, key, host, civitai, wait, 0).await
+}
+
+/// `open`, asking for the file from byte `from` on (a Range on every hop, so it reaches the file
+/// store Civitai redirects to) when it is not 0.
+pub(crate) async fn open_from(url: String, body: Option<Vec<u8>>, key: &str, host: &str, civitai: bool, wait: Duration, from: u64) -> Done<hyper::Response<hyper::body::Incoming>> {
     // As urllib.request.Request takes an address: no spaces around it (the http crate drops a
     // fragment itself).
     let mut url = py::strip(&url).to_string();
@@ -372,6 +378,9 @@ pub(crate) async fn open(url: String, body: Option<Vec<u8>>, key: &str, host: &s
         }
         if posting {
             request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        if from > 0 {
+            request = request.header(header::RANGE, format!("bytes={from}-"));
         }
         if civitai && hop == 0 && !key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == host) {
             // Not sent on to another place when Civitai redirects (to its file store).

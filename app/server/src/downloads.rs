@@ -11,9 +11,15 @@
 //!   there already is never written over, nor is one that appears meanwhile.
 //! - Beside it go a sidecar .json (the A1111 family's LoRA page form, which the model index
 //!   reads) and a preview picture fetched from the web only.
+//! - A break while the file comes is not the end: the rest is asked for with a Range from where
+//!   it broke, up to three times, after 1, 3 and 10 s (a try that brought more counts anew).
+//!   Where Civitai answers with the whole file instead, it starts over. When it still breaks and
+//!   Civitai lists the file's sha256, the .part stays: asking for the file again, even after a
+//!   restart, goes on from it, since the sha256 tells at the end whether the pieces make the
+//!   file. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
 
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -30,6 +36,8 @@ use crate::{models, py};
 /// How long a download may go without a byte coming (urllib's timeout=120).
 const WAIT: Duration = Duration::from_secs(120);
 const PREVIEW_MOST: usize = 20 * 1024 * 1024;
+/// The pauses before the rest of a file is asked for again after a break, one per try.
+const BREAK_PAUSES: [u64; 3] = [1, 3, 10];
 const PREVIEWS: [&str; 4] = [".preview.png", ".preview.jpeg", ".preview.jpg", ".preview.webp"];
 
 fn unwritten(error: impl std::fmt::Display) -> String {
@@ -133,6 +141,48 @@ pub struct Downloads {
 enum Ended {
     Stopped,
     Failed(String),
+    /// Failed while the file came: what came may be kept to go on from.
+    Broke(String),
+}
+
+/// Where a "bytes start-end/size" Content-Range begins, and the whole size when it is given.
+fn range_start(value: &str) -> Option<(u64, Option<u64>)> {
+    let rest = value.trim().strip_prefix("bytes ")?;
+    let (span, size) = rest.split_once('/')?;
+    let (start, end) = span.split_once('-')?;
+    let start: u64 = start.trim().parse().ok()?;
+    let end: u64 = end.trim().parse().ok()?;
+    if end < start {
+        return None;
+    }
+    let size = if size.trim() == "*" { None } else { Some(size.trim().parse::<u64>().ok()?) };
+    if size.is_some_and(|size| end >= size) {
+        return None;
+    }
+    Some((start, size))
+}
+
+/// A file cut back to nothing, written again from its start.
+fn start_over(file: &mut std::fs::File) -> std::io::Result<()> {
+    file.set_len(0)?;
+    file.seek(SeekFrom::Start(0)).map(|_| ())
+}
+
+/// The sha256 of what a file holds so far, and its length.
+fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
+    use std::io::Read;
+    let mut digest = Sha256::new();
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut length = 0u64;
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            return Ok((digest, length));
+        }
+        digest.update(&buffer[..count]);
+        length += count as u64;
+    }
 }
 
 impl Downloads {
@@ -252,7 +302,7 @@ impl Downloads {
                 Err(Ended::Stopped) => {
                     job.insert("state".into(), json!("cancelled"));
                 }
-                Err(Ended::Failed(why)) => {
+                Err(Ended::Failed(why) | Ended::Broke(why)) => {
                     job.insert("state".into(), json!("failed"));
                     job.insert("error".into(), json!(why));
                 }
@@ -272,38 +322,105 @@ impl Downloads {
         part.push(".part");
         let part = PathBuf::from(part);
         let came = async {
-            let mut digest = Sha256::new();
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
             let civitai = Civitai::new(&self.data);
-            let answer = civitai::open(url, None, &civitai.key, &civitai.host, true, WAIT).await.map_err(|trouble| Ended::Failed(trouble.said()))?;
-            let mut out = std::fs::File::create(&part).map_err(|error| Ended::Failed(unwritten(error)))?;
-            let declared = answer.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()).and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
-            if declared > 0 {
-                self.set(id, |job| {
-                    job.insert("size".into(), json!(declared));
-                });
+            // What an earlier download of this file left, when the sha256 can tell at the end
+            // whether it and the rest make the file.
+            let mut kept = !sha.is_empty() && part.is_file();
+            let (mut digest, mut written) = if kept {
+                tokio::task::block_in_place(|| hashed(&part)).map_err(|error| Ended::Failed(unwritten(error)))?
+            } else {
+                (Sha256::new(), 0)
+            };
+            // Written on from its end, and cut back to nothing to start over (a file opened to
+            // append only cannot be cut on Windows).
+            let mut out = if kept {
+                std::fs::OpenOptions::new().write(true).open(&part).and_then(|mut file| file.seek(SeekFrom::End(0)).map(|_| file))
+            } else {
+                std::fs::File::create(&part)
             }
-            let mut body = answer.into_body();
+            .map_err(|error| Ended::Failed(unwritten(error)))?;
+            let set_done = |done: u64| {
+                self.set(id, |job| {
+                    job.insert("done".into(), json!(done));
+                });
+            };
+            if written > 0 {
+                set_done(written);
+            }
+            let mut breaks = 0;
             loop {
                 if self.stopped(id) {
                     return Err(Ended::Stopped);
                 }
-                let frame = match tokio::time::timeout(WAIT, body.frame()).await {
-                    Err(_) => return Err(Ended::Failed(unreachable("timed out").said())),
-                    Ok(None) => break,
-                    Ok(Some(Err(error))) => return Err(Ended::Failed(unreachable(error).said())),
-                    Ok(Some(Ok(frame))) => frame,
+                let answer = match civitai::open_from(url.clone(), None, &civitai.key, &civitai.host, true, WAIT, written).await {
+                    Ok(answer) => answer,
+                    Err(_) if kept => {
+                        // Civitai does not give the rest of what was left (416 for a whole
+                        // file, the file changed): once, from the start.
+                        kept = false;
+                        start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
+                        (digest, written) = (Sha256::new(), 0);
+                        set_done(0);
+                        continue;
+                    }
+                    Err(trouble) => return Err(Ended::Failed(trouble.said())),
                 };
-                let Ok(data) = frame.into_data() else { continue };
-                tokio::task::block_in_place(|| out.write_all(&data)).map_err(|error| Ended::Failed(unwritten(error)))?;
-                digest.update(&data);
-                self.set(id, |job| {
-                    let done = job.get("done").and_then(Value::as_u64).unwrap_or(0) + data.len() as u64;
-                    job.insert("done".into(), json!(done));
-                });
+                kept = false;
+                let declared = answer.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()).and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
+                let mut size = declared;
+                let resumed = written > 0 && answer.status() == hyper::StatusCode::PARTIAL_CONTENT;
+                if resumed {
+                    let range = answer.headers().get(header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).and_then(range_start);
+                    match range {
+                        Some((start, whole)) if start == written => size = whole.unwrap_or(if declared > 0 { written + declared } else { 0 }),
+                        _ => return Err(Ended::Failed("Civitai gave the rest of the file from another place; it is not kept.".into())),
+                    }
+                } else if written > 0 {
+                    // The whole file again: it starts over.
+                    start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
+                    (digest, written) = (Sha256::new(), 0);
+                    set_done(0);
+                }
+                if size > 0 {
+                    self.set(id, |job| {
+                        job.insert("size".into(), json!(size));
+                    });
+                }
+                let from = written;
+                let mut body = answer.into_body();
+                // hyper fails the body itself when it ends before its Content-Length, where
+                // Python needed its own check ("the download broke off").
+                let broke = loop {
+                    if self.stopped(id) {
+                        return Err(Ended::Stopped);
+                    }
+                    let frame = match tokio::time::timeout(WAIT, body.frame()).await {
+                        Err(_) => break Some(unreachable("timed out").said()),
+                        Ok(None) => break None,
+                        Ok(Some(Err(error))) => break Some(unreachable(error).said()),
+                        Ok(Some(Ok(frame))) => frame,
+                    };
+                    let Ok(data) = frame.into_data() else { continue };
+                    tokio::task::block_in_place(|| out.write_all(&data)).map_err(|error| Ended::Failed(unwritten(error)))?;
+                    digest.update(&data);
+                    written += data.len() as u64;
+                    set_done(written);
+                };
+                let Some(why) = broke else { break };
+                if resumed && written > from {
+                    breaks = 0;
+                }
+                let Some(pause) = BREAK_PAUSES.get(breaks) else { return Err(Ended::Broke(why)) };
+                breaks += 1;
+                let until = tokio::time::Instant::now() + Duration::from_secs(*pause);
+                while tokio::time::Instant::now() < until {
+                    if self.stopped(id) {
+                        return Err(Ended::Stopped);
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
             }
-            // hyper fails the body itself when it ends before its Content-Length, where Python
-            // needed its own check ("the download broke off").
             drop(out);
             Ok(hex(&digest.finalize()))
         };
@@ -320,6 +437,9 @@ impl Downloads {
         };
         let found = match kept.await {
             Ok(found) => found,
+            Err(Ended::Broke(why)) if !sha.is_empty() && part.is_file() => {
+                return Err(Ended::Broke(format!("{why} What came is kept: asking for it again goes on from there.")));
+            }
             Err(ended) => {
                 if part.exists() {
                     let _ = std::fs::remove_file(&part);
@@ -394,6 +514,16 @@ async fn preview(version: &Value, stem: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_the_rest_of_a_file_begins() {
+        assert_eq!(range_start("bytes 100-999/1000"), Some((100, Some(1000))));
+        assert_eq!(range_start(" bytes 0-0/1 "), Some((0, Some(1))));
+        assert_eq!(range_start("bytes 5-9/*"), Some((5, None)));
+        for odd in ["bytes 9-5/10", "bytes 5-10/10", "bytes */10", "bytes 5-/10", "items 1-2/3", "bytes 1-2", "bytes a-2/3", "bytes -1-2/3", ""] {
+            assert_eq!(range_start(odd), None, "{odd:?}");
+        }
+    }
 
     #[test]
     fn names_as_python_makes_them() {
