@@ -1,10 +1,10 @@
-"""Style Grid's {sg:...} tokens (nyxdiffusion/wildcards.py) and favourite cards."""
+"""Style Grid's {sg:...} tokens (nyxdiffusion/wildcards.py) and favourite cards. What a sheet's pictures
+draw is drawn by the app's server now, by these rules: test_expand_rust.py holds it to them."""
 import io
 import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,43 +61,6 @@ class SheetAndFavouritesTest(unittest.TestCase):
             handle.write("name,prompt,negative_prompt\nHAIR_Red,red hair,blue hair\nHAIR_Blue,blue hair,red hair\n"
                          "HAIR_Green,green hair,\nSCENE_Park,park,indoors\n")
         self.works = Works(FakeHost(), os.path.join(self.folder, "data"), styles)
-
-    def test_each_picture_of_a_sheet_draws_its_own_cards(self):
-        works = self.works
-        works.answer_sheet({"request": {"prompt": "1girl, {sgd:hair}", "negative": "lowres, {sgd:hair}", "count": 3, "seed": 50,
-                                        "width": 256, "height": 320}})
-        end = time.time() + 10
-        while works.queue.busy() and time.time() < end:
-            time.sleep(0.02)
-        pictures = works.answer_library()[1]["sheets"][0]["pictures"]
-        prompts = sorted(p["params"]["prompt"] for p in pictures)
-        self.assertEqual(prompts, ["1girl, blue hair", "1girl, green hair", "1girl, red hair"])   # a deck: each once
-        for picture in pictures:
-            params = picture["params"]
-            drawn = params["drawn"][0]
-            self.assertEqual((drawn["category"], drawn["source"]), ("hair", "one.csv"))
-            self.assertIn(params["prompt"].split(", ")[1].split()[0], drawn["name"].lower())
-            self.assertEqual(params["own"]["prompt"], "1girl, {sgd:hair}")                       # the words as written
-        self.assertEqual(sorted(p["params"]["seed"] for p in pictures), [50, 51, 52])
-
-    def test_each_picture_draws_its_own_variant_and_list_line(self):
-        works = self.works
-        os.makedirs(works.wildcard_folder)
-        with io.open(os.path.join(works.wildcard_folder, "pets.txt"), "w", encoding="utf-8") as handle:
-            handle.write("cat\ndog\nfox\n")
-        self.assertEqual(works.answer_options()[1]["wildcards"]["lists"], {"pets": 3})
-        works.answer_sheet({"request": {"prompt": "a __pets__, {red|blue|green} {sg:hair}", "negative": "{lowres|blurry}", "count": 6,
-                                        "seed": 50, "width": 256, "height": 320}})
-        end = time.time() + 10
-        while works.queue.busy() and time.time() < end:
-            time.sleep(0.02)
-        pictures = works.answer_library()[1]["sheets"][0]["pictures"]
-        self.assertEqual(len(pictures), 6)
-        prompts = [p["params"]["prompt"] for p in pictures]
-        self.assertTrue(all("{" not in one and "__" not in one and " hair" in one for one in prompts))
-        self.assertGreater(len(set(prompts)), 1)
-        self.assertEqual({p["params"]["negative"] for p in pictures} - {"lowres", "blurry"}, set())
-        self.assertEqual(pictures[0]["params"]["own"]["prompt"], "a __pets__, {red|blue|green} {sg:hair}")
 
     def test_favourite_cards_are_marked_and_can_be_listed_alone(self):
         works = self.works

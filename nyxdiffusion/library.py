@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sqlite3
+import struct
 import threading
 import time
 import uuid
@@ -100,6 +101,10 @@ class Library(object):
         # card_of(source, name): a card of the packs or None, for NyxDiffusion's own text in a
         # picture (set by the works; without it the cards are written by name alone).
         self.card_of = None  # type: Any
+        # keeper(path, data): the app's server, which keeps the pictures made when the engine runs
+        # under the app (POST /worker/pictures/keep and /carried, app/server/src/lib.rs); None:
+        # the engine on its own keeps them itself (_write).
+        self.keeper = None  # type: Any
         self.images = os.path.join(folder, "images")
         self.index_file = os.path.join(folder, DATABASE)
         self.backups = os.path.join(folder, "backups")
@@ -408,6 +413,9 @@ class Library(object):
         made_from: for a final or a variant, the version it was made from: the parent itself or
         a live final of the same parent; anything else is kept as "" (versions() then falls
         back)."""
+        if self.keeper is not None:
+            return self._kept("/worker/pictures/keep", image, {"params": dict(params), "sheet": sheet, "infotext": infotext or "",
+                                                                "kind": kind, "parent": parent or "", "made_from": made_from or ""})
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, image, params, infotext)
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
@@ -448,8 +456,24 @@ class Library(object):
         return self._add_beside(made, self._mesh_file, "mesh", cover, params, sheet, infotext, kind, parent,
                                 {"vertices": int(about.get("vertices") or 0), "faces": int(about.get("faces") or 0)})
 
+    def _kept(self, path, image, header):
+        # type: (str, Image.Image, Dict[str, Any]) -> Optional[Dict[str, Any]]
+        """A picture handed to the server to keep (keeper): its RGB bytes and, when it has one,
+        its alpha channel, as _write would take them. Its record, read here too."""
+        alpha = image.getchannel("A") if image.mode in ("RGBA", "LA") else None
+        rgb = image.convert("RGB")
+        head = json.dumps(dict(header, width=rgb.width, height=rgb.height, alpha=alpha is not None), allow_nan=False).encode("utf-8")
+        record = self.keeper(path, struct.pack("<I", len(head)) + head + rgb.tobytes() + (alpha.tobytes() if alpha is not None else b""))["record"]
+        with self._lock:
+            pass  # what the server wrote is read in (shared.Guard), before anyone asks for it
+        return record
+
     def _add_beside(self, made, where, key, cover, params, sheet, infotext, kind, parent, about):
         """A record whose picture stands for a file kept beside it (a film, a sound)."""
+        if self.keeper is not None and os.path.dirname(os.path.abspath(made)) == os.path.abspath(self.images):
+            return self._kept("/worker/pictures/keep", cover, {"params": dict(params), "sheet": sheet, "infotext": infotext or "", "kind": kind,
+                                                                "parent": parent or "", "made_from": parent or "",
+                                                                "beside": {"key": key, "file": os.path.basename(made), "about": about}})
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, cover, params, infotext)
         os.replace(made, where(picture_id))
@@ -573,6 +597,8 @@ class Library(object):
         # type: (str, Optional[Image.Image]) -> Optional[Dict[str, Any]]
         """The picture made whole: its files are now `image`, and it is no longer early. Without
         an image it only stops being early (its state was lost: it stays as it looked)."""
+        if self.keeper is not None and image is not None:
+            return self._kept("/worker/pictures/carried", image, {"id": picture_id})
         with self._lock:
             record = self._live(picture_id)
             if record is None:

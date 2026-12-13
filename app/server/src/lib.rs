@@ -12,6 +12,10 @@
 
 pub mod addon_store;
 pub mod addons;
+pub mod fix_prep;
+pub mod pose_regions;
+pub mod pyrandom;
+pub mod wildcards;
 pub mod adjust;
 pub mod cards;
 pub mod civitai;
@@ -237,6 +241,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
         .route(&format!("{PREFIX}/mockup"), axum::routing::post(mockup_make))
         .route(&format!("{PREFIX}/pose/save"), axum::routing::post(pose_save))
+        .route(&format!("{PREFIX}/pose/read"), axum::routing::post(pose_read))
+        .route(&format!("{PREFIX}/regions/from-pose"), axum::routing::post(regions_from_pose))
         .route(
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
@@ -308,7 +314,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/post"), axum::routing::post(civitai_post))
         .route(&format!("{PREFIX}/jobs"), get(jobs_list))
         .route(&format!("{PREFIX}/jobs/cancel"), axum::routing::post(jobs_cancel))
-        .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit))
+        // A repaint's mask comes in its request: up to the engine's 8 MB of PNG, as base64.
+        .route(&format!("{PREFIX}/worker/jobs"), get(worker_jobs).post(worker_submit).layer(axum::extract::DefaultBodyLimit::max(MOST_JOB)))
         .route(&format!("{PREFIX}/worker/jobs/next"), get(worker_next))
         .route(&format!("{PREFIX}/worker/jobs/{{id}}/yield"), axum::routing::post(worker_yield))
         .route(&format!("{PREFIX}/worker/jobs/{{id}}/said"), axum::routing::post(worker_said))
@@ -336,6 +343,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
             &format!("{PREFIX}/adjust/colours/file"),
             axum::routing::post(adjust_colours_file).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
         )
+        .route(&format!("{PREFIX}/worker/pictures/keep"), axum::routing::post(worker_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
+        .route(&format!("{PREFIX}/worker/pictures/carried"), axum::routing::post(worker_carried).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
         .route(&format!("{PREFIX}/worker/adjust/grade"), axum::routing::post(worker_adjust_grade).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/addons"), get(addons_list))
         .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
@@ -1307,7 +1316,61 @@ async fn worker_submit(State(shared): State<Shared>, headers: axum::http::Header
         return error(StatusCode::BAD_REQUEST, "A job has a kind and a request.");
     };
     let total = given.get("total").and_then(Value::as_f64).unwrap_or(0.0) as i64;
-    answered(200, json!({"job": shared.line.submit(kind, request.clone(), total)}))
+    let mut request = request.clone();
+    if matches!(kind, "sheet" | "like" | "matrix") {
+        // What each picture draws (cards, variants, wildcard lists) is drawn here: the engine
+        // makes the cells it is given (wildcards.rs).
+        let (kind_owned, data) = (kind.to_string(), shared.config.data.clone());
+        let drawn = ask_library(&shared, move |library, packs| {
+            let by_category = || library.cards.by_category(&packs);
+            let lists = || wildcard_lists(&data);
+            let sources = wildcards::Sources { by_category: &by_category, lists: &lists };
+            wildcards::expand_job(&kind_owned, &mut request, total, &sources);
+            Ok(request)
+        })
+        .await;
+        match drawn {
+            Ok(made) => request = made,
+            Err(response) => return response,
+        }
+    }
+    if matches!(kind, "repaint" | "extend") {
+        // What goes on the picture before its pass is made here (fix_prep.rs); the engine runs
+        // the pass. A picture shown half-way is made whole by the engine first: left to it.
+        let source = request.get("source").and_then(Value::as_str).unwrap_or_default().to_string();
+        let file = ask_library(&shared, move |library, _| library.image(&source, "full")).await;
+        if let Ok(Some((path, true))) = file {
+            let (kind_owned, given) = (kind.to_string(), request.clone());
+            let prepared = on_files(move || {
+                let opened = pictures::open(&std::fs::read(path).ok()?)?;
+                if kind_owned == "repaint" {
+                    fix_prep::repaint(&given, opened.rgb.width, opened.rgb.height)
+                } else {
+                    fix_prep::extend(&given, &opened.rgb)
+                }
+            })
+            .await;
+            if let Some(prepared) = prepared {
+                request.insert("prepared".into(), prepared);
+            }
+        }
+    }
+    answered(200, json!({"job": shared.line.submit(kind, request, total)}))
+}
+
+/// The wildcard lists: <data>/wildcards and its folders, then the add-ons' (named by the file
+/// alone), as `Works.wildcard_lists` reads them.
+fn wildcard_lists(data: &std::path::Path) -> wildcards::Lists {
+    let extra: Vec<(std::path::PathBuf, String)> = addons::Addons::of(data)
+        .files("wildcards", ".txt")
+        .into_iter()
+        .map(|file| {
+            let name = file.path.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_string();
+            let stem = py::splitext(&name).0.to_string();
+            (file.path, stem)
+        })
+        .collect();
+    wildcards::read_lists(Some(&data.join("wildcards")), &extra)
 }
 
 /// GET /worker/jobs/next: the oldest waiting job, now running, or none after a while.
@@ -1977,6 +2040,121 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 
 /// POST /worker/adjust/grade {id, source, stack, look}: one picture of the engine's job of
 /// putting a look on many (Works._run_adjust): {"picture": the new version, or null}.
+/// The most a picture handed over by the engine may weigh: 8192 x 8192 in RGB and alpha, and its
+/// words.
+const MAX_HANDED: usize = 8192 * 8192 * 4 + 64 * 1024 * 1024;
+/// The most pixels a picture handed over may have.
+/// The largest job the engine may ask for, in bytes of JSON.
+const MOST_JOB: usize = 64 * 1024 * 1024;
+const MOST_PIXELS: u64 = 8192 * 8192;
+
+/// A picture the engine hands over: 4 bytes of length (little-endian), that much JSON with at
+/// least {width, height, alpha}, then its RGB bytes row by row, then its alpha bytes when it has
+/// one. The JSON and the picture, or why they cannot be read.
+fn handed_picture(body: &[u8]) -> Result<(serde_json::Map<String, Value>, library::Made), &'static str> {
+    let bad = "That picture could not be read.";
+    let Some(length) = body.get(..4).map(|four| u32::from_le_bytes([four[0], four[1], four[2], four[3]]) as usize) else { return Err(bad) };
+    let Some(json_part) = body.get(4..4 + length) else { return Err(bad) };
+    let Ok(Value::Object(given)) = serde_json::from_slice::<Value>(json_part) else { return Err(bad) };
+    let side = |key: &str| given.get(key).filter(|value| py::is_int(Some(value))).and_then(Value::as_u64).filter(|side| (1..=65535).contains(side));
+    let (Some(width), Some(height)) = (side("width"), side("height")) else { return Err(bad) };
+    if width * height > MOST_PIXELS {
+        return Err("That picture is too large to keep.");
+    }
+    let alpha = given.get("alpha") == Some(&Value::Bool(true));
+    let pixels = &body[4 + length..];
+    let area = (width * height) as usize;
+    if pixels.len() != area * 3 + if alpha { area } else { 0 } {
+        return Err(bad);
+    }
+    let rgb = pictures::Pixels::new(width as u32, height as u32, 3, pixels[..area * 3].to_vec());
+    Ok((given, library::Made { rgb, alpha: alpha.then(|| pixels[area * 3..].to_vec()) }))
+}
+
+/// The file an engine made for a film, a sound or a mesh, named as it names them in the
+/// library's images folder (<32 hex>.making.<ending>), with the ending of the record's key.
+fn making_file(data: &std::path::Path, key: &str, name: &str) -> Option<std::path::PathBuf> {
+    let ending = library::beside_ending(key)?;
+    let pattern = regex::Regex::new(r"^[0-9a-f]{32}\.making\.(mp4|flac|glb)$").expect("a fixed pattern");
+    if !pattern.is_match(name) || !name.ends_with(&format!(".{ending}")) {
+        return None;
+    }
+    let path = data.join("images").join(name);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    (meta.is_file() && !meta.file_type().is_symlink()).then_some(path)
+}
+
+/// POST /worker/pictures/keep: a picture the engine made, kept as `Library.add` keeps it (and a
+/// film's, sound's or mesh's cover with its file beside it, as `_add_beside`). The body is a
+/// handed picture (handed_picture) whose JSON has {params, sheet, infotext, kind, parent,
+/// made_from} and, for a file beside it, beside {key, file, about}. Answers {"record"}.
+async fn worker_keep(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let (given, made) = match handed_picture(&body) {
+        Ok(read) => read,
+        Err(why) => return error(StatusCode::BAD_REQUEST, why),
+    };
+    let Some(Value::Object(params)) = given.get("params").cloned() else { return error(StatusCode::BAD_REQUEST, "A picture is kept with its params.") };
+    let beside = match given.get("beside") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(beside)) => {
+            let key = match beside.get("key").and_then(Value::as_str) {
+                Some("video") => "video",
+                Some("audio") => "audio",
+                Some("mesh") => "mesh",
+                _ => return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture."),
+            };
+            let name = beside.get("file").and_then(Value::as_str).unwrap_or_default();
+            let Some(file) = making_file(&shared.config.data, key, name) else {
+                return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture.");
+            };
+            Some(library::Beside { key, about: beside.get("about").cloned().unwrap_or(json!({})), file })
+        }
+        Some(_) => return error(StatusCode::BAD_REQUEST, "That file cannot be kept beside a picture."),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (sheet, infotext, kind, parent, made_from) = (text("sheet"), text("infotext"), text("kind"), text("parent"), text("made_from"));
+        let keep = library::Keep { sheet: &sheet, infotext: &infotext, kind: &kind, parent: &parent, made_from: &made_from };
+        let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
+        let record = match beside {
+            Some(beside) => library.add_beside(&made, params, &keep, beside, &card_of)?,
+            None => library.add(&made, params, &keep, &card_of)?,
+        };
+        Ok(json!({"record": record}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /worker/pictures/carried: a picture shown half-way, made whole (`Library.carried_on`
+/// with a picture). The body is a handed picture whose JSON has {id}. Answers {"record"}, null
+/// for a picture that is not there.
+async fn worker_carried(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let (given, made) = match handed_picture(&body) {
+        Ok(read) => read,
+        Err(why) => return error(StatusCode::BAD_REQUEST, why),
+    };
+    let id = importing::text_or_empty(given.get("id"));
+    let answer = ask_library(&shared, move |library, packs| {
+        let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
+        Ok(json!({"record": library.carried_on(&id, &made, &card_of)?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
 async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();
@@ -2278,6 +2456,75 @@ async fn lut_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, 
     })
     .await;
     answered(status, answer)
+}
+
+/// The figures of a pose set by hand kept on a reference card (`pose_regions::pose_of`), when
+/// the card is one; a card that is a picture goes on to the engine and its pose estimator.
+async fn card_pose(shared: &Shared, body: &serde_json::Map<String, Value>) -> Result<Option<pose_regions::CardPose>, Response> {
+    let data = shared.config.data.clone();
+    let id = match body.get("ref") {
+        Some(id) if library::truthy(Some(id)) => py::py_str(id),
+        _ => String::new(),
+    };
+    let card = on_files(move || references::kept(&data).into_iter().find(|card| card.get("id").and_then(Value::as_str) == Some(id.as_str()))).await;
+    match card {
+        None => Err(answered(404, json!({"error": "That reference card is not here any more."}))),
+        Some(card) => Ok(pose_regions::pose_of(&card)),
+    }
+}
+
+/// Read a request's body, so it can still be passed on whole.
+async fn taken_apart(request: Request) -> Result<(axum::http::request::Parts, axum::body::Bytes), Response> {
+    let (parts, body) = request.into_parts();
+    match axum::body::to_bytes(body, 1 << 20).await {
+        Ok(bytes) => Ok((parts, bytes)),
+        Err(_) => Err(error(StatusCode::PAYLOAD_TOO_LARGE, "That request is too large.")),
+    }
+}
+
+/// POST /pose/read (Works.answer_pose_read) for a pose set by hand: its figures fitted to the
+/// frame. A picture is read by the engine's estimator.
+async fn pose_read(State(shared): State<Shared>, request: Request) -> Response {
+    let (parts, bytes) = match taken_apart(request).await {
+        Ok(taken) => taken,
+        Err(answer) => return answer,
+    };
+    let given = object_of(&bytes);
+    match card_pose(&shared, &given).await {
+        Err(answer) => answer,
+        Ok(None) => pass_on(State(shared), Request::from_parts(parts, Body::from(bytes))).await,
+        Ok(Some((figures, made_width, made_height))) => {
+            let (width, height) = pose::frame_of(&given);
+            let fitted = pose_regions::fit(&figures, (made_width, made_height), (width, height));
+            answered(200, json!({"figures": pose_regions::fitted_json(&fitted), "width": width, "height": height}))
+        }
+    }
+}
+
+/// POST /regions/from-pose (Works.answer_regions_from_pose) for a pose set by hand: the regions
+/// its figures give the frame. A picture is read by the engine's estimator.
+async fn regions_from_pose(State(shared): State<Shared>, request: Request) -> Response {
+    let (parts, bytes) = match taken_apart(request).await {
+        Ok(taken) => taken,
+        Err(answer) => return answer,
+    };
+    let given = object_of(&bytes);
+    match card_pose(&shared, &given).await {
+        Err(answer) => answer,
+        Ok(None) => pass_on(State(shared), Request::from_parts(parts, Body::from(bytes))).await,
+        Ok(Some((figures, made_width, made_height))) => {
+            let (width, height) = pose::frame_of(&given);
+            let (status, answer) = on_files(move || {
+                let fitted = pose_regions::fit(&figures, (made_width, made_height), (width, height));
+                match pose_regions::regions(&fitted, width, height) {
+                    Ok(made) => (200, made),
+                    Err(why) => (400, json!({"error": why})),
+                }
+            })
+            .await;
+            answered(status, answer)
+        }
+    }
 }
 
 /// POST /pose/save (Works.answer_pose_save): a pose set by hand kept as a reference card of
