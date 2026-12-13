@@ -12,6 +12,8 @@
 
 pub mod addon_store;
 pub mod addons;
+pub mod pyrandom;
+pub mod wildcards;
 pub mod adjust;
 pub mod cards;
 pub mod civitai;
@@ -1307,7 +1309,40 @@ async fn worker_submit(State(shared): State<Shared>, headers: axum::http::Header
         return error(StatusCode::BAD_REQUEST, "A job has a kind and a request.");
     };
     let total = given.get("total").and_then(Value::as_f64).unwrap_or(0.0) as i64;
-    answered(200, json!({"job": shared.line.submit(kind, request.clone(), total)}))
+    let mut request = request.clone();
+    if matches!(kind, "sheet" | "like" | "matrix") {
+        // What each picture draws (cards, variants, wildcard lists) is drawn here: the engine
+        // makes the cells it is given (wildcards.rs).
+        let (kind_owned, data) = (kind.to_string(), shared.config.data.clone());
+        let drawn = ask_library(&shared, move |library, packs| {
+            let by_category = || library.cards.by_category(&packs);
+            let lists = || wildcard_lists(&data);
+            let sources = wildcards::Sources { by_category: &by_category, lists: &lists };
+            wildcards::expand_job(&kind_owned, &mut request, total, &sources);
+            Ok(request)
+        })
+        .await;
+        match drawn {
+            Ok(made) => request = made,
+            Err(response) => return response,
+        }
+    }
+    answered(200, json!({"job": shared.line.submit(kind, request, total)}))
+}
+
+/// The wildcard lists: <data>/wildcards and its folders, then the add-ons' (named by the file
+/// alone), as `Works.wildcard_lists` reads them.
+fn wildcard_lists(data: &std::path::Path) -> wildcards::Lists {
+    let extra: Vec<(std::path::PathBuf, String)> = addons::Addons::of(data)
+        .files("wildcards", ".txt")
+        .into_iter()
+        .map(|file| {
+            let name = file.path.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_string();
+            let stem = py::splitext(&name).0.to_string();
+            (file.path, stem)
+        })
+        .collect();
+    wildcards::read_lists(Some(&data.join("wildcards")), &extra)
 }
 
 /// GET /worker/jobs/next: the oldest waiting job, now running, or none after a while.

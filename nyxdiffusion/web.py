@@ -146,15 +146,6 @@ def sampling_table():
     return table
 
 
-def has_tokens(request):
-    # type: (Dict[str, Any]) -> bool
-    """Whether a request's words, or the words of one of its regions, have Style Grid tokens,
-    variants or wildcard lists: what each picture draws for itself."""
-    given = request.get("regions") or {}
-    texts = [request.get("prompt"), request.get("negative")] + list(given.get("prompts") or []) + list(given.get("negatives") or [])
-    return any(wildcards.has_tokens(text) or wildcards.has_variants(text) for text in texts)
-
-
 def carried(params):
     # type: (Dict[str, Any]) -> Dict[str, Any]
     """A version's params as a tool other than Adjust carries them into what it makes: without
@@ -1163,19 +1154,13 @@ class Works(object):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
 
-        if job.kind == "matrix":
-            # A sheet with axes: one picture for each cell, each with a request of its own.
-            for number, cell in enumerate(request["cells"]):
+        if request.get("cells") is not None:
+            # A sheet with axes, or one whose words draw cards, variants or wildcard lists: one
+            # picture for each cell, each with a request of its own. The server drew what each
+            # draws when the job was asked for (app/server/src/wildcards.rs).
+            for cell in request["cells"]:
                 if job.stop:
                     return
-                self.host.generate(self._with_references(self._drawn(cell, int(cell["seed"]), number)), 1, on_image, lambda: job.stop)
-            return
-        if has_tokens(request):
-            # Style Grid's {sg:...} tokens: each picture draws its own cards, so one at a time.
-            for index in range(job.total):
-                if job.stop:
-                    return
-                cell = self._drawn(dict(request, seed=int(request["seed"]) + index), int(request["seed"]), index)
                 self.host.generate(self._with_references(cell), 1, on_image, lambda: job.stop)
             return
         self.host.generate(self._with_references(request), job.total, on_image, lambda: job.stop)
@@ -1337,41 +1322,6 @@ class Works(object):
                 except Exception:  # never more than time lost: the finish does it itself
                     traceback.print_exc()
             job.done += 1
-
-    def _drawn(self, request, seed, index):
-        # type: (Dict[str, Any], int, int) -> Dict[str, Any]
-        """A request with Style Grid's {sg:...} tokens of its words replaced by the cards drawn
-        for picture index of a sheet of seed (nyxdiffusion.wildcards), the cards in "drawn".
-        The negative takes the cards the prompt drew. The words of each region are drawn the
-        same way, for the same seed and index, a part's negative taking what its own words drew;
-        their cards are in "drawn" with "region": the part's number. As it was when it has no
-        tokens."""
-        if not has_tokens(request):
-            return request
-        by_category = self.cards.by_category()
-        lists = self.wildcard_lists()
-
-        def draw(text, against):
-            # Variants and wildcard lists first: a list's line may hold a Style Grid token.
-            text = wildcards.expand(str(text or ""), lists, seed, index)
-            against = wildcards.expand(str(against or ""), lists, seed, index, "negative")
-            words, picks = wildcards.resolve(str(text or ""), by_category, "prompt", seed, index)
-            negative, _ = wildcards.resolve(str(against or ""), by_category, "negative_prompt", seed, index, paired=picks)
-            return words, negative, [{"category": key[1], "name": card["name"], "source": card["source"]} for key, card in picks]
-
-        prompt, negative, drawn = draw(request.get("prompt"), request.get("negative"))
-        made = dict(request, prompt=prompt, negative=negative)
-        given = request.get("regions")
-        if given:
-            prompts, negatives = [], []
-            for number, text in enumerate(given["prompts"]):
-                words, against, picks = draw(text, given["negatives"][number])
-                prompts.append(words)
-                negatives.append(against)
-                drawn.extend(dict(pick, region=number) for pick in picks)
-            made["regions"] = dict(given, prompts=prompts, negatives=negatives)
-        made["drawn"] = drawn
-        return made
 
     def wildcard_lists(self):
         # type: () -> Dict[str, List[str]]
