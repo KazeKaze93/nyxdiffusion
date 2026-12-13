@@ -251,6 +251,40 @@ class KeepTest(Both):
                 self.assertIn("Seed: %d" % picture["params"]["seed"], image.text["parameters"])
             self.assertTrue(os.path.exists(os.path.join(self.works.library.images, picture["id"] + "-thumb.jpg")))
 
+    def test_the_server_png_is_as_small_as_pillows(self):
+        # Rows filtered one by one as Pillow filters them: a fixed filter makes a third more.
+        import numpy as np
+
+        from PIL import ImageFilter
+
+        # Like a photograph: soft shapes of every size, a little grain.
+        rng = np.random.default_rng(3)
+        image = Image.fromarray(rng.integers(0, 256, (640, 768, 3), dtype=np.uint8), "RGB").filter(ImageFilter.GaussianBlur(6))
+        image = Image.blend(image, Image.fromarray(rng.integers(0, 256, (640, 768, 3), dtype=np.uint8), "RGB").filter(ImageFilter.GaussianBlur(1)), 0.15)
+        made = self.add(image, {"prompt": "sizes"}, "s1")
+        on_b = [b for b, a in self.ids.items() if a == made["id"]]
+        sizes = [os.path.getsize(os.path.join(library.images, one + ".png")) for library, one in ((self.alone.library, made["id"]), (self.works.library, on_b[0]))]
+        self.assertLess(abs(sizes[1] - sizes[0]) / float(sizes[0]), 0.05, sizes)
+
+    def test_the_engine_under_the_app_hands_its_pictures_to_the_server(self):
+        saved = jobs.SERVER
+        jobs.SERVER = ("http://127.0.0.1:%d" % self.port, KEY)
+        works = None
+        try:
+            works = web.Works(FakeHost(), os.path.join(self.root, "c"), self.styles)
+            self.assertIsInstance(works.queue, jobs.ServerQueue)
+            self.assertEqual(works.library.keeper, works.queue.hand)
+        finally:
+            jobs.SERVER = saved
+            if works is not None:
+                works.queue.close()
+                works.library.close()
+        alone = web.Works(FakeHost(), os.path.join(self.root, "d"), self.styles)
+        try:
+            self.assertIsNone(alone.library.keeper)
+        finally:
+            alone.library.close()
+
 
 class RefusedTest(Both):
     def test_what_is_not_a_picture_or_not_the_engine_is_refused(self):
@@ -277,6 +311,15 @@ class RefusedTest(Both):
                        {"key": "audio", "file": "%s.making.FLAC" % ("a" * 32)}, {"key": "audio", "file": os.path.join(images, "%s.making.flac" % ("a" * 32))}):
             self.assertEqual(self.raw("/worker/pictures/keep", handed(dict(good, beside=beside), pixels))[0], 400, beside)
         self.assertTrue(os.path.exists(os.path.join(images, "%s.making.flac" % ("a" * 32))))
+        # A name that only begins as the engine's own.
+        for name in ("%s.making.flac.bak" % ("c" * 32), "%s.making.flac.x.flac" % ("c" * 32), "x%s.making.flac" % ("c" * 32)):
+            with io.open(os.path.join(images, name), "wb") as handle:
+                handle.write(b"x")
+            self.assertEqual(self.raw("/worker/pictures/keep", handed(dict(good, beside={"key": "audio", "file": name}), pixels))[0], 400, name)
+        # The sides: 65535 at most.
+        self.assertEqual(self.raw("/worker/pictures/keep", handed(dict(good, width=65535, height=1), b"\x07" * 65535 * 3))[0], 200)
+        self.assertEqual(self.raw("/worker/pictures/keep", handed(dict(good, width=65536, height=1), b"\x07" * 65536 * 3))[0], 400)
+        self.assertEqual(self.raw("/worker/pictures/keep", handed(dict(good, width=1, height=65536), b"\x07" * 65536 * 3))[0], 400)
         # Carried on: a picture not there is no picture; a broken body is refused.
         self.assertEqual(self.raw("/worker/pictures/carried", handed(dict(good, id="0" * 32), pixels)), (200, {"record": None}))
         self.assertEqual(self.raw("/worker/pictures/carried", handed(dict(good, id="0" * 32), pixels[:3]))[0], 400)

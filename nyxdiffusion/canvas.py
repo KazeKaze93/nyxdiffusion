@@ -127,17 +127,12 @@ def _data_url_picture(given):
     return picture
 
 
-def _prepared_for(prepared, image):
-    # type: (Any, Image.Image) -> bool
-    return isinstance(prepared, dict) and (prepared.get("width"), prepared.get("height")) == tuple(image.size)
-
-
 def prepared_repaint(prepared, image):
     # type: (Any, Image.Image) -> Optional[Tuple[Image.Image, Image.Image]]
     """Repaint's spot and the picture with its colour hints, as the app's server made them when
     the job was asked for (request["prepared"]: spot_with_colours, the mask given, and
     paint_colours as one layer); None when there are none for a picture of this size."""
-    if not _prepared_for(prepared, image):
+    if not isinstance(prepared, dict):
         return None
     mask = _data_url_picture(prepared.get("mask"))
     if mask is None or mask.mode != "L" or mask.size != image.size:
@@ -157,7 +152,7 @@ def prepared_extend(prepared, image, sides):
     """extended()'s canvas and spots as the app's server made them (request["prepared"]: the
     margins, black where the picture goes), with the picture put in; None when there are none
     for a picture of this size."""
-    if not _prepared_for(prepared, image):
+    if not isinstance(prepared, dict):
         return None
     larger = _data_url_picture(prepared.get("canvas"))
     spots = prepared.get("spots")
