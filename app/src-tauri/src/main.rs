@@ -8,6 +8,7 @@
 
 mod detect;
 mod engine;
+mod gpu;
 mod job;
 mod places;
 mod python;
@@ -147,6 +148,10 @@ struct SetupInfo {
     /// What installing the own Python downloads, and whether this machine can run it.
     python_size: String,
     nvidia: bool,
+    /// The NVIDIA card the engine runs on, or the cards found when there is none.
+    cards: String,
+    /// The NVIDIA card's memory in GB when it is small.
+    small: Option<u64>,
 }
 
 /// Whether settings are enough to start: a folder of models that is there (a settings file of a
@@ -160,6 +165,7 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
     let places = &state.places;
     let saved = settings::load(&places.settings);
     let comfyui = detect::comfyui_folders(&places.code);
+    let (nvidia, cards, small) = gpu::for_setup(&gpu::cards());
     SetupInfo {
         root: places.root.to_string_lossy().into_owned(),
         configured: saved.as_ref().is_some_and(is_configured),
@@ -169,7 +175,9 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
         old_data: detect::old_data(),
         library_has_data: detect::has_library(&places.library),
         python_size: python::DOWNLOAD_SIZE.to_string(),
-        nvidia: python::has_nvidia(),
+        nvidia,
+        cards,
+        small,
     }
 }
 

@@ -42,7 +42,11 @@ fn system() -> String {
 fn graphics() -> String {
     quiet(Command::new("nvidia-smi").args(["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"]))
         .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| "no NVIDIA card found (nvidia-smi did not answer)".into())
+        .or_else(|| {
+            let cards: Vec<String> = crate::gpu::cards().iter().map(crate::gpu::Card::said).collect();
+            (!cards.is_empty()).then(|| format!("{} (nvidia-smi did not answer)", cards.join("; ")))
+        })
+        .unwrap_or_else(|| "no graphics card found (nvidia-smi did not answer)".into())
 }
 
 /// The user's name out of paths: their home folder becomes `~`, and their name as a folder of

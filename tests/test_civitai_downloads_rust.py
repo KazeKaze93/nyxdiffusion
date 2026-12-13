@@ -8,6 +8,11 @@ stand-in Civitai, and every file in the host's folders, byte for byte (the model
 .json, its preview). Cases: which file of a version, subfolders and odd names, refusals before
 a download starts, failures while it runs, previews, a sidecar that is there, the key,
 cancelling.
+
+Breaks are the server's own (the engine starts over): the rest asked for with a Range, a store
+without Ranges, a rest from another place, breaks that keep bringing more, a file that keeps
+breaking kept and gone on from when asked again, what an earlier download left (used, not
+used, whole, of another file), and a cancel between tries.
 """
 import io
 import json
@@ -332,20 +337,179 @@ class DownloadsTest(CivitaiRig):
             return "written"
 
         cases = [(50, {"file_answer": (401, {}, b"")}), (51, {"file_answer": (404, {}, b"")}), (52, {"file_answer": (429, {}, b"")}),
-                 (53, {"file_answer": (500, {}, b"")}), (54, {"file_answer": broken}),
-                 (55, {"files": [dict(self.version(55)["files"][0], hashes={"SHA256": "0" * 64})]}),
-                 (56, {"file_answer": broken, "files": [dict(self.version(56)["files"][0], hashes={})]})]
+                 (53, {"file_answer": (500, {}, b"")}),
+                 (55, {"files": [dict(self.version(55)["files"][0], hashes={"SHA256": "0" * 64})]})]
         for number, more in cases:
             self.script(number, **more)
         Stand.script[("GET", "/api/download/models/57")] = (302, {}, b"")
         Stand.script[("GET", "/api/v1/model-versions/57")] = ok(self.version(57))
         Stand.script[("GET", "/api/download/models/58")] = (302, {"Location": "file:///C:/Windows/win.ini"}, b"")
         Stand.script[("GET", "/api/v1/model-versions/58")] = ok(self.version(58))
-        _answers, jobs, files = self.both([{"version": number} for number in range(50, 59)])
-        self.assertEqual([job["state"] for job in jobs], ["failed"] * 9)
+        _answers, jobs, files = self.both([{"version": number} for number in (50, 51, 52, 53, 55, 57, 58)])
+        self.assertEqual([job["state"] for job in jobs], ["failed"] * 7)
         self.assertEqual([job["error"] for job in jobs][:4], ["Civitai asks for an API key for this.", "Civitai has no such thing.",
                                                              "Civitai asks for fewer requests just now: try again in a minute.", "Civitai answered 500."])
         self.assertEqual(files, {}, "no .part and no model is left")
+
+    # ------------------------------------------------------------ breaks: the server alone
+
+    PART = "models/loras/Watercolor Look v12.safetensors.part"
+    MODEL = "models/loras/Watercolor Look v12.safetensors"
+
+    def store(self, asked, cuts=(), ranges=True, shift=0, whole=CONTENT):
+        """A file store: its n-th answer breaks off after cuts[n] bytes of the file (none past the
+        list), and a Range is answered from there (from `shift` further, to lie) when `ranges`.
+        `asked` gets the Range of each request."""
+        def answer(handler):
+            given = handler.headers.get("Range")
+            asked.append(given)
+            start = int(given.split("=")[1].rstrip("-")) if given and ranges else 0
+            if start >= len(whole):
+                handler.send_response(416)
+                handler.send_header("Content-Range", "bytes */%d" % len(whole))
+                handler.send_header("Content-Length", "0")
+                handler.end_headers()
+                return "written"
+            if given and ranges:
+                handler.send_response(206)
+                handler.send_header("Content-Range", "bytes %d-%d/%d" % (start + shift, len(whole) - 1, len(whole)))
+            else:
+                handler.send_response(200)
+            handler.send_header("Content-Length", str(len(whole) - start - (shift if given and ranges else 0)))
+            handler.end_headers()
+            n = len(asked) - 1
+            end = start + cuts[n] if n < len(cuts) and cuts[n] is not None else len(whole)
+            try:
+                handler.wfile.write(whole[start + shift if given and ranges else start:end])
+                handler.wfile.flush()
+            except OSError:
+                pass
+            handler.close_connection = True
+            return "written"
+        return answer
+
+    def alone(self, bodies):
+        jobs = self.server_round(bodies)[1]
+        return jobs, self.files()
+
+    def test_a_break_goes_on_from_where_it_broke(self):
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[5000]))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"], jobs[0]["done"], jobs[0]["size"]), ("done", "", len(CONTENT), len(CONTENT)))
+        self.assertEqual(asked, [None, "bytes=5000-"])
+        self.assertEqual(files[self.MODEL], CONTENT)
+        self.assertNotIn(self.PART, files)
+
+    def test_a_store_without_ranges_starts_over(self):
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[5000], ranges=False))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["done"]), ("done", len(CONTENT)))
+        self.assertEqual(asked, [None, "bytes=5000-"])
+        self.assertEqual(files[self.MODEL], CONTENT)
+
+    def test_the_rest_from_another_place_is_not_kept(self):
+        asked = []
+        # Whole and well formed, but 10 bytes on: taken, it would make a file 10 bytes short.
+        self.script(12, file_answer=self.store(asked, cuts=[5000], shift=10))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("failed", "Civitai gave the rest of the file from another place; it is not kept."))
+        self.assertEqual(asked, [None, "bytes=5000-"], "refused at the first rest, not tried again")
+        self.assertEqual(files, {})
+
+    def test_breaks_that_keep_bringing_more_go_on_past_three(self):
+        # Five breaks, each after more came: the tries are counted anew each time.
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[15000] * 5))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual(jobs[0]["state"], "done", jobs[0]["error"])
+        self.assertEqual(asked, [None] + ["bytes=%d-" % at for at in (15000, 30000, 45000, 60000, 75000)])
+        self.assertEqual(files[self.MODEL], CONTENT)
+
+    def test_a_file_that_keeps_breaking_is_kept_and_goes_on_when_asked_again(self):
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[5000] * 9, ranges=False))
+        began = time.time()
+        jobs, files = self.alone([{"version": 12}])
+        self.assertGreater(time.time() - began, 13, "three pauses: 1, 3 and 10 s")
+        self.assertEqual(jobs[0]["state"], "failed")
+        self.assertTrue(jobs[0]["error"].startswith("Civitai cannot be reached: "), jobs[0]["error"])
+        self.assertTrue(jobs[0]["error"].endswith(" What came is kept: asking for it again goes on from there."), jobs[0]["error"])
+        self.assertEqual(asked, [None] + ["bytes=5000-"] * 3)
+        self.assertEqual(files, {self.PART: CONTENT[:5000]})
+        # Asked again, as after a restart: from the kept part on.
+        asked[:] = []
+        self.script(12, file_answer=self.store(asked))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["done"]), ("done", len(CONTENT)))
+        self.assertEqual(asked, ["bytes=5000-"])
+        self.assertEqual(files[self.MODEL], CONTENT)
+        self.assertNotIn(self.PART, files)
+
+    def test_a_file_with_no_sha256_that_keeps_breaking_is_not_kept(self):
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[5000] * 9, ranges=False), files=[dict(self.version(12)["files"][0], hashes={})])
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual(jobs[0]["state"], "failed")
+        self.assertNotIn("kept", jobs[0]["error"])
+        self.assertEqual(files, {})
+
+    def leftover(self, data):
+        os.makedirs(self.loras, exist_ok=True)
+        with open(os.path.join(self.root, self.PART), "wb") as handle:
+            handle.write(data)
+
+    def test_what_an_earlier_download_left(self):
+        # Used when the sha256 can check it: only the rest is asked for.
+        asked = []
+        self.leftover(CONTENT[:7000])
+        self.script(12, file_answer=self.store(asked))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked), ("done", ["bytes=7000-"]))
+        self.assertEqual(files[self.MODEL], CONTENT)
+        self.clear({})
+        # The whole file already: Civitai answers 416, and it starts over once.
+        asked[:] = []
+        self.leftover(CONTENT)
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked), ("done", ["bytes=%d-" % len(CONTENT), None]))
+        self.assertEqual(files[self.MODEL], CONTENT)
+        self.clear({})
+        # Of another file: the sha256 tells, and nothing is kept.
+        asked[:] = []
+        self.leftover(b"x" * 7000)
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked), ("failed", ["bytes=7000-"]))
+        self.assertIn("sha256", jobs[0]["error"])
+        self.assertEqual(files, {})
+        # Not used with no sha256 to check it: the file comes whole.
+        asked[:] = []
+        self.leftover(b"x" * 7000)
+        self.script(12, file_answer=self.store(asked), files=[dict(self.version(12)["files"][0], hashes={})])
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked), ("done", [None]))
+        self.assertEqual(files[self.MODEL], CONTENT)
+
+    def test_a_cancel_between_tries_leaves_nothing(self):
+        asked = []
+        self.script(12, file_answer=self.store(asked, cuts=[5000] * 9, ranges=False))
+        jobs = self.ask("GET", "/civitai/downloads")[1]["jobs"]
+        status, answer = self.ask("POST", "/civitai/download", {"version": 12})
+        self.assertEqual(status, 200)
+        end = time.time() + 10
+        while len(asked) < 2:
+            self.assertLess(time.time(), end)
+            time.sleep(0.02)
+        time.sleep(0.5)   # in the 3 s pause after the second break
+        self.assertEqual(self.ask("POST", "/civitai/downloads/cancel", {"id": answer["id"]})[1], {"cancelled": True})
+        cancelled = time.time()
+        while self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"] == "running":
+            self.assertLess(time.time(), cancelled + 1, "the pause is not waited out")
+            time.sleep(0.02)
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"], "cancelled")
+        self.assertEqual(len(asked), 2, "no try after the cancel")
+        self.assertEqual(self.files(), {})
 
     def test_a_folder_that_cannot_be_written(self):
         self.script(12)

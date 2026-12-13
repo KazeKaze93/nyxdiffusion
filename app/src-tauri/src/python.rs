@@ -135,20 +135,10 @@ impl OwnPython {
     }
 }
 
-/// Whether this machine has an NVIDIA graphics card with its driver: the own Python carries
-/// torch for CUDA only.
+/// Whether this machine has an NVIDIA graphics card (gpu.rs): the own Python carries torch for
+/// CUDA only.
 pub fn has_nvidia() -> bool {
-    let mut command = Command::new("nvidia-smi");
-    command.arg("-L").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-        .output()
-        .is_ok_and(|output| output.status.success() && String::from_utf8_lossy(&output.stdout).contains("GPU"))
+    crate::gpu::nvidia(&crate::gpu::cards()).is_some()
 }
 
 #[cfg(test)]
