@@ -196,6 +196,7 @@ export function TopBar() {
     { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
     { id: 'frame', label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants') },
     { id: 'motion', label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model') },
+    { id: 'warp', label: t('Warp'), hint: t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model') },
   ]
   const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
   const settings = (

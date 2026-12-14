@@ -2,6 +2,7 @@ import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   LoopSettings,
+  FilmEdit,
   CatalogFont,
   OpenversePicture,
   HdriItem,
@@ -339,6 +340,22 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** Warp's picture with the pins where they are dragged, small (image/png), as an object URL the caller revokes. */
+  warpPreview: async (id: string, source: string, warp: unknown, signal?: AbortSignal) => {
+    const response = await fetch(BASE + '/warp/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, warp }), signal })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** Warp at full size, kept as a new version of the tray picture. */
+  warpKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture; tray: Picture[] }>('/warp/keep', { id, source, warp }),
+  /** A small looping film through Warp's poses and back (video/mp4), as an object URL the caller revokes. */
+  warpFilm: async (id: string, source: string, warp: unknown) => {
+    const response = await fetch(BASE + '/warp/film', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, warp }) })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** Warp's film at its size, kept as a film of its own (the Video station shows it). */
+  warpFilmKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture }>('/warp/film/keep', { id, source, warp }),
   /** Motion's film at its size, kept as a film of its own (the Video station shows it). */
   motionKeep: (id: string, source: string, motion: unknown) => post<{ picture: Picture }>('/motion/keep', { id, source, motion }),
   /** A variant Repaint made of the version (the eyes closed or looking aside) kept as its eyes' frame for Motion. */
@@ -492,10 +509,26 @@ export const api = {
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,
   wallpaperUrl: (id: string) => `${BASE}/library/${id}/wallpaper`,
+  /** The picture `id` as a Wallpaper Engine scene cut into layers by its depth (a zip); the depth
+   *  is worked out first when it is not kept yet. */
+  sceneWallpaper: async (id: string) => {
+    const response = await fetch(`${BASE}/library/${id}/scene-wallpaper`)
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
   gifUrl: (id: string) => `${BASE}/library/${id}/gif`,
   /** A seamless loop of a film, kept beside it on its sheet. */
   videoLoop: (id: string, settings: LoopSettings) => post<{ film: Picture }>('/video/loop', { id, loop: settings }),
   videos: () => get<{ sheets: Sheet[]; keep: number }>('/videos'),
+  webmUrl: (id: string) => `${BASE}/library/${id}/webm`,
+  /** The film editor's edit as a small film to look at: an object URL of the MP4. */
+  editPreview: async (edit: FilmEdit) => {
+    const response = await fetch(BASE + '/video/edit/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edit }) })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** The edit at its size, kept as a new film of the library. */
+  editFilm: (edit: FilmEdit) => post<{ film: Picture }>('/video/edit', { edit }),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),
   videoFrame: (id: string, at: number) => post<{ picture: Picture }>('/video/frame', { id, at }),

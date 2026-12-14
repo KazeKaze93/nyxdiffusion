@@ -195,7 +195,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Relighting by a model (IC-Light or an edit model); before it, a cheap preview from a normal map worked out of the picture's height | planned | core, page |
 | Halftone and screentone, and a gradient map, as steps of Adjust (Krita, Clip Studio's screentone layers): Colour's Gradient map (2 to 5 colours by brightness, ready gradients, reverse) and Texture's Halftone (dots or lines, black ink as a screentone or the four print colours at their own angles, cell size and angle; server `grade.rs`) | done | core, page |
 | Line art and tones taken out of a picture (Clip Studio's LT conversion): line art alone (also a source for line-art guides and colouring books, with a clean-up pass) or line art with screentones in a few steps, for manga pages in Letter: Texture's Line art (lines by a difference of Gaussians, detail, width, specks cleaned, 0 to 3 screentone tones; server `grade.rs`). A source for line-art guides and colouring books from it is still to come | done | core, page |
-| Puppet warp: pins and bones on a cut-out figure, for fixing a pose by hand (Clip Studio 4) and, with keyframes, for moving it in a loop (Wallpaper Engine) | planned | core, page |
+| Puppet warp: pins and bones on a cut-out figure, for fixing a pose by hand (Clip Studio 4) and, with keyframes, for moving it in a loop (Wallpaper Engine) | done | core, page |
 | Later, as asked: flat colours from a few scribbles over line art (Krita's colorize mask), colouring line art from a reference, frequency separation for retouching, a vanishing-point guide over a picture, webtoon strips cut into slices, print bleed and CMYK PDF, a timelapse of a picture's versions | later | core, page |
 
 **Motion from a still, with no video model** (Wallpaper Engine's scene effects, made into looping films):
@@ -209,13 +209,13 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Small motions of a cut-out part: painted over, cut out with its place filled from around it, then it sways from where its stroke starts, pulses, shakes or spins, a whole number of times per loop, riding with the camera's move | done | core, page |
 | Eyes that move and blink (one blink frame repainted by the model) | planned | core, page |
 | A Wallpaper Engine video wallpaper made from a film or a loop: Save as a wallpaper in the Video station, a zip of the film, its `project.json` and a looping GIF preview (server `wallpaper.rs`) | done | core, page |
-| A Wallpaper Engine scene package with layers and depth, only if its format can be written reliably | planned | core |
+| A Wallpaper Engine scene package with layers and depth, only if its format can be written reliably | done | core |
 
 **Video and the film editor:**
 
 | Item | Status | Layers |
 |---|---|---|
-| A film editor on ffmpeg, no model: films of the library on a line, trimmed, reordered, sped up or slowed, with transitions; music from the Audio station, titles and subtitles; export as MP4, WebM or GIF with shapes for Shorts and Reels (9:16) | planned | core, page, app |
+| A film editor on ffmpeg, no model: films of the library on a line, trimmed, reordered, sped up or slowed, with transitions; music from the Audio station, titles and subtitles; export as MP4, WebM or GIF with shapes for Shorts and Reels (9:16) | done | core, page, app |
 | A film carried on from its last frame, and films chained into a longer one | planned | core, page |
 | A film from a first and a last frame (Wan's FLF2V) and from keyframes | planned | core, page |
 | Video upscaling that holds from frame to frame (SeedVR2 and the like), beside the frames put between frames already listed in section 11 | planned | core, page |

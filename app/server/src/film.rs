@@ -69,7 +69,7 @@ pub fn arguments(format: Format, size: (u32, u32), fps: u32, out: &Path) -> Vec<
     args
 }
 
-fn quiet(command: &mut Command) -> &mut Command {
+pub(crate) fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
