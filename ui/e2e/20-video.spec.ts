@@ -49,6 +49,59 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   expect(filmSheets[0].pictures.every((film: { id: string }) => !ids.includes(film.id))).toBe(true)
 })
 
+test('a film made into a seamless loop, and saved as a GIF', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('loop-cleared')) return
+    sessionStorage.setItem('loop-cleared', '1')
+    localStorage.removeItem('nyxdiffusion.video.loop')
+  })
+  await open(page)
+  await goTo(page, 'Video')
+  const before = await films(page).count()
+  await films(page).last().click()
+  const player = page.getByRole('dialog')
+  const maker = player.getByRole('region', { name: 'Make a loop' })
+  await expect(maker.getByRole('radio', { name: 'Blend' })).toHaveAttribute('aria-checked', 'true')
+  await expect(maker.getByRole('switch', { name: 'Find the best end' })).toBeChecked()
+
+  // The fake host's films are 6 frames: too short to blend; the reason is said.
+  let asked: unknown = null
+  page.on('request', (sent) => { if (sent.url().endsWith('/video/loop')) asked = sent.postDataJSON() })
+  await maker.getByRole('button', { name: 'Make a loop' }).click()
+  await expect(maker.getByRole('alert')).toHaveText('This film is too short to loop with a blend that long.')
+  expect(asked).toMatchObject({ loop: { how: 'blend', blend: 0.5, trim: true } })
+
+  // Back and forth: no blend to set; a new film beside it, opened, with no loop to make of it.
+  await maker.getByRole('radio', { name: 'Back and forth' }).click()
+  await expect(maker.getByRole('switch', { name: 'Find the best end' })).toHaveCount(0)
+  await maker.getByRole('button', { name: 'Make a loop' }).click()
+  await expect(player.getByRole('region', { name: 'Make a loop' })).toHaveCount(0)
+  expect(asked).toMatchObject({ loop: { how: 'bounce' } })
+  await expect(films(page)).toHaveCount(before + 1)
+  const { sheets: all } = await (await request.get('/nyxdiffusion/videos')).json()
+  const loop = all.flatMap((sheet: { pictures: { id: string; params: { loop?: unknown; seed: number }; video: { frames: number } }[] }) => sheet.pictures)
+    .find((film: { params: { loop?: unknown } }) => film.params.loop)
+  expect(loop.params.loop).toEqual({ how: 'bounce', blend: 0.5, trim: true })
+  expect(loop.video.frames).toBe(10)
+  await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${loop.id}/video$`))
+
+  // Saved as a GIF named by the seed.
+  const saving = page.waitForEvent('download')
+  await player.getByRole('link', { name: 'Save as GIF' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toBe(`film-${loop.params.seed}.gif`)
+  const gif = Buffer.concat(await (await saved.createReadStream()).toArray())
+  expect(gif.subarray(0, 6).toString('latin1')).toBe('GIF89a')
+
+  // The choice is kept for next time.
+  await player.getByRole('button', { name: 'Close' }).click()
+  await page.reload()
+  await goTo(page, 'Video')
+  await films(page).first().click()
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'Make a loop' }).getByRole('radio', { name: 'Back and forth' }))
+    .toHaveAttribute('aria-checked', 'true')
+})
+
 test('a picture in work starts a film, and Settings can hide the station', async ({ page, request }) => {
   await makeSheet(request, 'a teapot', 1)
   const id = (await sheets(request))[0].pictures[0].id

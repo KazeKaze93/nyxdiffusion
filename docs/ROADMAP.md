@@ -219,7 +219,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | A film from a first and a last frame (Wan's FLF2V) and from keyframes | planned | core, page |
 | Video upscaling that holds from frame to frame (SeedVR2 and the like), beside the frames put between frames already listed in section 11 | planned | core, page |
 | Video to video: motion carried over from a reference film (Wan Animate), lip sync to a voice (InfiniteTalk, Wan S2V); restyling with Wan VACE is in section 11 | planned | core, page |
-| Seamless loops, for avatars and previews, from a film or from motion made from a still | planned | core, page |
+| Seamless loops, for avatars and previews, from a film or from motion made from a still: Make a loop in the Video station's film dialog, blended where the film comes round best or played back and forth, kept as a new film beside it; Save as GIF for any film (server `looping.rs`; Motion's films loop already) | done | core, page |
 | The strength of an effect driven by a sound track's loudness (music visualisers) | later | core, page |
 
 ## 7. Compose
