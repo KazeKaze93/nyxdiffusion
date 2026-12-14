@@ -1820,6 +1820,38 @@ mod tests {
     }
 
     #[test]
+    fn the_eyes_soft_rim_shows_twice_its_cover() {
+        // A thin eye stroke: the red frame's top rows lie in its soft rim, where the frame shows
+        // at twice the painted cover (at most all of it), so a blink never shows a pale ring.
+        let grey = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let mut data = grey.data.clone();
+        for y in 60..100 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let closed = Pixels::new(240, 160, 3, data);
+        let settings = clean(Some(&json!({"move": "zoom", "strength": 0, "seconds": 2, "fps": 24, "blink": true}))).unwrap();
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.08, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let marked = vec![Stroke { how: How::Area, ..eyes[0].clone() }];
+        let cover = field(&marked, 240, 160);
+        let film = Filming::new(&grey, None, settings, (240, 160)).unwrap().with_eyes(&eyes, Some(&closed), None);
+        let shut = film.frame(19);
+        let mut rim = 0;
+        for y in 60..100usize {
+            let m = cover.data[(y * 240 + 120) * FIELD + 6];
+            if m > 0.05 && m < 0.45 {
+                let a = (2.0 * m).min(1.0);
+                let expected = 100.0 * (1.0 - a) + 220.0 * a;
+                let got = f32::from(shut.data[(y * 240 + 120) * 3]);
+                assert!((got - expected).abs() < 2.0, "row {y}: cover {m}, {got} for {expected}");
+                rim += 1;
+            }
+        }
+        assert!(rim >= 2, "{rim} rows in the rim");
+    }
+
+    #[test]
     fn eyes_ride_with_the_camera() {
         // Panning: the shut eyes sit where the same frame of the picture with them would be.
         let film = eyed(true, false, 2, "pan");
