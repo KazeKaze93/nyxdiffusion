@@ -3804,6 +3804,26 @@
   "Save as a wallpaper": "Сохранить как обои",
   "The wallpaper could not be made.": "Не удалось сделать обои.",
   "The wallpaper's preview could not be made.": "Не удалось сделать превью обоев.",
-  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "Zip с папкой: фильм, файл проекта и превью. Распакуйте его в папку projects\\myprojects программы Wallpaper Engine: обои появятся в списке с названием и превью."
+  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "Zip с папкой: фильм, файл проекта и превью. Распакуйте его в папку projects\\myprojects программы Wallpaper Engine: обои появятся в списке с названием и превью.",
+  "A film needs a size.": "Фильму нужен размер.",
+  "A loop is made by blend or by bounce.": "Цикл делается сшивкой или туда-обратно.",
+  "A looping GIF, 480 pixels at most on its long side, for an avatar or a preview": "Зацикленный GIF не больше 480 пикселей по длинной стороне, для аватара или превью",
+  "A new film beside this one that plays round without a seam": "Новый фильм рядом с этим, который крутится по кругу без шва",
+  "Back and forth": "Туда и обратно",
+  "Blend": "Сшить",
+  "Cut the film where its last frames look most like its first; off, its own end is kept": "Обрезать фильм там, где последние кадры больше всего похожи на первые; если выключено, остаётся его собственный конец",
+  "Find the best end": "Найти лучший конец",
+  "Loop": "Цикл",
+  "Make a loop": "Сделать цикл",
+  "Making the loop…": "Делаю цикл…",
+  "Save as GIF": "Сохранить как GIF",
+  "The blend is 0.2 to 2 seconds.": "Переход длится от 0,2 до 2 секунд.",
+  "The end blended into the start, where the film comes round best": "Конец плавно переходит в начало там, где фильм лучше всего замыкается",
+  "The film played forward, then backward": "Фильм проигрывается вперёд, затем назад",
+  "The GIF could not be made.": "Не удалось сделать GIF.",
+  "The loop is described by how, blend and trim.": "Цикл описывается способом, переходом и обрезкой.",
+  "This film is too short to loop with a blend that long.": "Фильм слишком короткий для цикла с таким длинным переходом.",
+  "This film loops already.": "Этот фильм уже зациклен.",
+  "Trim is true or false.": "Обрезка: да или нет."
  }
 }

@@ -40,6 +40,7 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod looping;
 pub mod wallpaper;
 pub mod jobs;
 pub mod luts;
@@ -270,6 +271,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
         .route(&format!("{PREFIX}/library/{{id}}/wallpaper"), get(library_wallpaper))
+        .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -376,6 +378,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
+        .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -2694,6 +2697,134 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
+    }
+}
+
+/// A film of the library to make something of: its file, its record, its size and its frames a
+/// second; refused when there is none.
+type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), u32);
+
+fn film_of(library: &library::Library, id: &str) -> Result<Result<FilmFound, (u16, Value)>, library::Trouble> {
+    let missing = (404, json!({"error": "That film is not in the library."}));
+    let Some(film) = library.beside(id, "video")? else { return Ok(Err(missing)) };
+    let Some(record) = library.record(id)? else { return Ok(Err(missing)) };
+    let side = |key: &str| record.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
+    // The engine keeps a film's frames a second as a number with a point (24.0).
+    let fps = record.get("video").and_then(|about| about.get("fps")).and_then(Value::as_f64).map(f64::round).filter(|fps| (1.0..=120.0).contains(fps)).unwrap_or(24.0) as u32;
+    let size = (side("width"), side("height"));
+    Ok(Ok((film, record, size, fps)))
+}
+
+/// The size of a film's small frames for comparing them: 64 pixels on the long side.
+fn small_size(size: (u32, u32)) -> (u32, u32) {
+    let long = size.0.max(size.1).max(1) as f32;
+    let scale = |side: u32| ((side as f32 * 64.0 / long).round() as u32).max(1);
+    (scale(size.0), scale(size.1))
+}
+
+/// The loop of the film `film` written by the app's ffmpeg into `out`: its cover (first frame)
+/// and how many frames it has.
+fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), fps: u32, settings: looping::Settings, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let mut cover = None;
+    let count = {
+        let keep_cover = |frame: &pictures::Pixels| {
+            if cover.is_none() {
+                cover = Some(frame.clone());
+            }
+        };
+        match settings.how {
+            looping::How::Blend => {
+                let little = small_size(size);
+                let small: Vec<Vec<u8>> = film::Frames::open(&ffmpeg, film, &format!("scale={}:{}:flags=area", little.0, little.1), little)?.map(|frame| frame.data).collect();
+                let cut = looping::cut(&small, fps, &settings)?;
+                film::write(&ffmpeg, looping::blended(film::Frames::open(&ffmpeg, film, "", size)?, cut).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
+            }
+            looping::How::Bounce => {
+                let (forward, backward) = (film::Frames::open(&ffmpeg, film, "", size)?, film::Frames::open(&ffmpeg, film, "reverse", size)?);
+                film::write(&ffmpeg, looping::bounced(forward, backward).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
+            }
+        }
+    };
+    Ok((cover.ok_or("The film has no frames.")?, count))
+}
+
+/// POST /video/loop {id, loop: {how, blend, trim}}: a seamless loop of the film `id`, kept as a
+/// new film beside it on its sheet; refused for a film that loops already (Motion's, a loop's).
+async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let settings = match looping::clean(given.get("loop")) {
+        Ok(settings) => settings,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let id = given.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let asked = id.clone();
+    let found = ask_library(&shared, move |library, _| film_of(library, &asked)).await;
+    let (film, record, size, fps) = match found {
+        Ok(Ok(found)) => found,
+        Ok(Err((status, answer))) => return answered(status, answer),
+        Err(response) => return response,
+    };
+    let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+    if params.contains_key("motion") || params.contains_key("loop") {
+        return answered(400, json!({"error": looping::ALREADY}));
+    }
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        loop_film(&code, &film, size, fps, settings, &out).map(|(cover, count)| (cover, count, out))
+    })
+    .await;
+    let (cover, count, made) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let sheet = record.get("sheet").and_then(Value::as_str).map(str::to_string).unwrap_or_else(library::token);
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&params);
+        params.insert("loop".into(), settings.wire());
+        let about = json!({"frames": count, "fps": fps, "seconds": (count as f64 / fps as f64 * 100.0).round() / 100.0, "sound": null});
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &id };
+        let beside = library::Beside { key: "video", about, file: made.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&made);
+        }
+        Ok(json!({"film": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// GET /library/{id}/gif: the film as a looping GIF for an avatar or a preview, 480 pixels on
+/// its long side at most, 15 frames a second, named by the picture's seed.
+async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let found = ask_library(&shared, move |library, _| film_of(library, &id)).await;
+    let (film, record) = match found {
+        Ok(Ok((film, record, _, _))) => (film, record),
+        Ok(Err(_)) => return not_here(),
+        Err(response) => return response,
+    };
+    let code = shared.config.code.clone();
+    let made = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        let out = std::env::temp_dir().join(format!("nyxd-gif-{}.gif", library::token()));
+        let done = film::gif(&ffmpeg, &film, &out, 480, 15, None).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match made {
+        Ok(data) => {
+            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let disposition = format!("attachment; filename=\"film{seed}.gif\"");
+            ([(header::CONTENT_TYPE, "image/gif".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
     }
 }
 

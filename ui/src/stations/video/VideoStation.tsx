@@ -3,12 +3,12 @@ import { Dialog } from 'radix-ui'
 import { Film, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, SwitchField, Textarea } from '@/components/ui/controls'
+import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { jobLine } from '@/components/Shell'
 import { useStore } from '@/store'
-import type { Picture, Sheet, VideoOptions } from '@/types'
+import type { LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
 
@@ -93,12 +93,76 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
 }
 
 /** A film played with its sound: finish it, or take the frame shown out as a picture for Fix. */
-function Player({ film, onClose, onFinish, onFrame, onSound }: {
+const LOOP_KEY = 'nyxdiffusion.video.loop'
+
+function storedLoop(): LoopSettings {
+  const usual: LoopSettings = { how: 'blend', blend: 0.5, trim: true }
+  try {
+    const kept = JSON.parse(localStorage.getItem(LOOP_KEY) || 'null') as Partial<LoopSettings> | null
+    if (!kept) return usual
+    const blend = typeof kept.blend === 'number' && kept.blend >= 0.2 && kept.blend <= 2 ? kept.blend : usual.blend
+    return { how: kept.how === 'bounce' ? 'bounce' : 'blend', blend, trim: kept.trim !== false }
+  } catch {
+    return usual
+  }
+}
+
+/** A seamless loop made of the film shown: blended where it comes round best, or forward and back. */
+function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<void> }) {
+  const [settings, setSettingsState] = useState(storedLoop)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const setSettings = (changes: Partial<LoopSettings>) =>
+    setSettingsState((was) => {
+      const next = { ...was, ...changes }
+      localStorage.setItem(LOOP_KEY, JSON.stringify(next))
+      return next
+    })
+  const make = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await onLoop(settings)
+    } catch (failed) {
+      setError((failed as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section aria-label={t('Make a loop')} className="flex flex-wrap items-end gap-4 border-t pt-3">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted-foreground">{t('Loop')}</span>
+        <ToggleGroup value={settings.how} onValueChange={(how) => setSettings({ how })}
+          items={[{ value: 'blend', label: t('Blend'), hint: t('The end blended into the start, where the film comes round best') },
+            { value: 'bounce', label: t('Back and forth'), hint: t('The film played forward, then backward') }]} />
+      </div>
+      {settings.how === 'blend' && (
+        <>
+          <div className="w-48">
+            <SliderField label={t('Blend')} value={settings.blend} min={0.2} max={2} step={0.1} format={(value) => `${value.toFixed(1)} s`}
+              onChange={(blend) => setSettings({ blend: Math.round(blend * 10) / 10 })} />
+          </div>
+          <SwitchField label={t('Find the best end')} hint={t('Cut the film where its last frames look most like its first; off, its own end is kept')}
+            checked={settings.trim} onChange={(trim) => setSettings({ trim })} />
+        </>
+      )}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void make()}
+        title={t('A new film beside this one that plays round without a seam')}>
+        {busy ? t('Making the loop…') : t('Make a loop')}
+      </Button>
+      {error && <p role="alert" className="w-full text-xs text-destructive">{error}</p>}
+    </section>
+  )
+}
+
+function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
   film: Picture
   onClose: () => void
   onFinish: (id: string) => void
   onFrame: (id: string, at: number) => void
   onSound: (id: string, sound: string) => void
+  onLoop: (id: string, settings: LoopSettings) => Promise<void>
 }) {
   const [showing, setShowing] = useState(film.finished || film.id)
   const [sounds, setSounds] = useState<Picture[]>([])
@@ -207,7 +271,16 @@ function Player({ film, onClose, onFinish, onFrame, onSound }: {
             >
               {t('Save as a wallpaper')}
             </a>
+            <a
+              href={api.gifUrl(showing)}
+              download={`film-${film.params.seed ?? ''}.gif`}
+              title={t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview')}
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {t('Save as GIF')}
+            </a>
           </div>
+          {!film.params.motion && !film.params.loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -325,6 +398,11 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
+  const makeLoop = async (id: string, settings: LoopSettings) => {
+    const { film } = await api.videoLoop(id, settings)
+    load()
+    setOpen(film)
+  }
   const frame = async (id: string, at: number) => {
     try {
       setOpen(null)
@@ -335,7 +413,7 @@ export function VideoStation() {
   }
   const player = open && (
     <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
-      onSound={(id, sound) => void putSound(id, sound)} />
+      onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop} />
   )
 
   if (!video || !form || video.models.length === 0) {

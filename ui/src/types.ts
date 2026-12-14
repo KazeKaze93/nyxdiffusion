@@ -1,4 +1,11 @@
 /** What a sheet of pictures is asked with. */
+/** How a seamless loop is made from a film (POST /video/loop). */
+export interface LoopSettings {
+  how: 'blend' | 'bounce'
+  blend: number
+  trim: boolean
+}
+
 export interface SheetRequest {
   prompt: string
   negative: string
@@ -712,6 +719,7 @@ export interface Picture {
     image?: string
     /** A picture taken out of a film: the film and the second. */
     /** A film Motion made from a still: its settings (stations/motion). */
+    loop?: LoopSettings
     motion?: { move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string }
     frame_of?: { id: string; at: number }
   }
