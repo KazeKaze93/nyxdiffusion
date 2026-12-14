@@ -41,6 +41,7 @@ pub mod making;
 pub mod models;
 pub mod motion;
 pub mod warp;
+pub mod relight;
 pub mod looping;
 pub mod cutting;
 pub mod wallpaper;
@@ -385,6 +386,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/motion/eyes"), axum::routing::post(motion_eyes))
         .route(&format!("{PREFIX}/motion/eyes/made"), axum::routing::post(motion_eyes_made))
+        .route(&format!("{PREFIX}/relight/preview"), axum::routing::post(relight_preview))
+        .route(&format!("{PREFIX}/relight/keep"), axum::routing::post(relight_keep))
+        .route(&format!("{PREFIX}/relight/words"), axum::routing::post(relight_words))
         .route(&format!("{PREFIX}/warp/preview"), axum::routing::post(warp_preview))
         .route(&format!("{PREFIX}/warp/keep"), axum::routing::post(warp_keep))
         .route(&format!("{PREFIX}/warp/film"), axum::routing::post(warp_film))
@@ -2827,6 +2831,93 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
+    }
+}
+
+/// What Light works on: the checked light, the tray picture's record, the version and its
+/// picture, its depth map, words and params.
+struct LightSource {
+    light: relight::Light,
+    record: serde_json::Map<String, Value>,
+    source: String,
+    picture: pictures::Pixels,
+    alpha: Option<Vec<u8>>,
+    depth: Arc<cv::Mat>,
+    infotext: String,
+    params: serde_json::Map<String, Value>,
+}
+
+/// The body {id, source, light} of Light's routes, checked and opened; the version's depth map
+/// worked out first when it has none.
+async fn light_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<LightSource, Response> {
+    let light = relight::clean(given.get("light")).map_err(|why| answered(400, json!({"error": why})))?;
+    let opened = ask_library(shared, move |library, _| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let missing = (404, json!({"error": "That picture is not in the library."}));
+        let Some(version) = library.record(&source)? else { return Ok(Err(missing)) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &source, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(Err(missing));
+        };
+        let params = version.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let infotext = opened.texts.get("parameters").unwrap_or("").to_string();
+        Ok(Ok((record, source, opened.rgb, opened.alpha, infotext, params)))
+    })
+    .await?;
+    let (record, source, picture, alpha, infotext, params) = opened.map_err(|(status, answer)| answered(status, answer))?;
+    ensure_depth(shared, &source).await.map_err(|why| answered(400, json!({"error": why})))?;
+    let depth = depth_map(shared.library.folder(), &source).ok_or_else(|| answered(400, json!({"error": grade::NO_DEPTH})))?;
+    Ok(LightSource { light, record, source, picture, alpha, depth, infotext, params })
+}
+
+/// POST /relight/preview {id, source, light}: the version lit, small (640 on the long side), as
+/// image/png for the page to show while the light is moved.
+async fn relight_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match light_source(&shared, object_of(&body)).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let data = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, 640);
+        pictures::png(&relight::lit(&made.picture, &made.depth, &made.light, size), &[])
+    })
+    .await;
+    ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], data).into_response()
+}
+
+/// POST /relight/keep {id, source, light}: the version lit at full size (its alpha with it), kept
+/// as a new version of the tray picture; the light kept in its params.
+async fn relight_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match light_source(&shared, object_of(&body)).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let rgb = relight::lit(&made.picture, &made.depth, &made.light, (made.picture.width, made.picture.height));
+        let mut params = making::carried(&made.params);
+        params.insert("fixed".into(), json!("relight"));
+        params.insert("relight".into(), json!({"from": made.source, "light": made.light.wire()}));
+        let sheet = importing::text_or_empty(made.record.get("sheet"));
+        let parent = importing::text_or_empty(made.record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
+        let kept = library.add(&library::Made { rgb, alpha: made.alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok(json!({"picture": kept, "tray": library.tray()?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /relight/words {light}: the words that tell an edit model this light (Change's words for
+/// the model pass of Light).
+async fn relight_words(body: axum::body::Bytes) -> Response {
+    match relight::clean(object_of(&body).get("light")) {
+        Ok(light) => answered(200, json!({"words": relight::words(&light)})),
+        Err(why) => answered(400, json!({"error": why})),
     }
 }
 
