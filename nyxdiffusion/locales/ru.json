@@ -3965,6 +3965,10 @@
   "Too short to crossfade.": "Слишком коротко для наплыва.",
   "Up to 3 lines": "До 3 строк",
   "VP9 with Opus sound: smaller, for the web": "VP9 со звуком Opus: меньше, для сайтов",
-  "Words of title {0}": "Текст титра {0}"
+  "Words of title {0}": "Текст титра {0}",
+  "Making the scene…": "Делаем сцену…",
+  "Save as a scene wallpaper": "Сохранить как обои-сцену",
+  "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none.": "Глубина этой картинки не найдена: на этом компьютере нет модели глубины. Видеообоям она не нужна.",
+  "The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.": "Первый кадр, разрезанный на слои по глубине, которые двигаются за мышью. Распакуйте zip в папку Wallpaper Engine projects\\myprojects: сцена появится среди ваших обоев."
  }
 }
