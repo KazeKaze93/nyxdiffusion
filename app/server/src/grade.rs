@@ -7,6 +7,8 @@
 //! widens; OpenCV's operations come from cv.rs. tests/test_adjust_pixels_rust.py holds every
 //! step to the engine within a level.
 
+use std::sync::Arc;
+
 use serde_json::{json, Map, Value};
 
 use crate::cv::{self, Mat};
@@ -34,6 +36,14 @@ const FINE_HI: f64 = 6.0;
 const FINE_HOLD: f32 = 0.03;
 const ABERRATION_SHIFT: f64 = 0.005;
 const DITHER_SALT: u64 = 0x5D17;
+/// Depth of field: the widest blur, a share of the short side; how many disc sizes are blended;
+/// how far in depth (0..1) beyond the sharp zone the blur takes to reach its widest.
+const DOF_REACH: f64 = 0.03;
+const DOF_LAYERS: usize = 6;
+const DOF_RAMP: f32 = 0.35;
+/// The disc's radius above which it is drawn on a smaller copy, in pixels.
+const DISC_SMALL: f32 = 8.0;
+pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead.";
 const LEVELS_NEUTRAL: [(&str, f64); 5] = [("black", 0.0), ("gamma", 1.0), ("white", 255.0), ("out_black", 0.0), ("out_white", 255.0)];
 
 /// The slot of each step (`register` in adjust.py): the order they are applied in.
@@ -53,6 +63,7 @@ pub fn slot(op: &str) -> i64 {
         "clarity" => 50,
         "sharpen" => 51,
         "fine_detail" => 52,
+        "depth_of_field" => 61,
         "bloom" => 70,
         "glow" => 71,
         "vignette" => 72,
@@ -135,18 +146,20 @@ pub fn lut_missing(stack: &Value, luts: &Luts) -> Option<String> {
         .map(missing)
 }
 
-/// What an operation may need besides its settings (`context`).
-#[derive(Clone, Copy, Debug)]
+/// What an operation may need besides its settings (`context`); `depth` the picture's depth
+/// map (near bright, 0..1, of any size), when it has one.
+#[derive(Clone, Debug)]
 pub struct Ctx {
     pub seed: u64,
     pub full: (usize, usize),
     pub scale: f64,
+    pub depth: Option<Arc<Mat>>,
 }
 
 /// `context(seed, full_size, size)`: a seed that is not a whole number 0 ≤ seed < 2⁶³ is 0.
 pub fn context(seed: Option<&Value>, full: (usize, usize), size: (usize, usize)) -> Ctx {
     let seed = seed.and_then(|seed| if seed.is_i64() || seed.is_u64() { seed.as_u64() } else { None }).filter(|seed| *seed < 1 << 63).unwrap_or(0);
-    Ctx { seed, full, scale: size.0.max(size.1) as f64 / full.0.max(full.1).max(1) as f64 }
+    Ctx { seed, full, scale: size.0.max(size.1) as f64 / full.0.max(full.1).max(1) as f64, depth: None }
 }
 
 // ------------------------------------------------------------ shared pieces
@@ -735,6 +748,136 @@ fn fine_detail(image: &Mat, amount: f64, scale: f64) -> Mat {
     relight(image, &level, &after)
 }
 
+// ------------------------------------------------------------ depth of field (61)
+
+/// A disc blur (a lens's out-of-focus blur, not a Gaussian) of every channel, radius in pixels:
+/// each pixel the mean of the disc around it, the borders repeated. Wide discs are drawn on a
+/// smaller copy and brought back.
+pub fn disc_blur(m: &Mat, radius: f32) -> Mat {
+    if radius < 0.5 {
+        return m.clone();
+    }
+    let step = (radius / DISC_SMALL).floor().max(1.0) as usize;
+    if step > 1 {
+        let small = cv::resize_area(m, m.w.div_ceil(step).max(1), m.h.div_ceil(step).max(1));
+        let blurred = disc_blur(&small, radius / step as f32);
+        return cv::resize_linear(&blurred, m.w, m.h);
+    }
+    let (w, h, c) = (m.w, m.h, m.c);
+    let reach = radius.ceil() as i64;
+    let halves: Vec<(i64, i64)> = (-reach..=reach)
+        .filter_map(|dy| {
+            let left = radius * radius - (dy * dy) as f32;
+            (left >= 0.0).then(|| (dy, left.sqrt().floor() as i64))
+        })
+        .collect();
+    let count: i64 = halves.iter().map(|(_, half)| 2 * half + 1).sum();
+    // Each row's running sums, the row widened by `reach` repeated pixels on both sides.
+    let wide = w + 2 * reach as usize;
+    let mut sums = vec![0f32; h * (wide + 1) * c];
+    for y in 0..h {
+        let base = y * (wide + 1) * c;
+        for x in 0..wide {
+            let from = (x as i64 - reach).clamp(0, w as i64 - 1) as usize;
+            for k in 0..c {
+                sums[base + (x + 1) * c + k] = sums[base + x * c + k] + m.data[(y * w + from) * c + k];
+            }
+        }
+    }
+    let mut out = Mat::new(w, h, c);
+    cv::by_rows(&mut out.data, w * c, |y, row| {
+        for (dy, half) in &halves {
+            let sy = (y as i64 + dy).clamp(0, h as i64 - 1) as usize;
+            let base = sy * (wide + 1) * c;
+            for x in 0..w {
+                let (lo, hi) = ((x as i64 + reach - half) as usize, (x as i64 + reach + half + 1) as usize);
+                for k in 0..c {
+                    row[x * c + k] += sums[base + hi * c + k] - sums[base + lo * c + k];
+                }
+            }
+        }
+        for value in row.iter_mut() {
+            *value /= count as f32;
+        }
+    });
+    out
+}
+
+/// How wide the blur is at each pixel, 0..widest: by how far its depth is past the focus's
+/// (behind it; in front too with `near`), beyond the sharp zone (0..1 of depth: 1 keeps all).
+fn blur_radii(depth: &Mat, focus: f32, zone: f32, near: bool, widest: f32) -> Vec<f32> {
+    depth.data.iter().map(|d| {
+        let behind = focus - d;
+        let off = if near { behind.abs() } else { behind.max(0.0) };
+        widest * ((off - zone) / DOF_RAMP).clamp(0.0, 1.0)
+    }).collect()
+}
+
+/// The depth at a point of the picture (0..1 across and down): the mean of the 5 × 5 pixels
+/// around it.
+fn depth_at(depth: &Mat, x: f64, y: f64) -> f32 {
+    let (w, h) = (depth.w, depth.h);
+    let cx = ((x * w as f64) as usize).min(w - 1);
+    let cy = ((y * h as f64) as usize).min(h - 1);
+    let mut sum = 0f32;
+    let mut count = 0;
+    for row in cy.saturating_sub(2)..(cy + 3).min(h) {
+        for column in cx.saturating_sub(2)..(cx + 3).min(w) {
+            sum += depth.data[row * w + column];
+            count += 1;
+        }
+    }
+    sum / count as f32
+}
+
+/// Depth of field: what lies behind the focus (in front too with `near`) blurred by discs that
+/// grow with the distance in depth, the sharp zone kept. The blur of the background leaves the
+/// sharp parts out (their weight is 0, feathered by 2 pixels), so no halo of the subject's
+/// colour spreads around it. Six disc sizes, each pixel blended between the two nearest its own.
+fn depth_of_field(image: &Mat, step: &Value, ctx: &Ctx) -> Result<Mat, Refused> {
+    let (w, h) = (image.w, image.h);
+    let depth = if step["source"] == "gradient" {
+        gradient_plane(step, w, h)
+    } else {
+        map(&depth_plane(ctx, w, h).ok_or_else(|| Refused(NO_DEPTH.into()))?, |v| v.clamp(0.0, 1.0))
+    };
+    let widest = (number(step, "amount") / 100.0 * DOF_REACH * shorter(image) as f64) as f32;
+    if widest < 0.5 {
+        return Ok(image.clone());
+    }
+    let focus = depth_at(&depth, step["focus"][0].as_f64().unwrap_or(0.5), step["focus"][1].as_f64().unwrap_or(0.5));
+    let zone = (number(step, "zone") / 100.0) as f32;
+    let near = step.get("near").and_then(Value::as_bool).unwrap_or(false);
+    let radii = blur_radii(&depth, focus, zone, near, widest);
+    let layer = widest / DOF_LAYERS as f32;
+    // What the background's blur may take: 0 where sharp, rising over the first disc size.
+    let taken = cv::gaussian(&Mat { w, h, c: 1, data: radii.iter().map(|r| (r / layer).clamp(0.0, 1.0)).collect() }, 2.0);
+    let mut weighted = Mat::new(w, h, 4);
+    for i in 0..w * h {
+        let weight = taken.data[i];
+        for k in 0..3 {
+            weighted.data[i * 4 + k] = image.data[i * 3 + k] * weight;
+        }
+        weighted.data[i * 4 + 3] = weight;
+    }
+    let mut out = Mat { w, h, c: 3, data: image.data.iter().enumerate().map(|(i, v)| v * (1.0 - radii[i / 3] / layer).max(0.0)).collect() };
+    for size in 1..=DOF_LAYERS {
+        let blurred = disc_blur(&weighted, layer * size as f32);
+        for i in 0..w * h {
+            let share = (1.0 - (radii[i] / layer - size as f32).abs()).max(0.0);
+            if share == 0.0 {
+                continue;
+            }
+            let weight = blurred.data[i * 4 + 3];
+            for k in 0..3 {
+                let colour = if weight > 1e-4 { blurred.data[i * 4 + k] / weight } else { image.data[i * 3 + k] };
+                out.data[i * 3 + k] += share * colour;
+            }
+        }
+    }
+    Ok(out)
+}
+
 // ------------------------------------------------------------ light (70..72)
 
 fn bloom(image: &Mat, step: &Value) -> Mat {
@@ -860,8 +1003,33 @@ fn read_map(text: Option<&Value>) -> Option<Mat> {
     Some(Mat { w: grey.width as usize, h: grey.height as usize, c: 1, data: grey.data.iter().map(|v| *v as f32 / 255.0).collect() })
 }
 
-/// `mask_plane`: a part's mask over the picture, 0..1; None when it covers nothing.
-fn mask_plane(mask: &Value, image: &Mat, level: &Mat) -> Option<Mat> {
+/// A gradient from `from` (1) to `to` (0), smoothed, over a picture of w × h.
+fn gradient_plane(given: &Value, w: usize, h: usize) -> Mat {
+    let point = |key: &str, k: usize| given[key][k].as_f64().unwrap_or(0.0);
+    let (x0, y0) = (point("from", 0) * w as f64, point("from", 1) * h as f64);
+    let (x1, y1) = (point("to", 0) * w as f64, point("to", 1) * h as f64);
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let length = (dx * dx + dy * dy).max(1e-6) as f32;
+    let (dx, dy, x0, y0) = (dx as f32, dy as f32, x0 as f32, y0 as f32);
+    let mut plane = Mat::new(w, h, 1);
+    for y in 0..h {
+        let ys = y as f32 + 0.5 - y0;
+        for x in 0..w {
+            let xs = x as f32 + 0.5 - x0;
+            plane.data[y * w + x] = 1.0 - smoothstep(0.0, 1.0, (ys * dy + xs * dx) / length);
+        }
+    }
+    plane
+}
+
+/// The depth map at the picture's size, or None when it has none.
+fn depth_plane(ctx: &Ctx, w: usize, h: usize) -> Option<Mat> {
+    ctx.depth.as_ref().map(|depth| if (depth.w, depth.h) == (w, h) { (**depth).clone() } else { cv::resize_linear(depth, w, h) })
+}
+
+/// `mask_plane`: a part's mask over the picture, 0..1; None when it covers nothing. A depth
+/// mask without a depth map is refused.
+fn mask_plane(mask: &Value, image: &Mat, level: &Mat, depth: Option<&Mat>) -> Result<Option<Mat>, Refused> {
     let (w, h) = (image.w, image.h);
     let kind = mask.get("kind").and_then(Value::as_str).unwrap_or_default();
     let mut plane = match kind {
@@ -869,27 +1037,12 @@ fn mask_plane(mask: &Value, image: &Mat, level: &Mat) -> Option<Mat> {
             Some(found) => cv::resize_linear(&found, w, h),
             None => Mat::new(w, h, 1),
         },
-        "gradient" => {
-            let point = |key: &str, k: usize| mask[key][k].as_f64().unwrap_or(0.0);
-            let (x0, y0) = (point("from", 0) * w as f64, point("from", 1) * h as f64);
-            let (x1, y1) = (point("to", 0) * w as f64, point("to", 1) * h as f64);
-            let (dx, dy) = (x1 - x0, y1 - y0);
-            let length = (dx * dx + dy * dy).max(1e-6) as f32;
-            let (dx, dy, x0, y0) = (dx as f32, dy as f32, x0 as f32, y0 as f32);
-            let mut plane = Mat::new(w, h, 1);
-            for y in 0..h {
-                let ys = y as f32 + 0.5 - y0;
-                for x in 0..w {
-                    let xs = x as f32 + 0.5 - x0;
-                    plane.data[y * w + x] = 1.0 - smoothstep(0.0, 1.0, (ys * dy + xs * dx) / length);
-                }
-            }
-            plane
-        }
+        "gradient" => gradient_plane(mask, w, h),
         _ => {
             let from = number(mask, "from") as f32;
             let to = number(mask, "to") as f32;
             let soft = number(mask, "soft") as f32;
+            let level = if kind == "depth" { match depth { Some(depth) => depth, None => return Err(Refused(NO_DEPTH.into())) } } else { level };
             map(level, |l| {
                 let value = l * 100.0;
                 if soft == 0.0 {
@@ -904,7 +1057,7 @@ fn mask_plane(mask: &Value, image: &Mat, level: &Mat) -> Option<Mat> {
         plane = map(&plane, |v| 1.0 - v);
     }
     let plane = map(&plane, |v| v.clamp(0.0, 1.0));
-    plane.data.iter().any(|v| *v > 0.0).then_some(plane)
+    Ok(plane.data.iter().any(|v| *v > 0.0).then_some(plane))
 }
 
 /// `adjust_part`: the whole picture changed by a part's sliders.
@@ -937,18 +1090,20 @@ fn adjust_part(image: &Mat, sliders: &Value, ctx: &Ctx) -> Mat {
     out
 }
 
-fn apply_parts(image: &Mat, parts: &[Value], ctx: &Ctx) -> Mat {
+fn apply_parts(image: &Mat, parts: &[Value], ctx: &Ctx) -> Result<Mat, Refused> {
     let level = map(&luma(image), |l| l.clamp(0.0, 1.0));
+    let needs_depth = parts.iter().any(|part| on(part) && !part_neutral(part) && part["mask"]["kind"] == "depth");
+    let depth = if needs_depth { depth_plane(ctx, image.w, image.h).map(|depth| map(&depth, |v| v.clamp(0.0, 1.0))) } else { None };
     let mut out = image.clone();
     for part in parts {
         if !on(part) || part_neutral(part) {
             continue;
         }
-        let Some(plane) = mask_plane(&part["mask"], &out, &level) else { continue };
+        let Some(plane) = mask_plane(&part["mask"], &out, &level, depth.as_ref())? else { continue };
         let adjusted = adjust_part(&out, &part["adjust"], ctx);
         out = Mat { w: out.w, h: out.h, c: 3, data: out.data.iter().zip(&adjusted.data).enumerate().map(|(i, (o, a))| o + plane.data[i / 3] * (a - o)).collect() };
     }
-    out
+    Ok(out)
 }
 
 // ------------------------------------------------------------ the stack
@@ -976,6 +1131,7 @@ fn apply_step(image: &Mat, step: &Value, ctx: &Ctx, luts: &Luts) -> Result<Mat, 
         "clarity" => clarity(image, number(step, "amount")),
         "sharpen" => sharpen(image, number(step, "amount"), number(step, "radius"), number(step, "edges"), ctx.scale),
         "fine_detail" => fine_detail(image, number(step, "amount"), ctx.scale),
+        "depth_of_field" => depth_of_field(image, step, ctx)?,
         "bloom" => bloom(image, step),
         "glow" => glow(image, step, ctx),
         "vignette" => vignette(image, step),
@@ -1000,7 +1156,7 @@ pub fn apply(image: &Mat, stack: &Value, ctx: &Ctx, luts: &Luts, before_slot: Op
             continue;
         }
         if !parts_done && at > PARTS_SLOT {
-            out = apply_parts(&out, &parts, ctx);
+            out = apply_parts(&out, &parts, ctx)?;
             parts_done = true;
         }
         if on(&step) && !step_neutral(&step) {
@@ -1008,9 +1164,16 @@ pub fn apply(image: &Mat, stack: &Value, ctx: &Ctx, luts: &Luts, before_slot: Op
         }
     }
     if !parts_done && before_slot.is_none_or(|before| before > PARTS_SLOT) {
-        out = apply_parts(&out, &parts, ctx);
+        out = apply_parts(&out, &parts, ctx)?;
     }
     Ok(out)
+}
+
+/// Whether a checked stack needs the picture's depth map: depth of field by depth, or a part
+/// with a depth mask, that is on and changes something.
+pub fn needs_depth(stack: &Value) -> bool {
+    steps(stack).iter().any(|step| step["op"] == "depth_of_field" && step["source"] != "gradient" && on(step) && !step_neutral(step))
+        || stack.get("parts").and_then(Value::as_array).is_some_and(|parts| parts.iter().any(|part| on(part) && !part_neutral(part) && part["mask"]["kind"] == "depth"))
 }
 
 /// `to_float`: 8-bit RGB to float 0..1.
@@ -1053,9 +1216,9 @@ pub fn cleaned(rgb: &Pixels, stack: &Value, luts: &Luts) -> Pixels {
 
 /// `render`: a picture that went through `cleaned`, perhaps a smaller copy of one of full
 /// size, with the stack on it, clipped and dithered from the picture's seed.
-pub fn render(rgb: &Pixels, stack: &Value, seed: Option<&Value>, full: Option<(usize, usize)>, luts: &Luts) -> Result<Pixels, Refused> {
+pub fn render(rgb: &Pixels, stack: &Value, seed: Option<&Value>, full: Option<(usize, usize)>, luts: &Luts, depth: Option<Arc<Mat>>) -> Result<Pixels, Refused> {
     let size = (rgb.width as usize, rgb.height as usize);
-    let ctx = context(seed, full.unwrap_or(size), size);
+    let ctx = Ctx { depth, ..context(seed, full.unwrap_or(size), size) };
     let plane = apply(&to_float(rgb), stack, &ctx, luts, None, Some(CLEAN_END))?;
     Ok(to_image(&plane, Some(ctx.seed)))
 }
@@ -1103,6 +1266,7 @@ pub fn auto_levels(rgb: &Pixels) -> Value {
 /// `neutral_at`: the temperature and tint that make a 5 × 5 patch at (x, y), 0..1, grey.
 pub fn neutral_at(rgb: &Pixels, stack: &Value, seed: Option<&Value>, x: f64, y: f64, full: (usize, usize), luts: &Luts) -> Result<(i64, i64), Refused> {
     let size = (rgb.width as usize, rgb.height as usize);
+    // White balance comes before the parts and depth of field: no depth map is needed.
     let plane = apply(&to_float(rgb), stack, &context(seed, full, size), luts, Some(slot("white_balance")), Some(CLEAN_END))?;
     let (w, h) = (plane.w, plane.h);
     let cx = ((x * (w - 1) as f64).round_ties_even().max(0.0) as usize).min(w - 1);
@@ -1133,6 +1297,154 @@ pub fn neutral_at(rgb: &Pixels, stack: &Value, seed: Option<&Value>, x: f64, y: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const W: usize = 200;
+    const H: usize = 100;
+
+    /// Left half near (depth 1, red), right half far (depth 0, blue and black stripes).
+    fn halves() -> (Mat, Arc<Mat>) {
+        let (w, h) = (W, H);
+        let mut image = Mat::new(w, h, 3);
+        let mut depth = Mat::new(w, h, 1);
+        for y in 0..h {
+            for x in 0..w {
+                let at = y * w + x;
+                if x < w / 2 {
+                    image.data[at * 3] = 1.0;
+                    depth.data[at] = 1.0;
+                } else if (x / 2) % 2 == 0 {
+                    image.data[at * 3 + 2] = 1.0;
+                }
+            }
+        }
+        (image, Arc::new(depth))
+    }
+
+    fn no_luts() -> Luts {
+        Luts::new(std::env::temp_dir().join("nyxd-grade-no-luts"))
+    }
+
+    fn ctx_with(depth: Option<Arc<Mat>>) -> Ctx {
+        Ctx { depth, ..context(None, (W, H), (W, H)) }
+    }
+
+    fn dof(settings: Value) -> Value {
+        let mut step = json!({"op": "depth_of_field", "on": true, "amount": 100, "source": "depth", "focus": [0.25, 0.5], "zone": 20, "near": false, "from": [0.5, 1.0], "to": [0.5, 0.0]});
+        for (key, value) in settings.as_object().unwrap() {
+            step[key] = value.clone();
+        }
+        step
+    }
+
+    #[test]
+    fn blur_grows_over_the_ramp_past_the_sharp_zone() {
+        // Focus 0.9, zone 0.1: sharp down to depth 0.8, the widest blur DOF_RAMP (0.35) further.
+        let depth = Mat { w: 6, h: 1, c: 1, data: vec![0.9, 0.8, 0.8 - 0.175, 0.8 - 0.35, 0.0, 1.0] };
+        let radii = blur_radii(&depth, 0.9, 0.1, false, 10.0);
+        for (got, want) in radii.iter().zip([0.0, 0.0, 5.0, 10.0, 10.0, 0.0]) {
+            assert!((got - want).abs() < 1e-3, "{radii:?}");
+        }
+        // In front, only with `near`.
+        assert!((blur_radii(&depth, 0.4, 0.1, true, 10.0)[5] - 10.0).abs() < 1e-3);
+        assert!((blur_radii(&depth, 0.4, 0.1, true, 10.0)[1] - 10.0 * 0.3 / 0.35).abs() < 1e-3);
+    }
+
+    #[test]
+    fn at_the_subjects_edge() {
+        let (image, depth) = halves();
+        let out = apply_step(&image, &dof(json!({})), &ctx_with(Some(depth)), &no_luts()).unwrap();
+        let at = |x: usize, k: usize| out.data[(50 * W + x) * 3 + k];
+        // Only the 2-pixel feather lets the subject's red into the blur behind it.
+        assert!(at(W / 2, 0) < 0.25 && at(W / 2 + 1, 0) < 0.15 && at(W / 2 + 2, 0) < 0.05 && at(W / 2 + 3, 0) == 0.0);
+        // The stripes behind, right up to the edge, run together at their own brightness.
+        for x in W / 2..W / 2 + 6 {
+            assert!((0.4..0.6).contains(&at(x, 2)), "{x}: {}", at(x, 2));
+        }
+        // The focus is the depth around the point clicked, not one pixel of it.
+        let mut speck = Mat::new(9, 9, 1);
+        speck.data[40] = 1.0;
+        assert!((depth_at(&speck, 0.5, 0.5) - 1.0 / 25.0).abs() < 1e-6);
+        assert!((depth_at(&speck, 0.0, 0.0)).abs() < 1e-6);
+        assert!((depth_at(&Mat::filled(9, 9, 1, 0.3), 1.0, 1.0) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_disc_blur() {
+        let mut point = Mat::new(11, 11, 1);
+        point.data[60] = 29.0;
+        let blurred = disc_blur(&point, 3.0);
+        // Rows of 1, 5, 5, 7, 5, 5, 1 pixels: 29, each a 29th of the point.
+        assert_eq!(blurred.data.iter().filter(|v| **v > 0.0).count(), 29);
+        assert!((blurred.data.iter().sum::<f32>() - 29.0).abs() < 1e-3);
+        assert!(blurred.data.iter().all(|v| *v == 0.0 || (*v - 1.0).abs() < 1e-5));
+        assert_eq!(blurred.data[5], 0.0);
+        assert!((blurred.data[5 * 11 + 2] - 1.0).abs() < 1e-5 && blurred.data[5 * 11 + 1] == 0.0);
+        let flat = Mat::filled(30, 20, 3, 0.4);
+        assert!(disc_blur(&flat, 12.5).data.iter().all(|v| (v - 0.4).abs() < 1e-5));
+        assert_eq!(disc_blur(&point, 0.4), point);
+    }
+
+    #[test]
+    fn the_background_blurred_the_subject_kept_and_no_halo() {
+        let (image, depth) = halves();
+        let out = apply_step(&image, &dof(json!({})), &ctx_with(Some(depth.clone())), &no_luts()).unwrap();
+        let at = |m: &Mat, x: usize, y: usize, k: usize| m.data[(y * W + x) * 3 + k];
+        for y in 0..H {
+            for x in 0..W / 2 {
+                for k in 0..3 {
+                    assert_eq!(at(&out, x, y, k), at(&image, x, y, k), "{x},{y}");
+                }
+            }
+            // Behind: no red of the subject past the feather.
+            for x in W / 2 + 4..W {
+                assert!(at(&out, x, y, 0) < 0.02, "{x},{y}: {}", at(&out, x, y, 0));
+            }
+        }
+        // The stripes are blurred towards their mean.
+        let spread = |m: &Mat| (130..170).map(|x| (at(m, x, 50, 2) - 0.5).abs()).sum::<f32>();
+        assert!(spread(&out) < spread(&image) * 0.3);
+        // No blur at 0, nor with the focus behind everything when the near is left sharp.
+        assert_eq!(apply_step(&image, &dof(json!({"amount": 0})), &ctx_with(Some(depth.clone())), &no_luts()).unwrap(), image);
+        let behind = dof(json!({"focus": [0.75, 0.5]}));
+        assert_eq!(apply_step(&image, &behind, &ctx_with(Some(depth.clone())), &no_luts()).unwrap(), image);
+        // Near too: the red half in front of the focus is blurred into the stripes' side? Its
+        // inside stays red, its edge softens.
+        let near = apply_step(&image, &dof(json!({"focus": [0.75, 0.5], "near": true})), &ctx_with(Some(depth.clone())), &no_luts()).unwrap();
+        assert_ne!(near, image);
+        assert!((at(&near, 20, 50, 0) - 1.0).abs() < 1e-4);
+        // A sharp zone as deep as the picture: nothing blurred; one just short of it: blurred.
+        assert_eq!(apply_step(&image, &dof(json!({"zone": 100})), &ctx_with(Some(depth.clone())), &no_luts()).unwrap(), image);
+        assert_ne!(apply_step(&image, &dof(json!({"zone": 95})), &ctx_with(Some(depth)), &no_luts()).unwrap(), image);
+    }
+
+    #[test]
+    fn without_a_depth_map() {
+        let (image, _) = halves();
+        assert_eq!(apply_step(&image, &dof(json!({})), &ctx_with(None), &no_luts()), Err(Refused(NO_DEPTH.into())));
+        // A gradient needs none: from the bottom (near) to the top (far), focus low.
+        let by_gradient = apply_step(&image, &dof(json!({"source": "gradient", "focus": [0.5, 0.95]})), &ctx_with(None), &no_luts()).unwrap();
+        assert_ne!(by_gradient, image);
+        assert_eq!(&by_gradient.data[((H - 1) * W) * 3..], &image.data[((H - 1) * W) * 3..]);
+        let stack = json!({"steps": [dof(json!({}))], "parts": []});
+        assert!(needs_depth(&stack));
+        assert!(!needs_depth(&json!({"steps": [dof(json!({"source": "gradient"}))], "parts": []})));
+        assert!(!needs_depth(&json!({"steps": [dof(json!({"amount": 0}))], "parts": []})));
+        assert!(!needs_depth(&json!({"steps": [dof(json!({"on": false}))], "parts": []})));
+        let lit = json!({"name": "Lit", "mask": {"kind": "luminance", "from": 0, "to": 50, "soft": 0}, "adjust": {"brightness": 20}});
+        assert!(!needs_depth(&json!({"steps": [], "parts": [lit]})));
+    }
+
+    #[test]
+    fn a_part_by_depth() {
+        let (image, depth) = halves();
+        let part = json!({"name": "Near", "on": true, "mask": {"kind": "depth", "invert": false, "from": 50, "to": 100, "soft": 0}, "adjust": {"brightness": 100}});
+        let stack = json!({"v": 1, "steps": [], "parts": [part]});
+        assert!(needs_depth(&stack));
+        let out = apply(&image, &stack, &ctx_with(Some(depth)), &no_luts(), None, None).unwrap();
+        assert!(out.data[0] > 1.5 && out.data[(50 * W + 152) * 3 + 2] == 1.0);
+        assert_eq!(apply(&image, &stack, &ctx_with(None), &no_luts(), None, None), Err(Refused(NO_DEPTH.into())));
+        assert_eq!(slot("depth_of_field"), 61);
+    }
 
     #[test]
     fn pchip_goes_through_its_points_and_keeps_shape() {

@@ -141,6 +141,7 @@ export function lumaOf(data: ImageData): Float32Array {
 /** A gradient or brightness mask as 0..1 per pixel of a width × height grid; brush masks are
  * drawn from their own canvas. `luma` is the picture's brightness on that grid. */
 export function plane(mask: Mask, width: number, height: number, luma: Float32Array | null): Float32Array {
+  // A depth mask is read as a brightness one, on the depth (`luma` is then the depth, 0..100).
   const out = new Float32Array(width * height)
   if (mask.kind === 'gradient') {
     const x0 = mask.from[0] * width
@@ -154,7 +155,7 @@ export function plane(mask: Mask, width: number, height: number, luma: Float32Ar
         out[y * width + x] = 1 - smoothstep(0, 1, t)
       }
     }
-  } else if (mask.kind === 'luminance' && luma) {
+  } else if ((mask.kind === 'luminance' || mask.kind === 'depth') && luma) {
     const { from, to, soft } = mask
     for (let index = 0; index < out.length; index += 1) {
       const value = luma[index]
