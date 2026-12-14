@@ -97,6 +97,8 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(host.asked[0][0], (384, 480))                    # the finished version
         self.assertEqual(host.asked[0][3]["model"], "fake-edit.safetensors")  # the first model, none asked for
         self.assertEqual(works.library.open(job["pictures"][0]).size, (384, 480))
+        # A variant of the picture as the tray holds it (its draft), made from the finished version.
+        self.assertEqual(works.library.get(job["pictures"][0])["parent"], picture["id"])
 
     def test_counts_and_seeds_kept_in_bounds(self):
         host = Asked()
