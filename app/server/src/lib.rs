@@ -23,6 +23,7 @@ pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontsource;
+pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
 pub mod hf;
@@ -356,6 +357,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(lut_add).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
         )
         .route(&format!("{PREFIX}/adjust/preview"), axum::routing::post(adjust_preview).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/frame/keep"), axum::routing::post(frame_keep))
+        .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -2180,6 +2183,95 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// POST /frame/keep {id, source, frame}: the version `source` of the tray picture `id` framed
+/// (flipped, turned, straightened, cropped: frame.rs) at full size, kept as a new version.
+async fn frame_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, packs| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(refused),
+        };
+        let wanted = match frame::clean(given.get("frame"), true) {
+            Ok(wanted) => wanted,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let Some(version) = library.record(&source)? else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        let Ok(data) = std::fs::read(library::picture_file(library.folder(), &source, false)) else {
+            return Ok((404, json!({"error": "That picture is not in the library."})));
+        };
+        let Some(opened) = pictures::open(&data) else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        if let Some(why) = frame::refused(opened.rgb.width, opened.rgb.height, &wanted) {
+            return Ok((400, json!({"error": why})));
+        }
+        let (rgb, alpha) = frame::apply(&opened.rgb, opened.alpha.as_deref(), &wanted);
+        let text = opened.texts.get("parameters").unwrap_or("").to_string();
+        let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+        params.insert("fixed".into(), json!("frame"));
+        params.insert("frame".into(), json!({"from": source, "frame": wanted.wire()}));
+        let sheet = importing::text_or_empty(record.get("sheet"));
+        let parent = importing::text_or_empty(record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
+        let made = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok((200, json!({"picture": made, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /frame/fit {source, frame, ratio: [w, h]}: the crop of that ratio on the subject of
+/// the version `source` framed as `frame` (its crop left out): {"crop": [x, y, w, h] in shares
+/// of the straightened picture, "by": "body", "figure", "face" (the engine found it) or
+/// "saliency"}.
+async fn frame_fit(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let wanted = match frame::clean(given.get("frame"), false) {
+        Ok(wanted) => wanted,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let ratio = match frame::ratio_of(given.get("ratio")) {
+        Ok(ratio) => ratio,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let source = importing::text_or_empty(given.get("source"));
+    let asked = source.clone();
+    let opened = ask_library(&shared, move |library, _| {
+        if library.record(&asked)?.is_none() {
+            return Ok(None);
+        }
+        let Ok(data) = std::fs::read(library::picture_file(library.folder(), &asked, false)) else { return Ok(None) };
+        Ok(pictures::open(&data).map(|opened| (opened.rgb.width, opened.rgb.height, pictures::thumbnail(&opened.rgb, 256))))
+    })
+    .await;
+    let (width, height, small) = match opened {
+        Ok(Some(found)) => found,
+        Ok(None) => return answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => return response,
+    };
+    let (tw, th) = frame::turned_size(width, height, wanted.turns);
+    let size = frame::straightened_size(tw, th, wanted.angle);
+    let found = ask_engine(&shared, axum::http::Method::POST, "/worker/subject", Some(json!({"id": source})), std::time::Duration::from_secs(60)).await;
+    let subject = found.as_ref().and_then(|found| {
+        let by = found.get("by").and_then(Value::as_str).filter(|by| ["body", "figure", "face"].contains(by))?;
+        let four: Vec<f64> = found.get("box")?.as_array()?.iter().filter_map(Value::as_f64).collect();
+        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(four).ok()?;
+        (x1 > x0 && y1 > y0).then_some((by.to_string(), [x0, y0, x1, y1]))
+    });
+    let answer = tokio::task::spawn_blocking(move || match subject {
+        Some((by, found)) => json!({"crop": frame::fit_on_box(size, ratio, frame::moved_box(width, height, &wanted, found)), "by": by}),
+        None => {
+            let framed = frame::apply(&small, None, &frame::Frame { crop: [0.0, 0.0, 1.0, 1.0], ..wanted.clone() }).0;
+            json!({"crop": frame::fit_on_saliency(&frame::saliency(&framed), ratio, size), "by": "saliency"})
+        }
+    })
+    .await
+    .unwrap_or_else(|_| json!({"error": "The frame could not be fitted."}));
+    answered(if answer.get("error").is_some() { 500 } else { 200 }, answer)
 }
 
 /// POST /worker/adjust/grade {id, source, stack, look}: one picture of the engine's job of
