@@ -177,7 +177,8 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(record["parent"], "")
         self.assertNotEqual(record["sheet"], "%032x" % 1)
         self.assertEqual(record["video"], {"frames": 60, "fps": 30, "seconds": 2, "sound": None})
-        self.assertEqual(record["params"]["motion"], {"move": "pan", "strength": 80, "focus": 70, "seconds": 2, "fps": 30, "size": 1080})
+        self.assertEqual(record["params"]["motion"], {"move": "pan", "strength": 80, "focus": 70, "seconds": 2, "fps": 30, "size": 1080,
+                                                     "overlay": "none", "amount": 50, "place": "front"})
         self.assertEqual(record["params"]["prompt"], "a lighthouse")
         self.assertEqual((record["width"], record["height"]), (300, 200))
         film = os.path.join(self.folder, "images", record["id"] + ".mp4")
@@ -203,6 +204,23 @@ class MotionTest(unittest.TestCase):
         # Zoom starts on the whole picture: the cover is the newer version (upside down).
         expected = BASE["arrays"]["wide"][::-1].astype(int)
         self.assertLess(np.abs(got - expected).mean(), 3)
+
+    def test_particles_follow_the_seed_of_the_version(self):
+        # The same particles in two films of the same picture; the preview and Keep agree.
+        motion = {"move": "zoom", "strength": 0, "seconds": 2, "overlay": "snow", "amount": 100}
+        films = []
+        for _ in range(2):
+            status, _, body = self.motion("/motion/keep", "flat", motion)
+            self.assertEqual(status, 200, body[:300])
+            record = json.loads(body)["picture"]
+            self.assertEqual(record["params"]["motion"]["overlay"], "snow")
+            films.append(frames_of(os.path.join(self.folder, "images", record["id"] + ".mp4"), 300, 200))
+        self.assertEqual(len(films[0]), 48)
+        self.assertLess(np.abs(films[0][5].astype(int) - films[1][5].astype(int)).mean(), 0.5)
+        # Snow on a flat grey: brighter specks that move from frame to frame.
+        grey = BASE["arrays"]["flat"].astype(int)
+        self.assertGreater((films[0][0].astype(int) - grey).max(), 60)
+        self.assertGreater(np.abs(films[0][0].astype(int) - films[0][12].astype(int)).mean(), 0.3)
 
     # ------------------------------------------------------------ depth
 
@@ -251,6 +269,8 @@ class MotionTest(unittest.TestCase):
                              ({"seconds": 20}, "A film from a still is 2 to 12 seconds long."),
                              ({"fps": 60}, "A film from a still has 24 or 30 frames a second."),
                              ({"size": 4096}, "The film's size is 720, 1080 or the picture's own."),
+                             ({"overlay": "hail"}, "The particles are one of none, snow, rain, petals, embers and dust."),
+                             ({"place": "under"}, "The particles go in front or behind."),
                              ("zoom", "The motion's settings are not readable.")]:
             for path in ("/motion/preview", "/motion/keep"):
                 self.assertEqual(self.refused(path, "wide", motion), (400, {"error": said}), (path, motion))
