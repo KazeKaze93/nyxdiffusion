@@ -485,6 +485,7 @@ export const api = {
   /** A picture shown half-way (early) has an address of its own, so the whole one is loaded anew once it is there. */
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,
+  wallpaperUrl: (id: string) => `${BASE}/library/${id}/wallpaper`,
   videos: () => get<{ sheets: Sheet[]; keep: number }>('/videos'),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),
