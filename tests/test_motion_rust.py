@@ -503,6 +503,10 @@ class MotionEyesTest(Served):
         self.assertEqual(self.eyes(self.ids["closed"], "aside")[0], 200)
         status, kind, _ = self.motion("/motion/preview", "flat", {"move": "pan", "seconds": 2, "blink": True, "glance": True, "paint": [eyes]})
         self.assertEqual((status, kind), (200, "video/mp4"))
+        # A frame of another size on disk (left by an older version of the picture) is not used.
+        Image.new("RGB", (120, 90), (220, 30, 30)).save(self.kept_file("closed"))
+        self.assertEqual(self.refused("/motion/preview", "flat", {"move": "zoom", "seconds": 2, "blink": True, "paint": [eyes]}),
+                         (400, {"error": "Make the closed eyes first."}))
 
     def test_eyes_refused(self):
         drafts = BASE["ids"]

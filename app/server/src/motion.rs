@@ -681,6 +681,43 @@ pub fn cut_out(picture: &Pixels, strokes: &[Stroke]) -> (Pixels, Mat) {
     (Pixels::new(w as u32, h as u32, 3, data), part)
 }
 
+/// An eyes' frame toned to the picture it was repainted from: on the soft rim of the painted
+/// eyes, mostly skin round them, the frame's shift in colour from the picture is measured, spread
+/// smoothly over the painted place and taken off. The repainted skin then meets the picture's with
+/// no lighter or darker patch, and the lids' own lines, which change sharply, stay.
+pub fn toned(frame: &Pixels, picture: &Pixels, strokes: &[Stroke]) -> Pixels {
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    let marked: Vec<Stroke> = strokes.iter().filter(|one| one.how == How::Eyes).map(|one| Stroke { how: How::Area, ..one.clone() }).collect();
+    if marked.is_empty() || (frame.width, frame.height) != (picture.width, picture.height) {
+        return frame.clone();
+    }
+    let cover = field(&marked, w, h);
+    let long = w.max(h) as f32;
+    let reach = marked.iter().map(|one| one.width * long / 2.0).fold(0.0f32, f32::max).max(2.0);
+    let (mut shift, mut weight) = (Mat::new(w, h, 3), Mat::new(w, h, 1));
+    for i in 0..w * h {
+        let m = cover.data[i * FIELD + 6];
+        if m > 0.05 && m < 0.5 {
+            weight.data[i] = 1.0;
+            for k in 0..3 {
+                shift.data[i * 3 + k] = f32::from(frame.data[i * frame.channels + k]) - f32::from(picture.data[i * picture.channels + k]);
+            }
+        }
+    }
+    let (shift, weight) = (cv::gaussian(&shift, f64::from(reach)), cv::gaussian(&weight, f64::from(reach)));
+    let mut out = frame.clone();
+    for i in 0..w * h {
+        if cover.data[i * FIELD + 6] <= 0.0 || weight.data[i] < 1e-3 {
+            continue;
+        }
+        for k in 0..3 {
+            let value = f32::from(frame.data[i * frame.channels + k]) - shift.data[i * 3 + k] / weight.data[i];
+            out.data[i * frame.channels + k] = value.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
 /// The part that moves on its own, at the film's size: colour and cover, where it turns from and
 /// its depth to the focus.
 struct Cut {
@@ -1849,6 +1886,30 @@ mod tests {
             }
         }
         assert!(rim >= 2, "{rim} rows in the rim");
+    }
+
+    #[test]
+    fn the_eyes_frame_is_toned_to_the_picture() {
+        // The model lightened the skin round the eye by 30 and drew a dark lid line: the skin is
+        // back to the picture's, the line stays as much darker than it.
+        let picture = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let mut data = vec![130u8; 240 * 160 * 3];
+        for y in 79..82 {
+            for x in 105..135 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[40, 40, 40]);
+            }
+        }
+        let frame = Pixels::new(240, 160, 3, data);
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.15, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let out = toned(&frame, &picture, &eyes);
+        let at = |x: usize, y: usize| i32::from(out.data[(y * 240 + x) * 3]);
+        assert!((at(120, 70) - 100).abs() <= 3 && (at(95, 80) - 100).abs() <= 3, "{} {}", at(120, 70), at(95, 80));
+        assert!((at(120, 80) - 10).abs() <= 4, "{}", at(120, 80));
+        // Outside the painted eyes nothing changes (it never shows); no eye strokes or another
+        // size: the frame as it was.
+        assert_eq!(at(10, 10), 130);
+        assert_eq!(toned(&frame, &picture, &[]), frame);
+        assert_eq!(toned(&Pixels::new(10, 10, 3, vec![1; 300]), &picture, &eyes), Pixels::new(10, 10, 3, vec![1; 300]));
     }
 
     #[test]
