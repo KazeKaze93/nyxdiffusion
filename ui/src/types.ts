@@ -1,5 +1,37 @@
 /** What a sheet of pictures is asked with. */
 /** How a seamless loop is made from a film (POST /video/loop). */
+/** A film of the film editor (server cutting.rs): films of the library trimmed, sped up or slowed, joined by cuts or crossfades. */
+export interface EditClip {
+  id: string
+  /** The trim, in seconds of the film. */
+  from: number
+  to: number
+  /** 0.25 to 4. */
+  speed: number
+  /** Seconds of the crossfade from the clip before; 0 is a cut. */
+  fade: number
+}
+
+export interface EditTitle {
+  text: string
+  /** Seconds of the edited film. */
+  from: number
+  to: number
+  place: 'top' | 'middle' | 'bottom'
+  size: 'small' | 'medium' | 'large'
+}
+
+export interface FilmEdit {
+  clips: EditClip[]
+  /** A sound of the Audio station: volume 0 to 2, fade-out in seconds. */
+  music: { id: string; volume: number; fade: number } | null
+  /** Whether the films' own sound is kept. */
+  sound: boolean
+  titles: EditTitle[]
+  shape: 'film' | '16:9' | '9:16' | '1:1'
+  fit: 'crop' | 'bars'
+}
+
 export interface LoopSettings {
   how: 'blend' | 'bounce'
   blend: number
@@ -720,6 +752,8 @@ export interface Picture {
     /** A picture taken out of a film: the film and the second. */
     /** A film Motion made from a still: its settings (stations/motion). */
     loop?: LoopSettings
+    /** A film made in the film editor: the edit. */
+    edit?: FilmEdit
     motion?: { paint?: { how: string; width: number; points: number[][] }[]; move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string; light?: string; glow?: number; part?: string; swing?: number }
     frame_of?: { id: string; at: number }
   }

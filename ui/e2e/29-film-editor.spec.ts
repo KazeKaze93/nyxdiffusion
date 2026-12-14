@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test'
+
+import { goTo, open, settled } from './helpers'
+
+// The film editor of the Video station (server cutting.rs): films of the library on a line,
+// trimmed, slowed, joined by a crossfade, with a title, in the 9:16 shape; looked at in a small
+// preview, then made and kept as a new film, saved as a WebM. The fake host's films are six
+// frames (a quarter of a second) though their records say more: the server reads the files.
+test.describe.configure({ mode: 'serial' })
+
+const films = (page: import('@playwright/test').Page) => page.locator('[data-film]')
+
+/** The films of the library, as the editor offers them (a finished one by its finished version). */
+async function filmIds(request: import('@playwright/test').APIRequestContext) {
+  const { sheets } = await (await request.get('/nyxdiffusion/videos')).json()
+  return (sheets as { pictures: { id: string; finished?: string }[] }[]).flatMap((sheet) => sheet.pictures.map((film) => film.finished || film.id))
+}
+
+test('films are edited into one, previewed, kept and saved', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('edit-cleared')) return
+    sessionStorage.setItem('edit-cleared', '1')
+    localStorage.removeItem('nyxdiffusion.video.edit')
+    localStorage.removeItem('nyxdiffusion.video.form')
+  })
+  await open(page)
+  await goTo(page, 'Video')
+  const earlier = await filmIds(request)
+  const form = page.getByRole('complementary', { name: 'The film to make' })
+  await form.getByLabel('What happens').fill('colours drift slowly')
+  await form.getByRole('button', { name: 'Make 2 films' }).click()
+  await settled(request)
+  await expect(films(page).first()).toBeVisible()
+  const before = await films(page).count()
+
+  await page.getByRole('button', { name: 'Edit films' }).click()
+  const editor = page.getByRole('main', { name: 'Film editor' })
+  const line = editor.getByRole('region', { name: 'The line' })
+  await expect(line).toContainText('The line is empty.')
+  // The two films just made (other films of earlier tests may be there too).
+  const ours = (await filmIds(request)).filter((id) => !earlier.includes(id))
+  expect(ours).toHaveLength(2)
+  for (const id of ours) await editor.locator(`[data-add="${id}"]`).click()
+  const clips = line.locator('[data-clip]')
+  await expect(clips).toHaveCount(2)
+
+  // The records say the films are longer than they are: the trim is refused, and why is said.
+  await editor.getByRole('button', { name: 'Make the film' }).click()
+  await expect(editor.getByRole('alert')).toHaveText(/^Clip 1: the trim must stay inside the film, 0 to 0\.[23] seconds\.$/)
+
+  // Each clip trimmed to 0.2 s and slowed to a quarter: 0.8 s each.
+  for (const at of [0, 1]) {
+    const clip = clips.nth(at)
+    const [, end, speed] = await clip.getByRole('slider').all()
+    await end.focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowRight')
+    await speed.focus()
+    await page.keyboard.press('Home')
+    await expect(clip).toContainText('0.8 s')
+  }
+  // Reordered by the buttons and back.
+  const firstId = await clips.nth(0).locator('img').getAttribute('src')
+  await clips.nth(0).getByRole('button', { name: 'Move later' }).click()
+  await expect(clips.nth(1).locator('img')).toHaveAttribute('src', firstId!)
+  await clips.nth(1).getByRole('button', { name: 'Move earlier' }).click()
+  await expect(clips.nth(0).locator('img')).toHaveAttribute('src', firstId!)
+
+  // A crossfade between them, as long as it may be: half a clip.
+  const join = line.getByRole('listitem', { name: 'Between clips 1 and 2' })
+  await join.getByRole('radio', { name: 'Crossfade' }).click()
+  await expect(join).toContainText('0.4 s')
+  await expect(line).toContainText('2 clips · 1.2 s')
+
+  // A title at the top; the tall shape with bars.
+  const titles = editor.getByRole('region', { name: 'Titles' })
+  await titles.getByRole('button', { name: 'Add a title' }).click()
+  await titles.getByLabel('Words of title 1').fill('Hello there')
+  await titles.getByRole('radio', { name: 'Top' }).click()
+  const shape = editor.getByRole('region', { name: 'Shape' })
+  await shape.getByRole('radio', { name: '9:16 Shorts, Reels' }).click()
+  await shape.getByRole('radio', { name: 'Fit with bars' }).click()
+
+  // A small preview keeps nothing.
+  await editor.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(editor.getByRole('region', { name: 'Preview' }).locator('video')).toHaveAttribute('src', /^blob:/)
+  expect((await (await request.get('/nyxdiffusion/videos')).json()).sheets.flatMap((sheet: { pictures: unknown[] }) => sheet.pictures)).toHaveLength(before)
+
+  // Made: the edit is sent as set, and kept as a new film.
+  let asked: { edit: Record<string, unknown> } | null = null
+  page.on('request', (sent) => { if (sent.url().endsWith('/video/edit')) asked = sent.postDataJSON() })
+  await editor.getByRole('button', { name: 'Make the film' }).click()
+  const made = editor.getByRole('region', { name: 'The film made' })
+  await expect(made.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/)
+  expect(asked!.edit).toMatchObject({
+    clips: [{ from: 0, to: 0.2, speed: 0.25, fade: 0 }, { from: 0, to: 0.2, speed: 0.25, fade: 0.4 }],
+    music: null, sound: true, titles: [{ text: 'Hello there', from: 0, to: 1.2, place: 'top', size: 'medium' }], shape: '9:16', fit: 'bars',
+  })
+  const { sheets } = await (await request.get('/nyxdiffusion/videos')).json()
+  const edited = sheets[0].pictures[0]
+  expect(edited.params.edit.shape).toBe('9:16')
+  expect(edited.video.seconds).toBe(1.2)
+  expect(edited.height).toBeGreaterThan(edited.width)
+
+  // Saved as a WebM.
+  const saving = page.waitForEvent('download')
+  await made.getByRole('link', { name: 'Save as WebM' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toMatch(/\.webm$/)
+  const webm = Buffer.concat(await (await saved.createReadStream()).toArray())
+  expect([...webm.subarray(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3])
+
+  // Back among the films: the new one is there, said to be edited, with no Finish; the line is kept.
+  await editor.getByRole('button', { name: 'Back to the films' }).click()
+  await expect(films(page)).toHaveCount(before + 1)
+  await expect(page.getByText('Made in the film editor')).toBeVisible()
+  await films(page).first().click()
+  const player = page.getByRole('dialog')
+  await expect(player.getByRole('heading', { name: 'Edited film' })).toBeVisible()
+  await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+  await player.getByRole('button', { name: 'Close' }).click()
+  await page.reload()
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit films' }).click()
+  await expect(page.getByRole('main', { name: 'Film editor' }).locator('[data-clip]')).toHaveCount(2)
+})

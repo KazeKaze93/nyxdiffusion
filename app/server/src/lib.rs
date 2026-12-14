@@ -41,6 +41,7 @@ pub mod making;
 pub mod models;
 pub mod motion;
 pub mod looping;
+pub mod cutting;
 pub mod wallpaper;
 pub mod jobs;
 pub mod luts;
@@ -272,6 +273,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
         .route(&format!("{PREFIX}/library/{{id}}/wallpaper"), get(library_wallpaper))
         .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
+        .route(&format!("{PREFIX}/library/{{id}}/webm"), get(library_webm))
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -379,6 +381,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
+        .route(&format!("{PREFIX}/video/edit"), axum::routing::post(video_edit))
+        .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -2826,6 +2830,179 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
+    }
+}
+
+/// An edit asked of the film editor, read with what it is rendered from.
+struct EditAsked {
+    edit: cutting::Edit,
+    sources: cutting::Sources,
+    /// The first film's size and frames a second: the edit's own.
+    first: (u32, u32),
+    fps: u32,
+}
+
+/// How long a film of the library plays, by its record.
+fn film_seconds(record: &serde_json::Map<String, Value>, fps: u32) -> f64 {
+    let about = record.get("video");
+    let frames = about.and_then(|about| about.get("frames")).and_then(Value::as_f64).filter(|frames| *frames > 0.0);
+    let seconds = about.and_then(|about| about.get("seconds")).and_then(Value::as_f64).filter(|seconds| *seconds > 0.0);
+    frames.map(|frames| frames / f64::from(fps.max(1))).or(seconds).unwrap_or(0.0)
+}
+
+/// The body {edit} of the film editor's preview and render, checked against the library: each
+/// clip a film of it and trimmed inside it, the music a sound of it.
+async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response> {
+    let given = object_of(body);
+    let mut edit = cutting::clean(given.get("edit")).map_err(|why| answered(400, json!({"error": why})))?;
+    let asked = edit.clone();
+    let found = ask_library(shared, move |library, _| {
+        let mut films = Vec::new();
+        for (i, clip) in asked.clips.iter().enumerate() {
+            match film_of(library, &clip.id)? {
+                Ok(found) => films.push(found),
+                Err(_) => return Ok(Err((404, format!("Clip {}: that film is not in the library.", i + 1)))),
+            }
+        }
+        let music = match &asked.music {
+            None => None,
+            Some(music) => match library.beside(&music.id, "audio")? {
+                Some(path) => Some(path),
+                None => return Ok(Err((404, cutting::NO_SOUND.to_string()))),
+            },
+        };
+        Ok(Ok((films, music)))
+    })
+    .await?;
+    let (films, music) = found.map_err(|(status, why)| answered(status, json!({"error": why})))?;
+    let (first, fps) = (films[0].2, films[0].3);
+    let code = shared.config.code.clone();
+    let asked: Vec<(std::path::PathBuf, f64)> = films.into_iter().map(|(path, record, _, fps)| (path, film_seconds(&record, fps))).collect();
+    // How long each film is and whether it has sound, as ffmpeg reads the file itself (its
+    // record says so too, but a record may round).
+    let probed = on_files(move || {
+        let ffmpeg = film::find(&code);
+        asked
+            .into_iter()
+            .map(|(path, recorded)| {
+                let probed = ffmpeg.as_ref().map(|ffmpeg| cutting::probe(ffmpeg, &path)).unwrap_or(cutting::Probed { seconds: None, sound: false });
+                (path, probed.seconds.unwrap_or(recorded), probed.sound)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await;
+    let lengths: Vec<f64> = probed.iter().map(|(_, seconds, _)| *seconds).collect();
+    cutting::inside(&mut edit, &lengths).map_err(|why| answered(400, json!({"error": why})))?;
+    let sounds = probed.iter().map(|(_, _, sound)| *sound).collect();
+    let paths = probed.into_iter().map(|(path, ..)| path).collect();
+    Ok(EditAsked { edit, sources: cutting::Sources { films: paths, sounds, music }, first, fps })
+}
+
+/// The edit rendered by the app's ffmpeg into `out`, `long` pixels at most on its long side
+/// (never more than its first film's) at `fps`: its size and whether it has sound.
+fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let size = cutting::frame_size(asked.first, asked.edit.shape, asked.first.0.max(asked.first.1).clamp(64, long));
+    let texts: Vec<&str> = asked.edit.titles.iter().map(|title| title.text.as_str()).collect();
+    let font = cutting::font_for(&cutting::fonts(code), &texts);
+    let work = std::env::temp_dir().join(format!("nyxd-edit-{}", library::token()));
+    let sound = cutting::render(&ffmpeg, &work, font.as_deref(), &asked.edit, &asked.sources, size, fps, out)?;
+    Ok((size, sound))
+}
+
+/// POST /video/edit/preview {edit}: the edit as a small film (480 pixels on its long side at
+/// most, 12 frames a second at most), as video/mp4.
+async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let asked = match edit_asked(&shared, &body).await {
+        Ok(asked) => asked,
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let written = on_files(move || {
+        let out = std::env::temp_dir().join(format!("nyxd-edit-{}.mp4", library::token()));
+        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(12), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match written {
+        Ok(data) => ([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /video/edit {edit}: the edit rendered at its size (its first film's long side, 1920 at
+/// most) and kept as a new film of the library on a sheet of its own, the edit in its params.
+async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let asked = match edit_asked(&shared, &body).await {
+        Ok(asked) => asked,
+        Err(refused) => return refused,
+    };
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        let made = render_edit(&code, &asked, cutting::LARGEST_SIDE, asked.fps, &out).and_then(|(size, sound)| {
+            let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+            let cover = film::Frames::open(&ffmpeg, &out, "", size)?.next().ok_or("The film has no frames.")?;
+            Ok((cover, sound))
+        });
+        if made.is_err() {
+            let _ = std::fs::remove_file(&out);
+        }
+        made.map(|(cover, sound)| (asked, cover, sound, out))
+    })
+    .await;
+    let (asked, cover, sound, made) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = serde_json::Map::new();
+        params.insert("edit".into(), asked.edit.wire());
+        let seconds = asked.edit.length();
+        let about = json!({"frames": (seconds * f64::from(asked.fps)).round() as u64, "fps": asked.fps, "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id };
+        let beside = library::Beside { key: "video", about, file: made.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&made);
+        }
+        Ok(json!({"film": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// GET /library/{id}/webm: the film as a WebM (VP9 pictures, Opus sound), named by the
+/// picture's seed.
+async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let found = ask_library(&shared, move |library, _| film_of(library, &id)).await;
+    let (film, record) = match found {
+        Ok(Ok((film, record, _, _))) => (film, record),
+        Ok(Err(_)) => return not_here(),
+        Err(response) => return response,
+    };
+    let code = shared.config.code.clone();
+    let made = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        let out = std::env::temp_dir().join(format!("nyxd-webm-{}.webm", library::token()));
+        let done = cutting::webm(&ffmpeg, &film, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match made {
+        Ok(data) => {
+            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let disposition = format!("attachment; filename=\"film{seed}.webm\"");
+            ([(header::CONTENT_TYPE, "video/webm".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
     }
 }
 
