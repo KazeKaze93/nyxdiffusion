@@ -118,6 +118,15 @@ test('Frame: the size the page shows is the size kept, straightened and cropped'
   await expect(panel(page)).toContainText('-7.3°')
   await panel(page).getByRole('radio', { name: '2:3' }).click()
   await panel(page).getByRole('button', { name: 'Turn left' }).click()
+  // A drag of the slider is one step for Undo, however far it goes.
+  const thumb = (await panel(page).getByRole('slider').boundingBox())!
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2)
+  await page.mouse.down()
+  for (const dx of [20, 40, 60]) await page.mouse.move(thumb.x + thumb.width / 2 + dx, thumb.y + thumb.height / 2)
+  await page.mouse.up()
+  await expect(panel(page)).not.toContainText('-7.3°')
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(panel(page)).toContainText('-7.3°')
   const shown = ((await sized(page).textContent()) ?? '').replace(' px', '')
   await page.locator('header').getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(page.getByText('Kept.', { exact: true })).toBeVisible()
