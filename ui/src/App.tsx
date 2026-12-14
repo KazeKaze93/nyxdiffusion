@@ -23,6 +23,7 @@ import { StatsView } from './stations/recipes/StatsView'
 import { LibraryView } from './stations/recipes/LibraryView'
 import { ExtendStation } from './stations/extend/ExtendStation'
 import { InstructStation } from './stations/instruct/InstructStation'
+import { LightStation } from './stations/light/LightStation'
 import { RedrawStation } from './stations/redraw/RedrawStation'
 import { AdjustStation } from './stations/adjust/AdjustStation'
 import { FrameStation } from './stations/frame/FrameStation'
@@ -94,7 +95,7 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1">
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compose' ? (

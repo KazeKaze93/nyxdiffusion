@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { notice, open, settled, sheets } from './helpers'
+
+// Relight in Fix (relight.rs, relight_preview / relight_keep / relight_words in lib.rs): the
+// picture lit anew by its depth with no model, kept as a version; or finished by the edit model
+// (the fake host's "fake-edit.safetensors") as Change's variants.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Relight' })
+const START = { from: 135, height: 35, colour: '#ffd6a0', strength: 60, ambient: 50, relief: 50 }
+
+async function picked(page: Page, prompt: string) {
+  const { request } = page
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id as string
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Relight', exact: true }).click()
+  return id
+}
+
+test('Relight: nothing asked until the light moves, a colour and the dial, the preview, Keep', async ({ page, request }) => {
+  let previews = 0
+  page.on('request', (call) => {
+    if (call.url().endsWith('/nyxdiffusion/relight/preview')) previews++
+  })
+  const id = await picked(page, 'a lighthouse on a cliff')
+  const side = panel(page)
+  const shown = page.getByTestId('light-shown')
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  const finish = side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ })
+  await expect(side).toContainText('Move the light to see it on the picture.')
+  await expect(side).toContainText('Edit model: fake-edit')
+  await expect(finish).toBeDisabled()
+  await expect(keep).toBeDisabled()
+  await expect(side.getByRole('button', { name: 'Start again' })).toBeDisabled()
+  await expect(shown).toHaveAttribute('src', /\/image\//)
+  expect(previews).toBe(0)
+
+  // A colour: the preview asked with the light it starts with, that colour in it.
+  let sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview'))
+  await side.getByRole('button', { name: 'Cool' }).click()
+  expect((await sent).postDataJSON()).toEqual({ id, source: id, light: { ...START, colour: '#9fc4ff' } })
+  await expect(side.getByRole('button', { name: 'Cool' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(shown).toHaveAttribute('src', /^blob:/)
+  await expect(finish).toBeEnabled()
+  await expect(keep).toBeEnabled()
+
+  // The dial: its left edge is a light from the left, low; its middle straight in front.
+  const dial = page.getByTestId('light-dial')
+  const box = (await dial.boundingBox())!
+  sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview') && call.postDataJSON().light.from === 180)
+  await page.mouse.click(box.x + 2, box.y + box.height / 2)
+  const left = (await sent).postDataJSON().light
+  expect(left.from).toBe(180)
+  expect(left.height).toBeLessThan(12)
+  sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview') && call.postDataJSON().light.height === 90)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  expect((await sent).postDataJSON().light.height).toBe(90)
+  // A slider by its keys.
+  sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview') && call.postDataJSON().light.relief === 52)
+  await side.getByRole('slider').nth(4).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  expect((await sent).postDataJSON().light.relief).toBe(52)
+
+  // Keep: a new version with the light, made by the tool.
+  await keep.click()
+  await expect(notice(page)).toContainText('Kept.')
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  const entry = tray.find((one: { id: string }) => one.id === id)
+  expect(entry.final).toBeTruthy()
+  const { versions } = await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()
+  expect(versions.at(-1).tool).toBe('relight')
+  // Kept: the tool starts again from the new version, nothing unkept.
+  await expect(keep).toBeDisabled()
+  await expect(side).toContainText('Move the light to see it on the picture.')
+})
+
+test('Relight: finished by the edit model, a variant kept', async ({ page, request }) => {
+  const id = await picked(page, 'a kettle')
+  const side = panel(page)
+  await side.getByRole('button', { name: 'Sunset' }).click()
+  // Fewer variants: the slider by its keys.
+  const variants = side.getByRole('slider').last()
+  await variants.focus()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  const finish = side.getByRole('button', { name: 'Finish by the edit model · 2 variants' })
+  const kept = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/relight/keep'))
+  const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await finish.click()
+  expect((await kept).ok()).toBe(true)
+  const body = (await asked).postDataJSON()
+  expect(body).toEqual({ id, words: expect.stringMatching(/^Make the lighting look natural and believable, as it is lit now: an orange light coming from the upper left\. Keep everything else as it is\.$/), model: 'fake-edit.safetensors', count: 2, seed: -1 })
+  await settled(request)
+  const strip = page.getByRole('button', { name: /^Variant \d$/ })
+  await expect(strip).toHaveCount(2)
+  await expect(strip.first()).toHaveAttribute('aria-pressed', 'true')
+  await strip.nth(1).click()
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  const made = jobs.filter((job: { kind: string }) => job.kind === 'instruct').at(-1).pictures as string[]
+  await page.locator('header').getByRole('button', { name: 'Keep', exact: true }).click()
+  await expect(notice(page)).toContainText('Kept: the relit picture')
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  expect(tray.find((one: { id: string }) => one.id === id).final).toBe(made[1])
+  // Its history: the light, then the model's finish from it.
+  const { versions } = await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()
+  expect(versions.slice(-2).map((version: { tool: string }) => version.tool)).toEqual(['relight', 'instruct'])
+  await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(0)
+})
+
+test('Relight: an error of the server is shown, and Start again', async ({ page }) => {
+  await picked(page, 'a teapot')
+  const side = panel(page)
+  await page.route('**/nyxdiffusion/relight/preview', (route) =>
+    route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The depth of this picture is not worked out: there is no depth reader on this computer. Use a gradient instead.' }) }),
+  )
+  await side.getByRole('button', { name: 'Daylight' }).click()
+  await expect(side.getByRole('alert')).toContainText('there is no depth reader on this computer')
+  await page.unroute('**/nyxdiffusion/relight/preview')
+  await side.getByRole('button', { name: 'Start again' }).click()
+  await expect(side.getByRole('button', { name: 'Start again' })).toBeDisabled()
+  await expect(side.getByRole('button', { name: 'Warm' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('light-shown')).toHaveAttribute('src', /\/image\//)
+})
