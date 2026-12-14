@@ -1,0 +1,86 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { current, goTo, open, settled, sheets } from './helpers'
+
+// ROADMAP 6c, iteration 31: Motion in Fix. A looping film from the still, no model: the preview
+// film plays, the depth moves show their "stays still" depth and the plain ones do not, the
+// film's size follows the choice and never passes the picture's, the settings are kept for the
+// next time, and Keep makes a film of its own that the Video station shows (made from a still,
+// with no Finish), while the tray picture stays as it was.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.locator('aside')
+const preview = (page: Page) => page.locator('video[aria-label="The film from the still"]')
+
+test('Motion: previewed, changed, kept as a film, shown in the Video station', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const answer = await request.post('/nyxdiffusion/sheet', {
+    data: { request: { ...settings, prompt: 'a lighthouse on a rock', count: 1, width: 512, height: 768, cards: [], refs: [] } },
+  })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const picture = (await sheets(request))[0].pictures[0]
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  const trayBefore = JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  // The settings of an earlier run cleared once, not again on the reload below.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('motion-cleared')) return
+    localStorage.removeItem('nyxdiffusion.motion')
+    sessionStorage.setItem('motion-cleared', '1')
+  })
+  await open(page)
+  await expect(current(page)).toHaveText('Fix')
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+
+  // Push in at first: a preview film plays; the depth that stays still is offered.
+  await expect(panel(page).getByRole('radio', { name: 'Push in' })).toHaveAttribute('aria-checked', 'true')
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  await expect(panel(page).getByText('Stays still')).toBeVisible()
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeEnabled()
+  // 1080 on the long side, but never larger than the picture: its own 512 × 768.
+  await expect(page.locator('header')).toContainText('512 × 768')
+  await panel(page).getByRole('radio', { name: '720' }).click()
+  await expect(page.locator('header')).toContainText('480 × 720')
+
+  // Zoom needs no depth: no "stays still"; a new preview comes.
+  const first = await preview(page).getAttribute('src')
+  await panel(page).getByRole('radio', { name: 'Zoom' }).click()
+  await expect(panel(page).getByText('Stays still')).toHaveCount(0)
+  await expect(preview(page)).not.toHaveAttribute('src', first!, { timeout: 60_000 })
+  await panel(page).getByRole('radio', { name: 'Orbit' }).click()
+  await expect(panel(page).getByText('Stays still')).toBeVisible()
+
+  // The length: 2 seconds at the slider's lower end.
+  const length = panel(page).getByRole('slider').nth(2)
+  await length.focus()
+  await page.keyboard.press('Home')
+  await expect(panel(page)).toContainText('2 s')
+  await panel(page).getByRole('radio', { name: '30' }).click()
+
+  // Kept: a film of its own in the Video station, and the tray picture as it was.
+  await expect(keep).toBeEnabled({ timeout: 60_000 })
+  await keep.click()
+  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
+  const film = films[0].pictures[0]
+  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720 })
+  expect(film.video).toEqual({ frames: 60, fps: 30, seconds: 2, sound: null })
+  expect([film.width, film.height]).toEqual([480, 720])
+  expect(JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)).toBe(trayBefore)
+
+  // The settings are kept for the next time.
+  await page.reload()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+  await expect(panel(page).getByRole('radio', { name: 'Orbit' })).toHaveAttribute('aria-checked', 'true')
+  await expect(panel(page).getByRole('radio', { name: '720' })).toHaveAttribute('aria-checked', 'true')
+
+  // In the Video station: said to be made from a still, played, and with nothing to finish.
+  await goTo(page, 'Video')
+  await expect(page.getByText('Made from a still by Motion, a tool of Fix')).toBeVisible()
+  await page.getByRole('main', { name: 'Films' }).getByRole('button').first().click()
+  const player = page.getByRole('dialog')
+  await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${film.id}/video$`))
+  await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+})
