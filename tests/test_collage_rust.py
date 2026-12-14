@@ -139,7 +139,7 @@ def setUpModule():
     for name, (width, height, prompt) in SPECS.items():
         params = {"prompt": prompt, "negative": "bad", "steps": 20, "cfg": 5.0, "seed": 7, "width": width, "height": height,
                   "sampler": "Euler a", "own": {"prompt": "x"}, "regions": {"a": 1}, "fixed": "anatomy", "like": "z",
-                  "controls": [1], "loras": [{"name": "a"}]}
+                  "controls": [1], "loras": [{"name": "a"}], "redraw": {"prompt": "r"}, "instruct": {"words": "w"}}
         if name == "adj":
             params.update(adjust={"stack": []}, fixed="adjust")
         record = library.add(picture(width, height, rng), params, "%032x" % (len(ids) + 1))
