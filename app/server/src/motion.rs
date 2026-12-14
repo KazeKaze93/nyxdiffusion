@@ -70,6 +70,9 @@ pub struct Settings {
     /// Light or water over the painted area (or the whole picture), and how strong (0..1).
     pub light: Light,
     pub glow: f32,
+    /// How a painted part moves on its own, and how much (0..1).
+    pub part: Part,
+    pub swing: f32,
     /// The picture's seed: the particles are the same in a preview and its Keep. Not sent by
     /// the page: the server sets it from the version.
     pub seed: u64,
@@ -163,6 +166,43 @@ impl Light {
     }
 }
 
+/// How a painted part moves on its own: cut out, its place filled from around it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    None,
+    /// Back and forth from its top, as something hanging.
+    Sway,
+    /// Grows and shrinks a little.
+    Pulse,
+    /// Shakes fast in place.
+    Shake,
+    /// Turns round its middle.
+    Spin,
+}
+
+impl Part {
+    fn parse(text: &str) -> Option<Part> {
+        match text {
+            "none" => Some(Part::None),
+            "sway" => Some(Part::Sway),
+            "pulse" => Some(Part::Pulse),
+            "shake" => Some(Part::Shake),
+            "spin" => Some(Part::Spin),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Part::None => "none",
+            Part::Sway => "sway",
+            Part::Pulse => "pulse",
+            Part::Shake => "shake",
+            Part::Spin => "spin",
+        }
+    }
+}
+
 pub const LONGEST: u32 = 1920;
 pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. Zoom and Pan need none.";
 
@@ -215,6 +255,11 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         Some(value) => value.as_str().and_then(Light::parse).ok_or("The light is one of none, ripples, caustics, rays, shine and glitter.")?,
     };
     let glow = number(given, "glow", 50.0, 0.0, 100.0, "The light's strength is 0 to 100.")?;
+    let part = match given.get("part") {
+        None => Part::None,
+        Some(value) => value.as_str().and_then(Part::parse).ok_or("The part's move is one of none, sway, pulse, shake and spin.")?,
+    };
+    let swing = number(given, "swing", 50.0, 0.0, 100.0, "How much the part moves is 0 to 100.")?;
     Ok(Settings {
         moving,
         strength: (strength / 100.0) as f32,
@@ -227,6 +272,8 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         behind,
         light,
         glow: (glow / 100.0) as f32,
+        part,
+        swing: (swing / 100.0) as f32,
         seed: 0,
     })
 }
@@ -237,7 +284,8 @@ impl Settings {
         json!({"move": self.moving.name(), "strength": (self.strength * 100.0).round(), "focus": (self.focus * 100.0).round(),
                "seconds": self.seconds, "fps": self.fps, "size": self.size, "overlay": self.overlay.name(),
                "amount": (self.amount * 100.0).round(), "place": if self.behind { "behind" } else { "front" },
-               "light": self.light.name(), "glow": (self.glow * 100.0).round()})
+               "light": self.light.name(), "glow": (self.glow * 100.0).round(),
+               "part": self.part.name(), "swing": (self.swing * 100.0).round()})
     }
 
     pub fn frames(&self) -> usize {
@@ -439,6 +487,8 @@ pub enum How {
     Sway,
     /// Marks where the light or water is, and which way it goes (any move).
     Area,
+    /// Marks the part that moves on its own (any move).
+    Part,
 }
 
 impl How {
@@ -447,6 +497,7 @@ impl How {
             How::Flow => "flow",
             How::Sway => "sway",
             How::Area => "area",
+            How::Part => "part",
         }
     }
 }
@@ -464,7 +515,8 @@ pub struct Stroke {
 pub const MOST_STROKES: usize = 64;
 pub const MOST_POINTS: usize = 400;
 pub const NO_PAINT: &str = "Paint where the picture moves first.";
-const NO_HOW: &str = "A painted stroke flows, sways or marks where the light is.";
+const NO_HOW: &str = "A painted stroke flows, sways, or marks where the light is or the part that moves.";
+pub const NO_PART: &str = "Paint the part that moves first.";
 
 /// The strokes a page sent, checked: [{how: flow, sway or area, width 1–30 (percent of the long side),
 /// points: [[x, y], …] 2 to 400 of them, each 0 to 1}], at most 64.
@@ -484,6 +536,7 @@ pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
                 Some("flow") => How::Flow,
                 Some("sway") => How::Sway,
                 Some("area") => How::Area,
+                Some("part") => How::Part,
                 _ => return Err(NO_HOW.to_string()),
             };
             let width = one.get("width").and_then(Value::as_f64).filter(|w| (1.0..=30.0).contains(w)).ok_or("A painted stroke is 1 to 30 wide.")?;
@@ -531,6 +584,7 @@ pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
             How::Flow => 0,
             How::Sway => 1,
             How::Area => 2,
+            How::Part => continue,
         };
         let r = (stroke.width * long / 2.0).max(0.5);
         let points: Vec<(f32, f32)> = stroke.points.iter().map(|(x, y)| (x * w as f32, y * h as f32)).collect();
@@ -580,8 +634,58 @@ pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
     out
 }
 
+/// A picture with its painted part cut out: the picture with the part's place filled from
+/// around it, and the part (colour and cover, 0..1, at the picture's size).
+pub fn cut_out(picture: &Pixels, strokes: &[Stroke]) -> (Pixels, Mat) {
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    let marked: Vec<Stroke> = strokes.iter().filter(|one| one.how == How::Part).map(|one| Stroke { how: How::Area, ..one.clone() }).collect();
+    let cover = field(&marked, w, h);
+    let mut values = Mat::new(w, h, 3);
+    let mut known = vec![0.0f32; w * h];
+    let mut part = Mat::new(w, h, 4);
+    for i in 0..w * h {
+        let m = cover.data[i * FIELD + 6];
+        for k in 0..3 {
+            let v = f32::from(picture.data[i * picture.channels + k]) / 255.0;
+            values.data[i * 3 + k] = v;
+            part.data[i * 4 + k] = v;
+        }
+        // The soft rim counts as the part too, as much as the back lost it: the part covers all
+        // that was filled, so a still part shows the picture as it was.
+        part.data[i * 4 + 3] = (3.0 * m).min(1.0);
+        known[i] = (1.0 - 3.0 * m).max(0.0);
+    }
+    let back = fill(&values, &known);
+    let data = back.data.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+    (Pixels::new(w as u32, h as u32, 3, data), part)
+}
+
+/// The part that moves on its own, at the film's size: colour and cover, where it turns from and
+/// its depth to the focus.
+struct Cut {
+    sprite: Mat,
+    pivot: (f32, f32),
+    relative: f32,
+}
+
+/// The part's motion at one frame: turned by `angle` and scaled by `scale` round the pivot, then
+/// moved by (dx, dy).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PartAt {
+    angle: f32,
+    scale: f32,
+    dx: f32,
+    dy: f32,
+}
+
 /// The channels of a stroke field: see field().
 pub const FIELD: usize = 7;
+
+/// How far a part sways at full strength (radians, about 12°), how much it grows when it
+/// pulses, how far it shakes (a share of the long side).
+const SWING: f32 = 0.21;
+const PULSE: f32 = 0.08;
+const SHAKE: f32 = 0.006;
 
 /// How far ripples bend the picture at full strength, in shares of the long side.
 const RIPPLE: f32 = 0.008;
@@ -680,6 +784,8 @@ pub struct Filming {
     lit: Option<Lit>,
     /// The depth read per pixel (by-depth moves): where a sparkle sits.
     depth: Option<Vec<f32>>,
+    /// The part that moves on its own (see cut_out and with_part).
+    cut: Option<Cut>,
 }
 
 /// The lower edges of the depth bands, evenly spaced, the first open below: a band no pixel
@@ -749,7 +855,7 @@ impl Filming {
         };
         let particles = particles(&settings);
         let margins = margins(&particles, w as f32, h as f32, settings.frames());
-        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None, lit: None, depth: kept })
+        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None, lit: None, depth: kept, cut: None })
     }
 
     /// The largest shift across and down, in shares of the width and the height.
@@ -864,7 +970,11 @@ impl Filming {
         if !paint && !light {
             return self;
         }
-        let kept: Vec<Stroke> = strokes.iter().filter(|one| if one.how == How::Area { light } else { paint }).cloned().collect();
+        let kept: Vec<Stroke> = strokes.iter().filter(|one| match one.how {
+            How::Area => light,
+            How::Part => false,
+            How::Flow | How::Sway => paint,
+        }).cloned().collect();
         let mut field = field(&kept, self.w, self.h);
         if light {
             let whole = !kept.iter().any(|one| one.how == How::Area);
@@ -978,6 +1088,58 @@ impl Filming {
                 Sparkle { x, y, phase: stream.next(), twinkles: cycles * (1.0 + (stream.next() * 3.0).floor().min(2.0)), size: stream.next(), relative }
             })
             .collect()
+    }
+
+    /// The part cut out by cut_out() made ready to move (when the settings have a part's move):
+    /// at the film's size, turning from its top for a sway and from its middle otherwise.
+    pub fn with_part(mut self, part: &Mat) -> Filming {
+        if self.settings.part == Part::None {
+            return self;
+        }
+        let (w, h) = (self.w, self.h);
+        let sprite = if (part.w, part.h) == (w, h) { part.clone() } else { cv::resize_area(part, w, h) };
+        let (mut sx, mut sy, mut total, mut top) = (0.0f32, 0.0f32, 0.0f32, f32::INFINITY);
+        for y in 0..h {
+            for x in 0..w {
+                let a = sprite.data[(y * w + x) * 4 + 3];
+                sx += a * (x as f32 + 0.5);
+                sy += a * (y as f32 + 0.5);
+                total += a;
+                if a > 0.5 {
+                    top = top.min(y as f32);
+                }
+            }
+        }
+        if total <= 1e-3 {
+            return self;
+        }
+        let centre = (sx / total, sy / total);
+        let pivot = if self.settings.part == Part::Sway && top.is_finite() { (centre.0, top) } else { centre };
+        let relative = match &self.depth {
+            Some(depth) if self.settings.moving.by_depth() => depth[(centre.1 as usize).min(h - 1) * w + (centre.0 as usize).min(w - 1)] - self.settings.focus,
+            _ => 1.0,
+        };
+        self.cut = Some(Cut { sprite, pivot, relative });
+        self
+    }
+
+    /// The part's motion at frame `i`: a whole number of swings, pulses, shakes and turns in the
+    /// film, so the loop has no seam.
+    fn part_at(&self, i: usize) -> PartAt {
+        let s = &self.settings;
+        let tau = std::f32::consts::TAU;
+        let count = self.count().max(1);
+        let t = (i % count) as f32 / count as f32;
+        let cycles = (s.seconds as f32 / 2.0).round().max(1.0);
+        let long = self.w.max(self.h) as f32;
+        let still = PartAt { angle: 0.0, scale: 1.0, dx: 0.0, dy: 0.0 };
+        match s.part {
+            Part::None => still,
+            Part::Sway => PartAt { angle: SWING * s.swing * (tau * cycles * t).sin(), ..still },
+            Part::Pulse => PartAt { scale: 1.0 + PULSE * s.swing * (0.5 - 0.5 * (tau * cycles * t).cos()), ..still },
+            Part::Shake => PartAt { dx: SHAKE * s.swing * long * (tau * 6.0 * cycles * t).sin(), dy: SHAKE * s.swing * long * (tau * 9.0 * cycles * t + 1.0).sin(), ..still },
+            Part::Spin => PartAt { angle: tau * t * cycles * (2.0 * s.swing).round().max(1.0), ..still },
+        }
     }
 
     /// The light's time at frame `i`.
@@ -1100,6 +1262,14 @@ impl Filming {
         let light_at = self.light_at(i);
         let lit = self.lit.as_ref().map(|lit| (lit, &light_at));
         let glitter = self.glittered(i, camera);
+        // The moving part: where a screen point comes from in it, undoing the camera (by the
+        // part's depth) and the part's own motion.
+        let part = self.cut.as_ref().map(|cut| {
+            let at = self.part_at(i);
+            let (scale, dx, dy) = self.placed(camera, cut.relative);
+            let (sin, cos) = (-at.angle).sin_cos();
+            (cut, at, scale, dx, dy, sin, cos)
+        });
         // Where the particles go among the layers: after all of them, or behind: after the last
         // layer not nearer than the focus.
         let after = if self.settings.behind {
@@ -1163,6 +1333,21 @@ impl Filming {
                             let cover = sheet.data[at + 3];
                             for (k, value) in colour.iter_mut().enumerate() {
                                 *value = *value * (1.0 - cover) + sheet.data[at + k];
+                            }
+                        }
+                    }
+                }
+                if let Some((cut, at, scale, dx, dy, sin, cos)) = &part {
+                    let q = ((px - cx - dx) / scale + cx, (py - cy - dy) / scale + cy);
+                    let (rx, ry) = ((q.0 - cut.pivot.0 - at.dx) / at.scale, (q.1 - cut.pivot.1 - at.dy) / at.scale);
+                    let s = (cut.pivot.0 + rx * cos - ry * sin - 0.5, cut.pivot.1 + rx * sin + ry * cos - 0.5);
+                    if s.0 > -1.0 && s.1 > -1.0 && s.0 < w as f32 && s.1 < h as f32 {
+                        // Past the edge the part has no cover.
+                        let edge = (s.0 + 1.0).min(w as f32 - s.0).min(s.1 + 1.0).min(h as f32 - s.1).min(1.0);
+                        let a = bilinear(&cut.sprite, s.0, s.1, 3) * edge;
+                        if a > 0.0 {
+                            for (k, value) in colour.iter_mut().enumerate() {
+                                *value = *value * (1.0 - a) + bilinear(&cut.sprite, s.0, s.1, k) * a;
                             }
                         }
                     }
@@ -1320,7 +1505,7 @@ mod tests {
         }
         assert_eq!(clean(Some(&json!([1]))), Err("The motion's settings are not readable.".into()));
         assert_eq!(settings("sway", 40.0, 30.0).wire(), json!({"move": "sway", "strength": 40.0, "focus": 30.0, "seconds": 2, "fps": 24, "size": 1080,
-                                                             "overlay": "none", "amount": 50.0, "place": "front", "light": "none", "glow": 50.0}));
+                                                             "overlay": "none", "amount": 50.0, "place": "front", "light": "none", "glow": 50.0, "part": "none", "swing": 50.0}));
         let rain = clean(Some(&json!({"overlay": "rain", "amount": 20, "place": "behind"}))).unwrap();
         assert_eq!((rain.overlay, rain.amount, rain.behind, rain.seed), (Overlay::Rain, 0.2, true, 0));
         assert_eq!(rain.wire()["place"], json!("behind"));
@@ -1348,6 +1533,162 @@ mod tests {
         ] {
             assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
         }
+    }
+
+    #[test]
+    fn part_settings_checked() {
+        let base = clean(None).unwrap();
+        assert_eq!((base.part, base.swing), (Part::None, 0.5));
+        for name in ["none", "sway", "pulse", "shake", "spin"] {
+            let read = clean(Some(&json!({"part": name, "swing": 30}))).unwrap();
+            assert_eq!((read.part.name(), read.swing, read.wire()["part"].clone(), read.wire()["swing"].clone()), (name, 0.3, json!(name), json!(30.0)));
+        }
+        for (bad, why) in [
+            (json!({"part": "hop"}), "The part's move is one of none, sway, pulse, shake and spin."),
+            (json!({"part": null}), "The part's move is one of none, sway, pulse, shake and spin."),
+            (json!({"swing": 100.5}), "How much the part moves is 0 to 100."),
+            (json!({"swing": "a"}), "How much the part moves is 0 to 100."),
+        ] {
+            assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
+        }
+        let read = strokes(Some(&json!([{"how": "part", "width": 4, "points": [[0, 0], [1, 1]]}]))).unwrap();
+        assert_eq!((read[0].how, strokes_wire(&read)[0]["how"].clone()), (How::Part, json!("part")));
+        // Part strokes make no flow, sway or light.
+        assert!(field(&read, 50, 50).data.iter().all(|v| *v == 0.0));
+    }
+
+    /// Grey with a red bar at x 80–160, y 60–100 of 240 × 160; a part stroke over the bar.
+    fn barred() -> (Pixels, Vec<Stroke>) {
+        let mut data = vec![100u8; 240 * 160 * 3];
+        for y in 60..100 {
+            for x in 80..160 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        (Pixels::new(240, 160, 3, data), vec![Stroke { how: How::Part, width: 0.3, points: vec![(100.0 / 240.0, 0.5), (140.0 / 240.0, 0.5)] }])
+    }
+
+    fn moving(part: &str, swing: f64) -> Filming {
+        let (picture, strokes) = barred();
+        let mut settings = lighted("none", 0.0, 1);
+        settings.part = Part::parse(part).unwrap();
+        settings.swing = swing as f32;
+        let (back, sprite) = cut_out(&picture, &strokes);
+        Filming::new(&back, None, settings, (240, 160)).unwrap().painted(&strokes).with_part(&sprite)
+    }
+
+    fn reds(frame: &Pixels) -> Vec<(usize, usize)> {
+        (0..160).flat_map(|y| (0..240).map(move |x| (x, y))).filter(|(x, y)| {
+            let p = &frame.data[(y * 240 + x) * 3..][..3];
+            p[0] > 160 && p[1] < 90
+        }).collect()
+    }
+
+    #[test]
+    fn a_cut_out_part_leaves_its_place_filled() {
+        let (picture, strokes) = barred();
+        let (back, sprite) = cut_out(&picture, &strokes);
+        // No red left behind: the bar's place is the grey around it.
+        assert!(reds(&back).is_empty());
+        assert!(back.data[(80 * 240 + 120) * 3..][..3].iter().all(|v| v.abs_diff(100) <= 2));
+        // Far from the stroke, the picture as it was.
+        assert_eq!(back.data[(5 * 240 + 5) * 3..][..3], [100, 100, 100]);
+        // The part: all of the bar, nothing far away.
+        assert_eq!(sprite.data[(80 * 240 + 120) * 4 + 3], 1.0);
+        assert!((sprite.data[(80 * 240 + 120) * 4] - 220.0 / 255.0).abs() < 1e-6);
+        assert_eq!(sprite.data[(5 * 240 + 5) * 4 + 3], 0.0);
+        // With no part strokes, nothing is cut.
+        let (same, empty) = cut_out(&picture, &[]);
+        assert_eq!(same, picture);
+        assert!(empty.data.chunks(4).all(|p| p[3] == 0.0));
+    }
+
+    #[test]
+    fn each_part_move_loops_and_keeps_the_rest_still() {
+        let (picture, _) = barred();
+        for part in ["sway", "pulse", "shake", "spin"] {
+            let filming = moving(part, 1.0);
+            assert_eq!(filming.frame(48), filming.frame(0), "{part}");
+            for i in [0, 7, 19, 33] {
+                let frame = filming.frame(i);
+                // Far from the part the picture never changes.
+                for (x, y) in [(5, 5), (235, 155), (5, 155), (235, 5)] {
+                    assert_eq!(frame.data[(y * 240 + x) * 3..][..3], picture.data[(y * 240 + x) * 3..][..3], "{part} {i}");
+                }
+                // The bar is all there: never cut or doubled (a turned bar has soft edges).
+                let n = reds(&frame).len() as f32;
+                assert!((2600.0..=4200.0).contains(&n), "{part} {i} {n}");
+            }
+        }
+        // No part's move: nothing is made; nothing painted: nothing moves.
+        assert!(moving("none", 1.0).cut.is_none());
+        let mut settings = lighted("none", 0.0, 1);
+        settings.part = Part::Pulse;
+        let empty = Filming::new(&picture, None, settings, (240, 160)).unwrap().with_part(&Mat::new(240, 160, 4));
+        assert!(empty.cut.is_none());
+    }
+
+    #[test]
+    fn sway_swings_from_the_top_pulse_grows_shake_stays_near_spin_turns() {
+        // Sway: still at the start; a quarter cycle in, the bottom swings far, the top little.
+        let sway = moving("sway", 1.0);
+        assert_eq!(reds(&sway.frame(0)), reds(&barred().0));
+        assert_eq!(sway.part_at(12).angle, SWING);
+        // It turns from the top of the painted part: the bar's middle, below it, goes sideways by
+        // about its distance times sin(angle).
+        let pivot = sway.cut.as_ref().unwrap().pivot;
+        assert!((pivot.0 - 120.0).abs() < 1.0 && (40.0..60.0).contains(&pivot.1), "{pivot:?}");
+        let (x, y) = red_centre(&sway.frame(12));
+        let expected = (79.5 - pivot.1) * SWING.sin();
+        assert!(((x - 119.5).abs() - expected).abs() < 0.3 * expected && (y - 79.5).abs() < 3.0, "{x} {y} {expected}");
+        let back = red_centre(&sway.frame(36));
+        assert!(((back.0 - 119.5) + (x - 119.5)).abs() < 1.0, "{back:?}");
+        // Pulse: largest half-way, as it was at the start and end.
+        let pulse = moving("pulse", 1.0);
+        let (start, middle) = (reds(&pulse.frame(0)).len(), reds(&pulse.frame(24)).len());
+        assert!(middle as f32 > start as f32 * 1.12, "{start} {middle}");
+        assert_eq!(pulse.part_at(24).scale, 1.0 + PULSE);
+        // Shake: never further than its reach.
+        let shake = moving("shake", 1.0);
+        for i in 0..48 {
+            let at = shake.part_at(i);
+            assert!(at.dx.abs() <= SHAKE * 240.0 + 1e-3 && at.dy.abs() <= SHAKE * 240.0 + 1e-3);
+        }
+        assert!((0..48).any(|i| shake.part_at(i).dx.abs() > 1.0));
+        // Spin: a quarter turn a quarter of the way at half strength; full strength turns twice.
+        let spin = moving("spin", 0.5);
+        assert!((spin.part_at(12).angle - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        let quarter = reds(&spin.frame(12));
+        let (w, h) = (quarter.iter().map(|p| p.0).max().unwrap() - quarter.iter().map(|p| p.0).min().unwrap(),
+                      quarter.iter().map(|p| p.1).max().unwrap() - quarter.iter().map(|p| p.1).min().unwrap());
+        assert!(h > w, "{w} {h}");
+        assert!((moving("spin", 1.0).part_at(12).angle - std::f32::consts::PI).abs() < 1e-5);
+        // Six seconds: three swings.
+        let mut long = lighted("none", 0.0, 1);
+        long.seconds = 6;
+        long.part = Part::Sway;
+        long.swing = 1.0;
+        let (picture, strokes) = barred();
+        let (back, sprite) = cut_out(&picture, &strokes);
+        let six = Filming::new(&back, None, long, (240, 160)).unwrap().with_part(&sprite);
+        assert!((six.part_at(48 + 12).angle - SWING).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_part_rides_with_the_camera() {
+        let (picture, strokes) = barred();
+        let mut settings = lighted("none", 0.0, 1);
+        settings.moving = Move::Pan;
+        settings.strength = 1.0;
+        settings.part = Part::Pulse;
+        settings.swing = 0.0;
+        let (back, sprite) = cut_out(&picture, &strokes);
+        let with = Filming::new(&back, None, settings, (240, 160)).unwrap().with_part(&sprite);
+        let plain = Filming::new(&picture, None, Settings { part: Part::None, ..settings }, (240, 160)).unwrap();
+        // A part that does not move itself goes with the picture as if never cut.
+        let (a, b) = (red_centre(&with.frame(12)), red_centre(&plain.frame(12)));
+        assert!((a.0 - b.0).abs() < 0.6 && (a.1 - b.1).abs() < 0.6, "{a:?} {b:?}");
+        assert!((a.0 - 120.0).abs() > 5.0);
     }
 
     /// A still film (zoom at no strength) with a light.
