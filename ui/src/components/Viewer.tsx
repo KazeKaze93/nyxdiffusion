@@ -1,6 +1,7 @@
 import { Cutout } from '@/components/Cutout'
 import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
+import { ExportDialog } from '@/components/ExportDialog'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -811,6 +812,7 @@ export function Viewer() {
             {editable && <EditElsewhere id={id} row={ROW} />}
             {editable && <Cutout id={id} row={ROW} />}
             {editable && <Mockup id={id} row={ROW} />}
+            <ExportDialog ids={[id]} label={t('Export…')} hint={t('As PNG, JPEG or WebP, smaller, with a watermark, with its settings or without')} row={ROW} />
             <hr className="my-2 border-border" />
             {viewing.ids.length > 1 && (
               <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
@@ -950,6 +952,7 @@ export function Viewer() {
               {editable && <EditElsewhere id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Cutout id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Mockup id={id} row={ROW} onDone={() => setMenu(false)} />}
+              <ExportDialog ids={[id]} label={t('Export…')} hint={t('As PNG, JPEG or WebP, smaller, with a watermark, with its settings or without')} row={ROW} onDone={() => setMenu(false)} />
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
                   <RegionsSection picture={draft} onPoint={setPointing} />

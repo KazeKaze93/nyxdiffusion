@@ -23,6 +23,7 @@ pub mod downloads;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontsource;
+pub mod export;
 pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
@@ -195,6 +196,7 @@ struct Shared {
     addons: Arc<addon_store::Store>,
     copies: Arc<Copies>,
     edits: Arc<edits::Edits>,
+    exports: Arc<export::Exports>,
 }
 
 impl Shared {
@@ -223,7 +225,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads: Arc::new(downloads::Downloads::new(&data_folder)),
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))) };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), exports: Arc::new(export::Exports::default()) };
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -357,6 +359,15 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(lut_add).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)),
         )
         .route(&format!("{PREFIX}/adjust/preview"), axum::routing::post(adjust_preview).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/export/fonts"), get(export_fonts))
+        .route(&format!("{PREFIX}/export/marks"), get(export_marks).post(export_mark_add))
+        .route(&format!("{PREFIX}/export/marks/delete"), axum::routing::post(export_mark_delete))
+        .route(&format!("{PREFIX}/export/preview"), axum::routing::post(export_preview))
+        .route(&format!("{PREFIX}/export/start"), axum::routing::post(export_start))
+        .route(&format!("{PREFIX}/export/run/{{id}}"), get(export_state))
+        .route(&format!("{PREFIX}/export/run/{{id}}/cancel"), axum::routing::post(export_cancel))
+        .route(&format!("{PREFIX}/export/run/{{id}}/file"), get(export_file))
+        .route(&format!("{PREFIX}/export/run/{{id}}/show"), axum::routing::post(export_show))
         .route(&format!("{PREFIX}/frame/keep"), axum::routing::post(frame_keep))
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
@@ -894,18 +905,20 @@ async fn letter_page_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec
     }
 }
 
+/// The fonts of this computer by name, as Letter lists them: the add-ons' that are on, then the
+/// families fetched from Google's fonts (fontsource.rs).
+fn fonts_here(shared: &Shared) -> std::collections::HashMap<String, std::path::PathBuf> {
+    let addons = addons::Addons::of(&shared.config.data);
+    let mut folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
+    folders.extend(fontsource::folders(&shared.config.data));
+    fonts::list_fonts(&shared.config.code, &folders)
+}
+
 /// A font Letter draws with, by its name in Letter's list (?name=): its file, kept for a day,
 /// not for good, as a font file can be swapped for another of the same name.
 async fn letter_font(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, request: Request) -> Response {
     let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
-    let found = on_files(move || {
-        let addons = addons::Addons::of(&shared.config.data);
-        let mut folders: Vec<std::path::PathBuf> = addons.on().into_iter().map(|id| shared.config.data.join("addons").join(id).join("fonts")).filter(|folder| folder.is_dir()).collect();
-        // The families fetched from Google's fonts (fontsource.rs), after the add-ons'.
-        folders.extend(fontsource::folders(&shared.config.data));
-        fonts::list_fonts(&shared.config.code, &folders).remove(&name).filter(|path| path.is_file())
-    })
-    .await;
+    let found = on_files(move || fonts_here(&shared).remove(&name).filter(|path| path.is_file())).await;
     match found {
         Some(path) => send_file(path, "application/octet-stream", "max-age=86400", request).await,
         None => not_here(),
@@ -2182,6 +2195,227 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     match answer {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
+    }
+}
+
+// ------------------------------------------------------------------ export (export.rs)
+
+/// GET /export/fonts: the names of the fonts a text watermark can be drawn in.
+async fn export_fonts(State(shared): State<Shared>) -> Response {
+    let names = on_files(move || {
+        let mut names: Vec<String> = fonts_here(&shared).into_keys().collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names
+    })
+    .await;
+    answered(200, json!({"fonts": names}))
+}
+
+/// GET /export/marks: the watermark pictures kept.
+async fn export_marks(State(shared): State<Shared>) -> Response {
+    let marks = on_files(move || export::marks(&shared.config.data)).await;
+    answered(200, json!({"marks": marks}))
+}
+
+/// POST /export/marks?name=…, the picture as the body: kept as a watermark picture (a PNG with
+/// its alpha) under a name not taken: {"name", "marks"}.
+async fn export_mark_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
+    let answer = on_files(move || {
+        export::add_mark(&shared.config.data, &name, &body).map(|name| (name, export::marks(&shared.config.data)))
+    })
+    .await;
+    match answer {
+        Ok((name, marks)) => answered(200, json!({"name": name, "marks": marks})),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /export/marks/delete {name}: a watermark picture let go: {"marks"}.
+async fn export_mark_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let name = importing::text_or_empty(given.get("name"));
+    let answer = on_files(move || {
+        let file = export::marks_folder(&shared.config.data).join(format!("{name}.png"));
+        if !export::mark_name_ok(&name) || !file.is_file() {
+            return Err(export::NO_MARK);
+        }
+        std::fs::remove_file(file).map_err(|_| "The watermark could not be let go.")?;
+        Ok(export::marks(&shared.config.data))
+    })
+    .await;
+    match answer {
+        Ok(marks) => answered(200, json!({"marks": marks})),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// The library's files and facts of the pictures asked for, in order, or why not.
+async fn export_items(shared: &Shared, ids: Vec<String>) -> Result<Vec<export::Item>, Response> {
+    let answer = ask_library(shared, move |library, _| {
+        let mut items = Vec::new();
+        for id in &ids {
+            let Some(record) = library.record(id)? else { return Ok(None) };
+            let params = record.get("params").and_then(Value::as_object);
+            let seed = params.and_then(|params| params.get("seed")).map(|seed| match seed {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                _ => String::new(),
+            });
+            let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.clone());
+            items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")) });
+        }
+        Ok(Some(items))
+    })
+    .await;
+    match answer {
+        Ok(Some(items)) => Ok(items),
+        Ok(None) => Err(answered(404, json!({"error": "That picture is not in the library."}))),
+        Err(response) => Err(response),
+    }
+}
+
+/// The settings checked and what their watermark needs found on this computer.
+async fn export_ready(shared: &Shared, given: Option<&Value>) -> Result<(export::Settings, export::Material), Response> {
+    let settings = export::clean(given).map_err(|why| answered(400, json!({"error": why})))?;
+    let wanted = settings.clone();
+    let shared = shared.clone();
+    let material = on_files(move || {
+        let fonts = if matches!(wanted.mark.kind, export::MarkKind::Text { .. }) { fonts_here(&shared) } else { Default::default() };
+        export::material(&wanted.mark, &fonts, &shared.config.data)
+    })
+    .await
+    .map_err(|why| answered(400, json!({"error": why})))?;
+    Ok((settings, material))
+}
+
+/// POST /export/preview {id, settings}: the picture as it would be exported, shown at most 768
+/// pixels a side (a PNG; alpha on white); its exported size in `x-nyxd-size`.
+async fn export_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let id = importing::text_or_empty(given.get("id"));
+    let items = match export_items(&shared, vec![id]).await {
+        Ok(items) => items,
+        Err(response) => return response,
+    };
+    let (settings, material) = match export_ready(&shared, given.get("settings")).await {
+        Ok(ready) => ready,
+        Err(response) => return response,
+    };
+    let file = items[0].file.clone();
+    let made = on_files(move || {
+        let data = std::fs::read(&file).ok()?;
+        let (rgb, alpha, _) = export::prepared(&data, &settings, &material)?;
+        let size = format!("{}x{}", rgb.width, rgb.height);
+        let flat = alpha.map_or_else(|| rgb.clone(), |alpha| pictures::on_white(&rgb, &alpha));
+        Some((pictures::png(&pictures::thumbnail_with(&flat, 768, pictures::Filter::Bicubic), &[]), size))
+    })
+    .await;
+    match made {
+        Some((bytes, size)) => {
+            let mut answer = ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response();
+            if let Ok(value) = HeaderValue::from_str(&size) {
+                answer.headers_mut().insert("x-nyxd-size", value);
+            }
+            answer
+        }
+        None => answered(500, json!({"error": "That picture could not be read."})),
+    }
+}
+
+/// POST /export/start {ids, settings, to: "download" | "folder", folder}: an export started:
+/// {"run": its state}. "folder" writes into `folder` (a full path, made when missing), or into
+/// the library's exports/<today> when it is left out.
+async fn export_start(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let ids: Option<Vec<String>> = given.get("ids").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    let ids = match ids {
+        Some(ids) if !ids.is_empty() && ids.len() <= export::MOST && ids.len() == given["ids"].as_array().map_or(0, Vec::len) => ids,
+        _ => return answered(400, json!({"error": format!("Export 1 to {} pictures.", export::MOST)})),
+    };
+    let to = importing::text_or_empty(given.get("to"));
+    if to != "download" && to != "folder" {
+        return answered(400, json!({"error": "Export to a download or to a folder."}));
+    }
+    let (settings, material) = match export_ready(&shared, given.get("settings")).await {
+        Ok(ready) => ready,
+        Err(response) => return response,
+    };
+    let items = match export_items(&shared, ids).await {
+        Ok(items) => items,
+        Err(response) => return response,
+    };
+    let destination = if to == "folder" {
+        let named = importing::text_or_empty(given.get("folder"));
+        let folder = if named.trim().is_empty() {
+            shared.library.folder().join("exports").join(chrono::Local::now().format("%Y-%m-%d").to_string())
+        } else {
+            std::path::PathBuf::from(named.trim())
+        };
+        if !folder.is_absolute() {
+            return answered(400, json!({"error": "Give the folder's full path."}));
+        }
+        let made = folder.clone();
+        if !on_files(move || std::fs::create_dir_all(&made).is_ok() && made.is_dir()).await {
+            return answered(400, json!({"error": "That folder cannot be written."}));
+        }
+        export::Destination::Folder(folder)
+    } else {
+        export::Destination::Download(shared.config.data.join("tmp").join("exports"))
+    };
+    let id = new_id();
+    let folder = match &destination {
+        export::Destination::Folder(folder) => Some(folder.clone()),
+        export::Destination::Download(_) => None,
+    };
+    let run = shared.exports.start(&id, items.len(), folder);
+    let exports = shared.exports.clone();
+    tokio::task::spawn_blocking(move || export::run(&exports, &id, &items, &settings, &material, &destination));
+    answered(200, json!({"run": run.describe()}))
+}
+
+/// GET /export/run/{id}: how an export goes.
+async fn export_state(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match shared.exports.get(&id) {
+        Some(run) => answered(200, json!({"run": run.describe()})),
+        None => answered(404, json!({"error": "That export is not known."})),
+    }
+}
+
+/// POST /export/run/{id}/cancel: an export stopped before its next picture.
+async fn export_cancel(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    if shared.exports.cancel(&id) {
+        answered(200, json!({}))
+    } else {
+        answered(404, json!({"error": "That export is not running."}))
+    }
+}
+
+/// GET /export/run/{id}/file: the file of a finished export to the browser, as an attachment.
+async fn export_file(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request) -> Response {
+    let Some(run) = shared.exports.get(&id).filter(|run| run.state == "done") else { return not_here() };
+    let Some(file) = run.file.clone() else { return not_here() };
+    let kind = match run.mime.as_str() {
+        "application/zip" => "application/zip",
+        "image/jpeg" => "image/jpeg",
+        "image/webp" => "image/webp",
+        _ => "image/png",
+    };
+    let mut answer = send_file(file, kind, "no-store", request).await;
+    if answer.status().is_success() {
+        let name: String = run.file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+            answer.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
+    answer
+}
+
+/// POST /export/run/{id}/show: the folder an export wrote into, opened.
+async fn export_show(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match shared.exports.get(&id).and_then(|run| run.folder) {
+        Some(folder) => opened(on_files(move || open_folder(&folder)).await),
+        None => answered(404, json!({"error": "That export wrote into no folder."})),
     }
 }
 

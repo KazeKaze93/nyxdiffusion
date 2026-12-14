@@ -3,6 +3,7 @@ import { Check } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { ExportDialog } from '@/components/ExportDialog'
 import { Field, Input, Select, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -167,7 +168,8 @@ export function LibraryView() {
           <p className="text-sm text-muted-foreground">{t('Looking…')}</p>
         ) : (
           <>
-            <p className="mb-3 text-[13px] text-muted-foreground">
+            <div className="mb-3 flex items-start gap-3">
+            <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
               {found.total === 0
                 ? filtered
                   ? t('No picture kept matches.')
@@ -175,6 +177,15 @@ export function LibraryView() {
                 : t('{0} {0|picture|pictures}, the newest first.', found.total)}
               {found.gone > 0 && t(' {0} more matched, but were thrown away with their old sheets: only what was picked is kept for good.', found.gone)}
             </p>
+            {found.pictures.length > 0 && (
+              <ExportDialog
+                ids={found.pictures.map(shown)}
+                label={t('Export the {0} shown…', found.pictures.length)}
+                hint={t('The pictures shown here, each as its newest version: as PNG, JPEG or WebP, with a watermark, into a zip or a folder')}
+                row="h-8 shrink-0 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              />
+            )}
+            </div>
             <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
               {found.pictures.map((picture, index) => (
                 <FoundTile key={picture.id} picture={picture} ids={found.pictures.map(shown)} index={index} onPicked={picked} />
