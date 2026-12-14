@@ -14,9 +14,21 @@ import type { Picture } from '@/types'
  * own, which the Video station shows. */
 
 export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan'
-export type Motion = { move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080 }
+export type Overlay = 'none' | 'snow' | 'rain' | 'petals' | 'embers' | 'dust'
+export type Motion = {
+  move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080
+  overlay: Overlay; amount: number; place: 'front' | 'behind'
+}
 
-export const START: Motion = { move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080 }
+export const START: Motion = { move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front' }
+const OVERLAYS: { value: Overlay; label: string; hint: string }[] = [
+  { value: 'none', label: t('None'), hint: t('No particles') },
+  { value: 'snow', label: t('Snow'), hint: t('Soft flakes falling and swaying') },
+  { value: 'rain', label: t('Rain'), hint: t('Fast slanted streaks') },
+  { value: 'petals', label: t('Petals'), hint: t('Pink petals drifting down and turning') },
+  { value: 'embers', label: t('Embers'), hint: t('Glowing sparks rising and flickering') },
+  { value: 'dust', label: t('Dust'), hint: t('Faint motes floating in the light') },
+]
 const BY_DEPTH: Move[] = ['push', 'orbit', 'sway']
 const KEY = 'nyxdiffusion.motion'
 
@@ -51,6 +63,9 @@ function stored(): Motion {
         seconds: within(kept.seconds, 2, 12, START.seconds),
         fps: kept.fps === 30 ? 30 : 24,
         size: kept.size === 0 || kept.size === 720 ? kept.size : 1080,
+        overlay: OVERLAYS.some((one) => one.value === kept.overlay) ? kept.overlay! : START.overlay,
+        amount: within(kept.amount, 0, 100, START.amount),
+        place: kept.place === 'behind' ? 'behind' : 'front',
       }
     }
   } catch {
@@ -90,7 +105,8 @@ function Filming({ picture }: { picture: Picture }) {
 
   // The preview: made again a moment after the move, strength, focus or length change.
   const asked = useRef(0)
-  const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds })
+  const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds,
+    overlay: motion.overlay, amount: motion.amount, place: motion.place })
   useEffect(() => {
     const number = ++asked.current
     setMaking(true)
@@ -187,6 +203,22 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
             items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
         </section>
+        <section className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold">{t('Particles')}</h3>
+          <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} className="flex-wrap" />
+        </section>
+        {motion.overlay !== 'none' && (
+          <>
+            <SliderField label={t('How many')} value={motion.amount} min={0} max={100} step={1} onChange={(amount) => setMotion({ amount })} />
+            {byDepth && (
+              <section className="flex flex-col gap-2">
+                <ToggleGroup value={motion.place} onValueChange={(place) => setMotion({ place })}
+                  items={[{ value: 'front', label: t('In front'), hint: t('Over the whole picture') },
+                    { value: 'behind', label: t('Behind'), hint: t('Hidden by what is nearer than the depth that stays still') }]} />
+              </section>
+            )}
+          </>
+        )}
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-[11px] leading-snug text-muted-foreground">
           {t('The film loops: its last frame leads into its first. The preview is small and slower; Keep makes it at its size as an MP4.')}</p>

@@ -59,13 +59,26 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await expect(panel(page)).toContainText('2 s')
   await panel(page).getByRole('radio', { name: '30' }).click()
 
+  // Particles: none at first; snow shows how many and, with a depth move, in front or behind.
+  await expect(panel(page).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
+  await expect(panel(page).getByText('How many')).toHaveCount(0)
+  const before = await preview(page).getAttribute('src')
+  await panel(page).getByRole('radio', { name: 'Snow' }).click()
+  await expect(panel(page).getByText('How many')).toBeVisible()
+  await panel(page).getByRole('radio', { name: 'Behind' }).click()
+  await expect(preview(page)).not.toHaveAttribute('src', before!, { timeout: 60_000 })
+  await panel(page).getByRole('radio', { name: 'Zoom' }).click()
+  await expect(panel(page).getByRole('radio', { name: 'Behind' })).toHaveCount(0)
+  await panel(page).getByRole('radio', { name: 'Orbit' }).click()
+  await expect(panel(page).getByRole('radio', { name: 'Behind' })).toHaveAttribute('aria-checked', 'true')
+
   // Kept: a film of its own in the Video station, and the tray picture as it was.
   await expect(keep).toBeEnabled({ timeout: 60_000 })
   await keep.click()
   await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
-  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720 })
+  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind' })
   expect(film.video).toEqual({ frames: 60, fps: 30, seconds: 2, sound: null })
   expect([film.width, film.height]).toEqual([480, 720])
   expect(JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)).toBe(trayBefore)

@@ -58,6 +58,61 @@ pub struct Settings {
     pub fps: u32,
     /// The long side: 720, 1080, or 0 for the picture's own (up to 1920).
     pub size: u32,
+    /// Particles over the film, how many (0..1), and whether they pass behind what is nearer
+    /// than the focus.
+    pub overlay: Overlay,
+    pub amount: f32,
+    pub behind: bool,
+    /// The picture's seed: the particles are the same in a preview and its Keep. Not sent by
+    /// the page: the server sets it from the version.
+    pub seed: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    None,
+    Snow,
+    Rain,
+    Petals,
+    Embers,
+    Dust,
+}
+
+impl Overlay {
+    fn parse(text: &str) -> Option<Overlay> {
+        match text {
+            "none" => Some(Overlay::None),
+            "snow" => Some(Overlay::Snow),
+            "rain" => Some(Overlay::Rain),
+            "petals" => Some(Overlay::Petals),
+            "embers" => Some(Overlay::Embers),
+            "dust" => Some(Overlay::Dust),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Overlay::None => "none",
+            Overlay::Snow => "snow",
+            Overlay::Rain => "rain",
+            Overlay::Petals => "petals",
+            Overlay::Embers => "embers",
+            Overlay::Dust => "dust",
+        }
+    }
+
+    /// How many particles at full amount, whatever the film's size.
+    fn most(self) -> usize {
+        match self {
+            Overlay::None => 0,
+            Overlay::Snow => 400,
+            Overlay::Rain => 600,
+            Overlay::Petals => 90,
+            Overlay::Embers => 160,
+            Overlay::Dust => 260,
+        }
+    }
 }
 
 pub const LONGEST: u32 = 1920;
@@ -97,14 +152,36 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
     if ![0.0, 720.0, 1080.0].contains(&size) {
         return Err("The film's size is 720, 1080 or the picture's own.".into());
     }
-    Ok(Settings { moving, strength: (strength / 100.0) as f32, focus: (focus / 100.0) as f32, seconds: seconds as u32, fps: fps as u32, size: size as u32 })
+    let overlay = match given.get("overlay") {
+        None => Overlay::None,
+        Some(value) => value.as_str().and_then(Overlay::parse).ok_or("The particles are one of none, snow, rain, petals, embers and dust.")?,
+    };
+    let amount = number(given, "amount", 50.0, 0.0, 100.0, "How many particles is 0 to 100.")?;
+    let behind = match given.get("place").map(|value| value.as_str()) {
+        None | Some(Some("front")) => false,
+        Some(Some("behind")) => true,
+        Some(_) => return Err("The particles go in front or behind.".into()),
+    };
+    Ok(Settings {
+        moving,
+        strength: (strength / 100.0) as f32,
+        focus: (focus / 100.0) as f32,
+        seconds: seconds as u32,
+        fps: fps as u32,
+        size: size as u32,
+        overlay,
+        amount: (amount / 100.0) as f32,
+        behind,
+        seed: 0,
+    })
 }
 
 impl Settings {
     /// As kept in a film's params.
     pub fn wire(&self) -> Value {
         json!({"move": self.moving.name(), "strength": (self.strength * 100.0).round(), "focus": (self.focus * 100.0).round(),
-               "seconds": self.seconds, "fps": self.fps, "size": self.size})
+               "seconds": self.seconds, "fps": self.fps, "size": self.size, "overlay": self.overlay.name(),
+               "amount": (self.amount * 100.0).round(), "place": if self.behind { "behind" } else { "front" }})
     }
 
     pub fn frames(&self) -> usize {
@@ -210,7 +287,81 @@ fn bilinear(m: &Mat, x: f32, y: f32, k: usize) -> f32 {
 struct Layer {
     plate: Mat,
     alpha: Option<Mat>,
+    /// The lower edge of its depth band (−∞ for the farthest).
+    low: f32,
 }
+
+/// One particle: where it starts in its span (0..1), its depth (near 1), its size, its phase
+/// and how many whole wraps of the span it travels in one loop.
+#[derive(Clone, Copy, Debug)]
+struct Particle {
+    x: f32,
+    y: f32,
+    depth: f32,
+    size: f32,
+    phase: f32,
+    wraps_x: f32,
+    wraps_y: f32,
+    turn: f32,
+}
+
+/// A small, fixed random stream (xorshift64*): the same seed, the same particles everywhere.
+struct Stream(u64);
+
+impl Stream {
+    fn new(seed: u64, overlay: Overlay) -> Stream {
+        Stream(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (overlay as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03) | 1)
+    }
+
+    /// 0..1
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// The particles of a film: positions in a span a little larger than the frame, so they come
+/// in and go out past its edges; each travels whole wraps in a loop, so the loop has no seam.
+fn particles(settings: &Settings) -> Vec<Particle> {
+    let count = (settings.overlay.most() as f32 * settings.amount).round() as usize;
+    let mut stream = Stream::new(settings.seed, settings.overlay);
+    (0..count)
+        .map(|_| {
+            let (x, y, depth, size, phase, spin) = (stream.next(), stream.next(), stream.next(), stream.next(), stream.next(), stream.next());
+            let near = (depth * 2.0).round(); // 0, 1 or 2: nearer ones travel further
+            let (wraps_x, wraps_y) = match settings.overlay {
+                Overlay::Snow => (0.0, 1.0 + near),
+                Overlay::Rain => (1.0, 5.0 + 2.0 * near),
+                Overlay::Petals => (1.0, 1.0 + near),
+                Overlay::Embers => (0.0, -(1.0 + near)),
+                Overlay::Dust | Overlay::None => (0.0, 0.0),
+            };
+            Particle { x, y, depth, size, phase, wraps_x, wraps_y, turn: if spin < 0.5 { -1.0 } else { 1.0 } }
+        })
+        .collect()
+}
+
+/// How far past the frame a particle may reach out of sight: its size, its streak and its sway,
+/// in shares of the long side.
+const REACH: f32 = 0.06;
+/// The widest sway of a particle, in shares of the long side.
+const SWAY: f32 = 0.02;
+
+/// How far the particles' span reaches past the frame across and down, in pixels: far enough
+/// that a particle wraps round only where it cannot be seen, however far it goes in a frame.
+/// With m the margin, k the wraps in a loop of n frames and s the reach, a step is
+/// k (side + 2m) / n, and m ≥ step + s gives m = (k side / n + s) / (1 − 2k / n).
+fn margins(particles: &[Particle], w: f32, h: f32, frames: usize) -> (f32, f32) {
+    let n = frames.max(1) as f32;
+    // The sway (up to SWAY of the long side) can carry a particle back towards the frame.
+    let reach = (REACH + SWAY) * w.max(h);
+    let most = |pick: fn(&Particle) -> f32| particles.iter().map(|one| pick(one).abs()).fold(0.0, f32::max).min(n / 4.0);
+    let margin = |k: f32, side: f32| (k * side / n + reach) / (1.0 - 2.0 * k / n);
+    (margin(most(|one| one.wraps_x), w), margin(most(|one| one.wraps_y), h))
+}
+
 
 /// A still made ready to be filmed at one size.
 pub struct Filming {
@@ -219,6 +370,8 @@ pub struct Filming {
     h: usize,
     layers: Vec<Layer>,
     overscan: f32,
+    particles: Vec<Particle>,
+    margins: (f32, f32),
 }
 
 /// The lower edges of the depth bands, evenly spaced, the first open below: a band no pixel
@@ -256,7 +409,7 @@ impl Filming {
                     plate.data[i * 4..i * 4 + 3].copy_from_slice(&rgb.data[i * 3..i * 3 + 3]);
                     plate.data[i * 4 + 3] = settings.focus + 1.0;
                 }
-                vec![Layer { plate, alpha: None }]
+                vec![Layer { plate, alpha: None, low: f32::NEG_INFINITY }]
             }
             Some(depth) => {
                 let sized = cv::resize_linear(depth, w, h);
@@ -279,12 +432,14 @@ impl Filming {
                         plate.data[i * 4 + 3] = d.clamp(if j == 0 { 0.0 } else { *low }, high.min(1.0));
                     }
                     let alpha = (j > 0).then(|| Mat { w, h, c: 1, data: soft.data.iter().map(|d| (((d - low) / EDGE) + 0.5).clamp(0.0, 1.0)).collect() });
-                    layers.push(Layer { plate, alpha });
+                    layers.push(Layer { plate, alpha, low: *low });
                 }
                 layers
             }
         };
-        Ok(Filming { settings, w, h, layers, overscan })
+        let particles = particles(&settings);
+        let margins = margins(&particles, w as f32, h as f32, settings.frames());
+        Ok(Filming { settings, w, h, layers, overscan, particles, margins })
     }
 
     /// The largest shift across and down, in shares of the width and the height.
@@ -329,9 +484,78 @@ impl Filming {
         (self.overscan * (1.0 + push), camera.0 * amp.0 * w * share, camera.1 * amp.1 * h * share)
     }
 
+    /// Where a particle is in frame `i`, in pixels: in its span, which reaches the margins past the
+    /// frame so a particle comes in and wraps round out of sight, then moved by the camera by
+    /// its own depth, as the picture is.
+    fn position(&self, one: &Particle, i: usize) -> (f32, f32) {
+        let (w, h) = (self.w as f32, self.h as f32);
+        let long = w.max(h);
+        let t = i as f32 / self.count().max(1) as f32;
+        let tau = std::f32::consts::TAU;
+        let (mx, my) = self.margins;
+        let (span_w, span_h) = (w + 2.0 * mx, h + 2.0 * my);
+        let (mut x, mut y) = ((one.x + one.wraps_x * t).rem_euclid(1.0) * span_w, (one.y + one.wraps_y * t).rem_euclid(1.0) * span_h);
+        let sway = match self.settings.overlay {
+            Overlay::Snow => 0.010,
+            Overlay::Petals | Overlay::Dust => SWAY,
+            Overlay::Embers => 0.008,
+            _ => 0.0,
+        } * long;
+        x += sway * (tau * (t + one.phase)).sin();
+        if self.settings.overlay == Overlay::Dust {
+            y += sway * (tau * (t + one.phase * 1.7)).cos();
+        }
+        x -= mx;
+        y -= my;
+        let relative = if self.settings.moving.by_depth() { one.depth - self.settings.focus } else { 1.0 };
+        let (scale, dx, dy) = self.placed(self.camera(i), relative);
+        let (cx, cy) = (w / 2.0, h / 2.0);
+        (cx + (x - cx) * scale + dx, cy + (y - cy) * scale + dy)
+    }
+
+    /// The particles of frame `i` drawn on a clear sheet: premultiplied colour and cover.
+    fn sprinkled(&self, i: usize) -> Option<Mat> {
+        if self.particles.is_empty() {
+            return None;
+        }
+        let (w, h) = (self.w as f32, self.h as f32);
+        let long = w.max(h);
+        let t = i as f32 / self.count().max(1) as f32;
+        let tau = std::f32::consts::TAU;
+        let (span_w, span_h) = (w + 2.0 * self.margins.0, h + 2.0 * self.margins.1);
+        let mut sheet = Mat::new(self.w, self.h, 4);
+        for one in &self.particles {
+            let (x, y) = self.position(one, i);
+            let grow = 0.5 + one.depth;
+            let (colour, alpha, shape) = match self.settings.overlay {
+                Overlay::Snow => ([0.97, 0.98, 1.0], 0.75 + 0.25 * one.depth, Shape::Disc((0.0015 + 0.0025 * one.size) * long * grow)),
+                Overlay::Rain => {
+                    let length = 0.03 * long * grow;
+                    let (vx, vy) = (one.wraps_x * span_w, one.wraps_y * span_h);
+                    let norm = (vx * vx + vy * vy).sqrt().max(1e-3);
+                    ([0.80, 0.85, 0.95], 0.45 + 0.2 * one.depth, Shape::Streak(vx / norm * length, vy / norm * length, 0.0012 * long))
+                }
+                Overlay::Petals => ([1.0, 0.72, 0.80], 0.9, Shape::Leaf(0.006 * long * grow, 0.003 * long * grow, tau * (one.turn * t + one.phase))),
+                Overlay::Embers => ([1.0, 0.55, 0.15], 0.7 + 0.3 * (tau * (2.0 * t + one.phase)).sin(), Shape::Glow((0.003 + 0.003 * one.size) * long * grow)),
+                Overlay::Dust => ([1.0, 0.95, 0.85], 0.55 + 0.3 * (tau * (t + one.phase)).sin(), Shape::Disc((0.0015 + 0.0015 * one.size) * long)),
+                Overlay::None => continue,
+            };
+            draw(&mut sheet, x, y, colour, alpha.clamp(0.0, 1.0), shape);
+        }
+        Some(sheet)
+    }
+
     /// Frame `i` of the film.
     pub fn frame(&self, i: usize) -> Pixels {
         let camera = self.camera(i);
+        let sheet = self.sprinkled(i);
+        // Where the particles go among the layers: after all of them, or behind: after the last
+        // layer not nearer than the focus.
+        let after = if self.settings.behind {
+            self.layers.iter().rposition(|layer| layer.low <= self.settings.focus).unwrap_or(0)
+        } else {
+            self.layers.len() - 1
+        };
         let (w, h) = (self.w, self.h);
         let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
         let by_depth = self.settings.moving.by_depth();
@@ -357,11 +581,93 @@ impl Filming {
                             *value = *value * (1.0 - a) + new * a;
                         }
                     }
+                    if j == after {
+                        if let Some(sheet) = &sheet {
+                            let at = (y * w + x) * 4;
+                            let cover = sheet.data[at + 3];
+                            for (k, value) in colour.iter_mut().enumerate() {
+                                *value = *value * (1.0 - cover) + sheet.data[at + k];
+                            }
+                        }
+                    }
                 }
                 row[x * 3..x * 3 + 3].copy_from_slice(&colour);
             }
         });
         Pixels::new(w as u32, h as u32, 3, out.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect())
+    }
+}
+
+/// How a particle is drawn, in pixels.
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    /// A soft round flake or mote of this radius.
+    Disc(f32),
+    /// A short line along (dx, dy), this wide: a raindrop as the shutter sees it.
+    Streak(f32, f32, f32),
+    /// An ellipse of these half-axes turned by this angle: a petal.
+    Leaf(f32, f32, f32),
+    /// A bright point with a halo around it: an ember.
+    Glow(f32),
+}
+
+/// A particle laid over the sheet (premultiplied "over"). One smaller than a pixel is drawn a
+/// pixel wide and fainter by its lost area, so a small preview weighs as its Keep.
+fn draw(sheet: &mut Mat, x: f32, y: f32, colour: [f32; 3], alpha: f32, shape: Shape) {
+    let small = |r: f32| (r / 0.6).clamp(0.0, 1.0);
+    let alpha = alpha * match shape {
+        Shape::Disc(r) | Shape::Glow(r) => small(r).powi(2),
+        Shape::Streak(_, _, width) => width.min(1.0),
+        Shape::Leaf(a, b, _) => small(a) * small(b),
+    };
+    let reach = match shape {
+        Shape::Disc(r) => r.max(0.6) + 1.0,
+        Shape::Streak(dx, dy, width) => dx.abs().max(dy.abs()) + width + 1.0,
+        Shape::Leaf(a, b, _) => a.max(b).max(0.6) + 1.0,
+        Shape::Glow(r) => 3.0 * r.max(0.6) + 1.0,
+    };
+    let (x0, x1) = ((x - reach).floor().max(0.0) as i64, (x + reach).ceil().min(sheet.w as f32 - 1.0) as i64);
+    let (y0, y1) = ((y - reach).floor().max(0.0) as i64, (y + reach).ceil().min(sheet.h as f32 - 1.0) as i64);
+    for py in y0..=y1 {
+        for px in x0..=x1 {
+            let (u, v) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y);
+            let cover = match shape {
+                Shape::Disc(r) => {
+                    // A soft edge centred on the radius: its weight goes with its area at any size.
+                    let r = r.max(0.6);
+                    let soft = (0.6 * r).max(1.0);
+                    let d = (u * u + v * v).sqrt();
+                    ((r + soft / 2.0 - d) / soft).clamp(0.0, 1.0)
+                }
+                Shape::Streak(dx, dy, width) => {
+                    // The distance to the segment from (x, y) back along (dx, dy).
+                    let length = dx * dx + dy * dy;
+                    let along = if length > 0.0 { (-(u * dx + v * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+                    let (ex, ey) = (u + along * dx, v + along * dy);
+                    let d = (ex * ex + ey * ey).sqrt();
+                    (width.max(1.0) / 2.0 + 0.5 - d).clamp(0.0, 1.0) * (1.0 - along * 0.6)
+                }
+                Shape::Leaf(a, b, angle) => {
+                    let (sin, cos) = angle.sin_cos();
+                    let (s, t) = (u * cos + v * sin, -u * sin + v * cos);
+                    let d = ((s / a.max(0.6)).powi(2) + (t / b.max(0.6)).powi(2)).sqrt();
+                    ((1.0 - d) * a.max(0.6) + 0.5).clamp(0.0, 1.0)
+                }
+                Shape::Glow(r) => {
+                    let r = r.max(0.6);
+                    let d = (u * u + v * v).sqrt() / r;
+                    ((-d * d * 1.5).exp() + 0.35 * (-d * 0.8).exp() * (d < 3.0) as u8 as f32).min(1.0)
+                }
+            } * alpha;
+            if cover <= 0.0 {
+                continue;
+            }
+            let at = (py as usize * sheet.w + px as usize) * 4;
+            for k in 0..3 {
+                sheet.data[at + k] = sheet.data[at + k] * (1.0 - cover) + colour[k] * cover;
+            }
+            sheet.data[at + 3] += cover * (1.0 - sheet.data[at + 3]);
+        }
     }
 }
 
@@ -430,7 +736,21 @@ mod tests {
             assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
         }
         assert_eq!(clean(Some(&json!([1]))), Err("The motion's settings are not readable.".into()));
-        assert_eq!(settings("sway", 40.0, 30.0).wire(), json!({"move": "sway", "strength": 40.0, "focus": 30.0, "seconds": 2, "fps": 24, "size": 1080}));
+        assert_eq!(settings("sway", 40.0, 30.0).wire(), json!({"move": "sway", "strength": 40.0, "focus": 30.0, "seconds": 2, "fps": 24, "size": 1080,
+                                                             "overlay": "none", "amount": 50.0, "place": "front"}));
+        let rain = clean(Some(&json!({"overlay": "rain", "amount": 20, "place": "behind"}))).unwrap();
+        assert_eq!((rain.overlay, rain.amount, rain.behind, rain.seed), (Overlay::Rain, 0.2, true, 0));
+        assert_eq!(rain.wire()["place"], json!("behind"));
+        assert!(!clean(Some(&json!({"place": "front"}))).unwrap().behind);
+        for (bad, why) in [
+            (json!({"overlay": "hail"}), "The particles are one of none, snow, rain, petals, embers and dust."),
+            (json!({"overlay": true}), "The particles are one of none, snow, rain, petals, embers and dust."),
+            (json!({"amount": -1}), "How many particles is 0 to 100."),
+            (json!({"place": "middle"}), "The particles go in front or behind."),
+            (json!({"place": 1}), "The particles go in front or behind."),
+        ] {
+            assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
+        }
         assert_eq!(base.frames(), 144);
     }
 
@@ -526,6 +846,150 @@ mod tests {
             let frame = filming.frame(i);
             assert!(frame.data.chunks(3).all(|p| p.iter().map(|v| u32::from(*v)).sum::<u32>() > 60), "frame {i}");
         }
+    }
+
+    fn with(moving: &str, overlay: &str, amount: f64, place: &str, seed: u64) -> Settings {
+        let mut settings = clean(Some(&json!({"move": moving, "strength": 0, "focus": 50, "seconds": 2, "fps": 24,
+                                               "overlay": overlay, "amount": amount, "place": place}))).unwrap();
+        settings.seed = seed;
+        settings
+    }
+
+    fn changed(a: &Pixels, b: &Pixels) -> usize {
+        a.data.chunks(3).zip(b.data.chunks(3)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 6)).count()
+    }
+
+    #[test]
+    fn particles_fall_and_loop() {
+        let (picture, depth) = scene(320, 240);
+        let size = (320, 240);
+        let still = Filming::new(&picture, Some(&depth), with("sway", "none", 100.0, "front", 1), size).unwrap().frame(3);
+        // None, or none of them, draws nothing.
+        assert_eq!(Filming::new(&picture, Some(&depth), with("sway", "snow", 0.0, "front", 1), size).unwrap().frame(3), still);
+        for overlay in ["snow", "rain", "petals", "embers", "dust"] {
+            let filming = Filming::new(&picture, Some(&depth), with("sway", overlay, 100.0, "front", 7), size).unwrap();
+            let (first, later) = (filming.frame(0), filming.frame(10));
+            assert!(changed(&first, &still) > 40, "{overlay}: {}", changed(&first, &still));
+            // They move from frame to frame, and the frame after the last is the first.
+            assert!(changed(&first, &later) > 20, "{overlay}");
+            assert!(differ(&filming.frame(filming.count()), &first) < 0.05, "{overlay}");
+            // The same seed, the same particles; another seed, others.
+            assert_eq!(Filming::new(&picture, Some(&depth), with("sway", overlay, 100.0, "front", 7), size).unwrap().frame(4), filming.frame(4));
+            assert_ne!(Filming::new(&picture, Some(&depth), with("sway", overlay, 100.0, "front", 8), size).unwrap().frame(4), filming.frame(4));
+        }
+        // More of them, more of the frame covered.
+        let few = Filming::new(&picture, Some(&depth), with("zoom", "snow", 20.0, "front", 7), size).unwrap().frame(0);
+        let many = Filming::new(&picture, Some(&depth), with("zoom", "snow", 100.0, "front", 7), size).unwrap().frame(0);
+        assert!(changed(&many, &still) > 2 * changed(&few, &still));
+    }
+
+    #[test]
+    fn rain_falls_fast_and_embers_rise() {
+        // A dark field so the particles show: where the bright ones are, frame to frame.
+        let picture = Pixels::new(100, 100, 3, vec![10; 100 * 100 * 3]);
+        let centre = |overlay: &str, i: usize| {
+            let filming = Filming::new(&picture, None, with("zoom", overlay, 10.0, "front", 3), (100, 100)).unwrap();
+            filming.particles.iter().map(|one| (one.y + one.wraps_y * i as f32 / filming.count() as f32).rem_euclid(1.0)).collect::<Vec<_>>()
+        };
+        let (rain0, rain1) = (centre("rain", 0), centre("rain", 1));
+        let fallen = rain0.iter().zip(&rain1).map(|(a, b)| (b - a).rem_euclid(1.0)).sum::<f32>() / rain0.len() as f32;
+        let (ember0, ember1) = (centre("embers", 0), centre("embers", 1));
+        let risen = ember0.iter().zip(&ember1).map(|(a, b)| (a - b).rem_euclid(1.0)).sum::<f32>() / ember0.len() as f32;
+        assert!(fallen > 0.1 && fallen < 0.3, "{fallen}");
+        assert!(risen > 0.02 && risen < 0.06, "{risen}");
+        // Seen in the frames: rain is drawn, and slanted streaks are longer than wide.
+        let filming = Filming::new(&picture, None, with("zoom", "rain", 100.0, "front", 3), (100, 100)).unwrap();
+        assert!(changed(&filming.frame(0), &picture) > 300);
+    }
+
+    #[test]
+    fn behind_passes_behind_what_is_near() {
+        let (picture, depth) = scene(150, 120);
+        let still = Filming::new(&picture, Some(&depth), with("sway", "none", 100.0, "front", 1), (150, 120)).unwrap().frame(0);
+        let inside = |frame: &Pixels| {
+            (40..80).flat_map(|y| (50..100).map(move |x| (x, y))).filter(|(x, y)| {
+                let at = (y * 150 + x) * 3;
+                (0..3).any(|k| frame.data[at + k].abs_diff(still.data[at + k]) > 6)
+            }).count()
+        };
+        let behind = Filming::new(&picture, Some(&depth), with("sway", "snow", 100.0, "behind", 5), (150, 120)).unwrap().frame(0);
+        let front = Filming::new(&picture, Some(&depth), with("sway", "snow", 100.0, "front", 5), (150, 120)).unwrap().frame(0);
+        // Behind: none on the near square, but on the field around it.
+        assert_eq!(inside(&behind), 0);
+        assert!(changed(&behind, &still) > 40);
+        assert!(inside(&front) > 20);
+        // A plain move has no depth: behind is in front.
+        let plain_behind = Filming::new(&picture, Some(&depth), with("zoom", "snow", 100.0, "behind", 5), (150, 120)).unwrap().frame(0);
+        let plain_front = Filming::new(&picture, Some(&depth), with("zoom", "snow", 100.0, "front", 5), (150, 120)).unwrap().frame(0);
+        assert_eq!(plain_behind, plain_front);
+    }
+
+    #[test]
+    fn particles_scale_with_the_film() {
+        // A preview and its Keep show the same particles at their sizes: the share of the frame
+        // they cover stays near the same.
+        let flat = |side: u32| Pixels::new(side, side, 3, vec![20; (side * side * 3) as usize]);
+        for overlay in ["snow", "rain", "dust"] {
+            let share = |side: u32| differ(&Filming::new(&flat(side), None, with("zoom", overlay, 100.0, "front", 9), (side, side)).unwrap().frame(0), &flat(side));
+            let (small, large) = (share(160), share(960));
+            assert!((small / large - 1.0).abs() < 0.2, "{overlay}: {small} {large}");
+        }
+    }
+
+    #[test]
+    fn particles_come_in_out_of_sight_and_ride_the_camera() {
+        let (picture, depth) = scene(200, 150);
+        for overlay in ["snow", "rain", "petals", "embers"] {
+            let filming = Filming::new(&picture, Some(&depth), with("sway", overlay, 100.0, "front", 4), (200, 150)).unwrap();
+            for one in &filming.particles {
+                for i in 0..filming.count() {
+                    let (a, b) = (filming.position(one, i), filming.position(one, i + 1));
+                    // A jump is a wrap: it happens out of sight, past the edges.
+                    if (a.1 - b.1).abs() > 75.0 || (a.0 - b.0).abs() > 100.0 {
+                        // Past an edge by more than a particle reaches (REACH of the long side).
+                        let out = |p: (f32, f32)| p.0 < -11.9 || p.0 > 211.9 || p.1 < -11.9 || p.1 > 161.9;
+                        assert!(out(a) && out(b), "{overlay}: {a:?} -> {b:?}");
+                    }
+                }
+            }
+        }
+        // The camera carries a near particle further than a far one (focus on the far).
+        let mut swaying = with("sway", "none", 100.0, "front", 4);
+        swaying.strength = 1.0;
+        swaying.focus = 0.0;
+        let filming = Filming::new(&picture, Some(&depth), swaying, (200, 150)).unwrap();
+        let at = |depth: f32| Particle { x: 0.5, y: 0.5, depth, size: 0.5, phase: 0.0, wraps_x: 0.0, wraps_y: 0.0, turn: 1.0 };
+        let shift = |depth: f32| (filming.position(&at(depth), 12).0 - filming.position(&at(depth), 0).0).abs();
+        assert!(shift(1.0) > 4.0 && shift(1.0) > 4.0 * shift(0.1), "{} {}", shift(1.0), shift(0.1));
+    }
+
+    #[test]
+    fn particles_lie_over_the_picture_never_add_to_it() {
+        // On a mid grey, a crowd of flakes never shines past their own colour: each is laid over
+        // what is under it, and where they overlap their cover adds up, so nothing shows twice.
+        let grey = Pixels::new(300, 300, 3, vec![128; 300 * 300 * 3]);
+        for (overlay, most) in [("snow", [248, 250, 255]), ("rain", [205, 218, 243]), ("embers", [255, 141, 128])] {
+            let filming = Filming::new(&grey, None, with("zoom", overlay, 100.0, "front", 2), (300, 300)).unwrap();
+            for i in [0, 9, 20] {
+                let frame = filming.frame(i);
+                for (k, most) in most.iter().enumerate() {
+                    let top = frame.data.iter().skip(k).step_by(3).max().unwrap();
+                    assert!(i32::from(*top) <= (*most).max(128) + 1, "{overlay} {i} channel {k}: {top}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn large_flakes_have_soft_edges() {
+        let mut sheet = Mat::new(40, 40, 4);
+        draw(&mut sheet, 20.0, 20.0, [1.0; 3], 1.0, Shape::Disc(6.0));
+        let partial = sheet.data.chunks(4).filter(|p| p[3] > 0.05 && p[3] < 0.95).count();
+        let full = sheet.data.chunks(4).filter(|p| p[3] >= 0.95).count();
+        assert!(partial > 80 && full > 40, "{partial} {full}");
+        // Its weight is its area.
+        let weight: f32 = sheet.data.chunks(4).map(|p| p[3]).sum();
+        assert!((weight / (std::f32::consts::PI * 36.0) - 1.0).abs() < 0.1, "{weight}");
     }
 
     #[test]
