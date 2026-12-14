@@ -1474,7 +1474,7 @@ SLIDERS = {
     "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
     "part": PART_FIELDS,
-    "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft"),
+    "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft", "depth_from", "depth_to", "depth_soft"),
 }
 
 
