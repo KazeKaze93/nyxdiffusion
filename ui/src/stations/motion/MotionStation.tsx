@@ -18,17 +18,28 @@ import type { Picture } from '@/types'
 export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan' | 'paint'
 /** A stroke painted for the Painted move: its points in shares of the picture, its width in
  * percent of the long side. */
-export type Stroke = { how: 'flow' | 'sway'; width: number; points: [number, number][] }
+export type Stroke = { how: 'flow' | 'sway' | 'area'; width: number; points: [number, number][] }
 const MOST_STROKES = 64
 const MOST_POINTS = 400
 const BRUSH_KEY = 'nyxdiffusion.motion.brush'
 export type Overlay = 'none' | 'snow' | 'rain' | 'petals' | 'embers' | 'dust'
+export type Light = 'none' | 'ripples' | 'caustics' | 'rays' | 'shine' | 'glitter'
 export type Motion = {
   move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080
-  overlay: Overlay; amount: number; place: 'front' | 'behind'
+  overlay: Overlay; amount: number; place: 'front' | 'behind'; light: Light; glow: number
 }
 
-export const START: Motion = { move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front' }
+export const START: Motion = {
+  move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front', light: 'none', glow: 50,
+}
+const LIGHTS: { value: Light; label: string; hint: string }[] = [
+  { value: 'none', label: t('None'), hint: t('No light or water') },
+  { value: 'ripples', label: t('Ripples'), hint: t('Small waves roll along your strokes and bend what is under them: a lake, a puddle, a pool') },
+  { value: 'caustics', label: t('Caustics'), hint: t('The bright moving net that sunlight draws through shallow water') },
+  { value: 'rays', label: t('Rays'), hint: t('Rays shimmer out from the brightest place: the sun, a lamp, a window') },
+  { value: 'shine', label: t('Shine'), hint: t('A bright band sweeps across along your strokes, then rests: metal, glass, a blade') },
+  { value: 'glitter', label: t('Glitter'), hint: t('Sparkles twinkle on the brightest places: snow, jewels, sequins, water in the sun') },
+]
 const OVERLAYS: { value: Overlay; label: string; hint: string }[] = [
   { value: 'none', label: t('None'), hint: t('No particles') },
   { value: 'snow', label: t('Snow'), hint: t('Soft flakes falling and swaying') },
@@ -53,7 +64,8 @@ function storedBrush(): { how: Stroke['how']; width: number; shown: boolean } {
   try {
     const kept = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as { how?: string; width?: number; shown?: boolean } | null
     const width = typeof kept?.width === 'number' && kept.width >= 1 && kept.width <= 30 ? Math.round(kept.width) : 8
-    return { how: kept?.how === 'sway' ? 'sway' : 'flow', width, shown: kept?.shown !== false }
+    const how = kept?.how === 'sway' || kept?.how === 'area' ? kept.how : 'flow'
+    return { how, width, shown: kept?.shown !== false }
   } catch {
     return { how: 'flow', width: 8, shown: true }
   }
@@ -76,7 +88,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
     return [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)]
   }
   const shown = now ? [...strokes, { ...brush, points: now }] : strokes
-  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : 'hsl(var(--foreground))')
+  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : how === 'area' ? 'hsl(var(--warning))' : 'hsl(var(--foreground))')
   return (
     <svg
       role={drawing ? 'application' : undefined}
@@ -102,7 +114,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
       }}
     >
       <defs>
-        {(['flow', 'sway'] as const).map((how) => (
+        {(['flow', 'sway', 'area'] as const).map((how) => (
           <marker key={how} id={`motion-arrow-${how}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill={colour(how)} />
           </marker>
@@ -114,7 +126,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
           <g key={index} data-stroke={stroke.how}>
             <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeOpacity={0.25} strokeWidth={(stroke.width / 100) * long}
               strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : undefined}
+            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : stroke.how === 'area' ? '2 4' : undefined}
               markerEnd={`url(#motion-arrow-${stroke.how})`} markerStart={stroke.how === 'sway' ? `url(#motion-arrow-${stroke.how})` : undefined} />
           </g>
         )
@@ -149,6 +161,8 @@ function stored(): Motion {
         overlay: OVERLAYS.some((one) => one.value === kept.overlay) ? kept.overlay! : START.overlay,
         amount: within(kept.amount, 0, 100, START.amount),
         place: kept.place === 'behind' ? 'behind' : 'front',
+        light: LIGHTS.some((one) => one.value === kept.light) ? kept.light! : START.light,
+        glow: within(kept.glow, 0, 100, START.glow),
       }
     }
   } catch {
@@ -188,7 +202,13 @@ function Filming({ picture }: { picture: Picture }) {
       return next
     })
   const painting = motion.move === 'paint'
-  const unpainted = painting && strokes.length === 0
+  const lights = motion.light !== 'none'
+  // The strokes that count now: flow and sway for Painted, area ones while there is a light.
+  const used = strokes.filter((one) => (one.how === 'area' ? lights : painting))
+  const unpainted = painting && !used.some((one) => one.how !== 'area')
+  const drawing = painting || lights
+  // What the brush paints: only the light's area with another move, never it with no light.
+  const how: Stroke['how'] = !painting ? 'area' : brush.how === 'area' && !lights ? 'flow' : brush.how
   // The space the picture is shown in, to fit it and the strokes drawn over it.
   const stage = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState({ width: 0, height: 0 })
@@ -209,8 +229,8 @@ function Filming({ picture }: { picture: Picture }) {
   // The preview: made again a moment after the move, strength, focus or length change.
   const asked = useRef(0)
   const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds,
-    overlay: motion.overlay, amount: motion.amount, place: motion.place, paint: painting ? strokes : [] })
-  const asking = () => (painting ? { ...motion, paint: strokes } : { ...motion })
+    overlay: motion.overlay, amount: motion.amount, place: motion.place, light: motion.light, glow: motion.glow, paint: used })
+  const asking = () => (used.length ? { ...motion, paint: used } : { ...motion })
   useEffect(() => {
     const number = ++asked.current
     if (unpainted) {
@@ -292,8 +312,8 @@ function Filming({ picture }: { picture: Picture }) {
         {shown ? (
           <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
             {media}
-            {painting && (brush.shown || unpainted) && (
-              <StrokeLayer strokes={strokes} size={shown} drawing brush={brush}
+            {drawing && (brush.shown || unpainted) && (
+              <StrokeLayer strokes={used} size={shown} drawing brush={{ how, width: brush.width }}
                 onStroke={(stroke) => setStrokes((was) => (was.length >= MOST_STROKES ? was : [...was, stroke]))} />
             )}
           </div>
@@ -313,22 +333,32 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} className="flex-wrap" />
           <p className="text-[11px] leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
         </section>
-        {painting && (
+        {drawing && (
           <section aria-label={t('Paint')} className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold">{t('Paint')}</h3>
-            <ToggleGroup value={brush.how} onValueChange={(how) => setBrush({ how })}
-              items={[{ value: 'flow', label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
-                { value: 'sway', label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') }]} />
+            {painting && (
+              <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })}
+                items={[{ value: 'flow', label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
+                  { value: 'sway', label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') },
+                  ...(lights ? [{ value: 'area' as const, label: t('Light here'), hint: t('Where the light or water is, and the way it goes') }] : [])]} />
+            )}
             <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => `${value} %`}
               onChange={(value) => setBrush({ width: value })} />
             <div className="flex gap-1.5">
-              <Button size="sm" variant="outline" disabled={strokes.length === 0} onClick={() => setStrokes((was) => was.slice(0, -1))}>
+              <Button size="sm" variant="outline" disabled={used.length === 0}
+                onClick={() => setStrokes((was) => was.filter((one) => one !== used[used.length - 1]))}>
                 {t('Undo the last stroke')}</Button>
-              <Button size="sm" variant="outline" disabled={strokes.length === 0} onClick={() => setStrokes([])}>{t('Clear')}</Button>
+              <Button size="sm" variant="outline" disabled={used.length === 0} onClick={() => setStrokes([])}>{t('Clear')}</Button>
             </div>
             <SwitchField label={t('Show the strokes')} checked={brush.shown} onChange={(value) => setBrush({ shown: value })} />
-            <p className="text-[11px] leading-snug text-muted-foreground">
-              {t('Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.')}</p>
+            {painting && (
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {t('Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.')}</p>
+            )}
+            {lights && (
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {t('Paint where the light or water is, the way it goes. With nothing painted, it is over the whole picture.')}</p>
+            )}
           </section>
         )}
         <SliderField label={t('Strength')} value={motion.strength} min={0} max={100} step={1} onChange={(strength) => setMotion({ strength })} />
@@ -348,7 +378,7 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
             items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
         </section>
-        <section className="flex flex-col gap-2">
+        <section aria-label={t('Particles')} className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Particles')}</h3>
           <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} className="flex-wrap" />
         </section>
@@ -364,6 +394,16 @@ function Filming({ picture }: { picture: Picture }) {
             )}
           </>
         )}
+        <section aria-label={t('Light and water')} className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold">{t('Light and water')}</h3>
+          <ToggleGroup value={motion.light} onValueChange={(light) => setMotion({ light })} items={LIGHTS} className="flex-wrap" />
+          {lights && (
+            <>
+              <p className="text-[11px] leading-snug text-muted-foreground">{LIGHTS.find((one) => one.value === motion.light)?.hint}</p>
+              <SliderField label={t('Strength of the light')} value={motion.glow} min={0} max={100} step={1} onChange={(glow) => setMotion({ glow })} />
+            </>
+          )}
+        </section>
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-[11px] leading-snug text-muted-foreground">
           {t('The film loops: its last frame leads into its first. The preview is small and slower; Keep makes it at its size as an MP4.')}</p>
