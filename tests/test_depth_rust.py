@@ -87,6 +87,8 @@ class DepthHandler(Handler):
             status, answer = 500, {"error": "broken"}
         elif self.headers.get("x-nyxd-worker-key") != engine.key:
             status, answer = 403, {"error": "no key"}
+        elif self.path == "/nyxdiffusion/worker/subject":
+            status, answer = 200, engine.subject
         elif self.path != "/nyxdiffusion/worker/depth":
             status, answer = 404, {"error": "no"}
         elif engine.answer is not None:
@@ -106,6 +108,7 @@ class DepthEngine(Engine):
         Engine.__init__(self, works, key)
         self.RequestHandlerClass = DepthHandler
         self.answer, self.wait = None, 0
+        self.subject = {"box": None, "by": ""}
 
 
 def dof(**settings):
@@ -347,6 +350,29 @@ class DepthTest(unittest.TestCase):
             self.assertEqual(self.keep("main", stack)[0], 200, kind)
         self.assertEqual(self.depth_asks(), [])
         self.assertFalse(os.path.exists(self.map_file("main")))
+
+    def test_where_the_focus_goes_at_first(self):
+        picture = BASE["ids"]["main"]
+        # A subject found: a third of the way down its box, in shares of the picture (240 x 160).
+        for by in ("body", "figure", "face"):
+            self.worker.subject = {"box": [24, 16, 96, 136], "by": by}
+            self.assertEqual(self.ask("/adjust/focus", {"source": picture}), (200, {"focus": [0.25, 0.35], "by": by}))
+        self.assertEqual(self.worker.asked[-1], (KEY, "/nyxdiffusion/worker/subject", {"id": picture}))
+        # Nothing found, a box that is no box, or no engine: what stands out (the bright flat half).
+        for subject in ({"box": None, "by": ""}, {"box": [50, 50, 10, 10], "by": "body"}, {"box": [1, 2, 3], "by": "body"},
+                        {"box": [0, 0, 10, 10], "by": "saliency"}, {"by": "face"}):
+            self.worker.subject = subject
+            status, answer = self.ask("/adjust/focus", {"source": picture})
+            self.assertEqual((status, answer["by"]), (200, "saliency"), subject)
+        self.worker.down = True
+        status, answer = self.ask("/adjust/focus", {"source": picture})
+        self.assertEqual((status, answer["by"]), (200, "saliency"))
+        self.assertTrue(all(0 <= value <= 1 for value in answer["focus"]))
+        # A file in the folder that is no picture of the library's is not one.
+        stray = "f" * 32
+        Image.fromarray(halves(60, 40)).save(os.path.join(self.folder, "images", stray + ".png"))
+        for source in ("0" * 32, "../x", "", None, stray):
+            self.assertEqual(self.ask("/adjust/focus", {"source": source}), (404, {"error": "That picture is not in the library."}), source)
 
     def test_pictures_that_are_not_there(self):
         for source in ("0" * 32, "../images/x", "", None, 5):

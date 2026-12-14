@@ -34,8 +34,10 @@ test('Depth of field: blurred by depth, focused by a click, by a gradient drawn,
     if (sent.url().endsWith('/nyxdiffusion/adjust/depth')) depthAsked += 1
   })
 
-  // Blur on: the depth is worked out once, the focus shows in the middle.
+  // Blur on: the depth is worked out once, and the focus goes where the server finds the subject
+  // (the fake host detects nothing: on what stands out).
   const depth = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/adjust/depth'))
+  const found = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/adjust/focus'))
   const blur = panel(page).getByRole('slider', { name: 'Blur' })
   await blur.focus()
   await page.keyboard.press('End')
@@ -48,9 +50,25 @@ test('Depth of field: blurred by depth, focused by a click, by a gradient drawn,
     const [x, y] = ((await focusMark(page).locator('g').getAttribute('transform')) ?? '').replace(/[^0-9. ]/g, '').trim().split(/\s+/).map(Number)
     return [x / box.width, y / box.height]
   }
-  const [mx, my] = await markAt()
-  expect(Math.abs(mx - 0.5)).toBeLessThan(0.02)
-  expect(Math.abs(my - 0.5)).toBeLessThan(0.02)
+  const focusAnswer = await found
+  expect(focusAnswer.status()).toBe(200)
+  const { focus, by } = await focusAnswer.json()
+  expect(by).toBe('saliency')
+  await expect
+    .poll(async () => {
+      const [mx, my] = await markAt()
+      return Math.abs(mx - focus[0]) < 0.01 && Math.abs(my - focus[1]) < 0.01
+    })
+    .toBe(true)
+  // Found, not set by hand: Undo takes the blur and the focus back together.
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(blur).toHaveAttribute('aria-valuenow', '0')
+  await expect(focusMark(page)).toHaveCount(0)
+  await page.locator('header').getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(blur).toHaveAttribute('aria-valuenow', '100')
+  const [rx, ry] = await markAt()
+  expect(Math.abs(rx - focus[0])).toBeLessThan(0.01)
+  expect(Math.abs(ry - focus[1])).toBeLessThan(0.01)
   await expect(panel(page)).not.toContainText('Working out the depth')
 
   // The focus clicked on the picture.

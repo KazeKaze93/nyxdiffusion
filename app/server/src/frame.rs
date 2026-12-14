@@ -385,6 +385,30 @@ pub fn saliency(picture: &Pixels) -> Mat {
     out
 }
 
+/// Where depth of field should focus, in shares of the picture (size in pixels): on a subject's
+/// box (pixels) a third of the way down it, the chest or face rather than an edge against the
+/// background; with none, the peak of the saliency map smoothed over a sixteenth of its width
+/// (the centre for a flat map).
+pub fn focus_point(size: (u32, u32), subject: Option<[f64; 4]>, map: &Mat) -> [f64; 2] {
+    let round = |value: f64| (value.clamp(0.0, 1.0) * 10000.0).round() / 10000.0;
+    if let Some([x0, y0, x1, y1]) = subject {
+        let (w, h) = (size.0.max(1) as f64, size.1.max(1) as f64);
+        return [round((x0 + x1) / 2.0 / w), round((y0 + (y1 - y0) / 3.0) / h)];
+    }
+    let smooth = cv::gaussian(map, (map.w as f64 / 16.0).max(1.0));
+    let (cx, cy) = (smooth.w / 2, smooth.h / 2);
+    let mut best = (smooth.data.get(cy * smooth.w + cx).copied().unwrap_or(0.0), cx, cy);
+    for y in 0..smooth.h {
+        for x in 0..smooth.w {
+            let value = smooth.data[y * smooth.w + x];
+            if value > best.0 + 1e-6 {
+                best = (value, x, y);
+            }
+        }
+    }
+    [round((best.1 as f64 + 0.5) / smooth.w.max(1) as f64), round((best.2 as f64 + 0.5) / smooth.h.max(1) as f64)]
+}
+
 /// The crop of `ratio` with the most saliency in it, on a saliency map of the straightened
 /// picture, whose own size is `size` (the map is a small copy). A flat map gives the centre.
 pub fn fit_on_saliency(map: &Mat, ratio: f64, size: (u32, u32)) -> [f64; 4] {
@@ -421,6 +445,41 @@ pub fn fit_on_saliency(map: &Mat, ratio: f64, size: (u32, u32)) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_on_the_subject_or_what_stands_out() {
+        // A box: its middle across, a third of the way down it.
+        assert_eq!(focus_point((400, 200), Some([100.0, 20.0, 200.0, 170.0]), &Mat::new(1, 1, 1)), [0.375, 0.35]);
+        // Out of the picture: kept in it.
+        assert_eq!(focus_point((100, 100), Some([90.0, -60.0, 130.0, 0.0]), &Mat::new(1, 1, 1)), [1.0, 0.0]);
+        // No subject: the saliency's peak, smoothed; a flat map gives the centre.
+        let mut map = Mat::new(64, 32, 1);
+        for y in 4..10 {
+            for x in 44..52 {
+                map.data[y * 64 + x] = 1.0;
+            }
+        }
+        let [x, y] = focus_point((640, 320), None, &map);
+        assert!((x - 48.0 / 64.0).abs() < 0.03 && (y - 7.0 / 32.0).abs() < 0.05, "{x} {y}");
+        // A lone speck counts less than a patch.
+        map.data[30 * 64 + 2] = 1.0;
+        assert_eq!(focus_point((640, 320), None, &map), [x, y]);
+        assert_eq!(focus_point((64, 32), None, &Mat::new(64, 32, 1)), [0.5078, 0.5156]);
+        // Smoothed over a sixteenth of the width: a wide patch outweighs a brighter small spot.
+        let mut map = Mat::new(64, 64, 1);
+        for y in 10..13 {
+            for x in 10..13 {
+                map.data[y * 64 + x] = 1.0;
+            }
+        }
+        for y in 40..52 {
+            for x in 40..52 {
+                map.data[y * 64 + x] = 0.5;
+            }
+        }
+        let [x, y] = focus_point((64, 64), None, &map);
+        assert!((40.0 / 64.0..52.0 / 64.0).contains(&x) && (40.0 / 64.0..52.0 / 64.0).contains(&y), "{x} {y}");
+    }
 
     fn numbered(w: u32, h: u32) -> Pixels {
         Pixels::new(w, h, 3, (0..w * h).flat_map(|i| [(i % 256) as u8, (i / 256) as u8, 7]).collect())
