@@ -300,6 +300,10 @@ export const api = {
     if (!response.ok) await unwrap(response)
     return response.blob()
   },
+  frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),
+  /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
+  frameFit: (source: string, frame: unknown, ratio: [number, number]) =>
+    post<{ crop: [number, number, number, number]; by: 'body' | 'figure' | 'face' | 'saliency' }>('/frame/fit', { source, frame, ratio }),
   adjustKeep: (id: string, source: string, stack: unknown, look = '') =>
     post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack, look }),
   adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),

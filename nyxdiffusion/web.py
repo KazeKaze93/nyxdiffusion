@@ -813,6 +813,49 @@ class Works(object):
                 masks[picture_id] = base64.b64encode(buffer.getvalue()).decode("ascii")
         return 200, {"model": has_model, "masks": masks}
 
+    def answer_worker_subject(self, body):
+        """For the app's server, which fits a frame to a ratio (app/server/src/frame.rs): the box
+        of the subject of the picture body["id"], in its pixels [x0, y0, x1, y1], and what found
+        it: the surest body the host's detectors find ("body"), else the figure of its background
+        removal model ("figure"), else the surest face widened to the shoulders ("face"). None and
+        "" when there is nothing to find it with, or nothing is found."""
+        picture_id = (body or {}).get("id") if isinstance(body, dict) else None
+        image = self.library.open(picture_id) if isinstance(picture_id, str) and picture_id else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        detecting = detail.available()
+        found = self._surest_box(image, "body") if detecting else None
+        if found is not None:
+            return 200, {"box": found, "by": "body"}
+        found = self._figure_box(image)
+        if found is not None:
+            return 200, {"box": found, "by": "figure"}
+        found = self._surest_box(image, "face") if detecting else None
+        if found is not None:
+            # A face is the top of the subject: shoulders and chest under it.
+            x0, y0, x1, y1 = found
+            side = max(x1 - x0, y1 - y0)
+            return 200, {"box": [max(0, x0 - side), y0, min(image.width, x1 + side), min(image.height, y1 + 2 * side)], "by": "face"}
+        return 200, {"box": None, "by": ""}
+
+    def _surest_box(self, image, what):
+        """The box of the surest thing the host's detectors for "body" or "face" find, or None."""
+        best = None
+        for path in segment.detectors_for(self.host.detectors(), what):
+            for score, mask in detail.find(image, path, 0.3):
+                box = mask.convert("L").resize(image.size).getbbox()
+                if box and (best is None or score > best[0]):
+                    best = (score, box)
+        return list(best[1]) if best is not None else None
+
+    def _figure_box(self, image):
+        """The box of the figure the background removal model finds, or None."""
+        mask = self._figure(image)[0]
+        if mask is None:
+            return None
+        box = mask.convert("L").resize(image.size).point(lambda value: 255 if value > 127 else 0).getbbox()
+        return list(box) if box else None
+
     def answer_cutout(self, body):
         """The newest version of a picture with its background taken away: a PNG with alpha,
         by the host's background removal model (body["id"])."""
@@ -4162,7 +4205,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
