@@ -391,6 +391,12 @@ class Host(object):
         resolution 0: the picture's own size; settings: its own ones set by hand."""
         raise NotImplementedError
 
+    def depth_readers(self):
+        # type: () -> List[str]
+        """The depth preprocessors this host can run, the best first, whether or not it has a
+        depth ControlNet: Adjust's depth of field needs the depth alone."""
+        return list((self.control_types().get("depth") or {}).get("preprocessors") or [])
+
     def pose_points(self, image, resolution):
         # type: (Image.Image, int) -> Any
         """What the pose estimator the Pose reference uses on this host finds in a picture

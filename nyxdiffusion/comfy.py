@@ -2827,6 +2827,10 @@ class ComfyHost(Host):
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):
         return self._run(lambda: self._preprocessed(preprocessor, image, resolution, settings))
 
+    def depth_readers(self):
+        mappings = _node_mappings() or {}
+        return [name for name in CONTROL_NODES["depth"] if name in mappings]
+
     def _controlled(self, positive, negative, vae, units, width, height):
         """The conditioning made to follow the request's ControlNet units (nyxdiffusion.controls):
         each card cut to the picture's shape, through its preprocessor (or as it is), applied

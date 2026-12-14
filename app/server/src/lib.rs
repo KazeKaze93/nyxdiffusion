@@ -373,6 +373,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
+        .route(&format!("{PREFIX}/adjust/depth"), axum::routing::post(adjust_depth))
         .route(&format!("{PREFIX}/adjust/every"), axum::routing::post(adjust_every).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/take-back"), axum::routing::post(adjust_take_back))
         .route(&format!("{PREFIX}/adjust/colours"), axum::routing::post(adjust_colours))
@@ -2118,7 +2119,8 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let Some(opened) = pictures::open(&data) else { return Ok(None) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
     let seed = version.get("params").and_then(|params| params.get("seed"));
-    let Ok(made) = grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts) else { return Ok(None) };
+    let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
+    let Ok(made) = grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth) else { return Ok(None) };
     let mut grade = serde_json::Map::new();
     grade.insert("from".into(), json!(source));
     grade.insert("stack".into(), stack.clone());
@@ -2134,6 +2136,74 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(Some)
 }
 
+/// An id that can only name a file in the library's folder.
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Where a picture's depth map is kept: beside it, `images/<id>.depth.png` (grey, near bright).
+fn depth_file(folder: &std::path::Path, id: &str) -> std::path::PathBuf {
+    folder.join("images").join(format!("{id}.depth.png"))
+}
+
+/// A picture's depth map, 0..1, when it has been worked out.
+fn depth_map(folder: &std::path::Path, id: &str) -> Option<Arc<cv::Mat>> {
+    if !plain_id(id) {
+        return None;
+    }
+    let grey = pictures::open_grey(&std::fs::read(depth_file(folder, id)).ok()?)?;
+    Some(Arc::new(cv::Mat { w: grey.width as usize, h: grey.height as usize, c: 1, data: grey.data.iter().map(|v| f32::from(*v) / 255.0).collect() }))
+}
+
+/// One depth map worked out at a time: a second ask for the same picture finds the first's.
+static DEPTH_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The depth map of the picture `id` worked out by the engine's depth reader and kept, unless it
+/// is kept already. A picture that is not there is left to the caller's own refusal.
+async fn ensure_depth(shared: &Shared, id: &str) -> Result<(), String> {
+    let folder = shared.library.folder().to_path_buf();
+    if !plain_id(id) || !library::picture_file(&folder, id, false).is_file() {
+        return Ok(());
+    }
+    let _turn = DEPTH_TURN.lock().await;
+    let file = depth_file(&folder, id);
+    if file.is_file() {
+        return Ok(());
+    }
+    let Some(answer) = ask_engine(shared, axum::http::Method::POST, "/worker/depth", Some(json!({"id": id})), std::time::Duration::from_secs(900)).await else {
+        return Err("The depth could not be worked out: the engine did not answer.".into());
+    };
+    let Some(map) = answer.get("map").and_then(Value::as_str) else { return Err(grade::NO_DEPTH.into()) };
+    let made = adjust::strict_base64(map).filter(|data| pictures::open_grey(data).is_some()).ok_or("The depth reader gave back no picture.")?;
+    let written = on_files(move || {
+        let partial = file.with_extension("part");
+        std::fs::write(&partial, &made).and_then(|()| std::fs::rename(&partial, &file)).is_ok()
+    })
+    .await;
+    if written { Ok(()) } else { Err("The depth map could not be kept.".into()) }
+}
+
+/// POST /adjust/depth {source}: the depth map of a version worked out now, so the first preview
+/// with depth of field does not wait for it: {"map": grey PNG in base64, near bright}, or why not.
+async fn adjust_depth(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let source = importing::text_or_empty(given.get("source"));
+    if !plain_id(&source) || !library::picture_file(shared.library.folder(), &source, false).is_file() {
+        return answered(404, json!({"error": "That picture is not in the library."}));
+    }
+    if let Err(why) = ensure_depth(&shared, &source).await {
+        return answered(400, json!({"error": why}));
+    }
+    let file = depth_file(shared.library.folder(), &source);
+    match on_files(move || std::fs::read(file).ok()).await {
+        Some(data) => {
+            use base64::Engine as _;
+            answered(200, json!({"map": base64::engine::general_purpose::STANDARD.encode(data)}))
+        }
+        None => answered(400, json!({"error": "The depth map could not be kept."})),
+    }
+}
+
 /// POST /adjust/preview (Works.answer_adjust_preview): body["source"] with body["stack"] on it,
 /// body["long"] (400 to 1600) on its longer side, as a JPEG.
 async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2143,13 +2213,19 @@ async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
         Ok(stack) => stack,
         Err(why) => return { let (status, answer) = adjust_refused(why); answered(status, answer) },
     };
+    if grade::needs_depth(&stack) {
+        if let Err(why) = ensure_depth(&shared, &importing::text_or_empty(given.get("source"))).await {
+            return answered(400, json!({"error": why}));
+        }
+    }
     let (copies, luts) = (shared.copies.clone(), shared.luts.clone());
     let answer = ask_library(&shared, move |library, _| {
         let source = importing::text_or_empty(given.get("source"));
         let Some(found) = copy_of(library, &copies, &luts, &source, long.clamp(400.0, 1600.0) as usize, &cleaning_of(&stack))? else {
             return Ok(Err((404, json!({"error": "That picture is not in the library."}))));
         };
-        Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts) {
+        let depth = if grade::needs_depth(&stack) { depth_map(library.folder(), &source) } else { None };
+        Ok(match grade::render(&found.rgb, &stack, found.seed.as_ref(), Some(found.full), &luts, depth) {
             // Colour at full resolution (4:4:4): halved colour would soften fringes the Keep has.
             Ok(made) => Ok(pictures::jpeg_sampled(&made, 92, true)),
             Err(why) => Err((400, json!({"error": why.0}))),
@@ -2167,6 +2243,11 @@ async fn adjust_preview(State(shared): State<Shared>, body: axum::body::Bytes) -
 /// the tray picture body["id"], at full size, kept as a new version of that picture.
 async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    if adjust::clean_stack(given.get("stack")).is_ok_and(|stack| grade::needs_depth(&stack)) {
+        if let Err(why) = ensure_depth(&shared, &importing::text_or_empty(given.get("source"))).await {
+            return answered(400, json!({"error": why}));
+        }
+    }
     let luts = shared.luts.clone();
     let answer = ask_library(&shared, move |library, packs| {
         let (record, source) = match adjust_target(library, &given)? {
@@ -2630,6 +2711,13 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
         return not_the_engine();
     }
     let given = object_of(&body);
+    // A look's depth of field by depth on many pictures: each one's depth worked out first.
+    // The engine's job waits for this answer without holding its turn, so it can be asked.
+    if adjust::clean_stack(given.get("stack")).is_ok_and(|stack| grade::needs_depth(&stack)) {
+        if let Err(why) = ensure_depth(&shared, &importing::text_or_empty(given.get("source"))).await {
+            return answered(400, json!({"error": why}));
+        }
+    }
     let luts = shared.luts.clone();
     let answer = ask_library(&shared, move |library, packs| {
         let id = importing::text_or_empty(given.get("id"));
