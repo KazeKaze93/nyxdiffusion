@@ -295,7 +295,7 @@ name`. */
 export type TileSize = 'S' | 'M' | 'L'
 
 /** The tools of the Fix station. */
-export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'adjust' | 'frame' | 'motion' | 'warp'
+export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'light' | 'adjust' | 'frame' | 'motion' | 'warp'
 
 /** How far each side of a picture grows, in its pixels. */
 export interface Sides {

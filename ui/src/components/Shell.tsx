@@ -195,6 +195,7 @@ export function TopBar() {
     { id: 'extend', label: t('Extend'), hint: t('Grow the picture on any side: the model draws the new margins') },
     { id: 'redraw', label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene') },
     { id: 'instruct', label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it') },
+    { id: 'light', label: t('Relight'), hint: t('Light the picture anew from any side, with any colour; an edit model can then make it believable') },
     { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
     { id: 'frame', label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants') },
     { id: 'motion', label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model') },
