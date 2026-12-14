@@ -10,6 +10,7 @@ import { LINK, Muted, Segmented, StepSlider, Sub, useBound, useWords } from '../
 import { RANGE_DOTS, Slider, hueColour } from '../Slider'
 import { hslOf, RANGES, stepOf, toneOf, withoutSteps, withStep, type HslField, type HslRange, type Stack } from '../stack'
 import { useAdjust } from '../store'
+import { GradientMap } from './GradientMap'
 import { t } from '@/lib/i18n'
 
 const FIELDS: [HslField, string][] = [
@@ -311,6 +312,7 @@ export function Colour() {
       <StepSlider op="split_toning" field="balance" label={t('Balance')} min={-100} max={100} />
       <LutGroup />
       <MatchGroup />
+      <GradientMap />
     </>
   )
 }

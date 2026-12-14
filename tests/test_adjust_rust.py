@@ -136,6 +136,28 @@ class Maker(object):
                     given[key] = self.point()
             if self.chance(0.08):
                 given["to"] = given.get("from", [0.5, 1.0])
+        elif name == "halftone":
+            for key in ("amount", "size", "angle"):
+                if self.chance(0.6):
+                    given[key] = self.value()
+            if self.chance(0.5):
+                given["mode"] = self.pick(["mono", "colour", "Mono", "color", "", None, 1])
+            if self.chance(0.5):
+                given["shape"] = self.pick(["dot", "line", "dots", "Line", None, 0])
+        elif name == "gradient_map":
+            if self.chance(0.6):
+                given["amount"] = self.value()
+            if self.chance(0.8):
+                colours = ["#000000", "#FFFFFF", "#a1B2c3", "#12345", "#1234567", "123456", "#12345g", u"#\u00e9\u00e9\u00e9", "", None, 5]
+                count = self.pick([2, 2, 3, 5, 1, 6, 0])
+                places = sorted(self.rng.uniform(0, 100) for _ in range(count)) if self.chance(0.8) else [self.value() for _ in range(count)]
+                given["stops"] = [[round(at, self.rng.randint(0, 3)) if isinstance(at, float) else at,
+                                   self.pick(colours[:3]) if self.chance(0.85) else self.pick(colours)] if self.chance(0.95) else self.pick(ODD)
+                                  for at in places]
+                if self.chance(0.05):
+                    given["stops"] = self.pick(ODD)
+                if self.chance(0.05) and isinstance(given["stops"], list):
+                    given["stops"] = list(reversed(given["stops"]))
         elif name == "colour_match":
             if self.chance(0.5):
                 given["name"] = self.pick(["", "seed 7", "x" * 80, "x" * 81, u"кадр", 5, None])

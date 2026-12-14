@@ -86,6 +86,7 @@ export const SLOTS: Record<string, number> = {
   split_toning: 42,
   lut: 43,
   colour_match: 44,
+  gradient_map: 45,
   clarity: 50,
   sharpen: 51,
   fine_detail: 52,
@@ -93,6 +94,7 @@ export const SLOTS: Record<string, number> = {
   bloom: 70,
   glow: 71,
   vignette: 72,
+  halftone: 75,
   aberration: 80,
   grain: 81,
 }
@@ -113,6 +115,7 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   split_toning: { balance: 0 },
   lut: { strength: 100 },
   colour_match: { amount: 100, tone: 0 },
+  gradient_map: { amount: 0 },
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
   fine_detail: { amount: 0 },
@@ -120,15 +123,23 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   bloom: { amount: 0, threshold: 80, spread: 40 },
   glow: { strength: 0, reach: 50, hue: 36, colour: 60, x: 0.5, y: 0.25 },
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50 },
+  halftone: { amount: 0, size: 8, angle: 45 },
   aberration: { amount: 0 },
   grain: { amount: 0, size: 1, colour: 0 },
 }
 /** The starting value of each setting that is not a plain number, by op. */
 export const START: Record<string, Record<string, unknown>> = {
   depth_of_field: { source: 'depth', near: false, focus: [0.5, 0.5], from: [0.5, 1], to: [0.5, 0] },
+  gradient_map: {
+    stops: [
+      [0, '#000000'],
+      [100, '#ffffff'],
+    ],
+  },
+  halftone: { mode: 'mono', shape: 'dot' },
 }
 /** The setting whose 0 makes the whole step change nothing, by op (the others shape it only). */
-const MAIN: Record<string, string> = { depth_of_field: 'amount', jpeg: 'amount', haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
+const MAIN: Record<string, string> = { depth_of_field: 'amount', gradient_map: 'amount', halftone: 'amount', jpeg: 'amount', haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
 
 export const stepOf = (stack: Stack, op: string): Step | undefined => stack.steps.find((step) => step.op === op)
 

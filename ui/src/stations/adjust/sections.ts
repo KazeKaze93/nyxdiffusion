@@ -21,10 +21,10 @@ export interface Section {
 
 export const SECTIONS: Section[] = [
   { id: 'tone', title: t('Tone'), ops: ['levels', 'haze', 'curve'], Body: Tone },
-  { id: 'colour', title: t('Colour'), ops: ['white_balance', 'saturation', 'hsl', 'split_toning', 'lut', 'colour_match'], Body: Colour },
+  { id: 'colour', title: t('Colour'), ops: ['white_balance', 'saturation', 'hsl', 'split_toning', 'lut', 'colour_match', 'gradient_map'], Body: Colour },
   { id: 'detail', title: t('Detail'), ops: ['denoise', 'jpeg', 'sharpen', 'clarity', 'fine_detail'], Body: Detail },
   { id: 'light', title: t('Light'), ops: ['vignette', 'bloom', 'glow', 'depth_of_field'], Body: Light },
-  { id: 'texture', title: t('Texture'), ops: ['aberration', 'grain'], Body: Texture },
+  { id: 'texture', title: t('Texture'), ops: ['halftone', 'aberration', 'grain'], Body: Texture },
 ]
 
 /** Which section holds an op, for the large view's lines. */
