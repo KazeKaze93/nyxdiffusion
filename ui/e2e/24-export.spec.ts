@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { goTo, open, settled, sheets } from './helpers'
 
 // ROADMAP 6c, iteration 27: Export. From the library, the pictures shown as a zip: the settings
 // asked about once, the choices kept for the next time, the preview at the size it will have;
@@ -14,7 +14,13 @@ test.describe.configure({ mode: 'serial' })
 const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog')
 
 test('Export: the library shown as a zip, the choices kept, one picture into a folder', async ({ page, request }) => {
-  await makeSheet(request, 'an export lighthouse at dusk', 3)
+  // The size asked for outright: earlier tests change the saved defaults.
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const made = await request.post('/nyxdiffusion/sheet', {
+    data: { request: { ...settings, prompt: 'an export lighthouse at dusk', count: 3, width: 512, height: 768, cards: [], refs: [] } },
+  })
+  expect(made.ok()).toBe(true)
+  await settled(request)
   await page.addInitScript("window.localStorage.removeItem('nyxdiffusion.export')")
   await open(page)
   await goTo(page, 'Library')
@@ -27,14 +33,14 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   const go = dialog(page).getByRole('button', { name: 'Export 3' })
   await expect(go).toBeDisabled()
   await expect(dialog(page).getByRole('status')).toHaveText('Say whether the generation settings go with the pictures.')
-  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 896 × 1152 px')
+  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 512 × 768 px')
 
-  // JPEG; made smaller to a long side of 2048, a 1152 picture is not made larger.
+  // JPEG; made smaller to a long side of 2048, a 768 picture is not made larger.
   await dialog(page).getByRole('radio', { name: 'JPEG' }).click()
   await expect(dialog(page).getByText('Quality')).toBeVisible()
   await dialog(page).getByRole('switch', { name: 'Smaller' }).click()
   await expect(dialog(page).getByText('2048 px')).toBeVisible()
-  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 896 × 1152 px')
+  await expect(dialog(page).locator('[data-export-size]')).toHaveText('The first of them: 512 × 768 px')
   await dialog(page).getByRole('switch', { name: 'Smaller' }).click()
 
   // A text watermark, in the top left.
