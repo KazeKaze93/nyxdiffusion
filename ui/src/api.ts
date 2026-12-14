@@ -2,6 +2,7 @@ import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
   LoopSettings,
+  FilmEdit,
   CatalogFont,
   OpenversePicture,
   HdriItem,
@@ -491,6 +492,15 @@ export const api = {
   /** A seamless loop of a film, kept beside it on its sheet. */
   videoLoop: (id: string, settings: LoopSettings) => post<{ film: Picture }>('/video/loop', { id, loop: settings }),
   videos: () => get<{ sheets: Sheet[]; keep: number }>('/videos'),
+  webmUrl: (id: string) => `${BASE}/library/${id}/webm`,
+  /** The film editor's edit as a small film to look at: an object URL of the MP4. */
+  editPreview: async (edit: FilmEdit) => {
+    const response = await fetch(BASE + '/video/edit/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edit }) })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** The edit at its size, kept as a new film of the library. */
+  editFilm: (edit: FilmEdit) => post<{ film: Picture }>('/video/edit', { edit }),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),
   videoFrame: (id: string, at: number) => post<{ picture: Picture }>('/video/frame', { id, at }),

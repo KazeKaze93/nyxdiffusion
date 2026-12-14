@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { Film, Volume2, X } from 'lucide-react'
+import { Film, Scissors, Volume2, X } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { t } from '@/lib/i18n'
 import { jobLine } from '@/components/Shell'
 import { useStore } from '@/store'
+import { FilmEditor } from './FilmEditor'
 import type { LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
@@ -67,7 +68,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
           element.currentTime = 0
         }
       }}
-      aria-label={t('Film of seed {0}', String(film.params.seed ?? ''))}
+      aria-label={film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}
       className="group relative overflow-hidden rounded-md border bg-muted outline-none hover:ring-2 hover:ring-ring/60 focus-visible:ring-2 focus-visible:ring-ring/60"
       style={{ aspectRatio: `${film.width} / ${film.height}` }}
     >
@@ -83,7 +84,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
       />
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-[11px] text-foreground">
         <span className="flex-1 truncate">
-          {t('seed')} {film.params.seed} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+          {film.params.edit ? t('edited') : `${t('seed')} ${film.params.seed}`} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
           {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
         </span>
         {about?.sound && <Volume2 className="size-3" aria-label={t('with sound')} />}
@@ -199,7 +200,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[94vh] w-[1100px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-card p-4 shadow-lg outline-none"
         >
           <div className="flex items-center gap-2">
-            <Dialog.Title className="flex-1 text-[15px] font-bold">{t('Film of seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
+            <Dialog.Title className="flex-1 text-[15px] font-bold">{film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}</Dialog.Title>
             {film.finished && (
               <div role="group" aria-label={t('Which version')} className="flex gap-1">
                 {[
@@ -250,7 +251,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
               </>
             )}
             <span className="flex-1" />
-            {!film.finished && !film.params.motion && (
+            {!film.finished && !film.params.motion && !film.params.edit && (
               <Button size="sm" onClick={() => onFinish(film.id)}
                 title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
                 {t('Finish')}
@@ -278,6 +279,14 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
               className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               {t('Save as GIF')}
+            </a>
+            <a
+              href={api.webmUrl(showing)}
+              download={`film-${film.params.seed ?? ''}.webm`}
+              title={t('VP9 with Opus sound: smaller, for the web')}
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {t('Save as WebM')}
             </a>
           </div>
           {!film.params.motion && !film.params.loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
@@ -333,6 +342,7 @@ export function VideoStation() {
   const [form, setFormState] = useState<Form | null>(() => (video?.models.length ? startForm(video) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [open, setOpen] = useState<Picture | null>(null)
+  const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
@@ -354,7 +364,17 @@ export function VideoStation() {
   const running = filmJobs.length > 0
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
   const films = (
-    <main aria-label={t('Films')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
+    <div className="flex min-w-0 flex-1 flex-col">
+      {sheets.length > 0 && (
+        <div className="flex justify-end px-4 pt-3">
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}
+            title={t('Put films on a line: trim them, change their speed, join them, add music and titles, and make one film of them')}>
+            <Scissors />
+            {t('Edit films')}
+          </Button>
+        </div>
+      )}
+    <main aria-label={t('Films')} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
       {now && (
         <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
           <span className="flex-1">{jobLine(now, jobs)}</span>
@@ -368,7 +388,8 @@ export function VideoStation() {
           {sheets.map((sheet) => (
             <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
               <p className="line-clamp-1 text-xs text-muted-foreground">
-                {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix') : sheet.pictures[0]?.params.prompt}</p>
+                {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
+                  : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
                 {sheet.pictures.map((film) => (
                   <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
@@ -379,7 +400,11 @@ export function VideoStation() {
         </div>
       )}
     </main>
+    </div>
   )
+  const shown = editing ? (
+    <FilmEditor films={sheets.flatMap((sheet) => sheet.pictures)} onMade={load} onClose={() => setEditing(false)} />
+  ) : films
   const finish = async (id: string) => {
     setOpen(null)
     try {
@@ -426,7 +451,7 @@ export function VideoStation() {
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
           <p>{t('Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.')}</p>
         </aside>
-        {films}
+        {shown}
         {player}
       </div>
     )
@@ -501,7 +526,7 @@ export function VideoStation() {
           {t('{0} frames a second{1}.', family.fps, family.sound ? t(', with sound') : '')}
         </p>
       </aside>
-      {films}
+      {shown}
       {player}
     </div>
   )
