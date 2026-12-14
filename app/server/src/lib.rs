@@ -24,6 +24,7 @@ pub mod hashes;
 pub mod danbooru;
 pub mod fontsource;
 pub mod export;
+pub mod film;
 pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
@@ -38,6 +39,7 @@ pub mod library;
 pub mod lockfile;
 pub mod making;
 pub mod models;
+pub mod motion;
 pub mod jobs;
 pub mod luts;
 pub mod card_answers;
@@ -370,6 +372,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/export/run/{{id}}/show"), axum::routing::post(export_show))
         .route(&format!("{PREFIX}/frame/keep"), axum::routing::post(frame_keep))
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
+        .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
+        .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -2572,6 +2576,119 @@ async fn frame_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     .await;
     match answer {
         Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// What a film from a still is made of: the settings, the version's picture and record, and
+/// its depth map when the move needs one.
+struct MotionSource {
+    settings: motion::Settings,
+    source: String,
+    picture: pictures::Pixels,
+    params: serde_json::Map<String, Value>,
+    depth: Option<Arc<cv::Mat>>,
+}
+
+/// The body {id, source, motion} of Motion's preview and Keep, checked and opened.
+async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<MotionSource, Response> {
+    let settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
+    let opened = ask_library(shared, move |library, _| {
+        let source = match adjust_target(library, &given)? {
+            Ok((_, source)) => source,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let missing = (404, json!({"error": "That picture is not in the library."}));
+        let Some(version) = library.record(&source)? else { return Ok(Err(missing)) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &source, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(Err(missing));
+        };
+        let params = version.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        Ok(Ok((source, opened.rgb, params)))
+    })
+    .await?;
+    let (source, picture, params) = opened.map_err(|(status, answer)| answered(status, answer))?;
+    let depth = if settings.moving.by_depth() {
+        if let Err(why) = ensure_depth(shared, &source).await {
+            let why = if why == grade::NO_DEPTH { motion::NO_DEPTH.to_string() } else { why };
+            return Err(answered(400, json!({"error": why})));
+        }
+        Some(depth_map(shared.library.folder(), &source).ok_or_else(|| answered(400, json!({"error": motion::NO_DEPTH})))?)
+    } else {
+        None
+    };
+    Ok(MotionSource { settings, source, picture, params, depth })
+}
+
+/// The film of `made` written by the app's ffmpeg into `out`, at `size` and `fps`: the cover
+/// (its first frame) and how many frames it has.
+fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Settings, size: (u32, u32), out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let filming = motion::Filming::new(&made.picture, made.depth.as_deref(), settings, size)?;
+    let cover = filming.frame(0);
+    let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
+    Ok((cover, count))
+}
+
+/// POST /motion/preview {id, source, motion}: a small film of the move (480 on the long side,
+/// 12 frames a second) for the page to loop, as video/mp4.
+async fn motion_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match motion_source(&shared, object_of(&body)).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let written = on_files(move || {
+        let settings = motion::Settings { fps: 12, ..made.settings };
+        let size = motion::film_size(made.picture.width, made.picture.height, 480);
+        let out = std::env::temp_dir().join(format!("nyxd-motion-{}.mp4", library::token()));
+        let done = motion_film(&code, &made, settings, size, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match written {
+        Ok(data) => ([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /motion/keep {id, source, motion}: the film at its size kept as a film of its own (a
+/// draft on a sheet of its own, as the Video station keeps one, made from the version): not a
+/// version of the tray picture, whose next tool should not start from a film's cover.
+async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match motion_source(&shared, object_of(&body)).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, made.settings.size);
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        motion_film(&code, &made, made.settings, size, &out).map(|(cover, count)| (made, cover, count, out))
+    })
+    .await;
+    let (made, cover, count, film) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&made.params);
+        params.insert("motion".into(), made.settings.wire());
+        let fps = made.settings.fps;
+        let about = json!({"frames": count, "fps": fps, "seconds": made.settings.seconds, "sound": null});
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source };
+        let beside = library::Beside { key: "video", about, file: film.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&film);
+        }
+        Ok(json!({"picture": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
 }

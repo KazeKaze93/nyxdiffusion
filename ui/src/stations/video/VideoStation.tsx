@@ -186,7 +186,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound }: {
               </>
             )}
             <span className="flex-1" />
-            {!film.finished && (
+            {!film.finished && !film.params.motion && (
               <Button size="sm" onClick={() => onFinish(film.id)}
                 title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
                 {t('Finish')}
@@ -269,35 +269,36 @@ export function VideoStation() {
     load()
   }, [load, filmsMade])
 
-  if (!video || !form || video.models.length === 0) {
-    return (
-      <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-        <div className="max-w-md space-y-2">
-          <Film className="mx-auto size-6" aria-hidden />
-          <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
-          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
-        </div>
-      </main>
-    )
-  }
-  const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
-  const family = video.families[model.family]
-  const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
   const filmJobs = jobs.filter((job) => job.kind === 'video' && (job.state === 'waiting' || job.state === 'running'))
   const running = filmJobs.length > 0
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
-  const make = async () => {
-    setError('')
-    try {
-      await api.makeVideo({
-        model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
-        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
-      })
-      watchJobs()
-    } catch (failed) {
-      setError((failed as Error).message)
-    }
-  }
+  const films = (
+    <main aria-label={t('Films')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
+      {now && (
+        <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
+          <span className="flex-1">{jobLine(now, jobs)}</span>
+          <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
+        </div>
+      )}
+      {sheets.length === 0 ? (
+        <p className="mt-16 text-center text-sm text-muted-foreground">{t('The films you make come here, newest first.')}</p>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {sheets.map((sheet) => (
+            <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
+              <p className="line-clamp-1 text-xs text-muted-foreground">
+                {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix') : sheet.pictures[0]?.params.prompt}</p>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+                {sheet.pictures.map((film) => (
+                  <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </main>
+  )
   const finish = async (id: string) => {
     setOpen(null)
     try {
@@ -320,6 +321,41 @@ export function VideoStation() {
     try {
       setOpen(null)
       await takeFrame(id, at)
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  const player = open && (
+    <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
+      onSound={(id, sound) => void putSound(id, sound)} />
+  )
+
+  if (!video || !form || video.models.length === 0) {
+    // No model to make films with: the films kept (those Motion made from a still) are still here.
+    return (
+      <div className="flex min-h-0 flex-1">
+        <aside aria-label={t('The film to make')} className="flex w-80 shrink-0 flex-col gap-2 border-r bg-background p-4 text-sm text-muted-foreground">
+          <Film className="size-6" aria-hidden />
+          <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it, and open this station again.')}</p>
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video.')}</p>
+          <p>{t('Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.')}</p>
+        </aside>
+        {films}
+        {player}
+      </div>
+    )
+  }
+  const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
+  const family = video.families[model.family]
+  const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
+  const make = async () => {
+    setError('')
+    try {
+      await api.makeVideo({
+        model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
+        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
+      })
+      watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
     }
@@ -379,32 +415,8 @@ export function VideoStation() {
           {t('{0} frames a second{1}.', family.fps, family.sound ? t(', with sound') : '')}
         </p>
       </aside>
-      <main aria-label={t('Films')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
-        {now && (
-          <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
-            <span className="flex-1">{jobLine(now, jobs)}</span>
-            <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
-          </div>
-        )}
-        {sheets.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted-foreground">{t('The films you make come here, newest first.')}</p>
-        ) : (
-          <div className="flex flex-col gap-6">
-            {sheets.map((sheet) => (
-              <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
-                <p className="line-clamp-1 text-xs text-muted-foreground">{sheet.pictures[0]?.params.prompt}</p>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-                  {sheet.pictures.map((film) => (
-                    <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
-      </main>
-      {open && <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
-        onSound={(id, sound) => void putSound(id, sound)} />}
+      {films}
+      {player}
     </div>
   )
 }

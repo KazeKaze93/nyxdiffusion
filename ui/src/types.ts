@@ -711,6 +711,8 @@ export interface Picture {
     /** A 3D model: the picture it was made from. */
     image?: string
     /** A picture taken out of a film: the film and the second. */
+    /** A film Motion made from a still: its settings (stations/motion). */
+    motion?: { move: string; strength: number; focus: number; seconds: number; fps: number; size: number }
     frame_of?: { id: string; at: number }
   }
   picked: boolean

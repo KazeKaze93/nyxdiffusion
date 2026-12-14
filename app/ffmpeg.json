@@ -1,0 +1,17 @@
+{
+  "about": "ffmpeg, which writes NyxDiffusion's films (MP4 by OpenH264, WebM by VP9, GIF, animated WebP; AAC and Opus sound). An LGPL build of BtbN/FFmpeg-Builds, shared libraries, shipped in the installer; app/scripts/ffmpeg.mjs fetches this build for the system it runs on and checks it.",
+  "version": "n9.1-34-g0cad0744d7",
+  "platforms": {
+    "win32": {
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n9.1-34-g0cad0744d7-win64-lgpl-shared-9.1.zip",
+      "sha256": "f22a18f6978160bfbfa0f0ba25670155ad5a7ba00a6cbbdbee052fd489d7df48",
+      "file": "bin/ffmpeg.exe"
+    },
+    "linux": {
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/ffmpeg-n9.1-34-g0cad0744d7-linux64-lgpl-shared-9.1.tar.xz",
+      "sha256": "77fe692a5c1c86316ef7beb8dc9d4e67dcf42d459fc86fcdd264cf92004e9692",
+      "file": "bin/ffmpeg"
+    }
+  },
+  "license": "LGPL-2.1-or-later (LICENSE.txt in the folder)"
+}

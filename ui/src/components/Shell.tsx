@@ -176,7 +176,6 @@ export function TopBar() {
   )
   const [more, setMore] = useState(false)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasFilms = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = inOrder([
@@ -196,6 +195,7 @@ export function TopBar() {
     { id: 'redraw', label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene') },
     { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
     { id: 'frame', label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants') },
+    { id: 'motion', label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model') },
   ]
   const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
   const settings = (
@@ -245,7 +245,7 @@ export function TopBar() {
             ),
           ])}
           <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
-          {inOrder(BESIDE).filter((entry) => (entry.id !== 'video' || hasFilms) && (entry.id !== 'audio' || hasSounds) && (entry.id !== 'mesh' || hasShapes)).map(tab)}
+          {inOrder(BESIDE).filter((entry) => (entry.id !== 'audio' || hasSounds) && (entry.id !== 'mesh' || hasShapes)).map(tab)}
         </nav>
       )}
       {options && (
