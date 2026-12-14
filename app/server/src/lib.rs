@@ -2593,7 +2593,7 @@ struct MotionSource {
     picture: pictures::Pixels,
     params: serde_json::Map<String, Value>,
     depth: Option<Arc<cv::Mat>>,
-    /// The strokes painted for Move::Paint (none for another move).
+    /// The strokes painted: flow and sway for Move::Paint, area while there is a light.
     paint: Vec<motion::Stroke>,
 }
 
@@ -2601,8 +2601,9 @@ struct MotionSource {
 async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<MotionSource, Response> {
     let mut settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
     let paint = motion::strokes(given.get("motion").and_then(|motion| motion.get("paint"))).map_err(|why| answered(400, json!({"error": why})))?;
-    let paint = if settings.moving == motion::Move::Paint { paint } else { Vec::new() };
-    if settings.moving == motion::Move::Paint && paint.is_empty() {
+    let (painting, lights) = (settings.moving == motion::Move::Paint, settings.light != motion::Light::None);
+    let paint: Vec<motion::Stroke> = paint.into_iter().filter(|one| if one.how == motion::How::Area { lights } else { painting }).collect();
+    if painting && !paint.iter().any(|one| one.how != motion::How::Area) {
         return Err(answered(400, json!({"error": motion::NO_PAINT})));
     }
     let opened = ask_library(shared, move |library, _| {
