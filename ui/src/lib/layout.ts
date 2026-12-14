@@ -13,7 +13,7 @@ export const SETUP_VERSION = 1
 
 export type PlaceName = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel'
 export type StationId = 'compose' | 'pick' | 'fix' | 'compare' | 'letter' | 'video' | 'audio' | 'mesh' | 'library' | 'recipes' | 'stats' | 'civitai' | 'merge' | 'addons'
-export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust'
+export type ToolId = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust' | 'frame'
 
 /** The groups of the top bar: the path a picture goes through, the stations beside it, and the
  * views of what is kept, at the right. A station moves only inside its group. */
@@ -27,7 +27,7 @@ export const STATION_GROUP: Record<StationId, Group> = {
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
-  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'adjust'] satisfies ToolId[],
+  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'adjust', 'frame'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'likeness', 'sampling'],
