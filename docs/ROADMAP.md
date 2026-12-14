@@ -187,7 +187,8 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 
 | Item | Status | Layers |
 |---|---|---|
-| Editing with words: an edit or instruct model (Qwen-Image-Edit, FLUX Kontext, FLUX.2 / FLUX.3 Klein with reference pictures) as a tool of Fix: "make it night", "turn her head", "change the outfit", and a character sheet of several views from one picture | planned | core, page |
+| Editing with words: Fix's Change tool, an edit model (FLUX.2 Klein 4B, the picture read as its reference) told what to change: "make it night", "turn her head", "change the outfit"; variants at about a million pixels, put back at the picture's size | done | core, page |
+| More edit models and uses: Qwen-Image-Edit, FLUX Kontext, FLUX.2 Klein 9B (another text encoder), FLUX.3 Klein; more than one reference picture ("put her in this room"); a character sheet of several views from one picture | planned | core, page |
 | Crop, rotate, straighten and flip; a smart crop to the shapes of the social sites (9:16, 4:5, 1:1, a Civitai or Patreon cover) that keeps the subject in the frame: Frame, a tool of Fix (server `frame.rs`, the subject from the body detector, the figure or a face, else saliency) | done | core, page |
 | Export: a watermark or signature stamped on (text or a picture, place, size, opacity), formats and quality, metadata kept or taken off, on one picture or a folder: Export… in the large view and for the pictures the library shows (server `export.rs`; PNG, JPEG or WebP, the settings as A1111 writes them, a zip or a folder) | done | core, page |
 | Colour matched to a reference picture (colour transfer), as a step of Adjust: it is there as "Colours like a picture" (`colour_match`) | done | core, page |
