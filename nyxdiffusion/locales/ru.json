@@ -4051,6 +4051,25 @@
   "The preview is small; Keep warps the picture at its size and keeps it as a new version.": "Превью маленькое; «Оставить» изгибает картинку в её размере и сохраняет как новую версию.",
   "The warp's settings are not readable.": "Настройки изгиба не читаются.",
   "Warp has changes you have not kept": "В «Изгибе» есть несохранённые изменения",
-  "Warping the picture at its size…": "Изгиб картинки в её размере…"
+  "Warping the picture at its size…": "Изгиб картинки в её размере…",
+  "Change · {0} {0|variant|variants}": "Изменить · {0} {0|вариант|варианта|вариантов}",
+  "Change has variants you have not kept": "В «Изменить» есть варианты, которые вы не сохранили",
+  "Changing": "Изменение",
+  "Edit model": "Модель правки",
+  "Edit model: {0}": "Модель правки: {0}",
+  "Editing with words runs on NyxDiffusion's own engine.": "Правка словами работает только на собственном движке NyxDiffusion.",
+  "give him a red coat": "надень на него красное пальто",
+  "make it a watercolour painting": "сделай акварелью",
+  "make it night, with the street lamps on": "сделай ночь, с горящими фонарями",
+  "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models.": "На диске нет модели правки: положите FLUX.2 Klein в папку диффузионных моделей.",
+  "No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.": "На диске нет модели правки. Положите FLUX.2 Klein (4B) с текстовым энкодером Qwen3 4B и VAE FLUX.2 в папки моделей.",
+  "Say it as you would to a person: what should be different, not the whole picture": "Скажите, как сказали бы человеку: что должно стать иначе, а не всю картинку",
+  "Say what to change, as to a person: \"make it night\", \"turn her head\", \"a red coat\". An edit model draws it": "Скажите, что изменить, как человеку: «сделай ночь», «поверни ей голову», «красное пальто». Рисует модель правки",
+  "That edit model is not on disk any more: pick another.": "Этой модели правки больше нет на диске: выберите другую.",
+  "That edit model is not on disk: pick another.": "Этой модели правки нет на диске: выберите другую.",
+  "The model draws the whole picture anew from it, at about a million pixels; what you did not ask to change should stay, but small details may shift.": "Модель рисует всю картинку заново по ней, примерно в миллион пикселей; то, что вы не просили менять, должно остаться, но мелкие детали могут сдвинуться.",
+  "turn her head to the left": "поверни ей голову влево",
+  "What to change": "Что изменить",
+  "Write what to change.": "Напишите, что изменить."
  }
 }

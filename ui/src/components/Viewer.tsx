@@ -107,7 +107,7 @@ function Pane({
 const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-[11px]'
 
 /** The tools of Fix by the names its bar gives them. */
-const TOOLS: Record<string, string> = { anatomy: t('Anatomy'), text: t('Text'), repaint: t('Repaint'), extend: t('Extend'), redraw: t('Redraw'), frame: t('Frame'), edit: t('Another program') }
+const TOOLS: Record<string, string> = { anatomy: t('Anatomy'), text: t('Text'), repaint: t('Repaint'), extend: t('Extend'), redraw: t('Redraw'), instruct: t('Change'), frame: t('Frame'), edit: t('Another program') }
 const toolName = (tool: string) => TOOLS[tool] ?? (tool ? tool[0].toUpperCase() + tool.slice(1) : '')
 
 /** Each version's name, as the menu and the tags give it; a name met again gets `· 2`, `· 3`. */

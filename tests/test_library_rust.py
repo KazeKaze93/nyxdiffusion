@@ -177,6 +177,13 @@ def build_rich(folder):
     library.promote(chosen, third)
     library.add(picture(), dict(base, prompt="p", fixed="x"), "x", parent=newest[3], kind="variant")
     library.mark(newest[4], {"rejected": True})
+    # Redrawn, then changed with words by an edit model: the mark that is its own names the tool.
+    fifth = newest[5]
+    library.mark(fifth, {"picked": True})
+    redraw = {"prompt": "p", "strength": 0.5, "seed": 1}
+    redrawn = library.add(picture(), dict(base, prompt="p", redraw=redraw), "x", parent=fifth, kind="final", made_from=fifth)["id"]
+    library.add(picture(), dict(base, prompt="p", redraw=redraw, instruct={"words": "night", "model": "k", "seed": 2}), "x",
+                parent=fifth, kind="final", made_from=redrawn)
     # Shown early: its files are not kept by the page.
     early = library.add(picture(), dict(base, prompt="early one"), "sheet-early")["id"]
     library.keep_early(early, b"state")
@@ -197,7 +204,7 @@ def build_rich(folder):
         add(made, picture(), dict(base, prompt="%s final" % key), "x", about, kind="final", parent=media[key][0])
     library.close()
     ids.update({"draft": draft, "finished": finished, "repainted": repainted, "adjusted": adjusted, "lettered": lettered,
-                "second": second, "third": third, "chosen": chosen, "early": early, "imported": imported, "media": media})
+                "second": second, "third": third, "fifth": fifth, "chosen": chosen, "early": early, "imported": imported, "media": media})
     return ids
 
 
@@ -221,6 +228,8 @@ class SameAnswersTest(Both):
         everything = [record["id"] for record in works.library.records()]
         for picture_id in everything + ["nope", "", "../library.db"]:
             self.same(works.answer_versions({"id": picture_id}), "GET", "/picture/versions?id=" + urllib.request.quote(picture_id))
+        versions = works.answer_versions({"id": ids["fifth"]})[1]["versions"]
+        self.assertEqual([(one.get("made"), one.get("tool")) for one in versions][-2:], [("fixed", "redraw"), ("fixed", "instruct")])
         stats = self.stats()
         self.same(stats, "GET", "/stats")
         self.assertGreater(stats[1]["disk"]["gone"], 0)

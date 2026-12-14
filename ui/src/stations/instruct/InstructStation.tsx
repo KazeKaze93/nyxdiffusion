@@ -1,0 +1,223 @@
+import { useEffect, useState } from 'react'
+
+import { api } from '@/api'
+import { DISABLED } from '@/components/Shell'
+import { Button } from '@/components/ui/button'
+import { Field, Select, SliderField, Textarea } from '@/components/ui/controls'
+import { sizeOf, useToolBar } from '@/lib/toolbar'
+import { useUnkept } from '@/lib/unkept'
+import { cn } from '@/lib/utils'
+import { useStore } from '@/store'
+import { t } from '@/lib/i18n'
+
+const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
+const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
+const QUIET =
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-50'
+
+function typing(target: EventTarget | null) {
+  const element = target as HTMLElement | null
+  return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT')
+}
+
+/** A model's name without its folder and kind: "flux-2-klein-4b". */
+const plain = (name: string) => name.split(/[\\/]/).pop()!.replace(/\.(safetensors|gguf|ckpt|pt)$/i, '')
+
+/** The Change tool of the Fix station: the picture changed as words say, as to a person ("make
+ * it night"), by an edit model (FLUX.2 Klein) that reads the picture and draws it anew. A few
+ * variants; the one kept takes the place of the picture in the tray, as Redraw's does. */
+export function InstructStation() {
+  const fixing = useStore((state) => state.fixing)
+  const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const limits = useStore((state) => state.options?.instruct)
+  const jobs = useStore((state) => state.jobs)
+  const source = picture ? picture.final || picture.id : null
+  const models = limits?.models ?? []
+  // What one may ask for, as examples under the field.
+  const examples = [t('make it night, with the street lamps on'), t('turn her head to the left'), t('give him a red coat'), t('make it a watercolour painting')]
+
+  const [words, setWords] = useState('')
+  const [model, setModel] = useState('')
+  const [count, setCount] = useState(limits?.count ?? 4)
+  const [jobId, setJobId] = useState<string | null>(null)
+  const [asked, setAsked] = useState(0)
+  const [shown, setShown] = useState<string | null>(null)
+  const [original, setOriginal] = useState(false)
+
+  const job = jobs.find((entry) => entry.id === jobId)
+  const running = job?.state === 'waiting' || job?.state === 'running'
+  const variants = job?.pictures ?? []
+  const chosen = models.includes(model) ? model : (models[0] ?? '')
+
+  // Another picture sent here, or a variant kept: nothing of the last one is shown.
+  useEffect(() => {
+    setShown(null)
+    setJobId(null)
+    setAsked(0)
+  }, [source])
+
+  // The first variant made is put on show.
+  useEffect(() => {
+    if (variants.length && shown === null) setShown(variants[0])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variants.length])
+
+  const ready = !!source && words.trim().length > 0 && !!chosen && !running
+
+  const run = async () => {
+    if (!ready) return
+    // The server throws away the variants not kept: the strip starts again.
+    setShown(null)
+    setAsked(count)
+    const started = await useStore.getState().instruct(words.trim(), chosen, count)
+    setJobId(started)
+    if (started === null) setAsked(0) // it could not be asked for: the page says why
+  }
+
+  const keep = async () => {
+    if (shown) await useStore.getState().promote(shown, 'changed')
+  }
+
+  useUnkept(t('Change has variants you have not kept'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useToolBar({
+    seed: String(picture?.params.seed ?? ''),
+    size: sizeOf(picture),
+    keep: () => void keep(),
+    canKeep: !!shown && !running,
+    keepHint: t('Keep the variant on show: it takes the place of this picture in the tray'),
+    close: () => useStore.getState().closeFix(),
+  })
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (typing(event.target)) (event.target as HTMLElement).blur()
+        else useStore.getState().closeFix()
+      } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        void run()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // `run` reads the state of this render: the listener is set anew when that changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, words, chosen, count])
+
+  if (!fixing || !source) {
+    return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
+  }
+  const onShow = shown && !original ? shown : source
+  const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
+          <img src={api.imageUrl(onShow, 'full')} alt="" className="max-h-full max-w-full object-contain" />
+        </div>
+        {asked > 0 && (
+          <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">
+            <button type="button" onClick={() => setShown(null)} className={cn(THUMB, shown === null && 'ring-2 ring-foreground')} title={t('The picture as it is')}>
+              <img src={api.imageUrl(source, 'thumb')} alt="" className="h-full w-full object-cover" />
+              <span className={LABEL}>{t('Picture')}</span>
+            </button>
+            {variants.map((id, index) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={t('Variant {0}', index + 1)}
+                aria-pressed={shown === id}
+                onClick={() => setShown(id)}
+                className={cn(THUMB, shown === id && 'ring-2 ring-foreground')}
+              >
+                <img src={api.imageUrl(id, 'thumb')} alt="" className="h-full w-full object-cover" />
+                <span className={LABEL}>{index + 1}</span>
+              </button>
+            ))}
+            {Array.from({ length: coming }, (_, place) => (
+              <div
+                key={`coming-${place}`}
+                className="flex h-20 w-[62px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
+              >
+                {variants.length + place + 1}
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={!shown}
+              onPointerDown={() => setOriginal(true)}
+              onPointerUp={() => setOriginal(false)}
+              onPointerLeave={() => setOriginal(false)}
+              className={cn(QUIET, 'ml-2 shrink-0 px-3')}
+            >
+              {t('Hold to see the picture')}</button>
+          </div>
+        )}
+      </div>
+      <aside aria-label={t('Change')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
+        <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
+          <Textarea
+            aria-label={t('What to change')}
+            rows={4}
+            value={words}
+            spellCheck={false}
+            placeholder={t('make it night, with the street lamps on')}
+            onChange={(event) => setWords(event.target.value)}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-1">
+          {examples.map((example) => (
+            <button
+              key={example}
+              type="button"
+              onClick={() => setWords(example)}
+              className="rounded-full border border-input px-2 py-0.5 text-[11px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {example}</button>
+          ))}
+        </div>
+        {models.length > 1 ? (
+          <Field label={t('Edit model')}>
+            <Select label={t('Edit model')} value={chosen} onValueChange={setModel} options={models} renderOption={plain} />
+          </Field>
+        ) : models.length === 1 ? (
+          <p className="text-[11px] text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
+        ) : (
+          <p role="note" className="text-xs leading-snug text-muted-foreground">
+            {t('No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.')}
+          </p>
+        )}
+        <SliderField
+          label={t('Variants')}
+          hint={t('How many tries to choose from')}
+          value={count}
+          min={limits?.limits.count[0] ?? 1}
+          max={limits?.limits.count[1] ?? 8}
+          step={1}
+          onChange={setCount}
+        />
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          {t('The model draws the whole picture anew from it, at about a million pixels; what you did not ask to change should stay, but small details may shift.')}
+        </p>
+        <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
+          {running && job && (
+            <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-[13px] tabular-nums">
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <button
+                type="button"
+                onClick={() => void useStore.getState().cancel(job.id)}
+                className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
+                {t('Cancel')}</button>
+            </div>
+          )}
+          <Button variant={variants.length ? 'secondary' : 'default'} className={cn('h-9 w-full shrink-0', DISABLED)} onClick={() => void run()} disabled={!ready} title="Ctrl+Enter">
+            {t('Change · {0} {0|variant|variants}', count)}
+          </Button>
+          {!words.trim() && models.length > 0 && <p className="text-[11px] text-muted-foreground">{t('Write what to change.')}</p>}
+        </div>
+      </aside>
+    </div>
+  )
+}
