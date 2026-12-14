@@ -61,6 +61,20 @@ import type {
 /** What a card shows after a change to its picture. */
 export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: number }
 
+/** An export as it goes (export.rs, Run::describe). */
+export interface ExportRun {
+  id: string
+  total: number
+  done: number
+  state: 'running' | 'done' | 'failed' | 'cancelled'
+  why: string
+  file: boolean
+  file_name: string
+  folder: string | null
+  names: string[]
+  words_left_out: number
+}
+
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
 const BASE = '/nyxdiffusion'
@@ -258,6 +272,24 @@ export const api = {
   mockups: () => get<{ templates: MockupTemplate[] }>('/mockups'),
   mockupThumbUrl: (template: string) => `${BASE}/mockups/thumb?id=${encodeURIComponent(template)}`,
   /** A picture put on a template, as a PNG as large as the template. */
+  exportFonts: () => get<{ fonts: string[] }>('/export/fonts'),
+  exportMarks: () => get<{ marks: string[] }>('/export/marks'),
+  exportMarkAdd: async (name: string, file: Blob) => {
+    const response = await fetch(`${BASE}/export/marks?${new URLSearchParams({ name })}`, { method: 'POST', body: file })
+    return unwrap<{ name: string; marks: string[] }>(response)
+  },
+  exportMarkDelete: (name: string) => post<{ marks: string[] }>('/export/marks/delete', { name }),
+  /** The picture as it would be exported, small, and the size it would have. */
+  exportPreview: async (id: string, settings: unknown, signal?: AbortSignal): Promise<{ blob: Blob; size: string }> => {
+    const response = await fetch(BASE + '/export/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, settings }), signal })
+    if (!response.ok) await unwrap(response)
+    return { blob: await response.blob(), size: response.headers.get('x-nyxd-size') ?? '' }
+  },
+  exportStart: (body: { ids: string[]; settings: unknown; to: 'download' | 'folder'; folder?: string }) => post<{ run: ExportRun }>('/export/start', body),
+  exportRun: (id: string) => get<{ run: ExportRun }>(`/export/run/${id}`),
+  exportCancel: (id: string) => post<object>(`/export/run/${id}/cancel`, {}),
+  exportShow: (id: string) => post<object>(`/export/run/${id}/show`, {}),
+  exportFileUrl: (id: string) => `${BASE}/export/run/${id}/file`,
   mockup: async (id: string, template: string): Promise<Blob> => {
     const response = await fetch(BASE + '/mockup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, template }) })
     if (!response.ok) await unwrap(response)
