@@ -3772,7 +3772,6 @@
   "The film's size is 720, 1080 or the picture's own.": "影片尺寸为 720、1080 或图片原尺寸。",
   "The focus is 0 to 100.": "静止的深度为 0 到 100。",
   "The motion's settings are not readable.": "无法读取运动设置。",
-  "The move is one of push, orbit, sway, zoom and pan.": "运动方式为推近、环绕、摇摆、缩放、平移之一。",
   "The picture": "图片",
   "The picture's own size, up to 1920 on the long side": "图片原尺寸，长边最多 1920",
   "The strength is 0 to 100.": "强度为 0 到 100。",
@@ -3824,6 +3823,24 @@
   "The loop is described by how, blend and trim.": "循环由方式、交融和剪切描述。",
   "This film is too short to loop with a blend that long.": "影片太短，无法用这么长的交融制作循环。",
   "This film loops already.": "这部影片已经是循环的。",
-  "Trim is true or false.": "剪切为 true 或 false。"
+  "Trim is true or false.": "剪切为 true 或 false。",
+  "A painted stroke flows or sways.": "绘制的笔触要么流动，要么摇摆。",
+  "A painted stroke has 2 to 400 points inside the picture.": "绘制的笔触在图片内有 2 到 400 个点。",
+  "A painted stroke is 1 to 30 wide.": "绘制的笔触宽度为 1 到 30。",
+  "Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.": "在图片上会动的地方，按它运动的方向绘制：沿着河流、横过云层、顺着头发。未绘制的部分保持不动。",
+  "Draw on the picture where it moves, the way it moves.": "在图片上会动的地方，按它运动的方向绘制。",
+  "Flows": "流动",
+  "Moves back and forth along the stroke: leaves, hair, cloth": "沿笔触来回移动：树叶、头发、布料",
+  "Moves on along the stroke and comes round again: water, clouds, smoke": "沿笔触向前移动并循环往复：水、云、烟",
+  "Only the parts you paint move: they flow on or sway along your strokes; the rest stays still": "只有你绘制的部分会动：沿你的笔触流动或摇摆；其余保持不动",
+  "Paint at most 64 strokes.": "最多绘制 64 个笔触。",
+  "Paint where the picture moves": "绘制图片会动的地方",
+  "Paint where the picture moves first.": "请先绘制图片会动的地方。",
+  "Painted": "绘制",
+  "Show the strokes": "显示笔触",
+  "Sways": "摇摆",
+  "The move is one of push, orbit, sway, zoom, pan and paint.": "运动为推近、环绕、摇摆、缩放、平移和绘制之一。",
+  "The painted strokes are not readable.": "无法读取绘制的笔触。",
+  "Undo the last stroke": "撤销上一笔"
  }
 }
