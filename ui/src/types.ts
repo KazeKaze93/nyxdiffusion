@@ -720,7 +720,7 @@ export interface Picture {
     /** A picture taken out of a film: the film and the second. */
     /** A film Motion made from a still: its settings (stations/motion). */
     loop?: LoopSettings
-    motion?: { paint?: { how: string; width: number; points: number[][] }[]; move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string; light?: string; glow?: number }
+    motion?: { paint?: { how: string; width: number; points: number[][] }[]; move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string; light?: string; glow?: number; part?: string; swing?: number }
     frame_of?: { id: string; at: number }
   }
   picked: boolean
