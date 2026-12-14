@@ -3772,7 +3772,6 @@
   "The film's size is 720, 1080 or the picture's own.": "Размер фильма: 720, 1080 или размер самой картинки.",
   "The focus is 0 to 100.": "Неподвижная глубина от 0 до 100.",
   "The motion's settings are not readable.": "Настройки движения не читаются.",
-  "The move is one of push, orbit, sway, zoom and pan.": "Движение одно из: наезд, облёт, покачивание, зум, панорама.",
   "The picture": "Картинка",
   "The picture's own size, up to 1920 on the long side": "Размер самой картинки, до 1920 по длинной стороне",
   "The strength is 0 to 100.": "Сила от 0 до 100.",
@@ -3824,6 +3823,24 @@
   "The loop is described by how, blend and trim.": "Цикл описывается способом, переходом и обрезкой.",
   "This film is too short to loop with a blend that long.": "Фильм слишком короткий для цикла с таким длинным переходом.",
   "This film loops already.": "Этот фильм уже зациклен.",
-  "Trim is true or false.": "Обрезка: да или нет."
+  "Trim is true or false.": "Обрезка: да или нет.",
+  "A painted stroke flows or sways.": "Нарисованный штрих либо течёт, либо качается.",
+  "A painted stroke has 2 to 400 points inside the picture.": "У нарисованного штриха от 2 до 400 точек внутри картинки.",
+  "A painted stroke is 1 to 30 wide.": "Ширина нарисованного штриха от 1 до 30.",
+  "Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.": "Рисуйте на картинке там, где она движется, и так, как она движется: вдоль реки, поперёк облаков, вниз по волосам. Что не закрашено, остаётся неподвижным.",
+  "Draw on the picture where it moves, the way it moves.": "Рисуйте на картинке там, где она движется, и так, как она движется.",
+  "Flows": "Течёт",
+  "Moves back and forth along the stroke: leaves, hair, cloth": "Движется туда-обратно вдоль штриха: листья, волосы, ткань",
+  "Moves on along the stroke and comes round again: water, clouds, smoke": "Движется вдоль штриха и снова возвращается по кругу: вода, облака, дым",
+  "Only the parts you paint move: they flow on or sway along your strokes; the rest stays still": "Движутся только закрашенные части: текут или качаются вдоль ваших штрихов; остальное неподвижно",
+  "Paint at most 64 strokes.": "Не больше 64 штрихов.",
+  "Paint where the picture moves": "Закрасьте, где картинка движется",
+  "Paint where the picture moves first.": "Сначала закрасьте, где картинка движется.",
+  "Painted": "Нарисованное",
+  "Show the strokes": "Показывать штрихи",
+  "Sways": "Качается",
+  "The move is one of push, orbit, sway, zoom, pan and paint.": "Движение: наезд, облёт, покачивание, зум, панорама или нарисованное.",
+  "The painted strokes are not readable.": "Нарисованные штрихи не читаются.",
+  "Undo the last stroke": "Отменить последний штрих"
  }
 }
