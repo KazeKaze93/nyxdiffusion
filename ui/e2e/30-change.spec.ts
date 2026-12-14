@@ -1,0 +1,80 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { notice, open, settled, sheets } from './helpers'
+
+// Change in Fix (web.py answer_instruct): the picture changed as words say by an edit model, the
+// fake host's "fake-edit.safetensors"; variants as Redraw's, one kept into the tray.
+test.describe.configure({ mode: 'serial' })
+
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Change' })
+
+async function picked(page: Page, prompt: string) {
+  const { request } = page
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+  const id = (await sheets(request))[0].pictures[0].id as string
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Change', exact: true }).click()
+  return id
+}
+
+test('Change: words, an example, what is sent, the variants, Keep', async ({ page, request }) => {
+  const id = await picked(page, 'a lighthouse on a cliff')
+  const side = panel(page)
+  const main = side.getByRole('button', { name: /^Change · \d+ variants?$/ })
+  // Empty at first, unlike Redraw: what to change, not the whole picture.
+  const field = side.getByLabel('What to change')
+  await expect(field).toHaveValue('')
+  await expect(main).toBeDisabled()
+  await expect(side).toContainText('Write what to change.')
+  await expect(side).toContainText('Edit model: fake-edit')
+  // An example fills the field.
+  await side.getByRole('button', { name: 'make it night, with the street lamps on' }).click()
+  await expect(field).toHaveValue('make it night, with the street lamps on')
+  await expect(main).toBeEnabled()
+  await field.fill('  a red sky  ')
+  // Fewer variants: the slider by its keys.
+  await side.getByRole('slider').focus()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(main).toHaveText('Change · 2 variants')
+
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await main.click()
+  expect((await sent).postDataJSON()).toEqual({ id, words: 'a red sky', model: 'fake-edit.safetensors', count: 2, seed: -1 })
+  await settled(request)
+  const strip = page.getByRole('button', { name: /^Variant \d$/ })
+  await expect(strip).toHaveCount(2)
+  await expect(strip.first()).toHaveAttribute('aria-pressed', 'true')
+  await strip.nth(1).click()
+  await expect(strip.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  const made = jobs.filter((job: { kind: string }) => job.kind === 'instruct').at(-1).pictures as string[]
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await keep.click()
+  await expect(notice(page)).toContainText('Kept: the changed picture')
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  const entry = tray.find((one: { id: string }) => one.id === id)
+  expect(entry.last).toBe('fixed')
+  expect(entry.final).toBe(made[1])
+  // Its history names the tool.
+  const { versions } = await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()
+  expect(versions.at(-1).tool).toBe('instruct')
+})
+
+test('Change: Ctrl+Enter asks, and an error of the server is shown', async ({ page, request }) => {
+  await picked(page, 'a kettle')
+  const side = panel(page)
+  await side.getByLabel('What to change').fill('a blue kettle')
+  // The model is gone from the list the page knew: the server says so.
+  await page.route('**/nyxdiffusion/fix/instruct', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'That edit model is not on disk: pick another.' }) }))
+  await side.getByLabel('What to change').press('Control+Enter')
+  await expect(page.getByRole('alert').first()).toContainText('That edit model is not on disk: pick another.')
+  await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(0)
+  await page.unroute('**/nyxdiffusion/fix/instruct')
+  expect((await (await request.get('/nyxdiffusion/jobs')).json()).jobs.some((job: { kind: string; state: string }) => job.kind === 'instruct' && job.state === 'running')).toBe(false)
+})
