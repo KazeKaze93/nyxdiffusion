@@ -756,6 +756,10 @@ export interface Picture {
     edit?: FilmEdit
     motion?: { paint?: { how: string; width: number; points: number[][] }[]; move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string; light?: string; glow?: number; part?: string; swing?: number }
     frame_of?: { id: string; at: number }
+    /** A version Warp made: the version it was made from and the warp (stations/warp). */
+    warp?: { from: string; warp: unknown }
+    /** A film Warp made from poses of the pins (stations/warp). */
+    warp_loop?: { seconds: number; fps: number; size: number; poses: number[][][] }
   }
   picked: boolean
   rejected: boolean

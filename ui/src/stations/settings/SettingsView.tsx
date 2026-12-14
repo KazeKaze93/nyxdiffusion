@@ -43,6 +43,7 @@ const names = (): Record<string, [string, string]> => ({
   extend: [t('Extend'), t('Grow the picture on any side: the model draws the new margins')],
   redraw: [t('Redraw'), t('The whole picture again, with new words: new light and colours, or a new scene')],
   adjust: [t('Adjust'), t('Tone, colour and sharpness, the way a photo editor does it: no model')],
+  warp: [t('Warp'), t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model')],
   words: [t('Words'), t('What the pictures should show')],
   loras: [t('LoRAs'), t('The LoRAs of the request, with their weights')],
   negative: [t('Negative'), t('What the pictures should not show')],

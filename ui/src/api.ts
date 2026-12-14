@@ -340,6 +340,22 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** Warp's picture with the pins where they are dragged, small (image/png), as an object URL the caller revokes. */
+  warpPreview: async (id: string, source: string, warp: unknown, signal?: AbortSignal) => {
+    const response = await fetch(BASE + '/warp/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, warp }), signal })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** Warp at full size, kept as a new version of the tray picture. */
+  warpKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture; tray: Picture[] }>('/warp/keep', { id, source, warp }),
+  /** A small looping film through Warp's poses and back (video/mp4), as an object URL the caller revokes. */
+  warpFilm: async (id: string, source: string, warp: unknown) => {
+    const response = await fetch(BASE + '/warp/film', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, warp }) })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** Warp's film at its size, kept as a film of its own (the Video station shows it). */
+  warpFilmKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture }>('/warp/film/keep', { id, source, warp }),
   /** Motion's film at its size, kept as a film of its own (the Video station shows it). */
   motionKeep: (id: string, source: string, motion: unknown) => post<{ picture: Picture }>('/motion/keep', { id, source, motion }),
   frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),

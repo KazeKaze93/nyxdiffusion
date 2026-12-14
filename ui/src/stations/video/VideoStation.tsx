@@ -251,7 +251,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
               </>
             )}
             <span className="flex-1" />
-            {!film.finished && !film.params.motion && !film.params.edit && (
+            {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
               <Button size="sm" onClick={() => onFinish(film.id)}
                 title={t('Made again with the same seed and the full steps of the model, without the fast LoRA')}>
                 {t('Finish')}
@@ -290,7 +290,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
               {t('Save as WebM')}
             </a>
           </div>
-          {!film.params.motion && !film.params.loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
+          {!film.params.motion && !film.params.loop && !film.params.warp_loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -422,6 +422,7 @@ export function VideoStation() {
             <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
               <p className="line-clamp-1 text-xs text-muted-foreground">
                 {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
+                  : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
                   : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
                 {sheet.pictures.map((film) => (
