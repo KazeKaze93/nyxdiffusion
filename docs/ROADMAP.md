@@ -358,6 +358,12 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
 | A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |
+| **Wave 7, from the builds scan of 2026-12-14** (ComfyUI v0.48.1 → v0.48.2, reForge, sdnext, InvokeAI). ComfyUI core 0.48.1 → 0.48.2: CUDA graphs for LTXAV, Qwen Image 2.1 and Krea2, the SAM3 Detect fix for faces, ACE on low VRAM; the same pixels as 0.48.1 on one seed for SDXL, Anima, FLUX.2 Klein and Z-Image, as in wave 1 | planned | core, app |
+| ACE Music V1 Flash in the Audio station (`AceMusicFlash` in the core's `supported_models.py` since 0.48.2), beside ACE-Step 1.5, when its file is on disk | planned | core, page |
+| Direct3D-V3-1.1 in the 3D station (`Direct3DV3_1_1` since 0.48.2), beside Hunyuan 3D 2.1 and TRELLIS.2, when its file is on disk | planned | core, page |
+| Kandinsky ImageSR 2.0: a one-step 1×/2×/4× upscaler (Kandinsky 5 transformer, FLUX.1-schnell's VAE; MIT; fp8 about 4 GB) as a way of enlarging in Finish and Fix, when on disk; sdnext took it on 2026-12-13 | planned | core, page |
+| Ideogram 4.6 Dev: an open 9.3B editing model (weights gated on Hugging Face since 2026-12-09, diffusers' `Ideogram46Pipeline` for bf16 only), for "Editing with words" in 6c. Its weights are under a non-commercial agreement (Apache-2.0 code): the app says so before it is used; waits for the core or a loader of NyxDiffusion's own | later | core, page |
+| SDXL LoRAs whose keys a trainer wrote differently, read as InvokeAI now reads them (its LoRA key reset of 2026-12) | planned | core |
 
 ## 12. More of the work in Rust
 
