@@ -185,8 +185,21 @@ function Framing({ picture }: { picture: Picture }) {
   const box = useRef<HTMLDivElement | null>(null)
   const drag = useRef<Drag | null>(null)
   const [straightening, setStraightening] = useState(false)
-  /** The frame before the slider began to move: one step for Undo however far it is dragged. */
-  const sliding = useRef<Frame | null>(null)
+  /** Whether the slider is held by the pointer, and whether this hold has made its Undo step:
+   * a drag is one step however far it goes, each key press a step of its own. */
+  const sliding = useRef({ held: false, stepped: false })
+  useEffect(() => {
+    const release = () => {
+      sliding.current = { held: false, stepped: false }
+      setStraightening(false)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+    return () => {
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+    }
+  }, [])
   const down = (handle: Handle) => (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
     event.stopPropagation()
@@ -321,7 +334,10 @@ function Framing({ picture }: { picture: Picture }) {
           </div>
           <p className="text-[11px] leading-snug text-muted-foreground">{t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')}</p>
         </section>
-        <section className="flex flex-col gap-2" onPointerDown={() => setStraightening(true)} onPointerUp={() => setStraightening(false)} onPointerLeave={() => setStraightening(false)}>
+        <section className="flex flex-col gap-2" onPointerDown={() => {
+            sliding.current = { held: true, stepped: false }
+            setStraightening(true)
+          }}>
           <SliderField
             label={t('Straighten')}
             hint={t('Turns the picture a little and keeps the largest part of it that has no empty corners.')}
@@ -332,9 +348,8 @@ function Framing({ picture }: { picture: Picture }) {
             format={(value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}°`}
             onChange={(angle) => {
               if (!size) return
-              // The first change of a slide is one step for Undo.
-              if (!sliding.current) {
-                sliding.current = frame
+              if (!sliding.current.held || !sliding.current.stepped) {
+                sliding.current.stepped = sliding.current.held
                 setPast((was) => [...was.slice(-99), frame])
                 setFuture([])
               }
@@ -342,12 +357,6 @@ function Framing({ picture }: { picture: Picture }) {
               const whole = { ...next, crop: WHOLE }
               setFrame({ ...next, crop: refitted(frame.crop, baseSize(size, whole), ratioOf(whole)) })
               setFound('')
-            }}
-            onCommit={() => {
-              // Radix commits a key's step before it reports the change: the slide ends after both.
-              window.setTimeout(() => {
-                sliding.current = null
-              }, 0)
             }}
           />
           {frame.angle !== 0 && (

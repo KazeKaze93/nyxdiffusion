@@ -173,9 +173,11 @@ mod tests {
             std::fs::write(file, format!("model {n}").repeat(1000 * (n + 1))).unwrap();
         }
         let hashes = Hashes::new(&folder);
-        // Asked twice before it is read: put in line once.
+        // Asked twice, mostly before it is read: put in line once. The worker may already have
+        // read a small file by the second ask, so that one answers with its hash.
         for file in files.iter().chain(files.iter()) {
-            assert_eq!(hashes.sha_of(file), None);
+            let answer = hashes.sha_of(file);
+            assert!(answer.is_none() || answer == Some(sha256_of(file).unwrap()), "{answer:?}");
         }
         assert!(hashes.pending() <= files.len());
         settled(&hashes);
