@@ -4051,6 +4051,25 @@
   "The preview is small; Keep warps the picture at its size and keeps it as a new version.": "预览较小；“保留”会以原尺寸变形图片，并保存为新版本。",
   "The warp's settings are not readable.": "无法读取变形设置。",
   "Warp has changes you have not kept": "“变形”中有尚未保留的更改",
-  "Warping the picture at its size…": "正在以原尺寸变形图片…"
+  "Warping the picture at its size…": "正在以原尺寸变形图片…",
+  "Change · {0} {0|variant|variants}": "修改 · {0} 个变体",
+  "Change has variants you have not kept": "“修改”中有尚未保留的变体",
+  "Changing": "修改中",
+  "Edit model": "编辑模型",
+  "Edit model: {0}": "编辑模型：{0}",
+  "Editing with words runs on NyxDiffusion's own engine.": "用文字编辑只能在 NyxDiffusion 自己的引擎上运行。",
+  "give him a red coat": "给他穿上红色外套",
+  "make it a watercolour painting": "改成水彩画",
+  "make it night, with the street lamps on": "改成夜晚，路灯亮着",
+  "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein 放进扩散模型文件夹。",
+  "No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.": "磁盘上没有编辑模型。请把 FLUX.2 Klein (4B)、它的 Qwen3 4B 文本编码器和 FLUX.2 VAE 放进模型文件夹。",
+  "Say it as you would to a person: what should be different, not the whole picture": "像对人说话一样说：哪里要不同，而不是描述整张图",
+  "Say what to change, as to a person: \"make it night\", \"turn her head\", \"a red coat\". An edit model draws it": "像对人说话一样说出要改什么：“改成夜晚”“让她转头”“红色外套”。由编辑模型来画",
+  "That edit model is not on disk any more: pick another.": "这个编辑模型已不在磁盘上：请换一个。",
+  "That edit model is not on disk: pick another.": "这个编辑模型不在磁盘上：请换一个。",
+  "The model draws the whole picture anew from it, at about a million pixels; what you did not ask to change should stay, but small details may shift.": "模型会以约一百万像素按原图重画整张图；没要求改的部分应会保留，但小细节可能会变动。",
+  "turn her head to the left": "让她把头转向左边",
+  "What to change": "要改什么",
+  "Write what to change.": "写下要改什么。"
  }
 }

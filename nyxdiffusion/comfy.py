@@ -18,6 +18,7 @@ import collections
 import io
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -231,6 +232,21 @@ def split_loras(prompt):
     text = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", text)
     text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
     return text, found
+
+
+# The families of models that change a picture as words say, the picture read as their reference
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein.
+EDIT_FAMILIES = ("flux2klein",)
+# The area such a model works at: about a million pixels, as it was taught, whatever the picture's.
+EDIT_AREA = 1024 * 1024
+
+
+def edit_size(width, height):
+    # type: (int, int) -> Tuple[int, int]
+    """The size an edit model works on a picture at: its shape, about EDIT_AREA pixels, each
+    side a multiple of 16 (FLUX.2 cuts the picture into tokens of 16 pixels), at least 256."""
+    scale = math.sqrt(EDIT_AREA / float(max(1, width * height)))
+    return max(256, int(round(width * scale / 16.0)) * 16), max(256, int(round(height * scale / 16.0)) * 16)
 
 
 def finish_size(width, height, scale):
@@ -680,6 +696,39 @@ class ComfyHost(Host):
 
     def model_defaults(self):
         return dict((name, dict(made_for(name, family), family=family)) for name, family in self._in_parts().items())
+
+    def edit_models(self):
+        return sorted((name for name, family in self._in_parts().items() if family in EDIT_FAMILIES), key=str.lower)
+
+    def edit(self, image, words, how):
+        """The picture changed as the words say: the edit model reads it as its reference
+        (ComfyUI's ReferenceLatent) and draws it anew at about a million pixels, with the steps
+        and CFG the model is made for; the result is put back at the picture's size."""
+        import numpy as np
+        from PIL import Image
+
+        name = str(how.get("model") or "")
+        if name not in self.edit_models():
+            raise RuntimeError("That edit model is not on disk any more: pick another.")
+        values = made_for(name, self.family(name))
+        width, height = edit_size(image.width, image.height)
+        self._for_pass({})
+        settings = self._settings(values["sampler"], values["scheduler"], values["steps"], values["cfg"])
+
+        def work():
+            import node_helpers
+            import torch
+
+            model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
+            seen = image.convert("RGB").resize((width, height), Image.LANCZOS)
+            reference = vae.encode(torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None])
+            positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": [reference]}, append=True)
+                                  for one in (positive, negative)]
+            latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+            return self._picture(vae, self._sample(model, positive, negative, latent, settings, int(how["seed"])))
+
+        out = self._run(work)
+        return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
 
     def loras(self):
         return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)

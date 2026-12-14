@@ -603,6 +603,8 @@ export interface Options {
   }
   /** Redrawing a whole picture with new words: the strength and the number of variants it starts with, and their limits. */
   redraw?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
+  /** Editing with words: the edit models on disk (FLUX.2 Klein), none when there is none. */
+  instruct?: { count: number; limits: { count: [number, number] }; models: string[] }
   /** Extending the canvas: strength and variants it starts with and their limits; `most` a side in one go, `side` the largest result. */
   extend?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; most: number; side: number }
   /** The guides this host can follow: the kinds it has a model for, and the limits of a guide. */
@@ -898,7 +900,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio' | 'mesh'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio' | 'mesh'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

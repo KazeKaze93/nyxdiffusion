@@ -46,7 +46,7 @@ STATIONS = ("pick", "fix", "letter", "done")
 KINDS = ("draft", "final", "variant")
 LETTERED = "letter"        # params["fixed"] of a picture the Letter station made
 ADJUSTED = "adjust"        # params["fixed"] of a version Adjust made
-FIX_MARKS = frozenset(("repaint", "redraw", "extend"))  # params of a version a tool of Fix made
+FIX_MARKS = frozenset(("repaint", "redraw", "instruct", "extend"))  # params of a version a tool of Fix made
 MAX_POINTS = 4000          # per stroke of a mask; a page sends far fewer
 MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
@@ -663,7 +663,7 @@ class Library(object):
                         named = records[index - 1]["id"]
                 source = named
                 fixed = params.get("fixed")
-                marks = [mark for mark in ("repaint", "redraw", "extend") if mark in params]
+                marks = [mark for mark in ("repaint", "redraw", "instruct", "extend") if mark in params]
                 if marks:
                     # A tool of Fix carries the marks of what it was made from: its own is the one
                     # that version does not have as it is.

@@ -21,7 +21,7 @@ const PEOPLE: [&str; 13] = ["1girl", "2girls", "3girls", "multiple girls", "1boy
     "2others", "multiple others", "solo", "couple"];
 /// What was a piece's own and not the collage's: its own words and cards, its regions, what
 /// was done to it.
-const NOT_CARRIED: [&str; 11] = ["own", "drawn", "repaint", "redraw", "extend", "fixed", "regions", "imported", "like", "references", "controls"];
+const NOT_CARRIED: [&str; 12] = ["own", "drawn", "repaint", "redraw", "instruct", "extend", "fixed", "regions", "imported", "like", "references", "controls"];
 
 pub enum Background {
     Colour([u8; 3]),
