@@ -1634,7 +1634,7 @@ mod tests {
         // Sway: still at the start; a quarter cycle in, the bottom swings far, the top little.
         let sway = moving("sway", 1.0);
         assert_eq!(reds(&sway.frame(0)), reds(&barred().0));
-        assert_eq!(sway.part_at(12).angle, SWING);
+        assert!((sway.part_at(12).angle - 0.21).abs() < 1e-6, "a full swing is 0.21 rad");
         // It turns from where its stroke starts, the bar's left end: the right end swings up and
         // down by about its distance times sin(angle), the left end stays.
         let pivot = sway.cut.as_ref().unwrap().pivot;
@@ -1648,8 +1648,11 @@ mod tests {
             (rows(&|x| (90..96).contains(&x)), rows(&|x| x >= 150))
         };
         let (left, right) = ends(&sway.frame(12));
-        let expected = 50.0 * SWING.sin();
+        // A full swing turns it about 0.21 rad (12 degrees) each way.
+        let expected = 50.0 * 0.21f32.sin();
         assert!((left - 79.5).abs() < 2.0 && ((right - 79.5).abs() - expected).abs() < 0.35 * expected, "{left} {right} {expected}");
+        // A positive angle turns it clockwise on the screen: the right end goes down first.
+        assert!(right > 79.5 + 0.5 * expected, "{right}");
         let (_, back) = ends(&sway.frame(36));
         assert!(((back - 79.5) + (right - 79.5)).abs() < 1.5, "{back} {right}");
         // Pulse and spin go round the middle, whatever the stroke.
@@ -1663,9 +1666,13 @@ mod tests {
         let shake = moving("shake", 1.0);
         for i in 0..48 {
             let at = shake.part_at(i);
-            assert!(at.dx.abs() <= SHAKE * 240.0 + 1e-3 && at.dy.abs() <= SHAKE * 240.0 + 1e-3);
+            assert!(at.dx.abs() <= 1.441 && at.dy.abs() <= 1.441, "a full shake is 0.6 % of the long side");
         }
-        assert!((0..48).any(|i| shake.part_at(i).dx.abs() > 1.0));
+        let most = (0..48).map(|i| shake.part_at(i).dx.abs()).fold(0.0f32, f32::max);
+        assert!(most > 1.3, "{most}");
+        // It shakes 6 times a cycle across and 9 times up and down, so it never retraces a line.
+        let turns = |of: &dyn Fn(PartAt) -> f32| (0..48).filter(|&i| of(shake.part_at(i)).signum() != of(shake.part_at(i + 1)).signum()).count();
+        assert_eq!((turns(&|at| at.dx), turns(&|at| at.dy)), (12, 18));
         // Spin: a quarter turn a quarter of the way at half strength; full strength turns twice.
         let spin = moving("spin", 0.5);
         assert!((spin.part_at(12).angle - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
@@ -1674,6 +1681,9 @@ mod tests {
                       quarter.iter().map(|p| p.1).max().unwrap() - quarter.iter().map(|p| p.1).min().unwrap());
         assert!(h > w, "{w} {h}");
         assert!((moving("spin", 1.0).part_at(12).angle - std::f32::consts::PI).abs() < 1e-5);
+        // Turns per loop are the nearest whole number: 70 % is still one turn, 80 % two.
+        assert!((moving("spin", 0.7).part_at(12).angle - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!((moving("spin", 0.8).part_at(12).angle - std::f32::consts::PI).abs() < 1e-5);
         // Six seconds: three swings.
         let mut long = lighted("none", 0.0, 1);
         long.seconds = 6;
