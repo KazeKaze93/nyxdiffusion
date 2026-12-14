@@ -374,6 +374,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
         .route(&format!("{PREFIX}/adjust/depth"), axum::routing::post(adjust_depth))
+        .route(&format!("{PREFIX}/adjust/focus"), axum::routing::post(adjust_focus))
         .route(&format!("{PREFIX}/adjust/every"), axum::routing::post(adjust_every).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/take-back"), axum::routing::post(adjust_take_back))
         .route(&format!("{PREFIX}/adjust/colours"), axum::routing::post(adjust_colours))
@@ -2202,6 +2203,42 @@ async fn adjust_depth(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         }
         None => answered(400, json!({"error": "The depth map could not be kept."})),
     }
+}
+
+/// POST /adjust/focus {source}: where depth of field should focus at first, on the subject the
+/// engine finds (as Frame's fit does: a body, the figure, a face) or on what stands out:
+/// {"focus": [x, y] in shares, "by"}.
+async fn adjust_focus(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let source = importing::text_or_empty(given.get("source"));
+    let asked = source.clone();
+    let opened = ask_library(&shared, move |library, _| {
+        if library.record(&asked)?.is_none() {
+            return Ok(None);
+        }
+        let Ok(data) = std::fs::read(library::picture_file(library.folder(), &asked, false)) else { return Ok(None) };
+        Ok(pictures::open(&data).map(|opened| (opened.rgb.width, opened.rgb.height, pictures::thumbnail(&opened.rgb, 256))))
+    })
+    .await;
+    let (width, height, small) = match opened {
+        Ok(Some(found)) => found,
+        Ok(None) => return answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => return response,
+    };
+    let found = ask_engine(&shared, axum::http::Method::POST, "/worker/subject", Some(json!({"id": source})), std::time::Duration::from_secs(60)).await;
+    let subject = found.as_ref().and_then(|found| {
+        let by = found.get("by").and_then(Value::as_str).filter(|by| ["body", "figure", "face"].contains(by))?;
+        let four: Vec<f64> = found.get("box")?.as_array()?.iter().filter_map(Value::as_f64).collect();
+        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(four).ok()?;
+        (x1 > x0 && y1 > y0).then_some((by.to_string(), [x0, y0, x1, y1]))
+    });
+    let answer = tokio::task::spawn_blocking(move || match subject {
+        Some((by, found)) => json!({"focus": frame::focus_point((width, height), Some(found), &cv::Mat::new(1, 1, 1)), "by": by}),
+        None => json!({"focus": frame::focus_point((width, height), None, &frame::saliency(&small)), "by": "saliency"}),
+    })
+    .await
+    .unwrap_or_else(|_| json!({"error": "The focus could not be found."}));
+    answered(if answer.get("error").is_some() { 500 } else { 200 }, answer)
 }
 
 /// POST /adjust/preview (Works.answer_adjust_preview): body["source"] with body["stack"] on it,

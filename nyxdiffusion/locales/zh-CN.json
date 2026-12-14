@@ -2,6 +2,7 @@
  "code": "zh-CN",
  "name": "简体中文",
  "strings": {
+  "The focus could not be found.": "无法找到对焦点。",
   "0 is the farthest thing in the picture, 100 the nearest.": "0 是画面中最远的东西，100 是最近的。",
   "Blur in front of the focus too": "也模糊焦点前面的部分",
   "By a gradient": "按渐变",
