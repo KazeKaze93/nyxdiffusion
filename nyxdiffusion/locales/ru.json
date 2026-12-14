@@ -2,6 +2,7 @@
  "code": "ru",
  "name": "Русский",
  "strings": {
+  "The focus could not be found.": "Не удалось найти, куда поставить фокус.",
   "0 is the farthest thing in the picture, 100 the nearest.": "0 — самое дальнее на картинке, 100 — самое близкое.",
   "Blur in front of the focus too": "Размывать и то, что перед фокусом",
   "By a gradient": "По градиенту",
