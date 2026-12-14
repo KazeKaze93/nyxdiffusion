@@ -4,6 +4,20 @@ import { useAdjust } from '../store'
 import { t } from '@/lib/i18n'
 
 /** Texture: chromatic aberration and grain; a line on the dithering every Keep gets. */
+function LineArt() {
+  return (
+    <>
+      <Sub>{t('Line art')}</Sub>
+      <StepSlider op="line_art" field="amount" label={t('Amount')} min={0} max={100} />
+      <StepSlider op="line_art" field="detail" label={t('Detail')} min={0} max={100} />
+      <StepSlider op="line_art" field="width" label={t('Line width')} min={1} max={5} format={(value) => `${value} px`} />
+      <StepSlider op="line_art" field="clean" label={t('Clean-up')} min={0} max={100} />
+      <StepSlider op="line_art" field="tones" label={t('Tones')} min={0} max={3} />
+      <StepSlider op="line_art" field="size" label={t('Tone cell size')} min={2} max={40} />
+    </>
+  )
+}
+
 function Halftone() {
   const mode = useAdjust((state) => settingOf<string>(state.stack, 'halftone', 'mode'))
   const shape = useAdjust((state) => settingOf<string>(state.stack, 'halftone', 'shape'))
@@ -48,6 +62,7 @@ function Halftone() {
 export function Texture() {
   return (
     <>
+      <LineArt />
       <Halftone />
       <Sub>{t('Chromatic aberration')}</Sub>
       <StepSlider op="aberration" field="amount" label={t('Amount')} min={-100} max={100} />

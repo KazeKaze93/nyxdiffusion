@@ -301,6 +301,16 @@ TOOLS["adjust"] = {
         "preset": ("A ready gradient to start from.", "Sepia for an old photo, cyanotype for a blueprint."),
         "reverse": ("Turns the gradient round: the dark tones take the light end's colour.", "A negative."),
     },
+    "line_art": {
+        "amount": ("How much of the black-and-white drawing the picture takes: 100 is the drawing alone.",
+                   "All the way for a page to colour in or a manga page."),
+        "detail": ("How many lines are found: more to the right, only the strongest edges to the left.", "Lower for a cleaner drawing."),
+        "width": ("How thick the lines are, in pixels of the full picture.", ""),
+        "clean": ("Takes away specks of ink smaller than this many pixels of the full picture.", "Higher for a noisy or textured picture."),
+        "tones": ("How many grey tones lie between black and white, drawn as screentone dots. 0 leaves lines on white paper.",
+                  "Two or three for a manga page; none for a colouring book."),
+        "size": ("How large a cell of the tones' dots is, in pixels of the full picture.", ""),
+    },
     "halftone": {
         "amount": ("How much of the print dots the picture takes: 100 is dots alone.", "Lower for dots over the picture."),
         "mode": ("Black ink on white paper, as manga screentone, or the four print colours, as a comic or a newspaper.", ""),
