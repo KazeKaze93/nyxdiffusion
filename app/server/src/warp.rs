@@ -491,11 +491,12 @@ impl Solver {
         Ok(Solver { mesh, holds, factor: matrix, now })
     }
 
-    /// The mesh posed with each hold pulled to its place in `targets`, by `turns` turns from where
-    /// it was last.
+    /// The mesh posed with each hold pulled to its place in `targets`, from where it was last: at
+    /// least `turns` turns, and on until no corner moves by a thousandth of a pixel (at most
+    /// MOST_TURNS), so that a pose comes out the same whatever it was reached from.
     fn pose(&mut self, targets: &[(f64, f64)], turns: usize) -> &[(f64, f64)] {
         let n = self.mesh.rest.len();
-        for _ in 0..turns {
+        for turn in 0..MOST_TURNS {
             let mut bx = vec![0.0f64; n];
             let mut by = vec![0.0f64; n];
             for triangle in &self.mesh.triangles {
@@ -529,15 +530,23 @@ impl Solver {
             // Global: the positions that best meet those rotations and the holds.
             self.factor.solve(&mut bx);
             self.factor.solve(&mut by);
-            self.now = bx.into_iter().zip(by).collect();
+            let next: Vec<(f64, f64)> = bx.into_iter().zip(by).collect();
+            let moved = next.iter().zip(&self.now).map(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs())).fold(0.0, f64::max);
+            self.now = next;
+            if turn + 1 >= turns && moved < SETTLED {
+                break;
+            }
         }
         &self.now
     }
 }
 
-/// How many turns a still takes from rest, and a film's frame from the frame before.
-pub const STILL_TURNS: usize = 60;
-pub const FRAME_TURNS: usize = 12;
+/// How many turns a still takes from rest at least, and a film's frame from the frame before;
+/// how many at most, and how little the mesh moves in a turn when it has settled, in pixels.
+pub const STILL_TURNS: usize = 20;
+pub const FRAME_TURNS: usize = 4;
+const MOST_TURNS: usize = 2000;
+const SETTLED: f64 = 1e-3;
 
 /// A picture made ready to be warped at one size: the part's colours, the cut-out, the picture
 /// with the part taken out and filled from around it, and the solver of the mesh with its pins.
@@ -1213,6 +1222,76 @@ mod tests {
         assert!((xs[4] - xs[12]).abs() < 0.8, "{xs:?}");
         assert!((xs[15] - xs[1]).abs() < 0.8, "{xs:?}");
         assert!(xs[0..8].windows(2).all(|pair| pair[1] >= pair[0] - 0.3), "{xs:?}");
+    }
+
+    #[test]
+    fn a_lasso_edge_between_pixels_counts_by_pixel_centres() {
+        // Top edge at y 10.3: row 10 (centre 10.5) is in, row 9 is not.
+        let cut = clean(Some(&json!({"cut": [{"how": "lasso", "points": [[0.2, 0.103], [0.6, 0.103], [0.6, 0.4], [0.2, 0.4]]}], "pins": [[0.5, 0.5]]})), false).unwrap().cut;
+        let drawn = mask(&cut, 100, 100);
+        assert_eq!((drawn[10 * 100 + 30], drawn[9 * 100 + 30]), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_mesh_is_fine_and_its_points_are_found_exactly() {
+        let drawn = mask(&clean(Some(&json!({"cut": square_cut(), "pins": [[0.5, 0.5]]})), false).unwrap().cut, 160, 120);
+        let mesh = Mesh::over(&drawn, 160, 120).unwrap();
+        // 48 pixels across: cells of 2, 24 a side.
+        assert_eq!((mesh.cell, mesh.columns, mesh.rows, mesh.origin), (2.0, 24, 24, (36.0, 26.0)));
+        for (x, y) in [(40.3, 30.9), (40.9, 30.3), (37.0, 27.0), (83.5, 73.99), (60.0, 50.0)] {
+            let corners = mesh.locate(x, y).unwrap();
+            let sum: f64 = corners.iter().map(|(_, w)| w).sum();
+            let back = corners.iter().fold((0.0, 0.0), |at, &(v, w)| (at.0 + mesh.rest[v].0 * w, at.1 + mesh.rest[v].1 * w));
+            assert!((sum - 1.0).abs() < 1e-9 && corners.iter().all(|(_, w)| *w >= 0.0), "{corners:?}");
+            assert!((back.0 - x).abs() < 1e-9 && (back.1 - y).abs() < 1e-9, "{back:?} {x} {y}");
+        }
+        assert!(mesh.locate(10.0, 10.0).is_none());
+    }
+
+    #[test]
+    fn a_pin_in_a_cell_of_the_mesh_but_off_the_part_is_refused() {
+        // A lasso 36..85 by pixel centres covers pixels 36..84; the last cell of 2 holds 84 and 85.
+        let cut = json!([{"how": "lasso", "points": [[36.0 / 160.0, 26.0 / 120.0], [85.0 / 160.0, 26.0 / 120.0], [85.0 / 160.0, 74.0 / 120.0], [36.0 / 160.0, 74.0 / 120.0]]}]);
+        let off = clean(Some(&json!({"cut": cut, "pins": [share(85.5, 50.0)]})), false).unwrap();
+        assert_eq!(Warping::new(&scene(), None, &off, (160, 120)).err(), Some(PIN_OFF.to_string()));
+    }
+
+    #[test]
+    fn a_soft_edge_blends_where_it_lands() {
+        // A dab inside the red square (soft at its rim) moved onto the grey: its rim is half red.
+        let warp = clean(Some(&json!({"cut": [{"how": "brush", "width": 10, "points": [share(60.0, 50.0)]}], "pins": [share(60.0, 50.0)], "to": [share(120.0, 50.0)]})), false).unwrap();
+        let mut warping = Warping::new(&scene(), None, &warp, (160, 120)).unwrap();
+        let frame = warping.posed(&warp.to, STILL_TURNS).0;
+        let blended = (40..80).flat_map(|y| (100..140).map(move |x| (x, y))).filter(|&(x, y)| (110..200).contains(&frame.data[(y * 160 + x) * 3])).count();
+        assert!(blended >= 8, "{blended}");
+    }
+
+    #[test]
+    fn nothing_is_read_from_past_the_picture() {
+        // Blue above, a green strip along the bottom (rows 96..120) cut out whole: its mesh's cells
+        // reach two rows past the picture. Lifted by 30, what lies under those rows is the blue.
+        let (w, h) = (160usize, 120usize);
+        let data = (0..w * h).flat_map(|i| if i / w >= 96 { [40u8, 180, 60] } else { [60u8, 90, 200] }).collect();
+        let picture = Pixels::new(w as u32, h as u32, 3, data);
+        let warp = clean(Some(&json!({"cut": [{"how": "lasso", "points": [[0.0, 0.8], [1.0, 0.8], [1.0, 1.0], [0.0, 1.0]]}], "pins": [[0.5, 0.9]], "to": [[0.5, 0.65]]})), false).unwrap();
+        let mut warping = Warping::new(&picture, None, &warp, (160, 120)).unwrap();
+        let frame = warping.posed(&warp.to, STILL_TURNS).0;
+        assert_eq!(&frame.data[(70 * w + 80) * 3..][..3], &[40, 180, 60]);
+        assert_eq!(&frame.data[(89 * w + 80) * 3..][..3], &[40, 180, 60]);
+        assert_eq!(&frame.data[(90 * w + 80) * 3..][..3], &[60, 90, 200]);
+    }
+
+    #[test]
+    fn a_film_frame_is_the_still_of_its_pose() {
+        // Two pins: the part turned a quarter at the far pose; the film's frame there is the still.
+        let pins = json!([share(45.0, 50.0), share(75.0, 50.0)]);
+        let turned = json!([share(60.0, 35.0), share(60.0, 65.0)]);
+        let film = clean(Some(&json!({"cut": square_cut(), "pins": pins, "poses": [pins, turned]})), true).unwrap();
+        let mut warping = Warping::new(&scene(), None, &film, (160, 120)).unwrap();
+        let frames: Vec<Pixels> = warping.film(&film.poses, 8).collect();
+        let still = warped(json!({"cut": square_cut(), "pins": pins, "to": turned}));
+        let off = frames[4].data.iter().zip(&still.data).filter(|(a, b)| a.abs_diff(**b) > 40).count();
+        assert!(off < 30, "{off}");
     }
 
     #[test]
