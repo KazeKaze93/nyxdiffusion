@@ -40,6 +40,7 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod warp;
 pub mod looping;
 pub mod cutting;
 pub mod wallpaper;
@@ -382,6 +383,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
+        .route(&format!("{PREFIX}/warp/preview"), axum::routing::post(warp_preview))
+        .route(&format!("{PREFIX}/warp/keep"), axum::routing::post(warp_keep))
+        .route(&format!("{PREFIX}/warp/film"), axum::routing::post(warp_film))
+        .route(&format!("{PREFIX}/warp/film/keep"), axum::routing::post(warp_film_keep))
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
         .route(&format!("{PREFIX}/video/edit"), axum::routing::post(video_edit))
         .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
@@ -2736,6 +2741,171 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
+/// What a warp is made from: the checked warp, the tray picture's record, the version and its
+/// picture (with its alpha), words and params.
+struct WarpSource {
+    warp: warp::Warp,
+    record: serde_json::Map<String, Value>,
+    source: String,
+    picture: pictures::Pixels,
+    alpha: Option<Vec<u8>>,
+    infotext: String,
+    params: serde_json::Map<String, Value>,
+}
+
+/// The body {id, source, warp} of Warp's routes, checked and opened; `film` asks for poses.
+async fn warp_source(shared: &Shared, given: serde_json::Map<String, Value>, film: bool) -> Result<WarpSource, Response> {
+    let warp = warp::clean(given.get("warp"), film).map_err(|why| answered(400, json!({"error": why})))?;
+    let opened = ask_library(shared, move |library, _| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let missing = (404, json!({"error": "That picture is not in the library."}));
+        let Some(version) = library.record(&source)? else { return Ok(Err(missing)) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &source, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(Err(missing));
+        };
+        let params = version.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let infotext = opened.texts.get("parameters").unwrap_or("").to_string();
+        Ok(Ok(WarpSource { warp, record, source, picture: opened.rgb, alpha: opened.alpha, infotext, params }))
+    })
+    .await?;
+    opened.map_err(|(status, answer)| answered(status, answer))
+}
+
+/// POST /warp/preview {id, source, warp}: the version warped, small (640 on the long side), as
+/// image/png for the page to show while the pins are dragged.
+async fn warp_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), false).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let drawn = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, 640);
+        let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
+        Ok::<_, String>(pictures::png(&warping.posed(&made.warp.to, warp::STILL_TURNS).0, &[]))
+    })
+    .await;
+    match drawn {
+        Ok(data) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /warp/keep {id, source, warp}: the version warped at full size (its alpha with it),
+/// kept as a new version of the tray picture; the warp kept in its params.
+async fn warp_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), false).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let drawn = on_files(move || {
+        let size = (made.picture.width, made.picture.height);
+        let mut warping = warp::Warping::new(&made.picture, made.alpha.as_deref(), &made.warp, size)?;
+        let (rgb, alpha) = warping.posed(&made.warp.to, warp::STILL_TURNS);
+        Ok::<_, String>((made, rgb, alpha))
+    })
+    .await;
+    let (made, rgb, alpha) = match drawn {
+        Ok(drawn) => drawn,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&made.params);
+        params.insert("fixed".into(), json!("warp"));
+        params.insert("warp".into(), json!({"from": made.source, "warp": made.warp.wire(false)}));
+        let sheet = importing::text_or_empty(made.record.get("sheet"));
+        let parent = importing::text_or_empty(made.record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
+        let kept = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok(json!({"picture": kept, "tray": library.tray()?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// The pin film of `made` at `size` and `fps` written by the app's ffmpeg into `out`: its
+/// cover (the first frame) and how many frames it has.
+fn warp_film_write(code: &std::path::Path, made: &WarpSource, size: (u32, u32), fps: u32, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
+    let count = (made.warp.seconds * fps) as usize;
+    let mut cover = None;
+    let frames = warping.film(&made.warp.poses, count).inspect(|frame| {
+        if cover.is_none() {
+            cover = Some(frame.clone());
+        }
+    });
+    let written = film::write(&ffmpeg, frames, size, fps, film::Format::Mp4, out)?;
+    Ok((cover.ok_or("The film has no frames.")?, written))
+}
+
+/// POST /warp/film {id, source, warp}: a small film through the poses and back (480 on the long
+/// side, 12 frames a second) for the page to loop, as video/mp4.
+async fn warp_film(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), true).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let written = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, 480);
+        let out = std::env::temp_dir().join(format!("nyxd-warp-{}.mp4", library::token()));
+        let done = warp_film_write(&code, &made, size, 12, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match written {
+        Ok(data) => ([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /warp/film/keep {id, source, warp}: the pin film at its size kept as a film of its own,
+/// as Motion keeps one (a draft on a sheet of its own, made from the version); the warp and its
+/// poses kept in its params as "warp_loop".
+async fn warp_film_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), true).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, made.warp.size);
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        let fps = made.warp.fps;
+        warp_film_write(&code, &made, size, fps, &out).map(|(cover, count)| (made, cover, count, out))
+    })
+    .await;
+    let (made, cover, count, film) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&made.params);
+        params.insert("warp_loop".into(), made.warp.wire(true));
+        let about = json!({"frames": count, "fps": made.warp.fps, "seconds": made.warp.seconds, "sound": null});
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source };
+        let beside = library::Beside { key: "video", about, file: film.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&film);
+        }
+        Ok(json!({"picture": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
 /// A film of the library to make something of: its file, its record, its size and its frames a
 /// second; refused when there is none.
 type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), u32);
@@ -2802,7 +2972,7 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         Err(response) => return response,
     };
     let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-    if params.contains_key("motion") || params.contains_key("loop") {
+    if params.contains_key("motion") || params.contains_key("loop") || params.contains_key("warp_loop") {
         return answered(400, json!({"error": looping::ALREADY}));
     }
     let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
