@@ -475,5 +475,34 @@ mod tests {
         let mut spot = Mat::new(40, 20, 1);
         spot.data[10 * 40 + 39] = 1.0;
         assert_eq!(fit_on_saliency(&spot, 1.0, (400, 200)), [0.5, 0.0, 0.5, 1.0]);
+        // A window that is not whole cells of the map: the best cells recentred as the exact window.
+        let fit = fit_on_saliency(&spot, 1.0, (401, 200));
+        let ww = 200.0 / 401.0;
+        assert!((fit[0] - (0.75 - ww / 2.0)).abs() < 1e-9 && (fit[2] - ww).abs() < 1e-12, "{fit:?}");
+        // A narrow subject in the middle, a window that does not reach an edge: centred on it.
+        assert_eq!(fit_on_box((400, 200), 0.5, [0.45, 0.2, 0.55, 0.8]), [0.375, 0.0, 0.25, 1.0]);
+    }
+
+    #[test]
+    fn crops_round_and_bicubic_is_pillows() {
+        // 0.335 of 300 is 100.5: rounded, not cut.
+        assert_eq!(crop_box((300, 200), [0.0, 0.0, 0.335, 1.0]), (0, 0, 101, 200));
+        assert_eq!(crop_box((300, 200), [0.2, 0.1, 0.5, 0.5]), (60, 20, 150, 100));
+        // Pillow's weights at the half (a = -0.5), and whole at a pixel.
+        assert_eq!(cubic(0.5), [-0.0625, 0.5625, 0.5625, -0.0625]);
+        assert_eq!(cubic(0.0), [0.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_box_turns_with_the_straightening() {
+        // Turned clockwise, a point below the middle goes left, one right of it goes down.
+        let frame = Frame { angle: 10.0, ..Frame::whole() };
+        let below = moved_box(200, 100, &frame, [100.0, 70.0, 100.0, 70.0]);
+        let right = moved_box(200, 100, &frame, [150.0, 50.0, 150.0, 50.0]);
+        let (sw, sh) = straightened_size(200, 100, 10.0);
+        let (sin, cos) = 10f64.to_radians().sin_cos();
+        assert!((below[0] - (-20.0 * sin + sw as f64 / 2.0) / sw as f64).abs() < 1e-9, "{below:?}");
+        assert!((below[1] - (20.0 * cos + sh as f64 / 2.0) / sh as f64).abs() < 1e-9, "{below:?}");
+        assert!(below[0] < 0.5 && right[1] > 0.5, "{below:?} {right:?}");
     }
 }

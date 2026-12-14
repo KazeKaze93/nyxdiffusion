@@ -348,6 +348,11 @@ class FrameTest(unittest.TestCase):
             self.assertEqual(answer["by"], "body")
             # Centred on the body (270) the square would pass the right edge: it stops there.
             self.assertEqual(answer["crop"], [0.25, 0.0, 0.75, 1.0])
+            # Mirrored, the body is at the left, and so is a tall crop on it: 110..150 of 400, centred.
+            status, answer = self.fit("corner", [1, 2], {"flip_x": True})
+            self.assertEqual(answer["by"], "body")
+            self.assertAlmostEqual(answer["crop"][0], 130 / 400.0 - 0.375 / 2)
+            self.assertAlmostEqual(answer["crop"][2], 0.375)
             # Turned a quarter, the body is low in a tall picture.
             status, answer = self.fit("corner", [1, 1], {"turns": 1})
             self.assertEqual((answer["by"], answer["crop"][0], answer["crop"][2]), ("body", 0.0, 1.0))
@@ -367,7 +372,7 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(self.works.answer_worker_subject("odd")[0], 404)
 
     def test_odd_engine_answers_fall_back_to_saliency(self):
-        for answer in ({"box": [10, 10, 5, 5], "by": "body"}, {"box": [1, 2, 3], "by": "body"}, {"box": [1, 2, 30, 40], "by": "elbow"},
+        for answer in ({"box": [10, 10, 5, 5], "by": "body"}, {"box": [10, 10, 10, 50], "by": "body"}, {"box": [10, 50, 30, 50], "by": "figure"}, {"box": [1, 2, 3], "by": "body"}, {"box": [1, 2, 30, 40], "by": "elbow"},
                        {"box": "everything", "by": "figure"}, {"by": "face"}, [1, 2]):
             self.worker.answer = answer
             self.assertEqual(self.fit("corner", [1, 1])[1]["by"], "saliency", answer)
