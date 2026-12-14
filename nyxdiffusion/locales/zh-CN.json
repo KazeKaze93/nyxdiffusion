@@ -3779,6 +3779,26 @@
   "The whole picture slides from side to side, with no depth": "整张图片左右滑动，不用深度",
   "The whole picture zooms in and back, with no depth": "整张图片放大再缩回，不用深度",
   "Which depth does not move: 0 is the far background, 100 the nearest part.": "哪一深度保持不动：0 为最远的背景，100 为最近的部分。",
-  "Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.": "没有模型时，“修整”中的“运动”工具可从静图做出循环影片：这些影片会出现在这里。"
+  "Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.": "没有模型时，“修整”中的“运动”工具可从静图做出循环影片：这些影片会出现在这里。",
+  "Behind": "后方",
+  "Dust": "尘埃",
+  "Embers": "火星",
+  "Faint motes floating in the light": "在光中漂浮的微弱尘粒",
+  "Fast slanted streaks": "快速的斜线",
+  "Glowing sparks rising and flickering": "发光的火星上升并闪烁",
+  "Hidden by what is nearer than the depth that stays still": "被比静止深度更近的部分遮住",
+  "How many": "数量",
+  "How many particles is 0 to 100.": "粒子数量为 0 到 100。",
+  "In front": "前方",
+  "No particles": "无粒子",
+  "Over the whole picture": "覆盖整张图片",
+  "Particles": "粒子",
+  "Petals": "花瓣",
+  "Pink petals drifting down and turning": "粉色花瓣飘落并旋转",
+  "Rain": "雨",
+  "Snow": "雪",
+  "Soft flakes falling and swaying": "柔和的雪花飘落摇曳",
+  "The particles are one of none, snow, rain, petals, embers and dust.": "粒子为无、雪、雨、花瓣、火星、尘埃之一。",
+  "The particles go in front or behind.": "粒子位于前方或后方。"
  }
 }
