@@ -329,6 +329,18 @@ fn halftone(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
     Ok(object(vec![("amount", amount), ("mode", mode), ("shape", shape), ("size", size), ("angle", angle)]))
 }
 
+fn line_art(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
+    only(given, &["amount", "detail", "width", "clean", "tones", "size"], "Line art")?;
+    Ok(object(vec![
+        ("amount", whole(given, "amount", "Line art", 0.0, 100.0, 0)?),
+        ("detail", whole(given, "detail", "Detail", 0.0, 100.0, 50)?),
+        ("width", whole(given, "width", "Line width", 1.0, 5.0, 1)?),
+        ("clean", whole(given, "clean", "Clean-up", 0.0, 100.0, 10)?),
+        ("tones", whole(given, "tones", "Tones", 0.0, 3.0, 0)?),
+        ("size", whole(given, "size", "Tone cell size", 2.0, 40.0, 6)?),
+    ]))
+}
+
 fn lut_id() -> &'static Regex {
     static ID: OnceLock<Regex> = OnceLock::new();
     ID.get_or_init(|| Regex::new(r"^[0-9a-f]{16}$").expect("a fixed pattern"))
@@ -475,6 +487,7 @@ fn op(name: &str) -> Option<(&'static str, Cleaner)> {
         "bloom" => ("Bloom", bloom),
         "glow" => ("Glow from a point", glow),
         "vignette" => ("Vignette", vignette),
+        "line_art" => ("Line art", line_art),
         "halftone" => ("Halftone", halftone),
         "aberration" => ("Chromatic aberration", aberration),
         "grain" => ("Grain", grain),

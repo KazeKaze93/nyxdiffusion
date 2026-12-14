@@ -70,6 +70,7 @@ pub fn slot(op: &str) -> i64 {
         "bloom" => 70,
         "glow" => 71,
         "vignette" => 72,
+        "line_art" => 74,
         "halftone" => 75,
         "aberration" => 80,
         "grain" => 81,
@@ -1077,6 +1078,80 @@ fn halftone(image: &Mat, step: &Value, ctx: &Ctx) -> Mat {
     out
 }
 
+/// Ink pixels in 8-connected groups smaller than `least` taken away.
+fn without_specks(ink: &mut [bool], w: usize, h: usize, least: usize) {
+    let mut seen = vec![false; ink.len()];
+    let mut group = Vec::new();
+    for start in 0..ink.len() {
+        if !ink[start] || seen[start] {
+            continue;
+        }
+        group.clear();
+        group.push(start);
+        seen[start] = true;
+        let mut next = 0;
+        while next < group.len() {
+            let at = group[next];
+            next += 1;
+            let (x, y) = (at % w, at / w);
+            for dy in -1i64..=1 {
+                for dx in -1i64..=1 {
+                    let (nx, ny) = (x as i64 + dx, y as i64 + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        continue;
+                    }
+                    let near = ny as usize * w + nx as usize;
+                    if ink[near] && !seen[near] {
+                        seen[near] = true;
+                        group.push(near);
+                    }
+                }
+            }
+        }
+        if group.len() < least {
+            for at in &group {
+                ink[*at] = false;
+            }
+        }
+    }
+}
+
+/// Line art and tones: lines found by a difference of Gaussians, specks cleaned away, over a
+/// few screentone tones (or paper alone), black on white; blended with the picture by Amount.
+fn line_art(image: &Mat, step: &Value, ctx: &Ctx) -> Mat {
+    let scale = ctx.scale;
+    let level = map(&luma(image), |l| l.clamp(0.0, 1.0));
+    let sigma = (0.8 * number(step, "width") * scale).max(0.5);
+    let (fine, wide) = (cv::gaussian(&level, sigma), cv::gaussian(&level, sigma * 1.6));
+    // From 0.03 at no detail to 0.002 at full, evenly by ratio: 0.0077 at 50 (tried on a painting).
+    let threshold = (0.03 * (0.002f64 / 0.03).powf(number(step, "detail") / 100.0)) as f32;
+    let mut ink: Vec<bool> = fine.data.iter().zip(&wide.data).map(|(f, w)| f - w < -threshold).collect();
+    let least = (number(step, "clean") * scale * scale).round() as usize;
+    without_specks(&mut ink, image.w, image.h, least);
+    let tones = number(step, "tones") as usize;
+    let paper: Vec<f32> = if tones == 0 {
+        vec![1.0; image.w * image.h]
+    } else {
+        let cell = (number(step, "size") * scale).max(1.0) as f32;
+        let bands = (tones + 2) as f32;
+        let soft = blur(&level, cell as f64 / 2.0);
+        let cover = map(&soft, |l| {
+            let band = (l * bands).floor().clamp(0.0, bands - 1.0);
+            1.0 - band / (bands - 1.0)
+        });
+        screen(&cover, cell, 45.0, false).into_iter().map(|ink| 1.0 - ink).collect()
+    };
+    let share = (number(step, "amount") / 100.0) as f32;
+    let mut out = image.clone();
+    for (i, p) in out.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        let made = if ink[i] { 0.0 } else { paper[i] };
+        for v in p.iter_mut() {
+            *v += (made - *v) * share;
+        }
+    }
+    out
+}
+
 fn aberration(image: &Mat, step: &Value, ctx: &Ctx) -> Mat {
     let (w, h) = (image.w, image.h);
     let shift = number(step, "amount") / 100.0 * ABERRATION_SHIFT * ctx.full.0.min(ctx.full.1) as f64 * ctx.scale;
@@ -1267,6 +1342,7 @@ fn apply_step(image: &Mat, step: &Value, ctx: &Ctx, luts: &Luts) -> Result<Mat, 
         "bloom" => bloom(image, step),
         "glow" => glow(image, step, ctx),
         "vignette" => vignette(image, step),
+        "line_art" => line_art(image, step, ctx),
         "halftone" => halftone(image, step, ctx),
         "aberration" => aberration(image, step, ctx),
         "grain" => grain(image, step, ctx),
@@ -1651,6 +1727,134 @@ mod tests {
 
     fn near(a: [f32; 3], b: [f32; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+    }
+
+    fn line_step(settings: Value) -> Value {
+        let mut step = json!({"op": "line_art", "on": true, "amount": 100, "detail": 50, "width": 1, "clean": 10, "tones": 0, "size": 6});
+        for (key, value) in settings.as_object().unwrap() {
+            step[key] = value.clone();
+        }
+        step
+    }
+
+    fn drawn(image: &Mat, settings: Value, ctx: &Ctx) -> Mat {
+        apply_step(image, &line_step(settings), ctx, &no_luts()).unwrap()
+    }
+
+    /// White, with a black square from (40, 40) to (88, 88), on 128 x 128.
+    fn square() -> Mat {
+        let mut image = flat(128, 128, [1.0; 3]);
+        for y in 40..88 {
+            for x in 40..88 {
+                for k in 0..3 {
+                    image.data[(y * 128 + x) * 3 + k] = 0.0;
+                }
+            }
+        }
+        image
+    }
+
+    fn ink_share(m: &Mat) -> f32 {
+        m.data.iter().step_by(3).filter(|v| **v < 0.5).count() as f32 / (m.w * m.h) as f32
+    }
+
+    #[test]
+    fn line_art_draws_outlines_not_areas() {
+        let ctx = context(None, (128, 128), (128, 128));
+        assert_eq!(drawn(&flat(128, 128, [0.3; 3]), json!({}), &ctx), flat(128, 128, [1.0; 3]));
+        let out = drawn(&square(), json!({}), &ctx);
+        assert!(out.data.iter().all(|v| *v == 0.0 || *v == 1.0));
+        // The outline is drawn, the middle of the square and the paper away from it are white.
+        let at = |x: usize, y: usize| out.data[(y * 128 + x) * 3];
+        assert_eq!(at(64, 64), 1.0);
+        assert_eq!(at(10, 10), 1.0);
+        assert!((36..44).any(|x| at(x, 64) == 0.0) && (84..92).any(|x| at(x, 64) == 0.0));
+        assert!((36..44).any(|y| at(64, y) == 0.0));
+        // One line per edge, on its dark side: not a pair on both sides of it.
+        let runs = (30..60).filter(|x| at(*x, 64) == 0.0 && at(x - 1, 64) == 1.0).count();
+        assert_eq!(runs, 1);
+        assert!((40..44).any(|x| at(x, 64) == 0.0) && (34..40).all(|x| at(x, 64) == 1.0));
+        // Wider lines take more ink; more detail finds fainter edges.
+        assert!(ink_share(&drawn(&square(), json!({"width": 4}), &ctx)) > ink_share(&out) * 1.5);
+        let mut faint = flat(128, 128, [0.5; 3]);
+        for y in 40..88 {
+            for x in 40..88 {
+                for k in 0..3 {
+                    faint.data[(y * 128 + x) * 3 + k] = 0.44;
+                }
+            }
+        }
+        assert_eq!(ink_share(&drawn(&faint, json!({"detail": 0}), &ctx)), 0.0);
+        assert!(ink_share(&drawn(&faint, json!({"detail": 100}), &ctx)) > 0.01);
+        // Half of it blends.
+        let half = drawn(&square(), json!({"amount": 50}), &ctx);
+        assert!(half.data.iter().zip(&out.data).zip(&square().data).all(|((h, o), i)| (h - (o + i) / 2.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn line_art_cleans_specks_and_keeps_lines() {
+        let ctx = context(None, (128, 128), (128, 128));
+        let mut ink = vec![false; 20 * 20];
+        ink[3 * 20 + 3] = true;
+        ink[3 * 20 + 4] = true;
+        for x in 0..15 {
+            ink[10 * 20 + x] = true;
+        }
+        ink[19 * 20 + 19] = true;
+        ink[18 * 20 + 18] = true; // diagonal neighbours are one group of 2
+        let mut kept = ink.clone();
+        without_specks(&mut kept, 20, 20, 3);
+        assert!(!kept[3 * 20 + 3] && !kept[3 * 20 + 4] && !kept[19 * 20 + 19]);
+        assert!((0..15).all(|x| kept[10 * 20 + x]));
+        let mut all = ink.clone();
+        without_specks(&mut all, 20, 20, 2);
+        assert!(all[3 * 20 + 3] && all[19 * 20 + 19]);
+        let mut none = ink.clone();
+        without_specks(&mut none, 20, 20, 16);
+        assert!(none.iter().all(|on| !on));
+        // A dot of 2 x 2 on white: kept with no clean-up, gone with it.
+        let mut dot = flat(128, 128, [1.0; 3]);
+        for y in 20..22 {
+            for x in 20..22 {
+                for k in 0..3 {
+                    dot.data[(y * 128 + x) * 3 + k] = 0.0;
+                }
+            }
+        }
+        assert!(ink_share(&drawn(&dot, json!({"clean": 0}), &ctx)) > 0.0);
+        assert_eq!(ink_share(&drawn(&dot, json!({"clean": 100}), &ctx)), 0.0);
+        // Clean-up counts pixels of the full picture: a speck that a full-size clean-up of its
+        // own size takes away stays on a copy half as large, where it is a quarter of that.
+        let specks = (ink_share(&drawn(&dot, json!({"clean": 0}), &ctx)) * 128.0 * 128.0).round() as i64;
+        let half = context(None, (256, 256), (128, 128));
+        assert_eq!(ink_share(&drawn(&dot, json!({"clean": specks + 1}), &ctx)), 0.0);
+        assert!(ink_share(&drawn(&dot, json!({"clean": specks + 1}), &half)) > 0.0);
+        // In full pixels: on a copy half as large, the same settings at half the size.
+        assert_eq!(drawn(&square(), json!({"width": 2, "clean": 40}), &half), drawn(&square(), json!({"width": 1, "clean": 10}), &ctx));
+    }
+
+    #[test]
+    fn line_art_tones_in_bands() {
+        let ctx = context(None, (96, 96), (96, 96));
+        // Tones 0: paper only; tones 2: four bands, darkest black, lightest paper, two screens.
+        for (tone, want) in [(0.05f32, 0.0f32), (0.3, 1.0 / 3.0), (0.6, 2.0 / 3.0), (0.95, 1.0)] {
+            let image = flat(96, 96, [tone; 3]);
+            assert_eq!(drawn(&image, json!({}), &ctx), flat(96, 96, [1.0; 3]));
+            let out = drawn(&image, json!({"tones": 2}), &ctx);
+            assert!((mean(&out) - want).abs() < 0.03, "{tone}: {}", mean(&out));
+        }
+        let middle = drawn(&flat(96, 96, [0.45; 3]), json!({"tones": 3}), &ctx);
+        assert!((mean(&middle) - 0.5).abs() < 0.03, "{}", mean(&middle));
+        assert_ne!(drawn(&flat(96, 96, [0.45; 3]), json!({"tones": 3, "size": 12}), &ctx), middle);
+        // Lines over the tones stay black.
+        let mut lit = square();
+        for v in lit.data.iter_mut() {
+            if *v == 1.0 {
+                *v = 0.6;
+            }
+        }
+        let out = drawn(&lit, json!({"tones": 2}), &ctx);
+        assert!((36..44).any(|x| out.data[(64 * 128 + x) * 3] == 0.0));
     }
 
     #[test]

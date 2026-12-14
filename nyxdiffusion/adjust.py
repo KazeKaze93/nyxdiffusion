@@ -1071,6 +1071,22 @@ register("vignette", 72, "Vignette", ("amount", "midpoint", "roundness", "feathe
          lambda s: s["amount"] == 0)
 
 
+# ------------------------------------------------------------ line art (74)
+
+def _clean_line_art(given):
+    _only(given, ("amount", "detail", "width", "clean", "tones", "size"), "Line art")
+    return {"amount": _number(given, "amount", "Line art", 0, 100, 0, whole=True),
+            "detail": _number(given, "detail", "Detail", 0, 100, 50, whole=True),
+            "width": _number(given, "width", "Line width", 1, 5, 1, whole=True),
+            "clean": _number(given, "clean", "Clean-up", 0, 100, 10, whole=True),
+            "tones": _number(given, "tones", "Tones", 0, 3, 0, whole=True),
+            "size": _number(given, "size", "Tone cell size", 2, 40, 6, whole=True)}
+
+
+register("line_art", 74, "Line art", ("amount", "detail", "width", "clean", "tones", "size"), _clean_line_art,
+         _drawn_by_the_app("Line art"), lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ halftone (75)
 
 def _word(given, key, words, start, sorry):
@@ -1545,6 +1561,7 @@ SLIDERS = {
     "bloom": ("amount", "threshold", "spread"),
     "glow": ("strength", "reach", "hue", "colour", "point"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),
+    "line_art": ("amount", "detail", "width", "clean", "tones", "size"),
     "halftone": ("amount", "mode", "shape", "size", "angle"),
     "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
