@@ -327,6 +327,14 @@ class MotionTest(unittest.TestCase):
         # The far left never moves (only what the film's encoding does).
         left = [np.abs(frames[i][:, :150].astype(int) - frames[0][:, :150].astype(int)).mean() for i in (6, 12, 24, 36)]
         self.assertLess(max(left), 1.0, left)
+        # A sway turns from where the stroke starts (the box's left end): its right end moves
+        # more than its left.
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "strength": 0, "seconds": 2, "part": "sway", "swing": 100, "paint": [part]})
+        self.assertEqual(status, 200, body)
+        frames = frames_of(os.path.join(self.folder, "images", json.loads(body)["picture"]["id"] + ".mp4"), 400, 300)
+        moved = np.abs(frames[12].astype(int) - frames[0].astype(int)).mean(axis=(0, 2))
+        near, far = moved[300:315].mean(), moved[365:380].mean()
+        self.assertGreater(far, 1.4 * near, (near, far))
         # Part strokes with no part's move are not kept; the preview works for each move.
         status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "seconds": 2, "paint": [part]})
         self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
