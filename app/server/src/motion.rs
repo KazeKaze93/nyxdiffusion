@@ -73,6 +73,10 @@ pub struct Settings {
     /// How a painted part moves on its own, and how much (0..1).
     pub part: Part,
     pub swing: f32,
+    /// The eyes painted over close now and then (`blink`), and once a loop look aside (`glance`):
+    /// each from a frame the model repainted (see /motion/eyes).
+    pub blink: bool,
+    pub glance: bool,
     /// The picture's seed: the particles are the same in a preview and its Keep. Not sent by
     /// the page: the server sets it from the version.
     pub seed: u64,
@@ -260,6 +264,13 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         Some(value) => value.as_str().and_then(Part::parse).ok_or("The part's move is one of none, sway, pulse, shake and spin.")?,
     };
     let swing = number(given, "swing", 50.0, 0.0, 100.0, "How much the part moves is 0 to 100.")?;
+    let switch = |key: &str, why: &str| match given.get(key) {
+        None => Ok(false),
+        Some(Value::Bool(on)) => Ok(*on),
+        Some(_) => Err(why.to_string()),
+    };
+    let blink = switch("blink", "Blinking is on or off.")?;
+    let glance = switch("glance", "Looking aside is on or off.")?;
     Ok(Settings {
         moving,
         strength: (strength / 100.0) as f32,
@@ -274,6 +285,8 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         glow: (glow / 100.0) as f32,
         part,
         swing: (swing / 100.0) as f32,
+        blink,
+        glance,
         seed: 0,
     })
 }
@@ -285,7 +298,8 @@ impl Settings {
                "seconds": self.seconds, "fps": self.fps, "size": self.size, "overlay": self.overlay.name(),
                "amount": (self.amount * 100.0).round(), "place": if self.behind { "behind" } else { "front" },
                "light": self.light.name(), "glow": (self.glow * 100.0).round(),
-               "part": self.part.name(), "swing": (self.swing * 100.0).round()})
+               "part": self.part.name(), "swing": (self.swing * 100.0).round(),
+               "blink": self.blink, "glance": self.glance})
     }
 
     pub fn frames(&self) -> usize {
@@ -489,6 +503,8 @@ pub enum How {
     Area,
     /// Marks the part that moves on its own (any move).
     Part,
+    /// Marks the eyes that blink and look aside (any move).
+    Eyes,
 }
 
 impl How {
@@ -498,6 +514,7 @@ impl How {
             How::Sway => "sway",
             How::Area => "area",
             How::Part => "part",
+            How::Eyes => "eyes",
         }
     }
 }
@@ -515,7 +532,10 @@ pub struct Stroke {
 pub const MOST_STROKES: usize = 64;
 pub const MOST_POINTS: usize = 400;
 pub const NO_PAINT: &str = "Paint where the picture moves first.";
-const NO_HOW: &str = "A painted stroke flows, sways, or marks where the light is or the part that moves.";
+const NO_HOW: &str = "A painted stroke flows, sways, or marks where the light is, the part that moves or the eyes.";
+pub const NO_EYES: &str = "Paint over the eyes first.";
+pub const NO_CLOSED: &str = "Make the closed eyes first.";
+pub const NO_ASIDE: &str = "Make the eyes that look aside first.";
 pub const NO_PART: &str = "Paint the part that moves first.";
 
 /// The strokes a page sent, checked: [{how: flow, sway or area, width 1–30 (percent of the long side),
@@ -537,6 +557,7 @@ pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
                 Some("sway") => How::Sway,
                 Some("area") => How::Area,
                 Some("part") => How::Part,
+                Some("eyes") => How::Eyes,
                 _ => return Err(NO_HOW.to_string()),
             };
             let width = one.get("width").and_then(Value::as_f64).filter(|w| (1.0..=30.0).contains(w)).ok_or("A painted stroke is 1 to 30 wide.")?;
@@ -584,7 +605,7 @@ pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
             How::Flow => 0,
             How::Sway => 1,
             How::Area => 2,
-            How::Part => continue,
+            How::Part | How::Eyes => continue,
         };
         let r = (stroke.width * long / 2.0).max(0.5);
         let points: Vec<(f32, f32)> = stroke.points.iter().map(|(x, y)| (x * w as f32, y * h as f32)).collect();
@@ -660,6 +681,43 @@ pub fn cut_out(picture: &Pixels, strokes: &[Stroke]) -> (Pixels, Mat) {
     (Pixels::new(w as u32, h as u32, 3, data), part)
 }
 
+/// An eyes' frame toned to the picture it was repainted from: on the soft rim of the painted
+/// eyes, mostly skin round them, the frame's shift in colour from the picture is measured, spread
+/// smoothly over the painted place and taken off. The repainted skin then meets the picture's with
+/// no lighter or darker patch, and the lids' own lines, which change sharply, stay.
+pub fn toned(frame: &Pixels, picture: &Pixels, strokes: &[Stroke]) -> Pixels {
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    let marked: Vec<Stroke> = strokes.iter().filter(|one| one.how == How::Eyes).map(|one| Stroke { how: How::Area, ..one.clone() }).collect();
+    if marked.is_empty() || (frame.width, frame.height) != (picture.width, picture.height) {
+        return frame.clone();
+    }
+    let cover = field(&marked, w, h);
+    let long = w.max(h) as f32;
+    let reach = marked.iter().map(|one| one.width * long / 2.0).fold(0.0f32, f32::max).max(2.0);
+    let (mut shift, mut weight) = (Mat::new(w, h, 3), Mat::new(w, h, 1));
+    for i in 0..w * h {
+        let m = cover.data[i * FIELD + 6];
+        if m > 0.05 && m < 0.5 {
+            weight.data[i] = 1.0;
+            for k in 0..3 {
+                shift.data[i * 3 + k] = f32::from(frame.data[i * frame.channels + k]) - f32::from(picture.data[i * picture.channels + k]);
+            }
+        }
+    }
+    let (shift, weight) = (cv::gaussian(&shift, f64::from(reach)), cv::gaussian(&weight, f64::from(reach)));
+    let mut out = frame.clone();
+    for i in 0..w * h {
+        if cover.data[i * FIELD + 6] <= 0.0 || weight.data[i] < 1e-3 {
+            continue;
+        }
+        for k in 0..3 {
+            let value = f32::from(frame.data[i * frame.channels + k]) - shift.data[i * 3 + k] / weight.data[i];
+            out.data[i * frame.channels + k] = value.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
 /// The part that moves on its own, at the film's size: colour and cover, where it turns from and
 /// its depth to the focus.
 struct Cut {
@@ -667,6 +725,24 @@ struct Cut {
     pivot: (f32, f32),
     relative: f32,
 }
+
+/// The eyes' other frames at the film's size, each colour and cover (where the eyes were
+/// painted), and their depth to the focus.
+struct Eyes {
+    closed: Option<Mat>,
+    aside: Option<Mat>,
+    relative: f32,
+}
+
+/// A blink, in seconds: the lids close fast, stay shut a moment and open a little slower.
+const CLOSING: f32 = 0.08;
+const SHUT: f32 = 0.05;
+const OPENING: f32 = 0.12;
+/// About how often the eyes blink, in seconds (a whole number of times per loop).
+const BLINKS_EVERY: f32 = 3.0;
+/// How long the eyes look aside, at most, in seconds, and how fast they turn there and back.
+const ASIDE: f32 = 1.2;
+const GLANCE: f32 = 0.04;
 
 /// The part's motion at one frame: turned by `angle` and scaled by `scale` round the pivot, then
 /// moved by (dx, dy).
@@ -786,6 +862,8 @@ pub struct Filming {
     depth: Option<Vec<f32>>,
     /// The part that moves on its own (see cut_out and with_part).
     cut: Option<Cut>,
+    /// The eyes' other frames (see with_eyes).
+    eyes: Option<Eyes>,
 }
 
 /// The lower edges of the depth bands, evenly spaced, the first open below: a band no pixel
@@ -855,7 +933,7 @@ impl Filming {
         };
         let particles = particles(&settings);
         let margins = margins(&particles, w as f32, h as f32, settings.frames());
-        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None, lit: None, depth: kept, cut: None })
+        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None, lit: None, depth: kept, cut: None, eyes: None })
     }
 
     /// The largest shift across and down, in shares of the width and the height.
@@ -972,7 +1050,7 @@ impl Filming {
         }
         let kept: Vec<Stroke> = strokes.iter().filter(|one| match one.how {
             How::Area => light,
-            How::Part => false,
+            How::Part | How::Eyes => false,
             How::Flow | How::Sway => paint,
         }).cloned().collect();
         let mut field = field(&kept, self.w, self.h);
@@ -1124,6 +1202,79 @@ impl Filming {
         self
     }
 
+    /// The eyes' other frames made ready: `closed` and `aside` are the source picture with the
+    /// eyes repainted (closed, looking aside), shown where the eye strokes are, as the settings
+    /// ask (blink, glance).
+    pub fn with_eyes(mut self, strokes: &[Stroke], closed: Option<&Pixels>, aside: Option<&Pixels>) -> Filming {
+        let marked: Vec<Stroke> = strokes.iter().filter(|one| one.how == How::Eyes).map(|one| Stroke { how: How::Area, ..one.clone() }).collect();
+        let (closed, aside) = (closed.filter(|_| self.settings.blink), aside.filter(|_| self.settings.glance));
+        if marked.is_empty() || (closed.is_none() && aside.is_none()) {
+            return self;
+        }
+        let (w, h) = (self.w, self.h);
+        let cover = field(&marked, w, h);
+        let (mut sx, mut sy, mut total) = (0.0f32, 0.0f32, 0.0f32);
+        let mut alpha = vec![0.0f32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let a = (2.0 * cover.data[(y * w + x) * FIELD + 6]).min(1.0);
+                alpha[y * w + x] = a;
+                sx += a * (x as f32 + 0.5);
+                sy += a * (y as f32 + 0.5);
+                total += a;
+            }
+        }
+        if total <= 1e-3 {
+            return self;
+        }
+        let sprite = |picture: &Pixels| {
+            let mut colour = Mat::new(picture.width as usize, picture.height as usize, 3);
+            for (i, value) in colour.data.iter_mut().enumerate() {
+                *value = f32::from(picture.data[(i / 3) * picture.channels + i % 3]) / 255.0;
+            }
+            let colour = if (colour.w, colour.h) == (w, h) { colour } else { cv::resize_area(&colour, w, h) };
+            let mut out = Mat::new(w, h, 4);
+            for i in 0..w * h {
+                out.data[i * 4..i * 4 + 3].copy_from_slice(&colour.data[i * 3..i * 3 + 3]);
+                out.data[i * 4 + 3] = alpha[i];
+            }
+            out
+        };
+        let centre = (sx / total, sy / total);
+        let relative = match &self.depth {
+            Some(depth) if self.settings.moving.by_depth() => depth[(centre.1 as usize).min(h - 1) * w + (centre.0 as usize).min(w - 1)] - self.settings.focus,
+            _ => 1.0,
+        };
+        self.eyes = Some(Eyes { closed: closed.map(sprite), aside: aside.map(sprite), relative });
+        self
+    }
+
+    /// How shut the eyes are at frame `i` (0 open, 1 closed) and how far they look aside (0 or
+    /// 1, with a quick turn): a whole number of blinks a loop, and one look aside in its second
+    /// half, so the loop has no seam.
+    fn eyes_at(&self, i: usize) -> (f32, f32) {
+        let s = &self.settings;
+        let count = self.count();
+        let seconds = s.seconds as f32;
+        let t = (i % count) as f32 / count as f32 * seconds;
+        let blinks = (seconds / BLINKS_EVERY).round().max(1.0);
+        let every = seconds / blinks;
+        let phase = (t - 0.35 * every).rem_euclid(every);
+        let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+        let shut = if phase < CLOSING {
+            ease(phase / CLOSING)
+        } else if phase < CLOSING + SHUT {
+            1.0
+        } else if phase < CLOSING + SHUT + OPENING {
+            ease(1.0 - (phase - CLOSING - SHUT) / OPENING)
+        } else {
+            0.0
+        };
+        let (start, long) = (0.6 * seconds, ASIDE.min(0.25 * seconds));
+        let aside = ((t - start) / GLANCE).clamp(0.0, 1.0).min(((start + long - t) / GLANCE).clamp(0.0, 1.0));
+        (shut, aside)
+    }
+
     /// The part's motion at frame `i`: a whole number of swings, pulses, shakes and turns in the
     /// film, so the loop has no seam.
     fn part_at(&self, i: usize) -> PartAt {
@@ -1271,6 +1422,12 @@ impl Filming {
             let (sin, cos) = (-at.angle).sin_cos();
             (cut, at, scale, dx, dy, sin, cos)
         });
+        // The eyes' other frames: how much each shows now, and where, by their depth.
+        let eyes = self.eyes.as_ref().map(|eyes| {
+            let (shut, aside) = self.eyes_at(i);
+            let (scale, dx, dy) = self.placed(camera, eyes.relative);
+            (eyes, shut, aside, scale, dx, dy)
+        });
         // Where the particles go among the layers: after all of them, or behind: after the last
         // layer not nearer than the focus.
         let after = if self.settings.behind {
@@ -1349,6 +1506,19 @@ impl Filming {
                         if a > 0.0 {
                             for (k, value) in colour.iter_mut().enumerate() {
                                 *value = *value * (1.0 - a) + bilinear(&cut.sprite, s.0, s.1, k) * a;
+                            }
+                        }
+                    }
+                }
+                if let Some((eyes, shut, aside, scale, dx, dy)) = &eyes {
+                    let q = ((px - cx - dx) / scale + cx - 0.5, (py - cy - dy) / scale + cy - 0.5);
+                    for (frame, weight) in [(&eyes.aside, *aside), (&eyes.closed, *shut)] {
+                        if let Some(frame) = frame.as_ref().filter(|_| weight > 0.0) {
+                            let a = bilinear(frame, q.0, q.1, 3) * weight;
+                            if a > 0.0 {
+                                for (k, value) in colour.iter_mut().enumerate() {
+                                    *value = *value * (1.0 - a) + bilinear(frame, q.0, q.1, k) * a;
+                                }
                             }
                         }
                     }
@@ -1506,7 +1676,7 @@ mod tests {
         }
         assert_eq!(clean(Some(&json!([1]))), Err("The motion's settings are not readable.".into()));
         assert_eq!(settings("sway", 40.0, 30.0).wire(), json!({"move": "sway", "strength": 40.0, "focus": 30.0, "seconds": 2, "fps": 24, "size": 1080,
-                                                             "overlay": "none", "amount": 50.0, "place": "front", "light": "none", "glow": 50.0, "part": "none", "swing": 50.0}));
+                                                             "overlay": "none", "amount": 50.0, "place": "front", "light": "none", "glow": 50.0, "part": "none", "swing": 50.0, "blink": false, "glance": false}));
         let rain = clean(Some(&json!({"overlay": "rain", "amount": 20, "place": "behind"}))).unwrap();
         assert_eq!((rain.overlay, rain.amount, rain.behind, rain.seed), (Overlay::Rain, 0.2, true, 0));
         assert_eq!(rain.wire()["place"], json!("behind"));
@@ -1556,6 +1726,207 @@ mod tests {
         assert_eq!((read[0].how, strokes_wire(&read)[0]["how"].clone()), (How::Part, json!("part")));
         // Part strokes make no flow, sway or light.
         assert!(field(&read, 50, 50).data.iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn eyes_settings_checked() {
+        let base = clean(None).unwrap();
+        assert_eq!((base.blink, base.glance), (false, false));
+        let read = clean(Some(&json!({"blink": true, "glance": true}))).unwrap();
+        assert_eq!((read.blink, read.glance, read.wire()["blink"].clone(), read.wire()["glance"].clone()), (true, true, json!(true), json!(true)));
+        for (bad, why) in [
+            (json!({"blink": 1}), "Blinking is on or off."),
+            (json!({"blink": null}), "Blinking is on or off."),
+            (json!({"glance": "yes"}), "Looking aside is on or off."),
+        ] {
+            assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
+        }
+        let read = strokes(Some(&json!([{"how": "eyes", "width": 4, "points": [[0, 0], [1, 1]]}]))).unwrap();
+        assert_eq!((read[0].how, strokes_wire(&read)[0]["how"].clone()), (How::Eyes, json!("eyes")));
+        // Eye strokes make no flow, sway or light, and are no part.
+        assert!(field(&read, 50, 50).data.iter().all(|v| *v == 0.0));
+        let (back, part) = cut_out(&Pixels::new(50, 50, 3, vec![90; 50 * 50 * 3]), &read);
+        assert!(back.data.iter().all(|v| *v == 90) && part.data.chunks(4).all(|p| p[3] == 0.0));
+    }
+
+    /// Grey, with the eyes' frame red at x 100–140, y 70–90 of 240 × 160; an eye stroke over it.
+    fn eyed(blink: bool, glance: bool, seconds: u32, moving: &str) -> Filming {
+        let picture = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let mut data = picture.data.clone();
+        for y in 70..90 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let other = Pixels::new(240, 160, 3, data);
+        let mut settings = clean(Some(&json!({"move": moving, "strength": 100, "seconds": seconds, "fps": 24, "blink": blink, "glance": glance}))).unwrap();
+        settings.seed = 1;
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.15, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        Filming::new(&picture, None, settings, (240, 160)).unwrap().with_eyes(&eyes, Some(&other), Some(&other))
+    }
+
+    #[test]
+    fn eyes_blink_a_whole_number_of_times_and_look_aside_once() {
+        // Two seconds: one blink, shut at 0.78–0.83 s; looking aside 1.2–1.7 s.
+        let film = eyed(true, true, 2, "zoom");
+        let at = |i: usize| film.eyes_at(i);
+        assert_eq!(at(0), (0.0, 0.0));
+        assert_eq!(at(19).0, 1.0);
+        // The lids close in 0.08 s and open in 0.12 s, eased: at 24 frames a second the closing
+        // has one frame between open and shut, the opening two, then open.
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(at(17).0 < 0.05 && near(at(18).0, 0.684) && near(at(21).0, 0.684) && near(at(22).0, 0.188) && at(23).0 == 0.0, "{:?}", (17..24).map(|i| at(i).0).collect::<Vec<_>>());
+        assert_eq!(at(34), (0.0, 1.0));
+        assert_eq!(at(48), at(0));
+        // Closing takes about 0.08 s, opening 0.12 s: shut for at most 0.25 s, never in steps.
+        let shut: Vec<f32> = (0..48).map(|i| at(i).0).collect();
+        assert!(shut.iter().filter(|v| **v > 0.0).count() <= 6, "{shut:?}");
+        assert!(shut.iter().filter(|v| **v > 0.0 && **v < 1.0).count() >= 2, "{shut:?}");
+        let aside: Vec<usize> = (0..48).filter(|&i| at(i).1 > 0.0).collect();
+        assert_eq!((aside[0], *aside.last().unwrap()), (29, 40));
+        // The eyes turn aside in 0.04 s: a fifth of the way on the first frame, all the way on the next.
+        assert!(near(at(29).1, 0.208) && at(30).1 == 1.0, "{:?}", (at(29), at(30)));
+        // Past the end of the loop the film goes round again.
+        assert_eq!((at(48 + 19), at(48 + 34)), (at(19), at(34)));
+        // Six seconds: two blinks a loop, the look aside at most 1.2 s.
+        let long = eyed(true, true, 6, "zoom");
+        let shut: Vec<f32> = (0..144).map(|i| long.eyes_at(i).0).collect();
+        let starts = (0..144).filter(|&i| shut[i] > 0.0 && shut[(i + 143) % 144] == 0.0).count();
+        assert_eq!(starts, 2);
+        assert!((0..144).filter(|&i| long.eyes_at(i).1 > 0.0).count() <= 30);
+    }
+
+    #[test]
+    fn eyes_show_their_frames_only_where_painted_and_when_asked() {
+        let film = eyed(true, true, 2, "zoom");
+        let red = |frame: &Pixels| reds(frame).len();
+        // Open: the picture; shut and aside: the red frame where the eyes are, nothing else.
+        assert_eq!(red(&film.frame(0)), 0);
+        let shut = film.frame(19);
+        // The painted cover counts double: the whole red frame shows, its rim too, as the picture
+        // with it would through the same camera.
+        let mut data = vec![100u8; 240 * 160 * 3];
+        for y in 70..90 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let same = clean(Some(&json!({"move": "zoom", "strength": 100, "seconds": 2, "fps": 24}))).unwrap();
+        let plain = Filming::new(&Pixels::new(240, 160, 3, data), None, same, (240, 160)).unwrap();
+        assert_eq!(red(&shut), red(&plain.frame(19)));
+        assert!(reds(&shut).iter().all(|&(x, y)| (96..144).contains(&x) && (66..94).contains(&y)));
+        assert!(red(&film.frame(34)) > 600);
+        // Half-way through closing: some of it.
+        let half = (0..48).find(|&i| { let v = film.eyes_at(i).0; v > 0.2 && v < 0.8 }).unwrap();
+        let mid = film.frame(half).data[(80 * 240 + 120) * 3] as f32;
+        assert!(mid > 110.0 && mid < 210.0, "{mid}");
+        // Asked for neither: the frames are not used.
+        let neither = eyed(false, false, 2, "zoom");
+        assert!(neither.eyes.is_none() && red(&neither.frame(19)) == 0);
+        // Blink only: no look aside.
+        let blinking = eyed(true, false, 2, "zoom");
+        assert!(red(&blinking.frame(34)) == 0 && red(&blinking.frame(19)) > 600);
+        // No eye stroke: nothing.
+        let picture = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let unpainted = Filming::new(&picture, None, clean(Some(&json!({"move": "zoom", "seconds": 2, "blink": true}))).unwrap(), (240, 160)).unwrap().with_eyes(&[], Some(&picture), None);
+        assert!(unpainted.eyes.is_none());
+    }
+
+    #[test]
+    fn a_blink_while_looking_aside_shows_the_closed_eyes() {
+        // Six seconds: the second blink (shut at about 4.15 s) falls in the look aside (3.6–4.8 s).
+        let grey = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let painted = |colour: [u8; 3]| {
+            let mut data = grey.data.clone();
+            for y in 70..90 {
+                for x in 100..140 {
+                    data[(y * 240 + x) * 3..][..3].copy_from_slice(&colour);
+                }
+            }
+            Pixels::new(240, 160, 3, data)
+        };
+        let (closed, aside) = (painted([220, 30, 30]), painted([30, 30, 220]));
+        let settings = clean(Some(&json!({"move": "zoom", "strength": 0, "seconds": 6, "fps": 24, "blink": true, "glance": true}))).unwrap();
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.15, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let film = Filming::new(&grey, None, settings, (240, 160)).unwrap().with_eyes(&eyes, Some(&closed), Some(&aside));
+        let both = (0..144).find(|&i| film.eyes_at(i) == (1.0, 1.0)).expect("a blink in the look aside");
+        let middle = |i: usize| film.frame(i).data[(80 * 240 + 120) * 3..][..3].to_vec();
+        assert_eq!(middle(both), vec![220, 30, 30]);
+        let aside_only = (0..144).find(|&i| film.eyes_at(i) == (0.0, 1.0)).unwrap();
+        assert_eq!(middle(aside_only), vec![30, 30, 220]);
+    }
+
+    #[test]
+    fn the_eyes_soft_rim_shows_twice_its_cover() {
+        // A thin eye stroke: the red frame's top rows lie in its soft rim, where the frame shows
+        // at twice the painted cover (at most all of it), so a blink never shows a pale ring.
+        let grey = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let mut data = grey.data.clone();
+        for y in 60..100 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let closed = Pixels::new(240, 160, 3, data);
+        let settings = clean(Some(&json!({"move": "zoom", "strength": 0, "seconds": 2, "fps": 24, "blink": true}))).unwrap();
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.08, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let marked = vec![Stroke { how: How::Area, ..eyes[0].clone() }];
+        let cover = field(&marked, 240, 160);
+        let film = Filming::new(&grey, None, settings, (240, 160)).unwrap().with_eyes(&eyes, Some(&closed), None);
+        let shut = film.frame(19);
+        let mut rim = 0;
+        for y in 60..100usize {
+            let m = cover.data[(y * 240 + 120) * FIELD + 6];
+            if m > 0.05 && m < 0.45 {
+                let a = (2.0 * m).min(1.0);
+                let expected = 100.0 * (1.0 - a) + 220.0 * a;
+                let got = f32::from(shut.data[(y * 240 + 120) * 3]);
+                assert!((got - expected).abs() < 2.0, "row {y}: cover {m}, {got} for {expected}");
+                rim += 1;
+            }
+        }
+        assert!(rim >= 2, "{rim} rows in the rim");
+    }
+
+    #[test]
+    fn the_eyes_frame_is_toned_to_the_picture() {
+        // The model lightened the skin round the eye by 30 and drew a dark lid line: the skin is
+        // back to the picture's, the line stays as much darker than it.
+        let picture = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let mut data = vec![130u8; 240 * 160 * 3];
+        for y in 79..82 {
+            for x in 105..135 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[40, 40, 40]);
+            }
+        }
+        let frame = Pixels::new(240, 160, 3, data);
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.15, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let out = toned(&frame, &picture, &eyes);
+        let at = |x: usize, y: usize| i32::from(out.data[(y * 240 + x) * 3]);
+        assert!((at(120, 70) - 100).abs() <= 3 && (at(95, 80) - 100).abs() <= 3, "{} {}", at(120, 70), at(95, 80));
+        assert!((at(120, 80) - 10).abs() <= 4, "{}", at(120, 80));
+        // Outside the painted eyes nothing changes (it never shows); no eye strokes or another
+        // size: the frame as it was.
+        assert_eq!(at(10, 10), 130);
+        assert_eq!(toned(&frame, &picture, &[]), frame);
+        assert_eq!(toned(&Pixels::new(10, 10, 3, vec![1; 300]), &picture, &eyes), Pixels::new(10, 10, 3, vec![1; 300]));
+    }
+
+    #[test]
+    fn eyes_ride_with_the_camera() {
+        // Panning: the shut eyes sit where the same frame of the picture with them would be.
+        let film = eyed(true, false, 2, "pan");
+        let mut data = vec![100u8; 240 * 160 * 3];
+        for y in 70..90 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let settings = clean(Some(&json!({"move": "pan", "strength": 100, "seconds": 2, "fps": 24}))).unwrap();
+        let plain = Filming::new(&Pixels::new(240, 160, 3, data), None, settings, (240, 160)).unwrap();
+        let (a, b) = (red_centre(&film.frame(19)), red_centre(&plain.frame(19)));
+        assert!((a.0 - b.0).abs() < 0.6 && (a.1 - b.1).abs() < 0.6, "{a:?} {b:?}");
+        assert!((a.0 - 119.5).abs() > 3.0 || (a.1 - 79.5).abs() > 3.0, "{a:?}");
     }
 
     /// Grey with a red bar at x 80–160, y 60–100 of 240 × 160; a part stroke over the bar.

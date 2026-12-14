@@ -207,7 +207,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Overlays that move: particles and weather (snow, rain, petals, embers, dust) behind or in front of the figure: Motion's Particles (how many, in front or behind the depth that stays still, carried by the camera by their own depth, the same in a preview and its Keep; server `motion.rs`) | done | core, page |
 | Water ripples and caustics in a mask; light that moves (rays, a shine sweep, glitter): Motion's Light and water with any move, over an area painted with its way (or the whole picture), ripples bend the picture, caustics, rays from the brightest place, a shine that sweeps and rests, glitter on the bright places, all looping (server `motion.rs`) | done | core, page |
 | Small motions of a cut-out part: painted over, cut out with its place filled from around it, then it sways from where its stroke starts, pulses, shakes or spins, a whole number of times per loop, riding with the camera's move | done | core, page |
-| Eyes that move and blink (one blink frame repainted by the model) | planned | core, page |
+| Eyes that move and blink (one blink frame repainted by the model): the eyes painted over in Motion, closed and looking-aside frames repainted as variants and picked, toned to the picture; a whole number of blinks a loop and one look aside | done | core, page |
 | A Wallpaper Engine video wallpaper made from a film or a loop: Save as a wallpaper in the Video station, a zip of the film, its `project.json` and a looping GIF preview (server `wallpaper.rs`) | done | core, page |
 | A Wallpaper Engine scene package with layers and depth, only if its format can be written reliably | done | core |
 

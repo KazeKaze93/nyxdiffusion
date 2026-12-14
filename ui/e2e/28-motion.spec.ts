@@ -78,7 +78,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
-  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50, part: 'none', swing: 50 })
+  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50, part: 'none', swing: 50, blink: false, glance: false })
   expect(film.video).toEqual({ frames: 60, fps: 30, seconds: 2, sound: null })
   expect([film.width, film.height]).toEqual([480, 720])
   expect(JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)).toBe(trayBefore)
@@ -130,7 +130,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
     sessionStorage.setItem('paint-cleared', '1')
   })
   const sent: { paint?: { how: string; width: number; points: number[][] }[]; move: string }[] = []
-  page.on('request', (one) => { if (one.url().includes('/motion/')) sent.push(one.postDataJSON().motion) })
+  page.on('request', (one) => { if (/\/motion\/(preview|keep)$/.test(one.url())) sent.push(one.postDataJSON().motion) })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
 
@@ -214,7 +214,7 @@ test('Motion: light and water over a painted area, with any move, kept with the 
     sessionStorage.setItem('light-cleared', '1')
   })
   const sent: { paint?: { how: string }[]; move: string; light?: string; glow?: number }[] = []
-  page.on('request', (one) => { if (one.url().includes('/motion/')) sent.push(one.postDataJSON().motion) })
+  page.on('request', (one) => { if (/\/motion\/(preview|keep)$/.test(one.url())) sent.push(one.postDataJSON().motion) })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
   const light = page.getByRole('region', { name: 'Light and water' })
@@ -281,7 +281,7 @@ test('Motion: a part that moves, painted over, cut out and kept with the film', 
     sessionStorage.setItem('part-cleared', '1')
   })
   const sent: { paint?: { how: string }[]; part?: string; swing?: number }[] = []
-  page.on('request', (one) => { if (one.url().includes('/motion/')) sent.push(one.postDataJSON().motion) })
+  page.on('request', (one) => { if (/\/motion\/(preview|keep)$/.test(one.url())) sent.push(one.postDataJSON().motion) })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
   const part = page.getByRole('region', { name: 'A part that moves' })
@@ -331,3 +331,81 @@ test('Motion: a part that moves, painted over, cut out and kept with the film', 
   expect(film.params.motion).toMatchObject({ part: 'pulse', swing: 51 })
   expect(film.params.motion.paint.map((one: { how: string }) => one.how)).toEqual(['part'])
 })
+
+test('Motion: eyes that blink, painted, repainted closed by the model, one variant kept, and filmed', async ({ page, request }) => {
+  const picture = (await sheets(request))[0].pictures[0]
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('eyes-cleared')) return
+    localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 0 }))
+    localStorage.removeItem('nyxdiffusion.motion.brush')
+    sessionStorage.setItem('eyes-cleared', '1')
+  })
+  const sent: { paint?: { how: string }[]; blink?: boolean }[] = []
+  page.on('request', (one) => { if (one.url().includes('/motion/preview') || one.url().includes('/motion/keep')) sent.push(one.postDataJSON().motion) })
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+  const eyes = page.getByRole('region', { name: 'Eyes' })
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  await expect(eyes.getByRole('button', { name: 'Make the closed eyes' })).toHaveCount(0)
+
+  // Blink with nothing painted: a hint, nothing to keep, nothing to make yet.
+  await eyes.getByText('Blink', { exact: true }).click()
+  await expect(page.getByText('Paint over the eyes.', { exact: true })).toBeVisible()
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeDisabled()
+  const make = eyes.getByRole('button', { name: 'Make the closed eyes', exact: true })
+  await expect(make).toBeDisabled()
+
+  // The eyes painted: the closed eyes can be made; still no film until they are.
+  const canvas = page.getByRole('application', { name: 'Paint where the picture moves' })
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.35)
+  await page.mouse.down()
+  for (let k = 1; k <= 8; k++) await page.mouse.move(box.x + box.width * (0.4 + 0.025 * k), box.y + box.height * 0.35)
+  await page.mouse.up()
+  await expect(canvas.locator('[data-stroke="eyes"]')).toHaveCount(1)
+  await expect(page.getByText('Paint over the eyes.', { exact: true })).toHaveCount(0)
+  await expect(keep).toBeDisabled()
+  const before = sent.length
+  const repaint = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/fix/repaint'))
+  await make.click()
+  const body = (await repaint).postDataJSON() as { prompt: string; count: number; soft?: boolean; strokes: { width: number; points: number[][] }[] }
+  expect([body.prompt, body.count, body.soft, body.strokes.length]).toEqual(['closed eyes', 4, true, 1])
+  // In the version's pixels: the stroke ran across 40–60 % of its width, at 35 % of its height.
+  const { sheets: all } = await (await request.get('/nyxdiffusion/library')).json()
+  const width = Number(all.flatMap((one: { pictures: { id: string; width?: number }[] }) => one.pictures).find((one: { id: string }) => one.id === picture.id).width)
+  expect(width).toBeGreaterThan(0)
+  expect(body.strokes[0].points[0][0]).toBeGreaterThan(width * 0.38)
+  expect(body.strokes[0].points[0][0]).toBeLessThan(width * 0.42)
+  expect(sent.length).toBe(before)
+
+  // A variant chosen: kept beside the version, the film blinks; kept with its strokes.
+  const first = eyes.getByRole('button', { name: 'Use these eyes: variant 1' })
+  await expect(first).toBeVisible({ timeout: 120_000 })
+  const kept = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/motion/eyes'))
+  await first.click()
+  expect((await kept).postDataJSON()).toMatchObject({ which: 'closed', id: picture.id })
+  await expect(eyes.getByText('The closed eyes are made.', { exact: true })).toBeVisible()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => sent[sent.length - 1]).toMatchObject({ blink: true })
+  expect(sent[sent.length - 1].paint?.map((one) => one.how)).toEqual(['eyes'])
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  await expect(keep).toBeEnabled({ timeout: 60_000 })
+  await keep.click()
+  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
+  const film = films[0].pictures[0]
+  expect(film.params.motion).toMatchObject({ blink: true, glance: false })
+  expect(film.params.motion.paint.map((one: { how: string }) => one.how)).toEqual(['eyes'])
+
+  // After a reload the closed eyes are still there for this version; looking aside is not made.
+  await page.reload()
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+  await expect(eyes.getByText('The closed eyes are made.', { exact: true })).toBeVisible()
+  await expect(eyes.getByRole('button', { name: 'Make the closed eyes again' })).toBeVisible()
+  await eyes.getByText('Look aside', { exact: true }).click()
+  await expect(eyes.getByRole('button', { name: 'Make the eyes that look aside', exact: true })).toBeVisible()
+  await settled(request)
+})
+

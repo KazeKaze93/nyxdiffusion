@@ -17,7 +17,10 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   await expect(make).toBeDisabled()
   await form.getByLabel('What happens').fill('circles drift across the frame')
   await expect(form.getByRole('switch', { name: 'Fast drafts' })).toBeChecked()
+  // The job is asked for before it is waited for: else settled() may look before it is there.
+  const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
   await make.click()
+  expect((await making).ok()).toBe(true)
   await settled(request)
   await expect(films(page)).toHaveCount(2)
   await expect(films(page).first()).toContainText('draft')
