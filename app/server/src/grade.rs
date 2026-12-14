@@ -1337,6 +1337,38 @@ mod tests {
     }
 
     #[test]
+    fn blur_grows_over_the_ramp_past_the_sharp_zone() {
+        // Focus 0.9, zone 0.1: sharp down to depth 0.8, the widest blur DOF_RAMP (0.35) further.
+        let depth = Mat { w: 6, h: 1, c: 1, data: vec![0.9, 0.8, 0.8 - 0.175, 0.8 - 0.35, 0.0, 1.0] };
+        let radii = blur_radii(&depth, 0.9, 0.1, false, 10.0);
+        for (got, want) in radii.iter().zip([0.0, 0.0, 5.0, 10.0, 10.0, 0.0]) {
+            assert!((got - want).abs() < 1e-3, "{radii:?}");
+        }
+        // In front, only with `near`.
+        assert!((blur_radii(&depth, 0.4, 0.1, true, 10.0)[5] - 10.0).abs() < 1e-3);
+        assert!((blur_radii(&depth, 0.4, 0.1, true, 10.0)[1] - 10.0 * 0.3 / 0.35).abs() < 1e-3);
+    }
+
+    #[test]
+    fn at_the_subjects_edge() {
+        let (image, depth) = halves();
+        let out = apply_step(&image, &dof(json!({})), &ctx_with(Some(depth)), &no_luts()).unwrap();
+        let at = |x: usize, k: usize| out.data[(50 * W + x) * 3 + k];
+        // Only the 2-pixel feather lets the subject's red into the blur behind it.
+        assert!(at(W / 2, 0) < 0.25 && at(W / 2 + 1, 0) < 0.15 && at(W / 2 + 2, 0) < 0.05 && at(W / 2 + 3, 0) == 0.0);
+        // The stripes behind, right up to the edge, run together at their own brightness.
+        for x in W / 2..W / 2 + 6 {
+            assert!((0.4..0.6).contains(&at(x, 2)), "{x}: {}", at(x, 2));
+        }
+        // The focus is the depth around the point clicked, not one pixel of it.
+        let mut speck = Mat::new(9, 9, 1);
+        speck.data[40] = 1.0;
+        assert!((depth_at(&speck, 0.5, 0.5) - 1.0 / 25.0).abs() < 1e-6);
+        assert!((depth_at(&speck, 0.0, 0.0)).abs() < 1e-6);
+        assert!((depth_at(&Mat::filled(9, 9, 1, 0.3), 1.0, 1.0) - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_disc_blur() {
         let mut point = Mat::new(11, 11, 1);
         point.data[60] = 29.0;
@@ -1398,6 +1430,8 @@ mod tests {
         assert!(!needs_depth(&json!({"steps": [dof(json!({"source": "gradient"}))], "parts": []})));
         assert!(!needs_depth(&json!({"steps": [dof(json!({"amount": 0}))], "parts": []})));
         assert!(!needs_depth(&json!({"steps": [dof(json!({"on": false}))], "parts": []})));
+        let lit = json!({"name": "Lit", "mask": {"kind": "luminance", "from": 0, "to": 50, "soft": 0}, "adjust": {"brightness": 20}});
+        assert!(!needs_depth(&json!({"steps": [], "parts": [lit]})));
     }
 
     #[test]
