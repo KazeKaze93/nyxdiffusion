@@ -330,14 +330,21 @@ mod tests {
 
     #[test]
     fn a_step_in_depth_makes_no_rim_and_grain_makes_no_speckle() {
-        // A figure before the sky: the depth jumps at x = 60. Its edge is not a surface: no rim.
+        // A figure before the sky: the depth jumps at x = 60. Its edge is not a surface: no rim at all.
         let (w, h) = (120usize, 80usize);
         let step = Mat { w, h, c: 1, data: (0..w * h).map(|i| if i % w < 60 { 0.1 } else { 0.9 }).collect() };
         let picture = flat(100, w as u32, h as u32);
         for from in [0.0, 180.0] {
             let got = lit(&picture, &step, &Light { from, height: 25.0, colour: [255, 255, 255], strength: 80.0, ..START }, (w as u32, h as u32));
             let worst = (0..w).map(|x| grey(&got, x, 40).abs_diff(100)).max().unwrap();
-            assert!(worst <= 4, "{from}: {worst}");
+            assert_eq!(worst, 0, "{from}");
+        }
+        // The same across a step down the picture: the columns are faded as the rows are.
+        let step = Mat { w, h, c: 1, data: (0..w * h).map(|i| if i / w < 40 { 0.1 } else { 0.9 }).collect() };
+        for from in [90.0, 270.0] {
+            let got = lit(&picture, &step, &Light { from, height: 25.0, colour: [255, 255, 255], strength: 80.0, ..START }, (w as u32, h as u32));
+            let worst = (0..h).map(|y| grey(&got, 60, y).abs_diff(100)).max().unwrap();
+            assert_eq!(worst, 0, "{from}");
         }
         // The depth reader's grain: a small uneven ripple, every pixel its own. The light falls on
         // the shapes, not on the grain.
@@ -435,6 +442,7 @@ mod tests {
             ([255, 180, 0], "orange"),
             ([0, 60, 255], "blue"),
             ([100, 0, 255], "purple"),
+            ([70, 0, 255], "blue"),
         ] {
             assert_eq!(colour_words(colour), name, "{colour:?}");
         }
