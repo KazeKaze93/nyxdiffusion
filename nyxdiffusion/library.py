@@ -358,10 +358,12 @@ class Library(object):
 
     def _files_of(self, picture_id):
         """Every file a record may have: the picture, its thumbnail, its early picture, its film,
-        its sound, its mesh, its depth map (the app's server keeps it for Adjust)."""
+        its sound, its mesh, its depth map (the app's server keeps it for Adjust), the eyes Motion
+        had repainted for it."""
         return (self._file(picture_id, False), self._file(picture_id, True), self._early_file(picture_id),
                 self._video_file(picture_id), self._sound_file(picture_id), self._mesh_file(picture_id),
-                os.path.join(self.images, "%s.depth.png" % picture_id))
+                os.path.join(self.images, "%s.depth.png" % picture_id),
+                os.path.join(self.images, "%s.eyes-closed.png" % picture_id), os.path.join(self.images, "%s.eyes-aside.png" % picture_id))
 
     def _live(self, picture_id):
         """The record of a picture that is still there, or None; the caller holds the lock."""

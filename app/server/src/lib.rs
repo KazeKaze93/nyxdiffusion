@@ -378,6 +378,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
+        .route(&format!("{PREFIX}/motion/eyes"), axum::routing::post(motion_eyes))
+        .route(&format!("{PREFIX}/motion/eyes/made"), axum::routing::post(motion_eyes_made))
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
@@ -2594,8 +2596,11 @@ struct MotionSource {
     params: serde_json::Map<String, Value>,
     depth: Option<Arc<cv::Mat>>,
     /// The strokes painted: flow and sway for Move::Paint, area while there is a light, part while
-    /// a part moves.
+    /// a part moves, eyes while they blink or look aside.
     paint: Vec<motion::Stroke>,
+    /// The eyes repainted closed and looking aside (see motion_eyes), as the settings ask.
+    closed: Option<pictures::Pixels>,
+    aside: Option<pictures::Pixels>,
 }
 
 /// The body {id, source, motion} of Motion's preview and Keep, checked and opened.
@@ -2603,11 +2608,13 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     let mut settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
     let paint = motion::strokes(given.get("motion").and_then(|motion| motion.get("paint"))).map_err(|why| answered(400, json!({"error": why})))?;
     let (painting, lights, moving) = (settings.moving == motion::Move::Paint, settings.light != motion::Light::None, settings.part != motion::Part::None);
+    let looking = settings.blink || settings.glance;
     let paint: Vec<motion::Stroke> = paint
         .into_iter()
         .filter(|one| match one.how {
             motion::How::Area => lights,
             motion::How::Part => moving,
+            motion::How::Eyes => looking,
             motion::How::Flow | motion::How::Sway => painting,
         })
         .collect();
@@ -2616,6 +2623,9 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     }
     if moving && !paint.iter().any(|one| one.how == motion::How::Part) {
         return Err(answered(400, json!({"error": motion::NO_PART})));
+    }
+    if looking && !paint.iter().any(|one| one.how == motion::How::Eyes) {
+        return Err(answered(400, json!({"error": motion::NO_EYES})));
     }
     let opened = ask_library(shared, move |library, _| {
         let source = match adjust_target(library, &given)? {
@@ -2628,10 +2638,23 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
             return Ok(Err(missing));
         };
         let params = version.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-        Ok(Ok((source, opened.rgb, params)))
+        // The eyes' frames made for this version, when asked for; the same size as it.
+        let frame = |wanted: bool, which: &str, why: &str| -> Result<Option<pictures::Pixels>, (u16, Value)> {
+            if !wanted {
+                return Ok(None);
+            }
+            std::fs::read(eyes_file(library.folder(), &source, which))
+                .ok()
+                .and_then(|data| pictures::open(&data))
+                .filter(|one| (one.rgb.width, one.rgb.height) == (opened.rgb.width, opened.rgb.height))
+                .map(|one| Some(one.rgb))
+                .ok_or((400, json!({"error": why})))
+        };
+        let eyes = frame(settings.blink, "closed", motion::NO_CLOSED).and_then(|closed| Ok((closed, frame(settings.glance, "aside", motion::NO_ASIDE)?)));
+        Ok(eyes.map(|(closed, aside)| (source, opened.rgb, params, closed, aside)))
     })
     .await?;
-    let (source, picture, params) = opened.map_err(|(status, answer)| answered(status, answer))?;
+    let (source, picture, params, closed, aside) = opened.map_err(|(status, answer)| answered(status, answer))?;
     // The particles follow the picture's own seed: a preview and its Keep show the same ones.
     settings.seed = params.get("seed").and_then(Value::as_i64).unwrap_or(0) as u64;
     let depth = if settings.moving.by_depth() {
@@ -2643,7 +2666,7 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     } else {
         None
     };
-    Ok(MotionSource { settings, source, picture, params, depth, paint })
+    Ok(MotionSource { settings, source, picture, params, depth, paint, closed, aside })
 }
 
 /// The film of `made` written by the app's ffmpeg into `out`, at `size` and `fps`: the cover
@@ -2658,9 +2681,74 @@ fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Se
         let held = made.paint.iter().find(|one| one.how == motion::How::Part).map(|one| one.points[0]);
         motion::Filming::new(&back, made.depth.as_deref(), settings, size)?.painted(&made.paint).with_part(&part, held)
     };
+    let filming = filming.with_eyes(&made.paint, made.closed.as_ref(), made.aside.as_ref());
     let cover = filming.frame(0);
     let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
     Ok((cover, count))
+}
+
+/// Where an eyes' frame of Motion is kept: beside the version it was made from, as its depth map
+/// is, `images/<id>.eyes-closed.png` or `.eyes-aside.png`; it goes with the version.
+fn eyes_file(folder: &std::path::Path, source: &str, which: &str) -> std::path::PathBuf {
+    folder.join("images").join(format!("{source}.eyes-{which}.png"))
+}
+
+/// POST /motion/eyes {id, source, variant, which}: a variant Repaint made of the version (the
+/// eyes repainted closed, or looking aside) kept as that version's eyes frame for Motion, so
+/// later repaints, which throw unchosen variants away, do not take it. It never becomes a version.
+async fn motion_eyes(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let which = importing::text_or_empty(given.get("which"));
+    if which != "closed" && which != "aside" {
+        return answered(400, json!({"error": "The eyes are closed or look aside."}));
+    }
+    let variant = importing::text_or_empty(given.get("variant"));
+    let kept = ask_library(&shared, move |library, _| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let id = importing::text_or_empty(record.get("id"));
+        let gone = (404, json!({"error": "That variant is gone: make the eyes again."}));
+        let Some(made) = library.record(&variant)? else { return Ok(Err(gone)) };
+        if made.get("kind").and_then(Value::as_str) != Some("variant") || made.get("parent").and_then(Value::as_str) != Some(id.as_str()) {
+            return Ok(Err(gone));
+        }
+        let read = |one: &str| std::fs::read(library::picture_file(library.folder(), one, false)).ok().and_then(|data| pictures::open(&data).map(|opened| (data, opened.rgb)));
+        let (Some((data, eyes)), Some((_, base))) = (read(&variant), read(&source)) else { return Ok(Err(gone)) };
+        if (eyes.width, eyes.height) != (base.width, base.height) {
+            return Ok(Err((400, json!({"error": "Those eyes were made for another version: make them again."}))));
+        }
+        let path = eyes_file(library.folder(), &source, &which);
+        let written = std::fs::write(&path, &data);
+        Ok(match written {
+            Ok(()) => Ok(json!({"which": which, "source": source})),
+            Err(error) => Err((500, json!({"error": error.to_string()}))),
+        })
+    })
+    .await;
+    match kept {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err((status, answer))) => answered(status, answer),
+        Err(refused) => refused,
+    }
+}
+
+/// POST /motion/eyes/made {id, source}: which eyes' frames this version has, {closed, aside}.
+async fn motion_eyes_made(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let found = ask_library(&shared, move |library, _| {
+        Ok(adjust_target(library, &given)?.map(|(_, source)| {
+            let has = |which: &str| eyes_file(library.folder(), &source, which).is_file();
+            json!({"closed": has("closed"), "aside": has("aside")})
+        }))
+    })
+    .await;
+    match found {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err((status, answer))) => answered(status, answer),
+        Err(refused) => refused,
+    }
 }
 
 /// POST /motion/preview {id, source, motion}: a small film of the move (480 on the long side,

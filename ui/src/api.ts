@@ -341,6 +341,11 @@ export const api = {
   },
   /** Motion's film at its size, kept as a film of its own (the Video station shows it). */
   motionKeep: (id: string, source: string, motion: unknown) => post<{ picture: Picture }>('/motion/keep', { id, source, motion }),
+  /** A variant Repaint made of the version (the eyes closed or looking aside) kept as its eyes' frame for Motion. */
+  motionEyes: (id: string, source: string, variant: string, which: 'closed' | 'aside') =>
+    post<{ which: string; source: string }>('/motion/eyes', { id, source, variant, which }),
+  /** Which eyes' frames the version has. */
+  motionEyesMade: (id: string, source: string) => post<{ closed: boolean; aside: boolean }>('/motion/eyes/made', { id, source }),
   frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),
   /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
   frameFit: (source: string, frame: unknown, ratio: [number, number]) =>
