@@ -3799,6 +3799,11 @@
   "Snow": "Снег",
   "Soft flakes falling and swaying": "Мягкие хлопья падают и покачиваются",
   "The particles are one of none, snow, rain, petals, embers and dust.": "Частицы одни из: нет, снег, дождь, лепестки, искры, пыль.",
-  "The particles go in front or behind.": "Частицы идут спереди или позади."
+  "The particles go in front or behind.": "Частицы идут спереди или позади.",
+  "Made with NyxDiffusion.": "Сделано в NyxDiffusion.",
+  "Save as a wallpaper": "Сохранить как обои",
+  "The wallpaper could not be made.": "Не удалось сделать обои.",
+  "The wallpaper's preview could not be made.": "Не удалось сделать превью обоев.",
+  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "Zip с папкой: фильм, файл проекта и превью. Распакуйте его в папку projects\\myprojects программы Wallpaper Engine: обои появятся в списке с названием и превью."
  }
 }

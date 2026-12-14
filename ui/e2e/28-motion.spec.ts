@@ -96,4 +96,12 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   const player = page.getByRole('dialog')
   await expect(player.locator('video')).toHaveAttribute('src', new RegExp(`/library/${film.id}/video$`))
   await expect(player.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+
+  // Saved as a Wallpaper Engine wallpaper: a zip named by the seed.
+  const saving = page.waitForEvent('download')
+  await player.getByRole('link', { name: 'Save as a wallpaper' }).click()
+  const saved = await saving
+  expect(saved.suggestedFilename()).toBe(`wallpaper-${film.params.seed}.zip`)
+  const zip = await (await saved.createReadStream()).toArray()
+  expect(Buffer.concat(zip).subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004')
 })

@@ -40,6 +40,7 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod wallpaper;
 pub mod jobs;
 pub mod luts;
 pub mod card_answers;
@@ -268,6 +269,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
+        .route(&format!("{PREFIX}/library/{{id}}/wallpaper"), get(library_wallpaper))
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -3406,6 +3408,40 @@ async fn library_beside(shared: State<Shared>, axum::extract::Path(id): axum::ex
         Ok(Some(path)) => send_file(path, kind, "no-cache", request).await,
         Ok(None) => not_here(),
         Err(response) => response,
+    }
+}
+
+/// GET /library/{id}/wallpaper: the film of `id` as a Wallpaper Engine video wallpaper, a zip
+/// with a folder of the film, its project file and its preview, both named by the picture's seed.
+async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let found = ask_library(&shared, move |library, _| {
+        let Some(film) = library.beside(&id, "video")? else { return Ok(None) };
+        let params = library.record(&id)?.and_then(|version| version.get("params").and_then(Value::as_object).cloned()).unwrap_or_default();
+        Ok(Some((film, params)))
+    })
+    .await;
+    let (film, params) = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => return not_here(),
+        Err(response) => return response,
+    };
+    let code = shared.config.code.clone();
+    let title = wallpaper::title(&params);
+    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let name = format!("wallpaper{seed}");
+    let folder = name.clone();
+    let made = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        wallpaper::package(&ffmpeg, &film, &title, &folder, &std::env::temp_dir())
+    })
+    .await;
+    match made {
+        Ok(data) => {
+            let disposition = format!("attachment; filename=\"{name}.zip\"");
+            ([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
     }
 }
 
