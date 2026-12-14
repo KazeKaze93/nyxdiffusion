@@ -54,16 +54,7 @@ pub fn project(title: &str) -> Value {
 /// The arguments that make the preview: the first seconds of the film, small, at 12 frames a
 /// second, in a palette worked out from the film itself.
 pub fn preview_arguments(film: &Path, out: &Path) -> Vec<String> {
-    let side = PREVIEW_SIDE;
-    let scale = format!("scale='if(gte(iw,ih),{side},-2)':'if(gte(iw,ih),-2,{side})':flags=lanczos");
-    let graph = format!("fps=12,{scale},split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer");
-    [
-        "-hide_banner", "-loglevel", "error", "-y", "-t", &PREVIEW_SECONDS.to_string(), "-i", &film.to_string_lossy(), "-vf", &graph, "-loop", "0",
-        &out.to_string_lossy(),
-    ]
-    .iter()
-    .map(|one| one.to_string())
-    .collect()
+    crate::film::gif_arguments(film, out, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS))
 }
 
 /// The package of `film` as zip bytes: one folder, `folder`, with the film as it is, its project
@@ -71,10 +62,9 @@ pub fn preview_arguments(film: &Path, out: &Path) -> Vec<String> {
 pub fn package(ffmpeg: &Path, film: &Path, title: &str, folder: &str, scratch: &Path) -> Result<Vec<u8>, String> {
     let failed = |_| "The wallpaper could not be made.".to_string();
     let preview = scratch.join(format!("nyxd-wallpaper-{}.gif", crate::library::token()));
-    let made = std::process::Command::new(ffmpeg).args(preview_arguments(film, &preview)).output();
-    let gif = match made {
-        Ok(done) if done.status.success() => std::fs::read(&preview).map_err(failed),
-        _ => Err("The wallpaper's preview could not be made.".to_string()),
+    let gif = match crate::film::gif(ffmpeg, film, &preview, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS)) {
+        Ok(()) => std::fs::read(&preview).map_err(failed),
+        Err(_) => Err("The wallpaper's preview could not be made.".to_string()),
     };
     let _ = std::fs::remove_file(&preview);
     let gif = gif?;
@@ -131,7 +121,7 @@ mod tests {
         assert_eq!(at("-t"), "4");
         assert_eq!(at("-i"), "in.mp4");
         assert_eq!(at("-loop"), "0");
-        assert!(at("-vf").contains("if(gte(iw,ih),320,-2)") && at("-vf").contains("palettegen"));
+        assert!(at("-vf").contains("if(gte(iw,ih),min(320,iw),-2)") && at("-vf").contains("palettegen"));
         assert_eq!(arguments.last().unwrap(), "out.gif");
         // -t before -i: it cuts what is read, not only what is written.
         assert!(arguments.iter().position(|one| one == "-t") < arguments.iter().position(|one| one == "-i"));

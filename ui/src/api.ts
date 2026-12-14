@@ -1,6 +1,7 @@
 import { translateAnswer, type Language } from '@/lib/i18n'
 import type { Theme } from '@/lib/theme'
 import type {
+  LoopSettings,
   CatalogFont,
   OpenversePicture,
   HdriItem,
@@ -486,6 +487,9 @@ export const api = {
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,
   wallpaperUrl: (id: string) => `${BASE}/library/${id}/wallpaper`,
+  gifUrl: (id: string) => `${BASE}/library/${id}/gif`,
+  /** A seamless loop of a film, kept beside it on its sheet. */
+  videoLoop: (id: string, settings: LoopSettings) => post<{ film: Picture }>('/video/loop', { id, loop: settings }),
   videos: () => get<{ sheets: Sheet[]; keep: number }>('/videos'),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),

@@ -126,6 +126,77 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
     Ok(count)
 }
 
+/// A film's frames streamed as RGB of `size`, one by one, so a long film is never held whole:
+/// `filter` runs first (a scale, `reverse`), then the frames are cropped to `size` (a film of
+/// odd size is padded to even). ffmpeg is stopped when the stream is dropped.
+pub struct Frames {
+    child: std::process::Child,
+    out: std::process::ChildStdout,
+    size: (u32, u32),
+}
+
+impl Frames {
+    pub fn open(ffmpeg: &Path, film: &Path, filter: &str, size: (u32, u32)) -> Result<Frames, String> {
+        if size.0 == 0 || size.1 == 0 {
+            return Err("A film needs a size.".into());
+        }
+        let graph = if filter.is_empty() { String::new() } else { format!("{filter},") };
+        let mut child = quiet(&mut Command::new(ffmpeg))
+            .args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(film)
+            .args(["-vf", &format!("{graph}format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+        let out = child.stdout.take().ok_or("ffmpeg gave no frames.")?;
+        Ok(Frames { child, out, size })
+    }
+}
+
+impl Iterator for Frames {
+    type Item = Pixels;
+    fn next(&mut self) -> Option<Pixels> {
+        let mut data = vec![0u8; (self.size.0 * self.size.1 * 3) as usize];
+        std::io::Read::read_exact(&mut self.out, &mut data).ok()?;
+        Some(Pixels::new(self.size.0, self.size.1, 3, data))
+    }
+}
+
+impl Drop for Frames {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// ffmpeg's arguments for a looping GIF of `film`: `side` pixels on its long side at most (never
+/// larger than the film), `fps` frames a second, the first `seconds` only when given, in a
+/// palette worked out from the film itself.
+pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Vec<String> {
+    let scale = format!("scale='if(gte(iw,ih),min({side},iw),-2)':'if(gte(iw,ih),-2,min({side},ih))':flags=lanczos");
+    let graph = format!("fps={fps},{scale},split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer");
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].map(String::from).to_vec();
+    if let Some(seconds) = seconds {
+        args.extend(["-t".into(), seconds.to_string()]);
+    }
+    args.extend(["-i".into(), film.to_string_lossy().into_owned(), "-vf".into(), graph, "-loop".into(), "0".into(), out.to_string_lossy().into_owned()]);
+    args
+}
+
+/// A GIF of `film` made into `out` (see `gif_arguments`).
+pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Result<(), String> {
+    let done = quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds)).stdin(Stdio::null()).output();
+    match done {
+        Ok(done) if done.status.success() && out.is_file() => Ok(()),
+        _ => {
+            let _ = std::fs::remove_file(out);
+            Err("The GIF could not be made.".into())
+        }
+    }
+}
+
 /// A film's frames read back as RGB of `size` (for checks).
 pub fn read(ffmpeg: &Path, film: &Path, size: (u32, u32)) -> Result<Vec<Vec<u8>>, String> {
     let done = quiet(&mut Command::new(ffmpeg))

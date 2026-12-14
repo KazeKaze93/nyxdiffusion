@@ -3804,6 +3804,26 @@
   "Save as a wallpaper": "保存为壁纸",
   "The wallpaper could not be made.": "无法制作壁纸。",
   "The wallpaper's preview could not be made.": "无法制作壁纸预览。",
-  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "包含一个文件夹的 zip：影片、项目文件和预览。将其解压到 Wallpaper Engine 的 projects\\myprojects 文件夹中，它会带着标题和预览出现在你的壁纸里。"
+  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "包含一个文件夹的 zip：影片、项目文件和预览。将其解压到 Wallpaper Engine 的 projects\\myprojects 文件夹中，它会带着标题和预览出现在你的壁纸里。",
+  "A film needs a size.": "影片需要尺寸。",
+  "A loop is made by blend or by bounce.": "循环通过交融或往返制作。",
+  "A looping GIF, 480 pixels at most on its long side, for an avatar or a preview": "循环 GIF，长边最多 480 像素，可用作头像或预览",
+  "A new film beside this one that plays round without a seam": "在此影片旁生成一部无缝循环播放的新影片",
+  "Back and forth": "往返",
+  "Blend": "交融",
+  "Cut the film where its last frames look most like its first; off, its own end is kept": "在末尾帧与开头帧最相似处剪切影片；关闭时保留原有结尾",
+  "Find the best end": "寻找最佳结尾",
+  "Loop": "循环",
+  "Make a loop": "制作循环",
+  "Making the loop…": "正在制作循环…",
+  "Save as GIF": "保存为 GIF",
+  "The blend is 0.2 to 2 seconds.": "交融时长为 0.2 到 2 秒。",
+  "The end blended into the start, where the film comes round best": "在影片最能衔接之处，将结尾交融到开头",
+  "The film played forward, then backward": "影片先正放，再倒放",
+  "The GIF could not be made.": "无法制作 GIF。",
+  "The loop is described by how, blend and trim.": "循环由方式、交融和剪切描述。",
+  "This film is too short to loop with a blend that long.": "影片太短，无法用这么长的交融制作循环。",
+  "This film loops already.": "这部影片已经是循环的。",
+  "Trim is true or false.": "剪切为 true 或 false。"
  }
 }

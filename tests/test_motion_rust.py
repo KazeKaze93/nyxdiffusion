@@ -77,6 +77,7 @@ class MotionTest(unittest.TestCase):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-motion-")
         self.folder = os.path.join(self.root, "server")
         shutil.copytree(BASE["folder"], self.folder)
+        self.prepare()
         self.engine_folder = os.path.join(self.root, "engine")
         shutil.copytree(BASE["folder"], self.engine_folder)
         self.works = web.Works(Host(), self.engine_folder, BASE["styles"])
@@ -95,6 +96,9 @@ class MotionTest(unittest.TestCase):
             except OSError:
                 time.sleep(0.05)
         self.fail("nyxd-serve did not start")
+
+    def prepare(self):
+        """What a test case adds to the data folder before the server starts."""
 
     def tearDown(self):
         self.process.kill()
@@ -219,7 +223,8 @@ class MotionTest(unittest.TestCase):
                 self.assertEqual(package.read(folder + "film.mp4"), kept.read())
             with Image.open(io.BytesIO(package.read(folder + "preview.gif"))) as preview:
                 self.assertEqual(preview.format, "GIF")
-                self.assertEqual(max(preview.size), 320)
+                # 320 on the long side at most, never larger than the film (300 wide here).
+                self.assertEqual(preview.size, (300, 200))
                 self.assertGreater(preview.n_frames, 12)
                 self.assertEqual(preview.info.get("loop"), 0)
         # No scratch preview left behind.
