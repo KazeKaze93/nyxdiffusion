@@ -18,7 +18,7 @@ import type { Picture } from '@/types'
 export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan' | 'paint'
 /** A stroke painted for the Painted move: its points in shares of the picture, its width in
  * percent of the long side. */
-export type Stroke = { how: 'flow' | 'sway' | 'area' | 'part'; width: number; points: [number, number][] }
+export type Stroke = { how: 'flow' | 'sway' | 'area' | 'part' | 'eyes'; width: number; points: [number, number][] }
 const MOST_STROKES = 64
 const MOST_POINTS = 400
 const BRUSH_KEY = 'nyxdiffusion.motion.brush'
@@ -29,10 +29,11 @@ export type Motion = {
   move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080
   overlay: Overlay; amount: number; place: 'front' | 'behind'; light: Light; glow: number
   part: PartMove; swing: number
+  blink: boolean; glance: boolean
 }
 
 export const START: Motion = {
-  move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front', light: 'none', glow: 50, part: 'none', swing: 50,
+  move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front', light: 'none', glow: 50, part: 'none', swing: 50, blink: false, glance: false,
 }
 const PARTS: { value: PartMove; label: string; hint: string }[] = [
   { value: 'none', label: t('None'), hint: t('No part moves on its own') },
@@ -73,7 +74,7 @@ function storedBrush(): { how: Stroke['how']; width: number; shown: boolean } {
   try {
     const kept = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as { how?: string; width?: number; shown?: boolean } | null
     const width = typeof kept?.width === 'number' && kept.width >= 1 && kept.width <= 30 ? Math.round(kept.width) : 8
-    const how = kept?.how === 'sway' || kept?.how === 'area' || kept?.how === 'part' ? kept.how : 'flow'
+    const how = kept?.how === 'sway' || kept?.how === 'area' || kept?.how === 'part' || kept?.how === 'eyes' ? kept.how : 'flow'
     return { how, width, shown: kept?.shown !== false }
   } catch {
     return { how: 'flow', width: 8, shown: true }
@@ -97,7 +98,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
     return [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)]
   }
   const shown = now ? [...strokes, { ...brush, points: now }] : strokes
-  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : how === 'area' ? 'hsl(var(--warning))' : how === 'part' ? 'hsl(var(--chosen))' : 'hsl(var(--foreground))')
+  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : how === 'area' ? 'hsl(var(--warning))' : how === 'part' ? 'hsl(var(--chosen))' : how === 'eyes' ? 'hsl(var(--hand))' : 'hsl(var(--foreground))')
   return (
     <svg
       role={drawing ? 'application' : undefined}
@@ -123,7 +124,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
       }}
     >
       <defs>
-        {(['flow', 'sway', 'area', 'part'] as const).map((how) => (
+        {(['flow', 'sway', 'area', 'part', 'eyes'] as const).map((how) => (
           <marker key={how} id={`motion-arrow-${how}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill={colour(how)} />
           </marker>
@@ -135,7 +136,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
           <g key={index} data-stroke={stroke.how}>
             <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeOpacity={0.25} strokeWidth={(stroke.width / 100) * long}
               strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : stroke.how === 'area' ? '2 4' : stroke.how === 'part' ? '8 3 2 3' : undefined}
+            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : stroke.how === 'area' ? '2 4' : stroke.how === 'part' ? '8 3 2 3' : stroke.how === 'eyes' ? '1 3' : undefined}
               markerEnd={`url(#motion-arrow-${stroke.how})`} markerStart={stroke.how === 'sway' ? `url(#motion-arrow-${stroke.how})` : undefined} />
           </g>
         )
@@ -174,6 +175,8 @@ function stored(): Motion {
         glow: within(kept.glow, 0, 100, START.glow),
         part: PARTS.some((one) => one.value === kept.part) ? kept.part! : START.part,
         swing: within(kept.swing, 0, 100, START.swing),
+        blink: kept.blink === true,
+        glance: kept.glance === true,
       }
     }
   } catch {
@@ -216,18 +219,31 @@ function Filming({ picture }: { picture: Picture }) {
   const lights = motion.light !== 'none'
   // The strokes that count now: flow and sway for Painted, area ones while there is a light.
   const moving = motion.part !== 'none'
-  const used = strokes.filter((one) => (one.how === 'area' ? lights : one.how === 'part' ? moving : painting))
+  const looking = motion.blink || motion.glance
+  const used = strokes.filter((one) => (one.how === 'area' ? lights : one.how === 'part' ? moving : one.how === 'eyes' ? looking : painting))
   // What is still to paint before there is a film: the moving parts of Painted, the part that moves.
   const unpainted = painting && !used.some((one) => one.how === 'flow' || one.how === 'sway')
   const partless = moving && !used.some((one) => one.how === 'part')
-  const waiting = unpainted || partless
-  const drawing = painting || lights || moving
+  const eyeless = looking && !used.some((one) => one.how === 'eyes')
+  // The eyes' frames the model repainted for this version (see EyesSection).
+  const [made, setMade] = useState<{ closed: boolean; aside: boolean } | null>(null)
+  useEffect(() => {
+    let live = true
+    api.motionEyesMade(picture.id, source).then((found) => live && setMade(found), () => live && setMade({ closed: false, aside: false }))
+    return () => {
+      live = false
+    }
+  }, [picture.id, source])
+  const unmade = (motion.blink && !made?.closed) || (motion.glance && !made?.aside)
+  const waiting = unpainted || partless || eyeless || unmade
+  const drawing = painting || lights || moving || looking
   // What the brush can paint now, and what it paints: the kept choice when it is one of them.
   const brushes: { value: Stroke['how']; label: string; hint: string }[] = [
     ...(painting ? [{ value: 'flow' as const, label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
       { value: 'sway' as const, label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') }] : []),
     ...(lights ? [{ value: 'area' as const, label: t('Light here'), hint: t('Where the light or water is, and the way it goes') }] : []),
     ...(moving ? [{ value: 'part' as const, label: t('The part'), hint: t('The part that moves on its own') }] : []),
+    ...(looking ? [{ value: 'eyes' as const, label: t('The eyes'), hint: t('The eyes that blink or look aside') }] : []),
   ]
   const how: Stroke['how'] = brushes.some((one) => one.value === brush.how) ? brush.how : brushes[0]?.value ?? 'flow'
   // The space the picture is shown in, to fit it and the strokes drawn over it.
@@ -250,8 +266,17 @@ function Filming({ picture }: { picture: Picture }) {
   // The preview: made again a moment after the move, strength, focus or length change.
   const asked = useRef(0)
   const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds,
-    overlay: motion.overlay, amount: motion.amount, place: motion.place, light: motion.light, glow: motion.glow, part: motion.part, swing: motion.swing, paint: used })
+    overlay: motion.overlay, amount: motion.amount, place: motion.place, light: motion.light, glow: motion.glow, part: motion.part, swing: motion.swing,
+    blink: motion.blink, glance: motion.glance, made, paint: used })
   const asking = () => (used.length ? { ...motion, paint: used } : { ...motion })
+  // The eye strokes as Repaint takes them: in pixels of the version.
+  const eyeSpot = () => {
+    const long = Math.max(Number(picture.width ?? 0), Number(picture.height ?? 0))
+    return used.filter((one) => one.how === 'eyes').map((one) => ({
+      width: (one.width / 100) * long,
+      points: one.points.map(([x, y]) => [x * Number(picture.width ?? 0), y * Number(picture.height ?? 0)] as [number, number]),
+    }))
+  }
   useEffect(() => {
     const number = ++asked.current
     if (waiting) {
@@ -351,6 +376,10 @@ function Filming({ picture }: { picture: Picture }) {
           <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
             {t('Paint over the part that moves.')}</p>
         )}
+        {eyeless && !unpainted && !partless && (
+          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
+            {t('Paint over the eyes.')}</p>
+        )}
         {(making || keeping) && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
             {keeping ? t('Making the film at its size…') : t('Making the preview…')}</p>
@@ -388,6 +417,10 @@ function Filming({ picture }: { picture: Picture }) {
             {moving && (
               <p className="text-[11px] leading-snug text-muted-foreground">
                 {t('Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.')}</p>
+            )}
+            {looking && (
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {t('Paint over both eyes, a little past the lids.')}</p>
             )}
           </section>
         )}
@@ -444,7 +477,13 @@ function Filming({ picture }: { picture: Picture }) {
             </>
           )}
         </section>
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        <EyesSection motion={motion} setMotion={setMotion} made={made} eyeless={eyeless} spot={eyeSpot} size={{ width, height }}
+          box={eyeBox(used.filter((one) => one.how === 'eyes'), width, height)}
+          keep={async (variant, which) => {
+            await api.motionEyes(picture.id, source, variant, which)
+            setMade((was) => ({ closed: false, aside: false, ...was, [which]: true }))
+          }} />
+        {error && !unmade && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <p className="text-[11px] leading-snug text-muted-foreground">
           {t('The film loops: its last frame leads into its first. The preview is small and slower; Keep makes it at its size as an MP4.')}</p>
         {byDepth && (
@@ -455,3 +494,106 @@ function Filming({ picture }: { picture: Picture }) {
     </div>
   )
 }
+
+/** A tile showing only `box` (shares) of the picture at `url`, in its own proportions. */
+function closeUp(url: string, box: [number, number, number, number], size: { width: number; height: number }): React.CSSProperties {
+  const [x0, y0, x1, y1] = box
+  const [bw, bh] = [x1 - x0, y1 - y0]
+  const at = (start: number, span: number) => (span >= 1 ? 0 : (start / (1 - span)) * 100)
+  return {
+    aspectRatio: `${Math.max(bw * size.width, 1)} / ${Math.max(bh * size.height, 1)}`,
+    backgroundImage: `url("${url}")`,
+    backgroundSize: `${100 / bw}% ${100 / bh}%`,
+    backgroundPosition: `${at(x0, bw)}% ${at(y0, bh)}%`,
+  }
+}
+
+const EYES: { which: 'closed' | 'aside'; prompt: string; make: string; again: string; ready: string }[] = [
+  { which: 'closed', prompt: 'closed eyes', make: t('Make the closed eyes'), again: t('Make the closed eyes again'), ready: t('The closed eyes are made.') },
+  { which: 'aside', prompt: 'looking to the side', make: t('Make the eyes that look aside'), again: t('Make the eyes that look aside again'), ready: t('The eyes that look aside are made.') },
+]
+
+/** Eyes that blink and look aside: each from a frame the model repaints over the painted eyes
+ * (Repaint's job, a few variants); the one chosen is kept beside the version for every film. */
+/** Where the eyes are painted, in shares, with a margin: the close-up the variants are shown in. */
+function eyeBox(eyes: Stroke[], width: number, height: number): [number, number, number, number] {
+  const long = Math.max(width, height, 1)
+  let [x0, y0, x1, y1] = [1, 1, 0, 0]
+  for (const stroke of eyes) {
+    const rx = ((stroke.width / 200) * long) / Math.max(width, 1)
+    const ry = ((stroke.width / 200) * long) / Math.max(height, 1)
+    for (const [x, y] of stroke.points) {
+      x0 = Math.min(x0, x - rx)
+      y0 = Math.min(y0, y - ry)
+      x1 = Math.max(x1, x + rx)
+      y1 = Math.max(y1, y + ry)
+    }
+  }
+  if (x1 <= x0 || y1 <= y0) return [0, 0, 1, 1]
+  const [mx, my] = [(x1 - x0) * 0.25, (y1 - y0) * 0.25]
+  return [Math.max(0, x0 - mx), Math.max(0, y0 - my), Math.min(1, x1 + mx), Math.min(1, y1 + my)]
+}
+
+function EyesSection({ motion, setMotion, made, eyeless, spot, keep, box, size }: {
+  box: [number, number, number, number]
+  size: { width: number; height: number }
+  motion: Motion
+  setMotion: (changes: Partial<Motion>) => void
+  made: { closed: boolean; aside: boolean } | null
+  eyeless: boolean
+  spot: () => { width: number; points: [number, number][] }[]
+  keep: (variant: string, which: 'closed' | 'aside') => Promise<void>
+}) {
+  const jobs = useStore((state) => state.jobs)
+  const [asked, setAsked] = useState<{ which: 'closed' | 'aside'; job: string } | null>(null)
+  const [chosen, setChosen] = useState('')
+  const job = asked ? jobs.find((entry) => entry.id === asked.job) : undefined
+  const running = job?.state === 'waiting' || job?.state === 'running'
+  const wanted = EYES.filter((one) => (one.which === 'closed' ? motion.blink : motion.glance))
+  const make = async (which: 'closed' | 'aside', prompt: string) => {
+    const id = await useStore.getState().repaint(spot(), prompt, 0.75, 4, { soft: true })
+    if (id) {
+      setAsked({ which, job: id })
+      setChosen('')
+    }
+  }
+  return (
+    <section aria-label={t('Eyes')} className="flex flex-col gap-2">
+      <h3 className="text-xs font-semibold">{t('Eyes')}</h3>
+      <SwitchField label={t('Blink')} checked={motion.blink} onChange={(blink) => setMotion({ blink })} />
+      <SwitchField label={t('Look aside')} checked={motion.glance} onChange={(glance) => setMotion({ glance })} />
+      {wanted.length > 0 && (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          {t('The model repaints the eyes once, closed or looking aside, and the film shows that now and then. Pick the variant that matches the face best.')}</p>
+      )}
+      {wanted.map((one) => (
+        <div key={one.which} className="flex flex-col gap-1.5">
+          {made?.[one.which] && <p className="text-[11px] text-muted-foreground">{one.ready}</p>}
+          <Button size="sm" variant={made?.[one.which] ? 'outline' : 'default'} disabled={eyeless || running || made === null}
+            onClick={() => void make(one.which, one.prompt)}>
+            {made?.[one.which] ? one.again : one.make}</Button>
+          {asked?.which === one.which && job && (
+            <>
+              {running && <p role="status" className="text-[11px] text-muted-foreground">{t('Repainting the eyes: {0} of {1}', String(job.done), String(job.total))}</p>}
+              {job.state === 'failed' && <p role="alert" className="text-[11px] text-destructive">{job.error}</p>}
+              {job.pictures.length > 0 && (
+                <div className="grid grid-cols-2 gap-1">
+                  {job.pictures.map((id, index) => (
+                    <button key={id} type="button" aria-label={t('Use these eyes: variant {0}', String(index + 1))} aria-pressed={chosen === id}
+                      onClick={() => {
+                        setChosen(id)
+                        void keep(id, one.which).catch((failed) => useStore.setState({ error: said(failed) }))
+                      }}
+                      className={cn('overflow-hidden rounded-sm border border-input', chosen === id && 'ring-[3px] ring-chosen')}
+                      style={closeUp(api.imageUrl(id, 'full'), box, size)} />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
