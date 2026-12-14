@@ -712,7 +712,7 @@ export interface Picture {
     image?: string
     /** A picture taken out of a film: the film and the second. */
     /** A film Motion made from a still: its settings (stations/motion). */
-    motion?: { move: string; strength: number; focus: number; seconds: number; fps: number; size: number }
+    motion?: { move: string; strength: number; focus: number; seconds: number; fps: number; size: number; overlay?: string; amount?: number; place?: string }
     frame_of?: { id: string; at: number }
   }
   picked: boolean

@@ -2592,7 +2592,7 @@ struct MotionSource {
 
 /// The body {id, source, motion} of Motion's preview and Keep, checked and opened.
 async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<MotionSource, Response> {
-    let settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
+    let mut settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
     let opened = ask_library(shared, move |library, _| {
         let source = match adjust_target(library, &given)? {
             Ok((_, source)) => source,
@@ -2608,6 +2608,8 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     })
     .await?;
     let (source, picture, params) = opened.map_err(|(status, answer)| answered(status, answer))?;
+    // The particles follow the picture's own seed: a preview and its Keep show the same ones.
+    settings.seed = params.get("seed").and_then(Value::as_i64).unwrap_or(0) as u64;
     let depth = if settings.moving.by_depth() {
         if let Err(why) = ensure_depth(shared, &source).await {
             let why = if why == grade::NO_DEPTH { motion::NO_DEPTH.to_string() } else { why };

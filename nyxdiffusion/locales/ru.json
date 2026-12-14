@@ -3779,6 +3779,26 @@
   "The whole picture slides from side to side, with no depth": "Вся картинка скользит из стороны в сторону, без глубины",
   "The whole picture zooms in and back, with no depth": "Вся картинка приближается и отдаляется, без глубины",
   "Which depth does not move: 0 is the far background, 100 the nearest part.": "Какая глубина стоит на месте: 0 — дальний фон, 100 — самая ближняя часть.",
-  "Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.": "Без модели инструмент «Движение» в Fix делает зацикленный фильм из кадра: такие фильмы попадают сюда."
+  "Without a model, Motion, a tool of Fix, makes a looping film from a still: its films come here.": "Без модели инструмент «Движение» в Fix делает зацикленный фильм из кадра: такие фильмы попадают сюда.",
+  "Behind": "Позади",
+  "Dust": "Пыль",
+  "Embers": "Искры",
+  "Faint motes floating in the light": "Едва заметные пылинки, плывущие в свете",
+  "Fast slanted streaks": "Быстрые косые штрихи",
+  "Glowing sparks rising and flickering": "Светящиеся искры поднимаются и мерцают",
+  "Hidden by what is nearer than the depth that stays still": "Закрыты тем, что ближе неподвижной глубины",
+  "How many": "Сколько",
+  "How many particles is 0 to 100.": "Количество частиц от 0 до 100.",
+  "In front": "Спереди",
+  "No particles": "Без частиц",
+  "Over the whole picture": "Поверх всей картинки",
+  "Particles": "Частицы",
+  "Petals": "Лепестки",
+  "Pink petals drifting down and turning": "Розовые лепестки опускаются и вращаются",
+  "Rain": "Дождь",
+  "Snow": "Снег",
+  "Soft flakes falling and swaying": "Мягкие хлопья падают и покачиваются",
+  "The particles are one of none, snow, rain, petals, embers and dust.": "Частицы одни из: нет, снег, дождь, лепестки, искры, пыль.",
+  "The particles go in front or behind.": "Частицы идут спереди или позади."
  }
 }
