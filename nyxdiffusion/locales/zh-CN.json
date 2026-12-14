@@ -3799,6 +3799,11 @@
   "Snow": "雪",
   "Soft flakes falling and swaying": "柔和的雪花飘落摇曳",
   "The particles are one of none, snow, rain, petals, embers and dust.": "粒子为无、雪、雨、花瓣、火星、尘埃之一。",
-  "The particles go in front or behind.": "粒子位于前方或后方。"
+  "The particles go in front or behind.": "粒子位于前方或后方。",
+  "Made with NyxDiffusion.": "由 NyxDiffusion 制作。",
+  "Save as a wallpaper": "保存为壁纸",
+  "The wallpaper could not be made.": "无法制作壁纸。",
+  "The wallpaper's preview could not be made.": "无法制作壁纸预览。",
+  "A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.": "包含一个文件夹的 zip：影片、项目文件和预览。将其解压到 Wallpaper Engine 的 projects\\myprojects 文件夹中，它会带着标题和预览出现在你的壁纸里。"
  }
 }

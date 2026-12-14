@@ -195,6 +195,42 @@ class MotionTest(unittest.TestCase):
             for entry in json.loads(tray).get("tray", []):
                 self.assertNotEqual(entry.get("final"), record["id"])
 
+    def test_a_film_as_a_wallpaper_engine_wallpaper(self):
+        import io
+        import zipfile
+        scratch = lambda: {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("nyxd-wallpaper-")}  # noqa: E731
+        left = scratch()
+        status, _, body = self.motion("/motion/keep", "wide", {"move": "pan", "seconds": 2, "fps": 24})
+        self.assertEqual(status, 200, body)
+        record = json.loads(body)["picture"]
+        address = "http://127.0.0.1:%d/nyxdiffusion/library/%s/wallpaper" % (self.port, record["id"])
+        with urllib.request.urlopen(address, timeout=300) as answer:
+            self.assertEqual(answer.headers.get("Content-Type"), "application/zip")
+            self.assertEqual(answer.headers.get("Content-Disposition"), 'attachment; filename="wallpaper-%d.zip"' % record["params"]["seed"])
+            data = answer.read()
+        folder = "wallpaper-%d/" % record["params"]["seed"]
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            # One folder, ready to drop into Wallpaper Engine's projects/myprojects.
+            self.assertEqual(sorted(package.namelist()), [folder + "film.mp4", folder + "preview.gif", folder + "project.json"])
+            project = json.loads(package.read(folder + "project.json"))
+            self.assertEqual((project["type"], project["file"], project["preview"], project["title"]), ("video", "film.mp4", "preview.gif", "a lighthouse"))
+            # The film as it is kept.
+            with open(os.path.join(self.folder, "images", record["id"] + ".mp4"), "rb") as kept:
+                self.assertEqual(package.read(folder + "film.mp4"), kept.read())
+            with Image.open(io.BytesIO(package.read(folder + "preview.gif"))) as preview:
+                self.assertEqual(preview.format, "GIF")
+                self.assertEqual(max(preview.size), 320)
+                self.assertGreater(preview.n_frames, 12)
+                self.assertEqual(preview.info.get("loop"), 0)
+        # No scratch preview left behind.
+        # (counted against what was there before: the temp folder is shared)
+        self.assertEqual(scratch() - left, set())
+        # A picture with no film, and no picture at all: nothing here.
+        for picture in (BASE["ids"]["wide"], "0" * 32):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/wallpaper" % (self.port, picture), timeout=60)
+            self.assertEqual(caught.exception.code, 404)
+
     def test_keep_from_a_newer_version(self):
         status, _, body = self.motion("/motion/keep", "wide", {"move": "zoom", "seconds": 2}, source=BASE["ids"]["final"])
         self.assertEqual(status, 200, body)

@@ -199,6 +199,14 @@ function Player({ film, onClose, onFinish, onFrame, onSound }: {
             >
               {t('Save the file')}
             </a>
+            <a
+              href={api.wallpaperUrl(showing)}
+              download={`wallpaper-${film.params.seed ?? ''}.zip`}
+              title={t('A zip with a folder of the film, its project file and a preview. Unpack it into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers with its title and preview.')}
+              className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {t('Save as a wallpaper')}
+            </a>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
