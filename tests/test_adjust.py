@@ -442,8 +442,8 @@ class StackTest(unittest.TestCase):
     def test_the_registry_has_the_ops_of_iterations_18_to_23_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (43, "lut"), (44, "colour_match"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (61, "depth_of_field"), (70, "bloom"), (71, "glow"), (72, "vignette"),
-                          (80, "aberration"), (81, "grain")])
+                          (42, "split_toning"), (43, "lut"), (44, "colour_match"), (45, "gradient_map"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (61, "depth_of_field"), (70, "bloom"), (71, "glow"), (72, "vignette"),
+                          (75, "halftone"), (80, "aberration"), (81, "grain")])
 
     def test_colours_like_a_picture_take_its_mean_and_spread(self):
         import cv2
@@ -697,6 +697,72 @@ class FineDetailTest(unittest.TestCase):
         self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": "fine_detail", "amount": 0}], "parts": []})))
         image = scene()
         self.assertGreater(float(np.abs(run([{"op": "fine_detail", "amount": 60}], image) - image).max()), 0.002)
+
+
+class GradientMapAndHalftoneTest(unittest.TestCase):
+    """Both are drawn by the app's server (grade.rs, its own tests): here their settings checked."""
+
+    def clean(self, step):
+        return adjust.clean_stack({"v": 1, "steps": [step], "parts": []})["steps"][0]
+
+    def refused(self, step, sentence):
+        with self.assertRaises(adjust.Refused) as caught:
+            self.clean(step)
+        self.assertEqual(str(caught.exception), sentence)
+
+    def test_gradient_map_settings(self):
+        self.assertEqual(self.clean({"op": "gradient_map"}),
+                         {"op": "gradient_map", "on": True, "amount": 0, "stops": [[0, "#000000"], [100, "#ffffff"]]})
+        five = [[0, "#0A0B0C"], [20.4, "#ffffff"], [20.6, "#FF0000"], [21, "#00ff00"], [100, "#000000"]]
+        self.assertEqual(self.clean({"op": "gradient_map", "amount": 60.5, "stops": five})["stops"],
+                         [[0, "#0a0b0c"], [20, "#ffffff"], [21, "#ff0000"], [21, "#00ff00"], [100, "#000000"]])
+        self.assertEqual(self.clean({"op": "gradient_map", "amount": 60.5})["amount"], 60)
+        for stops in (None, [], [[0, "#000000"]], [[0, "#000000"]] * 6, "#000000", {}):
+            self.refused({"op": "gradient_map", "stops": stops}, "A gradient map has 2 to 5 colours.")
+        for stop in ([0], [0, "#000000", 1], "0 #000000", None, {"at": 0}):
+            self.refused({"op": "gradient_map", "stops": [stop, [100, "#ffffff"]]}, "A gradient map's colour could not be read.")
+        for at in (-1, 100.6, "5", None, True, float("nan")):
+            self.refused({"op": "gradient_map", "stops": [[at, "#000000"], [100, "#ffffff"]]}, "The place of a colour is 0 to 100.")
+        for colour in ("#00000", "#0000000", "000000#", "#00000g", "red", "", None, 0, u"#\u00e9\u00e9\u00e9"):
+            self.refused({"op": "gradient_map", "stops": [[0, colour], [100, "#ffffff"]]}, "A gradient map's colours are written as #rrggbb.")
+        self.refused({"op": "gradient_map", "stops": [[60, "#000000"], [40, "#ffffff"]]}, "A gradient map's colours go from left to right.")
+        self.refused({"op": "gradient_map", "stops": [[0, "#000000"], [50.6, "#ffffff"], [50.4, "#ffffff"]]}, "A gradient map's colours go from left to right.")
+        self.refused({"op": "gradient_map", "amount": 101}, "Gradient map is 0 to 100.")
+        self.refused({"op": "gradient_map", "colour": "#000000"}, 'Gradient map has no setting "colour".')
+        # Amount first, as the server checks it.
+        self.refused({"op": "gradient_map", "amount": -1, "stops": []}, "Gradient map is 0 to 100.")
+
+    def test_halftone_settings(self):
+        self.assertEqual(self.clean({"op": "halftone"}),
+                         {"op": "halftone", "on": True, "amount": 0, "mode": "mono", "shape": "dot", "size": 8, "angle": 45})
+        self.assertEqual(self.clean({"op": "halftone", "amount": 100, "mode": "colour", "shape": "line", "size": 2, "angle": 0}),
+                         {"op": "halftone", "on": True, "amount": 100, "mode": "colour", "shape": "line", "size": 2, "angle": 0})
+        self.assertEqual(self.clean({"op": "halftone", "size": 39.6, "angle": 90})["size"], 40)
+        for mode in ("Mono", "color", "", None, 1):
+            self.refused({"op": "halftone", "mode": mode}, "Halftone is in black or in print colours.")
+        for shape in ("dots", "Line", None, 0):
+            self.refused({"op": "halftone", "shape": shape}, "Halftone is made of dots or of lines.")
+        self.refused({"op": "halftone", "size": 1}, "Cell size is 2 to 40.")
+        self.refused({"op": "halftone", "size": 41}, "Cell size is 2 to 40.")
+        self.refused({"op": "halftone", "angle": 91}, "Angle is 0 to 90.")
+        self.refused({"op": "halftone", "angle": -1}, "Angle is 0 to 90.")
+        self.refused({"op": "halftone", "amount": "x"}, "Halftone is 0 to 100.")
+        self.refused({"op": "halftone", "colour": True}, 'Halftone has no setting "colour".')
+        self.refused({"op": "halftone", "amount": 200, "mode": "x"}, "Halftone is 0 to 100.")
+        self.refused({"op": "halftone", "mode": "x", "size": 1}, "Halftone is in black or in print colours.")
+
+    def test_neutral_and_drawn_by_the_app_only(self):
+        for op in ("gradient_map", "halftone"):
+            self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": op}], "parts": []})))
+            self.assertFalse(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": op, "amount": 1}], "parts": []})))
+        image = np.full((8, 8, 3), 0.5, np.float32)
+        for op, title in (("gradient_map", "Gradient map"), ("halftone", "Halftone")):
+            with self.assertRaises(adjust.Refused) as caught:
+                run([{"op": op, "amount": 50}], image)
+            self.assertEqual(str(caught.exception), "%s is drawn by the app, not by the engine alone." % title)
+            # Off, or at 0, the engine has nothing to draw.
+            self.assertTrue(np.array_equal(run([{"op": op, "amount": 50, "on": False}], image), image))
+            self.assertTrue(np.array_equal(run([{"op": op, "amount": 0}], image), image))
 
 
 class ColourRoutesTest(unittest.TestCase):

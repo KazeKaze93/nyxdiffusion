@@ -36,6 +36,8 @@ const FINE_HI: f64 = 6.0;
 const FINE_HOLD: f32 = 0.03;
 const ABERRATION_SHIFT: f64 = 0.005;
 const DITHER_SALT: u64 = 0x5D17;
+/// Halftone: how many ink covers the spot's thresholds are measured for.
+const HALFTONE_TABLE: usize = 1024;
 /// Depth of field: the widest blur, a share of the short side; how many disc sizes are blended;
 /// how far in depth (0..1) beyond the sharp zone the blur takes to reach its widest.
 const DOF_REACH: f64 = 0.03;
@@ -60,6 +62,7 @@ pub fn slot(op: &str) -> i64 {
         "split_toning" => 42,
         "lut" => 43,
         "colour_match" => 44,
+        "gradient_map" => 45,
         "clarity" => 50,
         "sharpen" => 51,
         "fine_detail" => 52,
@@ -67,6 +70,7 @@ pub fn slot(op: &str) -> i64 {
         "bloom" => 70,
         "glow" => 71,
         "vignette" => 72,
+        "halftone" => 75,
         "aberration" => 80,
         "grain" => 81,
         _ => 1000,
@@ -946,6 +950,133 @@ fn vignette(image: &Mat, step: &Value) -> Mat {
 
 // ------------------------------------------------------------ film (80, 81)
 
+/// A colour of #rrggbb as 0..1.
+fn colour_of(text: &str) -> [f32; 3] {
+    let channel = |i: usize| text.get(1 + 2 * i..3 + 2 * i).and_then(|hex| u8::from_str_radix(hex, 16).ok()).unwrap_or(0) as f32 / 255.0;
+    [channel(0), channel(1), channel(2)]
+}
+
+/// The gradient at a brightness: its first colour below the first stop, its last above the last,
+/// a straight blend between two stops, and a hard step where two stops sit at one place (the
+/// pair of them is never reached: the brightness is below the first or past it already).
+fn gradient_at(stops: &[(f32, [f32; 3])], level: f32) -> [f32; 3] {
+    let Some(first) = stops.first() else { return [level; 3] };
+    if level <= first.0 {
+        return first.1;
+    }
+    for pair in stops.windows(2) {
+        let ((a, from), (b, to)) = (pair[0], pair[1]);
+        if level < b {
+            let t = (level - a) / (b - a);
+            return std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t);
+        }
+    }
+    stops[stops.len() - 1].1
+}
+
+fn gradient_map(image: &Mat, step: &Value) -> Mat {
+    let stops: Vec<(f32, [f32; 3])> = step["stops"].as_array().map(|stops| stops.iter().map(|stop| {
+        ((stop[0].as_f64().unwrap_or(0.0) / 100.0) as f32, colour_of(stop[1].as_str().unwrap_or_default()))
+    }).collect()).unwrap_or_default();
+    let share = (number(step, "amount") / 100.0) as f32;
+    let mut out = image.clone();
+    for p in out.data.as_chunks_mut::<3>().0 {
+        let level = p[0] * LUMA[0] + p[1] * LUMA[1] + p[2] * LUMA[2];
+        let colour = gradient_at(&stops, level);
+        for k in 0..3 {
+            p[k] += (colour[k] - p[k]) * share;
+        }
+    }
+    out
+}
+
+/// A halftone screen's spot: 1 at a cell's middle, 0 at its corners (a dot) or between its
+/// lines (a line), for a place in the cell -0.5..0.5.
+fn spot(line: bool, u: f32, v: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    if line {
+        (tau * v).cos() / 2.0 + 0.5
+    } else {
+        ((tau * u).cos() + (tau * v).cos()) / 4.0 + 0.5
+    }
+}
+
+/// For each ink cover 0..1 (HALFTONE_TABLE steps), the spot's threshold that inks that share of
+/// a cell: measured on a fine grid of the spot, so a flat tone keeps its brightness.
+fn spot_thresholds(line: bool) -> &'static [f32] {
+    static DOT: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    static LINE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    (if line { &LINE } else { &DOT }).get_or_init(|| {
+        let side = 256;
+        let place = |i: usize| (i as f32 + 0.5) / side as f32 - 0.5;
+        let mut values: Vec<f32> = (0..side * side).map(|i| spot(line, place(i % side), place(i / side))).collect();
+        values.sort_by(|a, b| b.total_cmp(a));
+        (0..HALFTONE_TABLE).map(|i| {
+            let cover = i as f64 / (HALFTONE_TABLE - 1) as f64;
+            let at = ((cover * values.len() as f64) as usize).min(values.len() - 1);
+            if i == 0 { 1.0 } else { values[at.saturating_sub(1)] }
+        }).collect()
+    })
+}
+
+/// One screen at an angle: for each pixel how much ink (0..1) a cover plane puts there.
+fn screen(cover: &Mat, cell: f32, angle: f32, line: bool) -> Vec<f32> {
+    let thresholds = spot_thresholds(line);
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let width = std::f32::consts::PI / cell * if line { 1.0 } else { 0.5 };
+    (0..cover.w * cover.h).map(|i| {
+        let k = cover.data[i];
+        if k <= 1e-4 {
+            return 0.0;
+        }
+        if k >= 1.0 - 1e-4 {
+            return 1.0;
+        }
+        let (x, y) = ((i % cover.w) as f32 + 0.5, (i / cover.w) as f32 + 0.5);
+        let (a, b) = ((x * cos + y * sin) / cell, (y * cos - x * sin) / cell);
+        let (u, v) = (a - a.floor() - 0.5, b - b.floor() - 0.5);
+        let threshold = thresholds[(k * (HALFTONE_TABLE - 1) as f32 + 0.5) as usize];
+        ((spot(line, u, v) - threshold) / width + 0.5).clamp(0.0, 1.0)
+    }).collect()
+}
+
+/// Halftone: the picture as print dots or lines, black ink on white paper (a screentone) or
+/// C, M, Y and K screens at their own angles; blended with the picture by Amount.
+fn halftone(image: &Mat, step: &Value, ctx: &Ctx) -> Mat {
+    let cell = (number(step, "size") * ctx.scale).max(1.0) as f32;
+    let angle = number(step, "angle") as f32;
+    let line = step["shape"] == "line";
+    let share = (number(step, "amount") / 100.0) as f32;
+    let soft = blur(&map(image, |v| v.clamp(0.0, 1.0)), cell as f64 / 4.0);
+    let n = image.w * image.h;
+    let made: Vec<[f32; 3]> = if step["mode"] == "colour" {
+        let mut planes = [vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]];
+        for (i, p) in soft.data.as_chunks::<3>().0.iter().enumerate() {
+            // Black only in the darker half of the tones (a skeleton black, as print does): the
+            // light and middle tones are made of cyan, magenta and yellow, so the paper shows.
+            let black = ((1.0 - p[0].max(p[1]).max(p[2]) - 0.5) * 2.0).clamp(0.0, 1.0);
+            planes[3][i] = black;
+            for k in 0..3 {
+                planes[k][i] = if black < 1.0 { (1.0 - p[k] - black) / (1.0 - black) } else { 0.0 };
+            }
+        }
+        let inks: Vec<Vec<f32>> = planes.iter().zip([-30.0, 30.0, -45.0, 0.0]).map(|(plane, turn)| {
+            screen(&Mat { w: image.w, h: image.h, c: 1, data: plane.clone() }, cell, angle + turn, line)
+        }).collect();
+        (0..n).map(|i| std::array::from_fn(|k| (1.0 - inks[k][i]) * (1.0 - inks[3][i]))).collect()
+    } else {
+        let cover = map(&luma(&soft), |l| 1.0 - l.clamp(0.0, 1.0));
+        screen(&cover, cell, angle, line).into_iter().map(|ink| [1.0 - ink; 3]).collect()
+    };
+    let mut out = image.clone();
+    for (p, m) in out.data.as_chunks_mut::<3>().0.iter_mut().zip(&made) {
+        for k in 0..3 {
+            p[k] += (m[k] - p[k]) * share;
+        }
+    }
+    out
+}
+
 fn aberration(image: &Mat, step: &Value, ctx: &Ctx) -> Mat {
     let (w, h) = (image.w, image.h);
     let shift = number(step, "amount") / 100.0 * ABERRATION_SHIFT * ctx.full.0.min(ctx.full.1) as f64 * ctx.scale;
@@ -1128,6 +1259,7 @@ fn apply_step(image: &Mat, step: &Value, ctx: &Ctx, luts: &Luts) -> Result<Mat, 
             crate::lut_tables::apply(image, &prepared, (number(step, "strength") / 100.0) as f32)
         }
         "colour_match" => colour_match(image, step),
+        "gradient_map" => gradient_map(image, step),
         "clarity" => clarity(image, number(step, "amount")),
         "sharpen" => sharpen(image, number(step, "amount"), number(step, "radius"), number(step, "edges"), ctx.scale),
         "fine_detail" => fine_detail(image, number(step, "amount"), ctx.scale),
@@ -1135,6 +1267,7 @@ fn apply_step(image: &Mat, step: &Value, ctx: &Ctx, luts: &Luts) -> Result<Mat, 
         "bloom" => bloom(image, step),
         "glow" => glow(image, step, ctx),
         "vignette" => vignette(image, step),
+        "halftone" => halftone(image, step, ctx),
         "aberration" => aberration(image, step, ctx),
         "grain" => grain(image, step, ctx),
         _ => image.clone(),
@@ -1501,5 +1634,145 @@ mod tests {
         assert!(!step_neutral(&json!({"op": "curve", "on": true, "channels": {"all": [[0, 0], [128, 140], [255, 255]]}})));
         assert!(step_neutral(&json!({"op": "lut", "on": true, "lut": "", "name": "", "strength": 100})));
         assert!(changes_nothing(&json!({"v": 1, "steps": [{"op": "grain", "on": false, "amount": 40, "size": 1.0, "colour": 0}], "parts": []})));
+        assert!(step_neutral(&json!({"op": "gradient_map", "on": true, "amount": 0, "stops": [[0, "#ff0000"], [100, "#00ff00"]]})));
+        assert!(step_neutral(&json!({"op": "halftone", "on": true, "amount": 0, "mode": "colour", "shape": "dot", "size": 8, "angle": 45})));
+        assert!(!step_neutral(&json!({"op": "halftone", "on": true, "amount": 1, "mode": "mono", "shape": "dot", "size": 8, "angle": 45})));
+    }
+
+    fn flat(w: usize, h: usize, rgb: [f32; 3]) -> Mat {
+        Mat { w, h, c: 3, data: (0..w * h).flat_map(|_| rgb).collect() }
+    }
+
+    fn mapped(stops: Value, amount: i64, rgb: [f32; 3]) -> [f32; 3] {
+        let step = json!({"op": "gradient_map", "on": true, "amount": amount, "stops": stops});
+        let out = apply_step(&flat(2, 2, rgb), &step, &ctx_with(None), &no_luts()).unwrap();
+        [out.data[0], out.data[1], out.data[2]]
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+    }
+
+    #[test]
+    fn a_gradient_map() {
+        assert_eq!(colour_of("#0a80ff"), [10.0 / 255.0, 128.0 / 255.0, 1.0]);
+        let grey = json!([[0, "#000000"], [100, "#ffffff"]]);
+        assert!(near(mapped(grey.clone(), 100, [0.2, 0.6, 0.9]), [0.2 * LUMA[0] + 0.6 * LUMA[1] + 0.9 * LUMA[2]; 3]));
+        let red_blue = json!([[0, "#ff0000"], [100, "#0000ff"]]);
+        assert!(near(mapped(red_blue.clone(), 100, [0.0; 3]), [1.0, 0.0, 0.0]));
+        assert!(near(mapped(red_blue.clone(), 100, [1.0; 3]), [0.0, 0.0, 1.0]));
+        assert!(near(mapped(red_blue.clone(), 100, [0.5; 3]), [0.5, 0.0, 0.5]));
+        // Out of 0..1 the brightness is clamped: the end colours.
+        assert!(near(mapped(red_blue.clone(), 100, [1.6; 3]), [0.0, 0.0, 1.0]));
+        assert!(near(mapped(red_blue.clone(), 100, [-0.4; 3]), [1.0, 0.0, 0.0]));
+        // Amount blends with the picture.
+        assert!(near(mapped(red_blue, 50, [0.0; 3]), [0.5, 0.0, 0.0]));
+        // Below the first stop its colour, above the last the last's; three stops.
+        let inside = json!([[20, "#ff0000"], [50, "#ffffff"], [80, "#00ff00"]]);
+        assert!(near(mapped(inside.clone(), 100, [0.1; 3]), [1.0, 0.0, 0.0]));
+        assert!(near(mapped(inside.clone(), 100, [0.9; 3]), [0.0, 1.0, 0.0]));
+        assert!(near(mapped(inside.clone(), 100, [0.35; 3]), [1.0, 0.5, 0.5]));
+        assert!(near(mapped(inside, 100, [0.65; 3]), [0.5, 1.0, 0.5]));
+        // Two stops at one place: a hard step.
+        let step = json!([[0, "#000000"], [50, "#000000"], [50, "#ffffff"], [100, "#ffffff"]]);
+        assert!(near(mapped(step.clone(), 100, [0.49; 3]), [0.0; 3]));
+        assert!(near(mapped(step, 100, [0.51; 3]), [1.0; 3]));
+    }
+
+    fn halftone_step(settings: Value) -> Value {
+        let mut step = json!({"op": "halftone", "on": true, "amount": 100, "mode": "mono", "shape": "dot", "size": 8, "angle": 45});
+        for (key, value) in settings.as_object().unwrap() {
+            step[key] = value.clone();
+        }
+        step
+    }
+
+    fn screened(image: &Mat, settings: Value, ctx: &Ctx) -> Mat {
+        apply_step(image, &halftone_step(settings), ctx, &no_luts()).unwrap()
+    }
+
+    fn mean(m: &Mat) -> f32 {
+        m.data.iter().sum::<f32>() / m.data.len() as f32
+    }
+
+    #[test]
+    fn halftone_keeps_the_tone_in_ink_and_paper() {
+        let thresholds = spot_thresholds(false);
+        assert_eq!(thresholds[0], 1.0);
+        assert!(thresholds.windows(2).all(|two| two[1] <= two[0]));
+        let ctx = context(None, (160, 160), (160, 160));
+        for shape in ["dot", "line"] {
+            for tone in [0.1f32, 0.3, 0.5, 0.7, 0.9] {
+                let out = screened(&flat(160, 160, [tone; 3]), json!({"shape": shape}), &ctx);
+                assert!((mean(&out) - tone).abs() < 0.02, "{shape} {tone}: {}", mean(&out));
+                // Ink or paper, apart from an edge a pixel wide.
+                let between = out.data.iter().filter(|v| **v > 0.1 && **v < 0.9).count() as f32 / out.data.len() as f32;
+                assert!(between < 0.35, "{shape} {tone}: {between}");
+                assert!(out.data.chunks(3).all(|p| p[0] == p[1] && p[1] == p[2]));
+            }
+            for paper in [0.0f32, 1.0] {
+                assert_eq!(screened(&flat(40, 40, [paper; 3]), json!({"shape": shape}), &ctx), flat(40, 40, [paper; 3]));
+            }
+        }
+        // The tone is read over a cell, not per pixel: a fine checker of black and white is a
+        // mid grey, screened, not drawn back as it was.
+        let checker = Mat { w: 64, h: 64, c: 3, data: (0..64 * 64).flat_map(|i| [((i % 64 + i / 64) % 2) as f32; 3]).collect() };
+        let screened_checker = screened(&checker, json!({}), &ctx);
+        let differs = screened_checker.data.iter().zip(&checker.data).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
+        assert!(differs > checker.data.len() / 5, "{differs}");
+        assert!((mean(&screened_checker) - 0.5).abs() < 0.03);
+        // Half of it: halfway between the picture and the screen.
+        let image = flat(64, 64, [0.4; 3]);
+        let (full, half) = (screened(&image, json!({}), &ctx), screened(&image, json!({"amount": 50}), &ctx));
+        assert!(full.data.iter().zip(&half.data).zip(&image.data).all(|((f, h), i)| (h - (f + i) / 2.0).abs() < 1e-5));
+    }
+
+    #[test]
+    fn halftone_shape_angle_size_and_colour() {
+        let ctx = context(None, (96, 96), (96, 96));
+        let image = flat(96, 96, [0.5; 3]);
+        let dots = screened(&image, json!({}), &ctx);
+        assert_ne!(dots, screened(&image, json!({"shape": "line"}), &ctx));
+        assert_ne!(dots, screened(&image, json!({"angle": 0}), &ctx));
+        // Lines at 0 run across: each row one value; at 90 down: each column one value.
+        let across = screened(&image, json!({"shape": "line", "angle": 0}), &ctx);
+        assert!((0..96).all(|y| (0..96).all(|x| across.data[(y * 96 + x) * 3] == across.data[y * 96 * 3])));
+        assert!((1..95).any(|y| across.data[y * 96 * 3] != across.data[0]));
+        let down = screened(&image, json!({"shape": "line", "angle": 90}), &ctx);
+        assert!((0..96).all(|y| (0..96).all(|x| (down.data[(y * 96 + x) * 3] - down.data[x * 3]).abs() < 1e-4)));
+        // The cell is in pixels of the full picture: on a copy half as large it is half as large.
+        let half = context(None, (192, 192), (96, 96));
+        assert_eq!(screened(&image, json!({"size": 16}), &half), screened(&image, json!({"size": 8}), &ctx));
+        assert_ne!(screened(&image, json!({"size": 16}), &ctx), dots);
+        // Print colours: red stays red (no cyan, full magenta and yellow).
+        let red = screened(&flat(64, 64, [1.0, 0.0, 0.0]), json!({"mode": "colour"}), &ctx);
+        assert!(red.data.chunks(3).all(|p| p[0] > 0.99 && p[1] < 0.01 && p[2] < 0.01));
+        // Mid grey has no black ink: cyan, magenta and yellow, and paper between them; a dark
+        // grey takes black.
+        let grey = screened(&image, json!({"mode": "colour"}), &ctx);
+        let black = |m: &Mat| m.data.chunks(3).filter(|p| p[0] < 0.02 && p[1] < 0.02 && p[2] < 0.02).count() as f32 / (m.data.len() / 3) as f32;
+        assert!(grey.data.chunks(3).any(|p| (p[0] - p[1]).abs() > 0.5));
+        assert!(grey.data.chunks(3).filter(|p| p.iter().all(|v| *v > 0.98)).count() > 96 * 96 / 40);
+        let dark = screened(&flat(96, 96, [0.1; 3]), json!({"mode": "colour"}), &ctx);
+        assert!(black(&grey) < 0.08 && black(&dark) > 0.5, "{} {}", black(&dark), black(&grey));
+        for (k, out) in [(0, &grey), (1, &grey), (2, &grey), (0, &dark), (2, &dark)] {
+            let got = out.data.iter().skip(k).step_by(3).sum::<f32>() / (96.0 * 96.0);
+            let want = if std::ptr::eq(out, &grey) { 0.5 } else { 0.1 };
+            assert!((got - want).abs() < 0.05, "{k}: {got} {want}");
+        }
+        // Edges are smoothed over about a pixel, for lines as for dots: neither stair-stepped
+        // nor blurred over the cell.
+        for shape in ["line", "dot"] {
+            let out = screened(&image, json!({"shape": shape, "angle": 0}), &ctx);
+            let between = out.data.iter().step_by(3).filter(|v| **v > 0.02 && **v < 0.98).count() as f32 / (96.0 * 96.0);
+            assert!((0.15..0.35).contains(&between), "{shape}: {between}");
+        }
+        // A colour keeps its look on average, within the screens' few percent.
+        let teal = screened(&flat(128, 128, [0.2, 0.6, 0.7]), json!({"mode": "colour"}), &ctx);
+        let chunks: Vec<&[f32]> = teal.data.chunks(3).collect();
+        for (k, want) in [0.2f32, 0.6, 0.7].iter().enumerate() {
+            let got = chunks.iter().map(|p| p[k]).sum::<f32>() / chunks.len() as f32;
+            assert!((got - want).abs() < 0.08, "{k}: {got}");
+        }
     }
 }

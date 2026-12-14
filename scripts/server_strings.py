@@ -37,6 +37,8 @@ DATA = {
 }
 # Copied code of others: its log lines are not the page's.
 VENDORED = ("preprocess",)
+# SQL said to the library's database, not to a person.
+SQL = re.compile(r"^(SELECT|INSERT|UPDATE|DELETE|PRAGMA|CREATE|DROP|ALTER|WITH|VACUUM) ")
 CODE = re.compile(r"[\\/]{2}|\w+\(\)|<[a-z]+>|\btraceback\b|^\[|=\s*%|\w+\.\w+\(", re.I)
 
 
@@ -85,7 +87,7 @@ def sentences():
                     text = node.value.strip()
                     if text in DATA or text.startswith("Describe this picture"):
                         continue
-                    if 12 <= len(text) <= 1200 and SENTENCE.match(text) and not CODE.search(text) and "\n" not in text:
+                    if 12 <= len(text) <= 1200 and SENTENCE.match(text) and not CODE.search(text) and not SQL.match(text) and "\n" not in text:
                         found.add(placeholders(text))
     return sorted(found, key=lambda one: one.lower())
 
