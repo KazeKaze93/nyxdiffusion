@@ -234,6 +234,13 @@ class LightTest(unittest.TestCase):
             self.assertEqual(self.refused(path, "smooth", WHITE), (400, {"error": NO_DEPTH}))
         self.assertFalse(os.path.exists(self.map_file("smooth")))
 
+    def test_a_kept_depth_map_that_cannot_be_read(self):
+        # The map beside the picture is broken: it is not worked out again, and the light refused.
+        with open(self.map_file("smooth"), "wb") as handle:
+            handle.write(b"not a picture")
+        for path in ("/relight/preview", "/relight/keep"):
+            self.assertEqual(self.refused(path, "smooth", WHITE), (400, {"error": NO_DEPTH}))
+
 
 if __name__ == "__main__":
     unittest.main()

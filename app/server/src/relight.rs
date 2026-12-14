@@ -24,6 +24,9 @@ const STEEP: f32 = 0.5;
 /// A slope much steeper than this is not a surface but where one thing stands before another (a
 /// figure before the sky): it fades to flat there, or the edge would glow or go black.
 const EDGE: f32 = 1.2;
+/// How far round an edge the light stays flat, in pixels: the depth is smoothed by one before its
+/// slopes are read, which spreads a step over about three either side.
+const EDGE_REACH: usize = 3;
 
 /// One light. `from`: the side it comes from, in degrees, 0 the right, 90 above, 180 the left,
 /// 270 below. `height`: how high it stands over the picture, 90 straight in front.
@@ -109,14 +112,22 @@ pub fn lit(picture: &Pixels, depth: &Mat, light: &Light, size: (u32, u32)) -> Pi
     let steep = light.relief / 100.0 * STEEP * long / 2.0;
     let at = |x: usize, y: usize| height.data[y * w + x];
     let mut slopes = Mat::new(w, h, 2);
+    let mut steepest = vec![0.0f32; w * h];
     for y in 0..h {
         for x in 0..w {
             let across = (at((x + 1).min(w - 1), y) - at(x.saturating_sub(1), y)) * steep;
             let down = (at(x, (y + 1).min(h - 1)) - at(x, y.saturating_sub(1))) * steep;
-            let keep = (-(across * across + down * down) / (EDGE * EDGE)).exp();
-            slopes.data[(y * w + x) * 2] = across * keep;
-            slopes.data[(y * w + x) * 2 + 1] = down * keep;
+            slopes.data[(y * w + x) * 2] = across;
+            slopes.data[(y * w + x) * 2 + 1] = down;
+            steepest[y * w + x] = across.hypot(down);
         }
+    }
+    // An edge fades out with the gentler slopes beside it, where its smoothing spread it.
+    let steepest = widest(&widest(&steepest, w, h, 1, EDGE_REACH), w, h, w, EDGE_REACH);
+    for (i, most) in steepest.iter().enumerate() {
+        let keep = (-(most * most) / (EDGE * EDGE)).exp();
+        slopes.data[i * 2] *= keep;
+        slopes.data[i * 2 + 1] *= keep;
     }
     let slopes = cv::gaussian(&slopes, f64::from(1.0 + long * 0.006));
     let towards = light.towards();
@@ -138,6 +149,21 @@ pub fn lit(picture: &Pixels, depth: &Mat, light: &Light, size: (u32, u32)) -> Pi
         }
     }
     Pixels::new(size.0, size.1, 3, out)
+}
+
+/// The largest of `values` (rows of `w`) within `reach` steps of `step` either way: one pass of a
+/// square maximum (step 1 along rows, step `w` down columns).
+fn widest(values: &[f32], w: usize, h: usize, step: usize, reach: usize) -> Vec<f32> {
+    let (along, count) = if step == 1 { (w, h) } else { (h, w) };
+    let mut out = vec![0.0f32; values.len()];
+    for line in 0..count {
+        let start = if step == 1 { line * w } else { line };
+        for at in 0..along {
+            let (low, high) = (at.saturating_sub(reach), (at + reach).min(along - 1));
+            out[start + at * step] = (low..=high).map(|near| values[start + near * step]).fold(0.0, f32::max);
+        }
+    }
+    out
 }
 
 /// The words that tell an edit model to finish this light: the version lit by `lit` is its
@@ -283,6 +309,61 @@ mod tests {
     }
 
     #[test]
+    fn a_ramp_is_lit_as_its_slope_says() {
+        // Depth rising evenly to the right over 101 pixels: at a relief of 100 its slope is 0.5 ×
+        // 101 / 100 height a pixel, faded by exp(-slope² / 1.2²), the surface facing left.
+        let (w, h) = (101usize, 21usize);
+        let ramp = Mat { w, h, c: 1, data: (0..w * h).map(|i| (i % w) as f32 / (w - 1) as f32).collect() };
+        let picture = flat(100, w as u32, h as u32);
+        let slope = 0.5 * 101.0 / 100.0_f32;
+        let across = slope * (-(slope * slope) / (1.2 * 1.2)).exp();
+        for (from, height) in [(0.0_f32, 45.0_f32), (180.0, 45.0), (180.0, 20.0)] {
+            let light = Light { from, height, colour: [255, 255, 255], strength: 60.0, ambient: 50.0, relief: 100.0 };
+            let towards = light.towards();
+            let shade = ((-across * towards[0] + towards[2]) / (across * across + 1.0).sqrt()).max(0.0);
+            let facing = 0.5 + 0.9 * towards[2];
+            let wanted = (100.0 * (0.5 + 0.9 * shade) / facing).round() as u8;
+            let got = lit(&picture, &ramp, &light, (w as u32, h as u32));
+            assert!(grey(&got, 50, 10).abs_diff(wanted) <= 1, "{from} {height}: {} for {wanted}", grey(&got, 50, 10));
+        }
+    }
+
+    #[test]
+    fn a_step_in_depth_makes_no_rim_and_grain_makes_no_speckle() {
+        // A figure before the sky: the depth jumps at x = 60. Its edge is not a surface: no rim.
+        let (w, h) = (120usize, 80usize);
+        let step = Mat { w, h, c: 1, data: (0..w * h).map(|i| if i % w < 60 { 0.1 } else { 0.9 }).collect() };
+        let picture = flat(100, w as u32, h as u32);
+        for from in [0.0, 180.0] {
+            let got = lit(&picture, &step, &Light { from, height: 25.0, colour: [255, 255, 255], strength: 80.0, ..START }, (w as u32, h as u32));
+            let worst = (0..w).map(|x| grey(&got, x, 40).abs_diff(100)).max().unwrap();
+            assert!(worst <= 4, "{from}: {worst}");
+        }
+        // The depth reader's grain: a small uneven ripple, every pixel its own. The light falls on
+        // the shapes, not on the grain.
+        let grain = Mat { w, h, c: 1, data: (0..w * h).map(|i| 0.5 + 0.02 * (((i * 7919) % 13) as f32 / 12.0 - 0.5)).collect() };
+        let got = lit(&picture, &grain, &Light { from: 180.0, height: 20.0, colour: [255, 255, 255], strength: 100.0, relief: 100.0, ..START }, (w as u32, h as u32));
+        // Neighbours differ little: the speckle is smoothed away.
+        let jumps = (0..h).flat_map(|y| (1..w).map(move |x| (x, y))).map(|(x, y)| grey(&got, x, y).abs_diff(grey(&got, x - 1, y))).max().unwrap();
+        assert!(jumps <= 4, "{jumps}");
+    }
+
+    #[test]
+    fn a_dim_colour_tints_as_the_bright_one_and_the_far_side_keeps_the_light_around() {
+        let picture = flat(100, 120, 100);
+        let depth = dome(120, 100);
+        let bright = lit(&picture, &depth, &Light { colour: [254, 128, 0], ..START }, (120, 100));
+        assert_eq!(lit(&picture, &depth, &Light { colour: [127, 64, 0], ..START }, (120, 100)), bright);
+        // A light from the left, nearly flat along the picture: the right flank is turned away, and
+        // keeps the light around (0.5 of 0.5 + 0.9 sin 5°), no darker.
+        let low = Light { from: 180.0, height: 5.0, colour: [255, 255, 255], relief: 100.0, ..START };
+        let got = lit(&picture, &depth, &low, (120, 100));
+        let around = (100.0 * 0.5 / (0.5 + 0.9 * 5.0_f32.to_radians().sin())).round() as u8;
+        let darkest = (60..100).map(|x| grey(&got, x, 50)).min().unwrap();
+        assert!(darkest.abs_diff(around) <= 1, "{darkest} {around}");
+    }
+
+    #[test]
     fn lit_at_another_size_from_a_depth_map_of_any_size() {
         let picture = flat(100, 240, 200);
         let small = lit(&picture, &dome(60, 50), &Light { colour: [255, 255, 255], from: 180.0, ..START }, (120, 100));
@@ -350,6 +431,10 @@ mod tests {
             ([255, 214, 160], "pale orange"),
             ([255, 127, 127], "red"),
             ([255, 128, 128], "pale red"),
+            ([255, 210, 210], "pale red"),
+            ([255, 180, 0], "orange"),
+            ([0, 60, 255], "blue"),
+            ([100, 0, 255], "purple"),
         ] {
             assert_eq!(colour_words(colour), name, "{colour:?}");
         }
