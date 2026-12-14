@@ -25,6 +25,7 @@ import { ExtendStation } from './stations/extend/ExtendStation'
 import { RedrawStation } from './stations/redraw/RedrawStation'
 import { AdjustStation } from './stations/adjust/AdjustStation'
 import { FrameStation } from './stations/frame/FrameStation'
+import { MotionStation } from './stations/motion/MotionStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
@@ -91,7 +92,7 @@ export default function App() {
       <div className="relative flex min-h-0 flex-1">
         {ready ? (
           station === 'fix' ? (
-            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : <FixStation />
+            fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : <FixStation />
           ) : station === 'letter' ? (
             <LetterStation />
           ) : station === 'compose' ? (

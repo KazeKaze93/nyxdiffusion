@@ -126,7 +126,6 @@ function PartList({ place, parts, only, absent }: { place: PlaceName; parts: Arr
 function StationsSection() {
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasFilms = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const setSetup = useStore((state) => state.setSetup)
@@ -149,7 +148,7 @@ function StationsSection() {
             place="stations"
             parts={parts}
             only={(id) => STATION_GROUP[id as StationId] === group}
-            absent={(id) => (id === 'merge' && !canMerge) || (id === 'video' && !hasFilms) || (id === 'audio' && !hasSounds) || (id === 'mesh' && !hasShapes)}
+            absent={(id) => (id === 'merge' && !canMerge) || (id === 'audio' && !hasSounds) || (id === 'mesh' && !hasShapes)}
           />
         </section>
       ))}
