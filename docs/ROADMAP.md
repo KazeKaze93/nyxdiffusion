@@ -189,7 +189,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 |---|---|---|
 | Editing with words: an edit or instruct model (Qwen-Image-Edit, FLUX Kontext, FLUX.2 / FLUX.3 Klein with reference pictures) as a tool of Fix: "make it night", "turn her head", "change the outfit", and a character sheet of several views from one picture | planned | core, page |
 | Crop, rotate, straighten and flip; a smart crop to the shapes of the social sites (9:16, 4:5, 1:1, a Civitai or Patreon cover) that keeps the subject in the frame: Frame, a tool of Fix (server `frame.rs`, the subject from the body detector, the figure or a face, else saliency) | done | core, page |
-| Export: a watermark or signature stamped on (text or a picture, place, size, opacity), formats and quality, metadata kept or taken off, on one picture or a folder | planned | core, page |
+| Export: a watermark or signature stamped on (text or a picture, place, size, opacity), formats and quality, metadata kept or taken off, on one picture or a folder: Export… in the large view and for the pictures the library shows (server `export.rs`; PNG, JPEG or WebP, the settings as A1111 writes them, a zip or a folder) | done | core, page |
 | Colour matched to a reference picture (colour transfer), as a step of Adjust: it is there as "Colours like a picture" (`colour_match`) | done | core, page |
 | Depth of field: the background blurred by a depth map (the depth preprocessor's, or a painted gradient), as a step of Adjust | planned | core, page |
 | Relighting by a model (IC-Light or an edit model); before it, a cheap preview from a normal map worked out of the picture's height | planned | core, page |
@@ -358,6 +358,12 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | DyPE: diffusion transformers drawing well past their own size | later | core |
 | Seamless tiling, pixel art, a QR code in a picture, colouring old photos, panoramas: each as a tool of its own | later | core, page |
 | A Train station that prepares a LoRA's data (pictures picked in Pick, captions by the tagger or captioner, a config for the model's family) and runs the user's own kohya_ss, with progress and trial pictures; nothing installed by it. To settle with the user | later | core, page |
+| **Wave 7, from the builds scan of 2026-12-14** (ComfyUI v0.48.1 → v0.48.2, reForge, sdnext, InvokeAI). ComfyUI core 0.48.1 → 0.48.2: CUDA graphs for LTXAV, Qwen Image 2.1 and Krea2, the SAM3 Detect fix for faces, ACE on low VRAM; the same pixels as 0.48.1 on one seed for SDXL, Anima, FLUX.2 Klein and Z-Image, as in wave 1 | planned | core, app |
+| ACE Music V1 Flash in the Audio station (`AceMusicFlash` in the core's `supported_models.py` since 0.48.2), beside ACE-Step 1.5, when its file is on disk | planned | core, page |
+| Direct3D-V3-1.1 in the 3D station (`Direct3DV3_1_1` since 0.48.2), beside Hunyuan 3D 2.1 and TRELLIS.2, when its file is on disk | planned | core, page |
+| Kandinsky ImageSR 2.0: a one-step 1×/2×/4× upscaler (Kandinsky 5 transformer, FLUX.1-schnell's VAE; MIT; fp8 about 4 GB) as a way of enlarging in Finish and Fix, when on disk; sdnext took it on 2026-12-13 | planned | core, page |
+| Ideogram 4.6 Dev: an open 9.3B editing model (weights gated on Hugging Face since 2026-12-09, diffusers' `Ideogram46Pipeline` for bf16 only), for "Editing with words" in 6c. Its weights are under a non-commercial agreement (Apache-2.0 code): the app says so before it is used; waits for the core or a loader of NyxDiffusion's own | later | core, page |
+| SDXL LoRAs whose keys a trainer wrote differently, read as InvokeAI now reads them (its LoRA key reset of 2026-12) | planned | core |
 
 ## 12. More of the work in Rust
 
