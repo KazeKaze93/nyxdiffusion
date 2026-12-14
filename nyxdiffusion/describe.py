@@ -320,6 +320,13 @@ TOOLS["adjust"] = {
         "amount": ("Above 0 the picture fades as through mist, its blacks lifting; below 0 the mist it has is taken away.",
                    "Below 0 for a washed-out picture; above 0 for distance or a soft, faded look."),
     },
+    "depth_of_field": {
+        "amount": ("How strongly what lies behind the focus is blurred, as a camera lens does.", "A portrait with a soft background."),
+        "zone": ("How deep the part around the focus that stays sharp is.", "Wider to keep a whole figure sharp."),
+        "near": ("Blurs what is in front of the focus too, not only what is behind it.", "A subject in the middle of a scene."),
+        "focus": ("Click what should be sharp: its depth is the focus.", "A face, the subject."),
+        "source": ("By the depth the depth reader works out, or by a gradient drawn on the picture when there is none.", ""),
+    },
     "bloom": {
         "amount": ("A soft glow around the brightest parts.", "Lamps, sun, shine."),
         "threshold": ("How bright a part must be to glow.", ""),
@@ -360,10 +367,14 @@ TOOLS["adjust"] = {
         "brush": ("A part painted by hand.", "A face, an object."),
         "gradient": ("A part that fades from full where the drag starts to nothing where it ends.", "A sky, the ground."),
         "luminance": ("The part of the picture in a range of brightness.", "Only the shadows, only the highlights."),
+        "depth": ("The part of the picture in a range of depth, near or far.", "Only the background, only the subject."),
         "invert": ("Changes everything outside the part instead.", ""),
         "luminance_from": ("The darkest tone in the part.", ""),
         "luminance_to": ("The lightest tone in the part.", ""),
         "luminance_soft": ("How gently the part fades out beyond its range.", ""),
+        "depth_from": ("The farthest depth in the part: 0 is the farthest thing in the picture.", ""),
+        "depth_to": ("The nearest depth in the part: 100 is the nearest thing in the picture.", ""),
+        "depth_soft": ("How gently the part fades out beyond its range of depth.", ""),
     },
 }
 

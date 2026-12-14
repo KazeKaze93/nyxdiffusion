@@ -442,7 +442,7 @@ class StackTest(unittest.TestCase):
     def test_the_registry_has_the_ops_of_iterations_18_to_23_in_their_slots(self):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
-                          (42, "split_toning"), (43, "lut"), (44, "colour_match"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (70, "bloom"), (71, "glow"), (72, "vignette"),
+                          (42, "split_toning"), (43, "lut"), (44, "colour_match"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (61, "depth_of_field"), (70, "bloom"), (71, "glow"), (72, "vignette"),
                           (80, "aberration"), (81, "grain")])
 
     def test_colours_like_a_picture_take_its_mean_and_spread(self):

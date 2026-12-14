@@ -885,6 +885,41 @@ register("fine_detail", 52, "Fine detail", ("amount",), _clean_fine_detail, _app
          lambda s: s["amount"] == 0)
 
 
+# ------------------------------------------------------------ depth of field (61)
+
+# Drawn by the app's server only (app/server/src/grade.rs), which keeps each picture's depth map.
+ONLY_THE_APP = "Depth of field and depth masks are drawn by the app, not by the engine alone."
+
+
+def _point_or(given, key, what, start):
+    return list(start) if key not in given else _point(given[key], what)
+
+
+def _clean_depth_of_field(given):
+    _only(given, ("amount", "source", "focus", "zone", "near", "from", "to"), "Depth of field")
+    source = given.get("source", "depth")
+    if source not in ("depth", "gradient") or not isinstance(source, str):
+        raise Refused("Depth of field works by the depth or by a gradient.")
+    near = given.get("near", False)
+    if not isinstance(near, bool):
+        raise Refused("Near too is on or off.")
+    start = _point_or(given, "from", "The gradient's start", (0.5, 1.0))
+    end = _point_or(given, "to", "The gradient's end", (0.5, 0.0))
+    if start == end:
+        raise Refused("Drag the gradient longer.")
+    return {"amount": _number(given, "amount", "Blur", 0, 100, 0, whole=True), "source": source,
+            "focus": _point_or(given, "focus", "The focus", (0.5, 0.5)),
+            "zone": _number(given, "zone", "Sharp zone", 0, 100, 20, whole=True), "near": near, "from": start, "to": end}
+
+
+def _apply_depth_of_field(image, settings, ctx):
+    raise Refused(ONLY_THE_APP)
+
+
+register("depth_of_field", 61, "Depth of field", ("amount", "source", "focus", "zone", "near", "from", "to"),
+         _clean_depth_of_field, _apply_depth_of_field, lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ bloom (70)
 
 def _clean_bloom(given):
@@ -1066,7 +1101,7 @@ register("grain", 81, "Grain", ("amount", "size", "colour"), _clean_grain, _appl
 PART_FIELDS = ("brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen", "fine_detail")
 PART_LABELS = {"brightness": "Brightness", "contrast": "Contrast", "temperature": "Temperature", "tint": "Tint",
                "saturation": "Saturation", "clarity": "Clarity", "sharpen": "Sharpen", "fine_detail": "Fine detail"}
-MASK_KINDS = ("brush", "gradient", "luminance")
+MASK_KINDS = ("brush", "gradient", "luminance", "depth")
 
 
 def read_map(text):
@@ -1120,10 +1155,11 @@ def _clean_mask(given):
         if start == end:
             raise Refused("Drag the gradient longer.")
         return {"kind": kind, "invert": invert, "from": start, "to": end}
-    _only(mask, ("kind", "invert", "from", "to", "soft"), "A brightness mask")
+    title, start, stop = ("A depth mask", 50, 100) if kind == "depth" else ("A brightness mask", 0, 35)
+    _only(mask, ("kind", "invert", "from", "to", "soft"), title)
     found = {"kind": kind, "invert": invert,
-             "from": _number(mask, "from", "From", 0, 100, 0, whole=True),
-             "to": _number(mask, "to", "To", 0, 100, 35, whole=True),
+             "from": _number(mask, "from", "From", 0, 100, start, whole=True),
+             "to": _number(mask, "to", "To", 0, 100, stop, whole=True),
              "soft": _number(mask, "soft", "Soft", 0, 50, 10, whole=True)}
     if found["from"] >= found["to"]:
         raise Refused("From must be below To.")
@@ -1166,6 +1202,8 @@ def mask_plane(mask, image, level):
         ys = np.arange(height, dtype=np.float32) + 0.5 - y0
         t = (ys[:, None] * dy + xs[None, :] * dx) / max(length, 1e-6)
         plane = 1.0 - _smoothstep(0.0, 1.0, t)
+    elif kind == "depth":
+        raise Refused(ONLY_THE_APP)
     else:
         value = level * 100.0
         soft = float(mask["soft"])
@@ -1429,13 +1467,14 @@ SLIDERS = {
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
     "fine_detail": ("amount",),
+    "depth_of_field": ("amount", "zone", "near", "focus", "source"),
     "bloom": ("amount", "threshold", "spread"),
     "glow": ("strength", "reach", "hue", "colour", "point"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),
     "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
     "part": PART_FIELDS,
-    "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft"),
+    "mask": MASK_KINDS + ("invert", "luminance_from", "luminance_to", "luminance_soft", "depth_from", "depth_to", "depth_soft"),
 }
 
 

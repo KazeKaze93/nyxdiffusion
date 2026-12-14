@@ -15,7 +15,7 @@ import { LookRow } from './Looks'
 import { maskColour, paintPlane, plane, lumaOf, type BrushMap } from './masks'
 import { BrushBar, forgetMaps, mapOf, mapPainted, Parts, withMask } from './Parts'
 import { SECTIONS, type Section } from './sections'
-import { changes, empty, fromWire, numberOf, RANGE_CENTRES, RANGES, same, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
+import { changes, empty, fromWire, needsDepth, numberOf, RANGE_CENTRES, RANGES, same, settingOf, wire, withoutSteps, withStep, withSteps, type GradientMask, type HslRange, type Point } from './stack'
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
@@ -228,6 +228,7 @@ type Drag =
   | { kind: 'brush'; map: BrushMap; last: Point }
   | { kind: 'gradient'; end: 'from' | 'to' | 'both' | 'new'; start: Point; mask: GradientMask; moved: boolean }
   | { kind: 'glow' }
+  | { kind: 'dof'; start: Point }
 
 const GLOW_GRAB = 12 // px from the glow's point that take it
 const roundPoint = (value: number) => Math.round(value * 10000) / 10000
@@ -287,6 +288,7 @@ function Adjusting({ picture }: { picture: Picture }) {
   useEffect(() => {
     setSize(null)
     useAdjust.getState().setSourcePixels(null)
+    useAdjust.getState().setDepth(null)
     const image = new Image()
     image.onload = () => {
       setSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -303,6 +305,37 @@ function Adjusting({ picture }: { picture: Picture }) {
       image.onload = null
     }
   }, [source])
+
+  // The source's depth, worked out by the server once and kept beside it, when the stack first
+  // needs it: for the depth mask's overlay and to say it is being worked out (the preview waits
+  // for it all the same). Asked once per source; a failure stays until Adjust is opened anew.
+  const wantsDepth = needsDepth(stack)
+  const depth = useAdjust((state) => state.depth)
+  useEffect(() => {
+    if (!wantsDepth || !ready || useAdjust.getState().depth?.source === source) return
+    const current = () => useAdjust.getState().source === source
+    useAdjust.getState().setDepth({ source, state: 'working' })
+    api
+      .adjustDepth(source)
+      .then(async ({ map }) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${map}`
+        await image.decode()
+        const scale = Math.min(1, SOURCE_PIXELS / Math.max(image.naturalWidth, image.naturalHeight))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+        const context = canvas.getContext('2d', { willReadFrequently: true })!
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+        const values = new Float32Array(canvas.width * canvas.height)
+        for (let index = 0; index < values.length; index += 1) values[index] = (pixels[index * 4] / 255) * 100
+        if (current()) useAdjust.getState().setDepth({ source, state: 'ready', values, width: canvas.width, height: canvas.height })
+      })
+      .catch((error: unknown) => {
+        if (current()) useAdjust.getState().setDepth({ source, state: 'failed', why: said(error) })
+      })
+  }, [wantsDepth, ready, source])
 
   // The room for the picture, and the picture's size on the page.
   const area = useRef<HTMLDivElement | null>(null)
@@ -369,14 +402,15 @@ function Adjusting({ picture }: { picture: Picture }) {
       context.globalCompositeOperation = 'source-over'
       return
     }
-    const grid = sourcePixels ?? { width: 160, height: Math.max(1, Math.round((160 * shownSize.height) / Math.max(1, shownSize.width))) }
-    const values = plane(part.mask, grid.width, grid.height, part.mask.kind === 'luminance' && sourcePixels ? lumaOf(sourcePixels) : null)
+    const byDepth = part.mask.kind === 'depth' && depth?.state === 'ready' ? depth : null
+    const grid = byDepth ?? sourcePixels ?? { width: 160, height: Math.max(1, Math.round((160 * shownSize.height) / Math.max(1, shownSize.width))) }
+    const values = plane(part.mask, grid.width, grid.height, byDepth ? byDepth.values : part.mask.kind === 'luminance' && sourcePixels ? lumaOf(sourcePixels) : null)
     const small = document.createElement('canvas')
     paintPlane(small, values, grid.width, grid.height, colour)
     context.imageSmoothingEnabled = true
     context.drawImage(small, 0, 0, canvas.width, canvas.height)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlayOn, maskKey, strokeTick, shownSize.width, shownSize.height, sourcePixels])
+  }, [overlayOn, maskKey, strokeTick, shownSize.width, shownSize.height, sourcePixels, depth])
 
   // ---- the pointer on the picture
   const frame = useRef<HTMLDivElement | null>(null)
@@ -395,10 +429,18 @@ function Adjusting({ picture }: { picture: Picture }) {
   const glowShown = lightOpen && glowStrength > 0 && !picking && !!size
   const [glowDragging, setGlowDragging] = useState(false)
   const gradient = part && part.mask.kind === 'gradient' && !picking ? part : null
+  // Depth of field's focus, and its gradient when it goes by one, show while Light is open.
+  const dofShown = lightOpen && numberOf(stack, 'depth_of_field', 'amount') > 0 && !!size && picking !== 'dof_gradient'
+  const dofFocus = settingOf<Point>(stack, 'depth_of_field', 'focus')
+  const dofGradient = settingOf<string>(stack, 'depth_of_field', 'source') === 'gradient'
 
   const pick = async (at: Point) => {
     const state = useAdjust.getState()
     state.setPicking(null)
+    if (picking === 'focus') {
+      state.apply(withStep(state.stack, 'depth_of_field', { focus: [roundPoint(at[0]), roundPoint(at[1])] }))
+      return
+    }
     if (picking === 'grey') {
       try {
         const { temperature, tint } = await api.adjustNeutral(state.source, wire(state.stack), at[0], at[1])
@@ -423,6 +465,13 @@ function Adjusting({ picture }: { picture: Picture }) {
   const down = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !frame.current) return
     const at = where(event)
+    if (picking === 'dof_gradient') {
+      // Drawn as a drag: sharp-near where it starts, far where it ends.
+      event.currentTarget.setPointerCapture(event.pointerId)
+      useAdjust.getState().begin()
+      drag.current = { kind: 'dof', start: at }
+      return
+    }
     if (picking) {
       void pick(at)
       return
@@ -491,6 +540,12 @@ function Adjusting({ picture }: { picture: Picture }) {
       state.live(withStep(state.stack, 'glow', { x: roundPoint(at[0]), y: roundPoint(at[1]) }))
       return
     }
+    if (held.kind === 'dof') {
+      // A gradient of no length is never sent.
+      if (Math.abs(at[0] - held.start[0]) < 0.002 && Math.abs(at[1] - held.start[1]) < 0.002) return
+      state.live(withStep(state.stack, 'depth_of_field', { from: [roundPoint(held.start[0]), roundPoint(held.start[1])], to: [roundPoint(at[0]), roundPoint(at[1])] }))
+      return
+    }
     if (!part) return
     const box = frame.current.getBoundingClientRect()
     if (!held.moved && Math.hypot((at[0] - held.start[0]) * box.width, (at[1] - held.start[1]) * box.height) < 3) return
@@ -519,6 +574,11 @@ function Adjusting({ picture }: { picture: Picture }) {
     const state = useAdjust.getState()
     if (held.kind === 'glow') {
       setGlowDragging(false)
+      state.end()
+      return
+    }
+    if (held.kind === 'dof') {
+      state.setPicking(null)
       state.end()
       return
     }
@@ -688,6 +748,26 @@ function Adjusting({ picture }: { picture: Picture }) {
                     style={{ left: glowAt[0] * shownSize.width - 7, top: glowAt[1] * shownSize.height - 7 }}
                   />
                 </>
+              )}
+              {dofShown && (
+                <svg data-testid="dof-focus" className="pointer-events-none absolute inset-0 overflow-hidden" width={shownSize.width} height={shownSize.height}>
+                  {dofGradient && (
+                    <line
+                      x1={settingOf<Point>(stack, 'depth_of_field', 'from')[0] * shownSize.width}
+                      y1={settingOf<Point>(stack, 'depth_of_field', 'from')[1] * shownSize.height}
+                      x2={settingOf<Point>(stack, 'depth_of_field', 'to')[0] * shownSize.width}
+                      y2={settingOf<Point>(stack, 'depth_of_field', 'to')[1] * shownSize.height}
+                      stroke="hsl(var(--foreground))"
+                      strokeWidth="1.5"
+                      strokeDasharray="6 5"
+                      strokeOpacity=".6"
+                    />
+                  )}
+                  <g stroke="hsl(var(--foreground))" strokeWidth="1.5" fill="none" transform={`translate(${dofFocus[0] * shownSize.width} ${dofFocus[1] * shownSize.height})`}>
+                    <circle r="9" />
+                    <path d="M-15 0h8M7 0h8M0 -15v8M0 7v8" />
+                  </g>
+                </svg>
               )}
               {brushing && pointer && (
                 <span

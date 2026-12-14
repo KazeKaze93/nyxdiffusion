@@ -1,4 +1,4 @@
-import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, SunMedium, Trash2 } from 'lucide-react'
+import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, Layers, SunMedium, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
@@ -8,14 +8,14 @@ import { useStore } from '@/store'
 import { LINK, Muted, useBound, useWords } from './controls'
 import { BrushMap, mapFrom, mapSize, meanOf, plane, lumaOf } from './masks'
 import { GREY_RAMP, Slider } from './Slider'
-import { MAX_PARTS, PART_SLIDERS, partId, type LuminanceMask, type Mask, type MaskKind, type Part, type PartSlider, type Stack } from './stack'
+import { MAX_PARTS, PART_SLIDERS, partId, type DepthMask, type LuminanceMask, type Mask, type MaskKind, type Part, type PartSlider, type Stack } from './stack'
 import { useAdjust } from './store'
 import { t } from '@/lib/i18n'
 
 /* Parts (handoff 18 §4.5): local changes, each with its own mask and its own seven sliders. */
 
-export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium } as const
-export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: t('by brightness') }
+export const KIND_ICONS = { brush: Brush, gradient: Blend, luminance: SunMedium, depth: Layers } as const
+export const KIND_NAMES: Record<MaskKind, string> = { brush: 'brush', gradient: 'gradient', luminance: t('by brightness'), depth: t('by depth') }
 
 const SLIDER_NAMES: Record<PartSlider, string> = {
   brightness: t('Brightness'),
@@ -71,6 +71,7 @@ export const forgetMaps = () => maps.clear()
 /** How much of the picture the chosen part covers, 0..1; null until known. */
 export function useCoverage(part: Part | undefined, size: { width: number; height: number } | null) {
   const pixels = useAdjust((state) => state.sourcePixels)
+  const depth = useAdjust((state) => (state.depth?.state === 'ready' && state.depth.source === state.source ? state.depth : null))
   const [coverage, setCoverage] = useState<number | null>(null)
   const mask = part?.mask
   const key = mask ? JSON.stringify(mask) : ''
@@ -83,6 +84,8 @@ export function useCoverage(part: Part | undefined, size: { width: number; heigh
         const found = map.coverage()
         setCoverage(mask.invert ? 1 - found : found)
       })
+    } else if (mask.kind === 'depth') {
+      setCoverage(depth ? meanOf(plane(mask, depth.width, depth.height, depth.values)) : null)
     } else if (pixels) {
       setCoverage(meanOf(plane(mask, pixels.width, pixels.height, mask.kind === 'luminance' ? lumaOf(pixels) : null)))
     }
@@ -91,7 +94,7 @@ export function useCoverage(part: Part | undefined, size: { width: number; heigh
     }
     // the mask as text is what matters
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, part?.id, pixels, size?.width, size?.height])
+  }, [key, part?.id, pixels, depth, size?.width, size?.height])
   return coverage
 }
 
@@ -105,7 +108,9 @@ function newPart(kind: MaskKind, parts: Part[]): Part {
       ? { kind, invert: false, map: '' }
       : kind === 'gradient'
         ? { kind, invert: false, from: [0.5, 0.1], to: [0.5, 0.45] }
-        : { kind, invert: false, from: 0, to: 35, soft: 10 }
+        : kind === 'depth'
+          ? { kind, invert: false, from: 50, to: 100, soft: 10 }
+          : { kind, invert: false, from: 0, to: 35, soft: 10 }
   return { id: partId(), name: t('Part {0}', number), on: true, mask, adjust: {} }
 }
 
@@ -200,8 +205,9 @@ function PartSliderRow({ part, field }: { part: Part; field: PartSlider }) {
   )
 }
 
-/** The black-to-white bar of a brightness part with its range on it, dragged by its ends. */
-function RangeBar({ part, mask }: { part: Part; mask: LuminanceMask }) {
+/** The black-to-white bar of a brightness (or depth: far to near) part with its range on it,
+ * dragged by its ends. */
+function RangeBar({ part, mask }: { part: Part; mask: LuminanceMask | DepthMask }) {
   const bar = useRef<HTMLDivElement | null>(null)
   const held = useRef<'from' | 'to' | null>(null)
   const valueAt = (event: PointerEvent) => {
@@ -243,10 +249,10 @@ function RangeBar({ part, mask }: { part: Part; mask: LuminanceMask }) {
 }
 
 function MaskSlider({ part, field, label, min, max }: { part: Part; field: 'from' | 'to' | 'soft'; label: string; min: number; max: number }) {
-  const mask = part.mask as LuminanceMask
-  const entry = useWords('mask', `luminance_${field}`)
+  const mask = part.mask as LuminanceMask | DepthMask
+  const entry = useWords('mask', `${mask.kind}_${field}`)
   const bound = useBound((stack, value) => withMask(stack, part.id, { [field]: value } as Partial<Mask>))
-  const neutral = field === 'from' ? 0 : field === 'to' ? 35 : 10
+  const neutral = field === 'from' ? (mask.kind === 'depth' ? 50 : 0) : field === 'to' ? (mask.kind === 'depth' ? 100 : 35) : 10
   return (
     <Slider
       label={label}
@@ -296,6 +302,14 @@ function Rename({ part, onDone }: { part: Part; onDone: () => void }) {
   )
 }
 
+/** What a depth part goes by: 0 the farthest, 100 the nearest; and the depth being worked out. */
+function DepthNote() {
+  const depth = useAdjust((state) => (state.depth?.source === state.source ? state.depth : null))
+  if (depth?.state === 'failed') return <Muted className="text-destructive">{depth.why}</Muted>
+  if (depth?.state === 'working') return <Muted>{t('Working out the depth… The first time takes a while.')}</Muted>
+  return <Muted>{t('0 is the farthest thing in the picture, 100 the nearest.')}</Muted>
+}
+
 function PartCard({ part, size }: { part: Part; size: { width: number; height: number } | null }) {
   const [renaming, setRenaming] = useState(false)
   const coverage = useCoverage(part, size)
@@ -321,7 +335,7 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
           </>
         )}
       </div>
-      {part.mask.kind === 'luminance' && (
+      {(part.mask.kind === 'luminance' || part.mask.kind === 'depth') && (
         <>
           <RangeBar part={part} mask={part.mask} />
           <MaskSlider part={part} field="from" label={t('From')} min={0} max={100} />
@@ -336,6 +350,7 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
       )}
       {part.mask.kind === 'gradient' && <Muted>{t('Drag on the picture: the full change where the drag starts, none where it ends.')}</Muted>}
       {part.mask.kind === 'brush' && <Muted>{t('Paint on the picture; the brush is under it.')}</Muted>}
+      {part.mask.kind === 'depth' && <DepthNote />}
       <div className="h-px bg-border" />
       {PART_SLIDERS.map((field) => (
         <PartSliderRow key={field} part={part} field={field} />
@@ -351,7 +366,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
   const open = useAdjust((state) => state.sections.parts ?? true)
   const part = parts.find((entry) => entry.id === chosen)
   const full = parts.length >= MAX_PARTS
-  const words = { brush: useWords('mask', 'brush'), gradient: useWords('mask', 'gradient'), luminance: useWords('mask', 'luminance') }
+  const words = { brush: useWords('mask', 'brush'), gradient: useWords('mask', 'gradient'), luminance: useWords('mask', 'luminance'), depth: useWords('mask', 'depth') }
   const add = (kind: MaskKind) => {
     const state = useAdjust.getState()
     if (state.stack.parts.length >= MAX_PARTS) return
@@ -437,7 +452,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
           ))}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{t('Add a part')}</span>
-            {(['brush', 'gradient', 'luminance'] as MaskKind[]).map((kind) => {
+            {(['brush', 'gradient', 'luminance', 'depth'] as MaskKind[]).map((kind) => {
               const Icon = KIND_ICONS[kind]
               return (
                 <button
@@ -449,7 +464,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <Icon className="size-3.5" aria-hidden />
-                  {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : t('By brightness')}
+                  {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : kind === 'luminance' ? t('By brightness') : t('By depth')}
                 </button>
               )
             })}

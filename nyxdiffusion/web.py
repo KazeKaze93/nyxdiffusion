@@ -795,6 +795,30 @@ class Works(object):
         return 200, {"picture": self.library.get(record["id"]), "tray": self.library.tray(),
                      "cut": has_model}
 
+    # The longest side the depth reader is shown a picture at: finer is slower, not better.
+    DEPTH_SIDE = 1024
+
+    def answer_worker_depth(self, body):
+        """For the app's server, which keeps a depth map beside each picture for Adjust's depth
+        of field (app/server/src/grade.rs): the depth of the picture body["id"] by the host's first
+        depth reader, near bright, as a grey PNG of the picture's size in base64, and the reader's
+        name. "map" None when the host has no depth reader on disk: nothing is downloaded."""
+        picture_id = (body or {}).get("id") if isinstance(body, dict) else None
+        image = self.library.open(picture_id) if isinstance(picture_id, str) and picture_id else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        readers = self.host.depth_readers()
+        if not readers:
+            return 200, {"map": None, "by": ""}
+        image = image.convert("RGB")
+        side = min(self.DEPTH_SIDE, min(image.size))
+        made = self.host.preprocess(image, "depth", readers[0], side).convert("L")
+        if made.size != image.size:
+            made = made.resize(image.size, Image.BICUBIC)
+        buffer = io.BytesIO()
+        made.save(buffer, "PNG")
+        return 200, {"map": base64.b64encode(buffer.getvalue()).decode("ascii"), "by": readers[0]}
+
     def answer_worker_figure(self, body):
         """For the app's server, which lays a collage: the figure of each picture body["ids"]
         names, as a grey PNG in base64, and in "model" whether the host has a background
@@ -4205,7 +4229,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),

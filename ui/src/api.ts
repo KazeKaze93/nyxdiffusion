@@ -338,6 +338,8 @@ export const api = {
     post<{ crop: [number, number, number, number]; by: 'body' | 'figure' | 'face' | 'saliency' }>('/frame/fit', { source, frame, ratio }),
   adjustKeep: (id: string, source: string, stack: unknown, look = '') =>
     post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack, look }),
+  /** The depth of the version `source`, worked out once and kept: a grey PNG in base64, near bright. */
+  adjustDepth: (source: string) => post<{ map: string }>('/adjust/depth', { source }),
   adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),
   adjustNeutral: (source: string, stack: unknown, x: number, y: number) => post<{ temperature: number; tint: number }>('/adjust/neutral', { source, stack, x, y }),
   looks: () => get<{ looks: Look[] }>('/adjust/looks'),

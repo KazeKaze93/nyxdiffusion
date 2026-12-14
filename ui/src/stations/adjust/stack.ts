@@ -21,7 +21,7 @@ export type HslField = 'hue' | 'saturation' | 'lightness'
 /** A step of the stack: its op, whether it is on, and its settings. */
 export type Step = { op: string; on?: boolean } & Record<string, unknown>
 
-export type MaskKind = 'brush' | 'gradient' | 'luminance'
+export type MaskKind = 'brush' | 'gradient' | 'luminance' | 'depth'
 export interface BrushMask {
   kind: 'brush'
   invert?: boolean
@@ -41,7 +41,15 @@ export interface LuminanceMask {
   to: number
   soft: number
 }
-export type Mask = BrushMask | GradientMask | LuminanceMask
+/** By the picture's depth (0 far, 100 near), as the brightness mask is by its brightness. */
+export interface DepthMask {
+  kind: 'depth'
+  invert?: boolean
+  from: number
+  to: number
+  soft: number
+}
+export type Mask = BrushMask | GradientMask | LuminanceMask | DepthMask
 
 export const PART_SLIDERS = ['brightness', 'contrast', 'temperature', 'tint', 'saturation', 'clarity', 'sharpen', 'fine_detail'] as const
 export type PartSlider = (typeof PART_SLIDERS)[number]
@@ -81,6 +89,7 @@ export const SLOTS: Record<string, number> = {
   clarity: 50,
   sharpen: 51,
   fine_detail: 52,
+  depth_of_field: 61,
   bloom: 70,
   glow: 71,
   vignette: 72,
@@ -107,14 +116,19 @@ export const NEUTRAL: Record<string, Record<string, number>> = {
   clarity: { amount: 0 },
   sharpen: { amount: 0, radius: 1, edges: 0 },
   fine_detail: { amount: 0 },
+  depth_of_field: { amount: 0, zone: 20 },
   bloom: { amount: 0, threshold: 80, spread: 40 },
   glow: { strength: 0, reach: 50, hue: 36, colour: 60, x: 0.5, y: 0.25 },
   vignette: { amount: 0, midpoint: 50, roundness: 0, feather: 50 },
   aberration: { amount: 0 },
   grain: { amount: 0, size: 1, colour: 0 },
 }
+/** The starting value of each setting that is not a plain number, by op. */
+export const START: Record<string, Record<string, unknown>> = {
+  depth_of_field: { source: 'depth', near: false, focus: [0.5, 0.5], from: [0.5, 1], to: [0.5, 0] },
+}
 /** The setting whose 0 makes the whole step change nothing, by op (the others shape it only). */
-const MAIN: Record<string, string> = { jpeg: 'amount', haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
+const MAIN: Record<string, string> = { depth_of_field: 'amount', jpeg: 'amount', haze: 'amount', sharpen: 'amount', bloom: 'amount', glow: 'strength', vignette: 'amount', aberration: 'amount', grain: 'amount' }
 
 export const stepOf = (stack: Stack, op: string): Step | undefined => stack.steps.find((step) => step.op === op)
 
@@ -122,6 +136,16 @@ export const stepOf = (stack: Stack, op: string): Step | undefined => stack.step
 export function numberOf(stack: Stack, op: string, key: string): number {
   const value = stepOf(stack, op)?.[key]
   return typeof value === 'number' ? value : (NEUTRAL[op]?.[key] ?? 0)
+}
+
+/** A setting of a step that is not a plain number, its starting value when the step does not hold it. */
+export const settingOf = <T,>(stack: Stack, op: string, key: string): T => (stepOf(stack, op)?.[key] ?? START[op]?.[key]) as T
+
+/** Whether the stack needs the picture's depth: depth of field by depth, or a part by depth. */
+export function needsDepth(stack: Stack): boolean {
+  const step = stepOf(stack, 'depth_of_field')
+  if (step && step.on !== false && stepChanges(step) && settingOf<string>(stack, 'depth_of_field', 'source') !== 'gradient') return true
+  return stack.parts.some((part) => part.on && part.mask.kind === 'depth' && partChanges(part))
 }
 
 export const levelOf = (stack: Stack, channel: Channel): Level => ({
@@ -179,7 +203,7 @@ function compact(step: Step): Step | null {
     const neutral = NEUTRAL[op] ?? {}
     for (const [key, value] of Object.entries(step)) {
       if (key === 'op' || key === 'on') continue
-      if (value !== neutral[key]) kept[key] = value
+      if (value !== neutral[key] && JSON.stringify(value) !== JSON.stringify(START[op]?.[key])) kept[key] = value
     }
   }
   if (!Object.keys(kept).length) return null

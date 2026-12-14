@@ -22,7 +22,14 @@ function storedOpen(): Record<string, boolean> {
   return start
 }
 
-export type Picking = null | 'grey' | 'colour'
+export type Picking = null | 'grey' | 'colour' | 'focus' | 'dof_gradient'
+
+/** The picture's depth as the page holds it: being worked out, read (0..100 on a small grid,
+ * near high), or why not. */
+export type Depth =
+  | { source: string; state: 'working' }
+  | { source: string; state: 'ready'; values: Float32Array; width: number; height: number }
+  | { source: string; state: 'failed'; why: string }
 export type BrushTool = 'brush' | 'erase'
 
 interface AdjustState {
@@ -79,6 +86,9 @@ interface AdjustState {
   /** The source's pixels, small: what a brightness mask is read on. */
   sourcePixels: ImageData | null
   setSourcePixels: (pixels: ImageData | null) => void
+  /** The source's depth, for depth of field and depth masks; null until asked for. */
+  depth: Depth | null
+  setDepth: (depth: Depth | null) => void
 
   looks: Look[]
   setLooks: (looks: Look[]) => void
@@ -164,6 +174,8 @@ export const useAdjust = create<AdjustState>((set, get) => ({
   setShown: (shown, histogram) => set({ shown, histogram }),
   sourcePixels: null,
   setSourcePixels: (sourcePixels) => set({ sourcePixels }),
+  depth: null,
+  setDepth: (depth) => set({ depth }),
 
   looks: [],
   setLooks: (looks) => set({ looks }),
