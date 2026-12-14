@@ -443,7 +443,7 @@ class StackTest(unittest.TestCase):
         self.assertEqual(sorted((op.slot, name) for name, op in adjust.OPS.items()),
                          [(10, "denoise"), (11, "jpeg"), (20, "white_balance"), (30, "levels"), (31, "haze"), (32, "curve"), (40, "hsl"), (41, "saturation"),
                           (42, "split_toning"), (43, "lut"), (44, "colour_match"), (45, "gradient_map"), (50, "clarity"), (51, "sharpen"), (52, "fine_detail"), (61, "depth_of_field"), (70, "bloom"), (71, "glow"), (72, "vignette"),
-                          (75, "halftone"), (80, "aberration"), (81, "grain")])
+                          (74, "line_art"), (75, "halftone"), (80, "aberration"), (81, "grain")])
 
     def test_colours_like_a_picture_take_its_mean_and_spread(self):
         import cv2
@@ -751,12 +751,28 @@ class GradientMapAndHalftoneTest(unittest.TestCase):
         self.refused({"op": "halftone", "amount": 200, "mode": "x"}, "Halftone is 0 to 100.")
         self.refused({"op": "halftone", "mode": "x", "size": 1}, "Halftone is in black or in print colours.")
 
+    def test_line_art_settings(self):
+        self.assertEqual(self.clean({"op": "line_art"}),
+                         {"op": "line_art", "on": True, "amount": 0, "detail": 50, "width": 1, "clean": 10, "tones": 0, "size": 6})
+        self.assertEqual(self.clean({"op": "line_art", "amount": 100, "detail": 0, "width": 5, "clean": 100, "tones": 3, "size": 40}),
+                         {"op": "line_art", "on": True, "amount": 100, "detail": 0, "width": 5, "clean": 100, "tones": 3, "size": 40})
+        self.assertEqual(self.clean({"op": "line_art", "tones": 2.5, "width": 1.5})["tones"], 2)
+        for key, value, sentence in (("amount", 101, "Line art is 0 to 100."), ("detail", -1, "Detail is 0 to 100."),
+                                     ("width", 0, "Line width is 1 to 5."), ("width", 6, "Line width is 1 to 5."),
+                                     ("clean", 101, "Clean-up is 0 to 100."), ("tones", 4, "Tones is 0 to 3."),
+                                     ("tones", -1, "Tones is 0 to 3."), ("size", 1, "Tone cell size is 2 to 40."),
+                                     ("size", 41, "Tone cell size is 2 to 40."), ("detail", "x", "Detail is 0 to 100."),
+                                     ("tones", True, "Tones is 0 to 3.")):
+            self.refused({"op": "line_art", key: value}, sentence)
+        self.refused({"op": "line_art", "colour": 1}, 'Line art has no setting "colour".')
+        self.refused({"op": "line_art", "amount": -1, "size": 1}, "Line art is 0 to 100.")
+
     def test_neutral_and_drawn_by_the_app_only(self):
-        for op in ("gradient_map", "halftone"):
+        for op in ("gradient_map", "halftone", "line_art"):
             self.assertTrue(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": op}], "parts": []})))
             self.assertFalse(adjust.changes_nothing(adjust.clean_stack({"v": 1, "steps": [{"op": op, "amount": 1}], "parts": []})))
         image = np.full((8, 8, 3), 0.5, np.float32)
-        for op, title in (("gradient_map", "Gradient map"), ("halftone", "Halftone")):
+        for op, title in (("gradient_map", "Gradient map"), ("halftone", "Halftone"), ("line_art", "Line art")):
             with self.assertRaises(adjust.Refused) as caught:
                 run([{"op": op, "amount": 50}], image)
             self.assertEqual(str(caught.exception), "%s is drawn by the app, not by the engine alone." % title)
