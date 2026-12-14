@@ -2593,7 +2593,8 @@ struct MotionSource {
     picture: pictures::Pixels,
     params: serde_json::Map<String, Value>,
     depth: Option<Arc<cv::Mat>>,
-    /// The strokes painted: flow and sway for Move::Paint, area while there is a light.
+    /// The strokes painted: flow and sway for Move::Paint, area while there is a light, part while
+    /// a part moves.
     paint: Vec<motion::Stroke>,
 }
 
@@ -2601,10 +2602,20 @@ struct MotionSource {
 async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<MotionSource, Response> {
     let mut settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
     let paint = motion::strokes(given.get("motion").and_then(|motion| motion.get("paint"))).map_err(|why| answered(400, json!({"error": why})))?;
-    let (painting, lights) = (settings.moving == motion::Move::Paint, settings.light != motion::Light::None);
-    let paint: Vec<motion::Stroke> = paint.into_iter().filter(|one| if one.how == motion::How::Area { lights } else { painting }).collect();
-    if painting && !paint.iter().any(|one| one.how != motion::How::Area) {
+    let (painting, lights, moving) = (settings.moving == motion::Move::Paint, settings.light != motion::Light::None, settings.part != motion::Part::None);
+    let paint: Vec<motion::Stroke> = paint
+        .into_iter()
+        .filter(|one| match one.how {
+            motion::How::Area => lights,
+            motion::How::Part => moving,
+            motion::How::Flow | motion::How::Sway => painting,
+        })
+        .collect();
+    if painting && !paint.iter().any(|one| matches!(one.how, motion::How::Flow | motion::How::Sway)) {
         return Err(answered(400, json!({"error": motion::NO_PAINT})));
+    }
+    if moving && !paint.iter().any(|one| one.how == motion::How::Part) {
+        return Err(answered(400, json!({"error": motion::NO_PART})));
     }
     let opened = ask_library(shared, move |library, _| {
         let source = match adjust_target(library, &given)? {
@@ -2639,7 +2650,14 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
 /// (its first frame) and how many frames it has.
 fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Settings, size: (u32, u32), out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
-    let filming = motion::Filming::new(&made.picture, made.depth.as_deref(), settings, size)?.painted(&made.paint);
+    let filming = if settings.part == motion::Part::None {
+        motion::Filming::new(&made.picture, made.depth.as_deref(), settings, size)?.painted(&made.paint)
+    } else {
+        // The part cut out and its place filled: the film is made from the rest, the part on top.
+        let (back, part) = motion::cut_out(&made.picture, &made.paint);
+        let held = made.paint.iter().find(|one| one.how == motion::How::Part).map(|one| one.points[0]);
+        motion::Filming::new(&back, made.depth.as_deref(), settings, size)?.painted(&made.paint).with_part(&part, held)
+    };
     let cover = filming.frame(0);
     let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
     Ok((cover, count))

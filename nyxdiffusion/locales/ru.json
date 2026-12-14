@@ -3842,7 +3842,6 @@
   "The painted strokes are not readable.": "Нарисованные штрихи не читаются.",
   "Undo the last stroke": "Отменить последний штрих",
   "A bright band sweeps across along your strokes, then rests: metal, glass, a blade": "Яркая полоса пробегает вдоль ваших штрихов и затихает: металл, стекло, клинок",
-  "A painted stroke flows, sways or marks where the light is.": "Нарисованный штрих течёт, качается или отмечает, где свет.",
   "Caustics": "Каустика",
   "Glitter": "Блёстки",
   "Light and water": "Свет и вода",
@@ -3859,6 +3858,24 @@
   "The bright moving net that sunlight draws through shallow water": "Яркая подвижная сетка, которую солнце рисует сквозь мелкую воду",
   "The light is one of none, ripples, caustics, rays, shine and glitter.": "Свет: нет, рябь, каустика, лучи, блик или блёстки.",
   "The light's strength is 0 to 100.": "Сила света от 0 до 100.",
-  "Where the light or water is, and the way it goes": "Где свет или вода и куда они идут"
+  "Where the light or water is, and the way it goes": "Где свет или вода и куда они идут",
+  "A painted stroke flows, sways, or marks where the light is or the part that moves.": "Нарисованный штрих течёт, качается или отмечает, где свет или какая часть движется.",
+  "A part that moves": "Движущаяся часть",
+  "Grows and shrinks a little: a heart, a glowing orb, a bubble": "Немного растёт и сжимается: сердце, светящийся шар, пузырь",
+  "How much it moves": "Насколько движется",
+  "How much the part moves is 0 to 100.": "Насколько движется часть: от 0 до 100.",
+  "No part moves on its own": "Никакая часть не движется сама",
+  "Paint over the part that moves.": "Закрасьте часть, которая движется.",
+  "Paint the part that moves first.": "Сначала закрасьте часть, которая движется.",
+  "Pulse": "Пульс",
+  "Shake": "Дрожь",
+  "Spin": "Вращение",
+  "The part": "Часть",
+  "The part that moves on its own": "Часть, которая движется сама",
+  "The part's move is one of none, sway, pulse, shake and spin.": "Движение части: нет, качание, пульс, дрожь или вращение.",
+  "Trembles fast in place: a phone ringing, something cold or scared": "Быстро дрожит на месте: звонящий телефон, кто-то замёрзший или испуганный",
+  "Turns round its middle: a wheel, a fan, a coin, a star": "Вращается вокруг центра: колесо, вентилятор, монета, звезда",
+  "Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot": "Качается туда-обратно от места, где вы начали её закрашивать: фонарь от крюка, дерево от основания",
+  "Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.": "Закрасьте движущуюся часть, чуть заходя за край и начиная с места, где она закреплена: она вырезается, а то, что было за ней, заполняется из окружения."
  }
 }

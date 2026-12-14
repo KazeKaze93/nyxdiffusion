@@ -78,7 +78,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
-  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50 })
+  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50, part: 'none', swing: 50 })
   expect(film.video).toEqual({ frames: 60, fps: 30, seconds: 2, sound: null })
   expect([film.width, film.height]).toEqual([480, 720])
   expect(JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)).toBe(trayBefore)
@@ -255,4 +255,65 @@ test('Motion: light and water over a painted area, with any move, kept with the 
   const film = films[0].pictures[0]
   expect(film.params.motion).toMatchObject({ move: 'zoom', light: 'caustics', glow: 51 })
   expect(film.params.motion.paint.map((one: { how: string }) => one.how)).toEqual(['area'])
+})
+
+test('Motion: a part that moves, painted over, cut out and kept with the film', async ({ page, request }) => {
+  const picture = (await sheets(request))[0].pictures[0]
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('part-cleared')) return
+    localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 0 }))
+    localStorage.removeItem('nyxdiffusion.motion.brush')
+    sessionStorage.setItem('part-cleared', '1')
+  })
+  const sent: { paint?: { how: string }[]; part?: string; swing?: number }[] = []
+  page.on('request', (one) => { if (one.url().includes('/motion/')) sent.push(one.postDataJSON().motion) })
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+  const part = page.getByRole('region', { name: 'A part that moves' })
+  await expect(part.getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
+  await expect(panel(page).getByText('How much it moves', { exact: true })).toHaveCount(0)
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+
+  // Spin with nothing painted: a hint, no preview asked, nothing to keep; one brush, no choice.
+  await part.getByRole('radio', { name: 'Spin' }).click()
+  await expect(page.getByText('Paint over the part that moves.', { exact: true })).toBeVisible()
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeDisabled()
+  const before = sent.length
+  await page.waitForTimeout(600)
+  expect(sent.length).toBe(before)
+  await expect(panel(page).getByRole('radio', { name: 'The part' })).toHaveCount(0)
+
+  // The part painted: a preview with it; the hint goes.
+  const canvas = page.getByRole('application', { name: 'Paint where the picture moves' })
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.3)
+  await page.mouse.down()
+  for (let k = 1; k <= 8; k++) await page.mouse.move(box.x + box.width * (0.4 + 0.025 * k), box.y + box.height * 0.3)
+  await page.mouse.up()
+  await expect(canvas.locator('[data-stroke="part"]')).toHaveCount(1)
+  await expect(page.getByText('Paint over the part that moves.', { exact: true })).toHaveCount(0)
+  await expect.poll(() => sent[sent.length - 1]).toMatchObject({ part: 'spin', swing: 50 })
+  expect(sent[sent.length - 1].paint?.map((one) => one.how)).toEqual(['part'])
+
+  // With a light too, the brush paints either; the part's strokes stay.
+  await page.getByRole('region', { name: 'Light and water' }).getByRole('radio', { name: 'Rays' }).click()
+  await expect(panel(page).getByRole('radio', { name: 'The part' })).toHaveAttribute('aria-checked', 'true')
+  await expect(panel(page).getByRole('radio', { name: 'Light here' })).toBeVisible()
+  await page.getByRole('region', { name: 'Light and water' }).getByRole('radio', { name: 'None' }).click()
+
+  // Pulse, more of it; kept: the film's params hold the part and its strokes.
+  await part.getByRole('radio', { name: 'Pulse' }).click()
+  await panel(page).getByRole('slider').last().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => sent[sent.length - 1]).toMatchObject({ part: 'pulse', swing: 51 })
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  await expect(keep).toBeEnabled({ timeout: 60_000 })
+  await keep.click()
+  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
+  const film = films[0].pictures[0]
+  expect(film.params.motion).toMatchObject({ part: 'pulse', swing: 51 })
+  expect(film.params.motion.paint.map((one: { how: string }) => one.how)).toEqual(['part'])
 })

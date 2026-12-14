@@ -182,7 +182,8 @@ class MotionTest(unittest.TestCase):
         self.assertNotEqual(record["sheet"], "%032x" % 1)
         self.assertEqual(record["video"], {"frames": 60, "fps": 30, "seconds": 2, "sound": None})
         self.assertEqual(record["params"]["motion"], {"move": "pan", "strength": 80, "focus": 70, "seconds": 2, "fps": 30, "size": 1080,
-                                                     "overlay": "none", "amount": 50, "place": "front", "light": "none", "glow": 50})
+                                                     "overlay": "none", "amount": 50, "place": "front", "light": "none", "glow": 50,
+                                                     "part": "none", "swing": 50})
         self.assertEqual(record["params"]["prompt"], "a lighthouse")
         self.assertEqual((record["width"], record["height"]), (300, 200))
         film = os.path.join(self.folder, "images", record["id"] + ".mp4")
@@ -262,7 +263,7 @@ class MotionTest(unittest.TestCase):
         self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
         for motion, said in [({"move": "paint"}, "Paint where the picture moves first."),
                              ({"move": "paint", "paint": []}, "Paint where the picture moves first."),
-                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows, sways or marks where the light is."),
+                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows, sways, or marks where the light is or the part that moves."),
                              ({"move": "paint", "paint": [dict(stroke, width=40)]}, "A painted stroke is 1 to 30 wide."),
                              ({"move": "paint", "paint": [dict(stroke, points=[[0.5, 0.5]])]}, "A painted stroke has 2 to 400 points inside the picture."),
                              ({"move": "zoom", "paint": "all"}, "The painted strokes are not readable.")]:
@@ -302,7 +303,49 @@ class MotionTest(unittest.TestCase):
         for motion, said in [({"move": "paint", "light": "rays", "paint": [area]}, "Paint where the picture moves first."),
                              ({"light": "fog"}, "The light is one of none, ripples, caustics, rays, shine and glitter."),
                              ({"light": "rays", "glow": 150}, "The light's strength is 0 to 100."),
-                             ({"light": "rays", "paint": [dict(area, how="glow")]}, "A painted stroke flows, sways or marks where the light is.")]:
+                             ({"light": "rays", "paint": [dict(area, how="glow")]}, "A painted stroke flows, sways, or marks where the light is or the part that moves.")]:
+            for path in ("/motion/preview", "/motion/keep"):
+                self.assertEqual(self.refused(path, "corner", motion), (400, {"error": said}), (path, motion))
+
+    def test_a_part_that_moves(self):
+        """A painted part is cut out, its place filled, and moves on its own over the rest, which
+        stays; the part strokes are kept while a part moves; a part's move with no part painted,
+        and wrong settings, are refused."""
+        # The red box (x 300-380, y 20-120 on 400 x 300) spins.
+        part = {"how": "part", "width": 25, "points": [[0.8, 0.2333], [0.9, 0.2333]]}
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "strength": 0, "seconds": 2, "part": "spin", "swing": 50, "paint": [part]})
+        self.assertEqual(status, 200, body)
+        record = json.loads(body)["picture"]
+        kept = record["params"]["motion"]
+        self.assertEqual((kept["part"], kept["swing"], [one["how"] for one in kept["paint"]]), ("spin", 50, ["part"]))
+        frames = frames_of(os.path.join(self.folder, "images", record["id"] + ".mp4"), 400, 300)
+        red = lambda frame: (frame[..., 0] > 160) & (frame[..., 1] < 90)
+        # A quarter turn in, the box is turned: red where the grey was, about as much of it.
+        start, quarter = red(frames[0]), red(frames[12])
+        self.assertLess(abs(int(start.sum()) - int(quarter.sum())), 0.25 * start.sum())
+        self.assertGreater((start != quarter).sum(), 0.2 * start.sum())
+        # The far left never moves (only what the film's encoding does).
+        left = [np.abs(frames[i][:, :150].astype(int) - frames[0][:, :150].astype(int)).mean() for i in (6, 12, 24, 36)]
+        self.assertLess(max(left), 1.0, left)
+        # A sway turns from where the stroke starts (the box's left end): its right end moves
+        # more than its left.
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "strength": 0, "seconds": 2, "part": "sway", "swing": 100, "paint": [part]})
+        self.assertEqual(status, 200, body)
+        frames = frames_of(os.path.join(self.folder, "images", json.loads(body)["picture"]["id"] + ".mp4"), 400, 300)
+        moved = np.abs(frames[12].astype(int) - frames[0].astype(int)).mean(axis=(0, 2))
+        near, far = moved[300:315].mean(), moved[365:380].mean()
+        self.assertGreater(far, 1.4 * near, (near, far))
+        # Part strokes with no part's move are not kept; the preview works for each move.
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "seconds": 2, "paint": [part]})
+        self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
+        for move in ("sway", "pulse", "shake", "spin"):
+            status, kind, _ = self.motion("/motion/preview", "corner", {"move": "orbit", "seconds": 2, "part": move, "paint": [part]})
+            self.assertEqual((status, kind), (200, "video/mp4"), move)
+        area = dict(part, how="area")
+        for motion, said in [({"part": "spin"}, "Paint the part that moves first."),
+                             ({"part": "spin", "light": "rays", "paint": [area]}, "Paint the part that moves first."),
+                             ({"part": "hop", "paint": [part]}, "The part's move is one of none, sway, pulse, shake and spin."),
+                             ({"part": "spin", "swing": -1, "paint": [part]}, "How much the part moves is 0 to 100.")]:
             for path in ("/motion/preview", "/motion/keep"):
                 self.assertEqual(self.refused(path, "corner", motion), (400, {"error": said}), (path, motion))
 

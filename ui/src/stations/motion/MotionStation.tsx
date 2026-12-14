@@ -18,20 +18,29 @@ import type { Picture } from '@/types'
 export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan' | 'paint'
 /** A stroke painted for the Painted move: its points in shares of the picture, its width in
  * percent of the long side. */
-export type Stroke = { how: 'flow' | 'sway' | 'area'; width: number; points: [number, number][] }
+export type Stroke = { how: 'flow' | 'sway' | 'area' | 'part'; width: number; points: [number, number][] }
 const MOST_STROKES = 64
 const MOST_POINTS = 400
 const BRUSH_KEY = 'nyxdiffusion.motion.brush'
 export type Overlay = 'none' | 'snow' | 'rain' | 'petals' | 'embers' | 'dust'
 export type Light = 'none' | 'ripples' | 'caustics' | 'rays' | 'shine' | 'glitter'
+export type PartMove = 'none' | 'sway' | 'pulse' | 'shake' | 'spin'
 export type Motion = {
   move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080
   overlay: Overlay; amount: number; place: 'front' | 'behind'; light: Light; glow: number
+  part: PartMove; swing: number
 }
 
 export const START: Motion = {
-  move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front', light: 'none', glow: 50,
+  move: 'push', strength: 50, focus: 70, seconds: 6, fps: 24, size: 1080, overlay: 'none', amount: 50, place: 'front', light: 'none', glow: 50, part: 'none', swing: 50,
 }
+const PARTS: { value: PartMove; label: string; hint: string }[] = [
+  { value: 'none', label: t('None'), hint: t('No part moves on its own') },
+  { value: 'sway', label: t('Sway'), hint: t('Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot') },
+  { value: 'pulse', label: t('Pulse'), hint: t('Grows and shrinks a little: a heart, a glowing orb, a bubble') },
+  { value: 'shake', label: t('Shake'), hint: t('Trembles fast in place: a phone ringing, something cold or scared') },
+  { value: 'spin', label: t('Spin'), hint: t('Turns round its middle: a wheel, a fan, a coin, a star') },
+]
 const LIGHTS: { value: Light; label: string; hint: string }[] = [
   { value: 'none', label: t('None'), hint: t('No light or water') },
   { value: 'ripples', label: t('Ripples'), hint: t('Small waves roll along your strokes and bend what is under them: a lake, a puddle, a pool') },
@@ -64,7 +73,7 @@ function storedBrush(): { how: Stroke['how']; width: number; shown: boolean } {
   try {
     const kept = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as { how?: string; width?: number; shown?: boolean } | null
     const width = typeof kept?.width === 'number' && kept.width >= 1 && kept.width <= 30 ? Math.round(kept.width) : 8
-    const how = kept?.how === 'sway' || kept?.how === 'area' ? kept.how : 'flow'
+    const how = kept?.how === 'sway' || kept?.how === 'area' || kept?.how === 'part' ? kept.how : 'flow'
     return { how, width, shown: kept?.shown !== false }
   } catch {
     return { how: 'flow', width: 8, shown: true }
@@ -88,7 +97,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
     return [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)]
   }
   const shown = now ? [...strokes, { ...brush, points: now }] : strokes
-  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : how === 'area' ? 'hsl(var(--warning))' : 'hsl(var(--foreground))')
+  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : how === 'area' ? 'hsl(var(--warning))' : how === 'part' ? 'hsl(var(--chosen))' : 'hsl(var(--foreground))')
   return (
     <svg
       role={drawing ? 'application' : undefined}
@@ -114,7 +123,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
       }}
     >
       <defs>
-        {(['flow', 'sway', 'area'] as const).map((how) => (
+        {(['flow', 'sway', 'area', 'part'] as const).map((how) => (
           <marker key={how} id={`motion-arrow-${how}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill={colour(how)} />
           </marker>
@@ -126,7 +135,7 @@ function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
           <g key={index} data-stroke={stroke.how}>
             <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeOpacity={0.25} strokeWidth={(stroke.width / 100) * long}
               strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : stroke.how === 'area' ? '2 4' : undefined}
+            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : stroke.how === 'area' ? '2 4' : stroke.how === 'part' ? '8 3 2 3' : undefined}
               markerEnd={`url(#motion-arrow-${stroke.how})`} markerStart={stroke.how === 'sway' ? `url(#motion-arrow-${stroke.how})` : undefined} />
           </g>
         )
@@ -163,6 +172,8 @@ function stored(): Motion {
         place: kept.place === 'behind' ? 'behind' : 'front',
         light: LIGHTS.some((one) => one.value === kept.light) ? kept.light! : START.light,
         glow: within(kept.glow, 0, 100, START.glow),
+        part: PARTS.some((one) => one.value === kept.part) ? kept.part! : START.part,
+        swing: within(kept.swing, 0, 100, START.swing),
       }
     }
   } catch {
@@ -204,11 +215,21 @@ function Filming({ picture }: { picture: Picture }) {
   const painting = motion.move === 'paint'
   const lights = motion.light !== 'none'
   // The strokes that count now: flow and sway for Painted, area ones while there is a light.
-  const used = strokes.filter((one) => (one.how === 'area' ? lights : painting))
-  const unpainted = painting && !used.some((one) => one.how !== 'area')
-  const drawing = painting || lights
-  // What the brush paints: only the light's area with another move, never it with no light.
-  const how: Stroke['how'] = !painting ? 'area' : brush.how === 'area' && !lights ? 'flow' : brush.how
+  const moving = motion.part !== 'none'
+  const used = strokes.filter((one) => (one.how === 'area' ? lights : one.how === 'part' ? moving : painting))
+  // What is still to paint before there is a film: the moving parts of Painted, the part that moves.
+  const unpainted = painting && !used.some((one) => one.how === 'flow' || one.how === 'sway')
+  const partless = moving && !used.some((one) => one.how === 'part')
+  const waiting = unpainted || partless
+  const drawing = painting || lights || moving
+  // What the brush can paint now, and what it paints: the kept choice when it is one of them.
+  const brushes: { value: Stroke['how']; label: string; hint: string }[] = [
+    ...(painting ? [{ value: 'flow' as const, label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
+      { value: 'sway' as const, label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') }] : []),
+    ...(lights ? [{ value: 'area' as const, label: t('Light here'), hint: t('Where the light or water is, and the way it goes') }] : []),
+    ...(moving ? [{ value: 'part' as const, label: t('The part'), hint: t('The part that moves on its own') }] : []),
+  ]
+  const how: Stroke['how'] = brushes.some((one) => one.value === brush.how) ? brush.how : brushes[0]?.value ?? 'flow'
   // The space the picture is shown in, to fit it and the strokes drawn over it.
   const stage = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState({ width: 0, height: 0 })
@@ -229,11 +250,11 @@ function Filming({ picture }: { picture: Picture }) {
   // The preview: made again a moment after the move, strength, focus or length change.
   const asked = useRef(0)
   const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds,
-    overlay: motion.overlay, amount: motion.amount, place: motion.place, light: motion.light, glow: motion.glow, paint: used })
+    overlay: motion.overlay, amount: motion.amount, place: motion.place, light: motion.light, glow: motion.glow, part: motion.part, swing: motion.swing, paint: used })
   const asking = () => (used.length ? { ...motion, paint: used } : { ...motion })
   useEffect(() => {
     const number = ++asked.current
-    if (unpainted) {
+    if (waiting) {
       // Nothing painted yet: the picture is shown to paint on, with no film.
       setFilm((was) => (was && URL.revokeObjectURL(was), ''))
       setError('')
@@ -283,7 +304,7 @@ function Filming({ picture }: { picture: Picture }) {
     seed: String(picture.params.seed ?? ''),
     size: size ? `${size.width} × ${size.height}` : sizeOf(picture),
     keep: () => void keep(),
-    canKeep: !!film && !error && !keeping && !unpainted,
+    canKeep: !!film && !error && !keeping && !waiting,
     keepHint: t('Keep this film: the Video station shows it; the picture stays as it is'),
     close: () => useStore.getState().closeFix(),
   })
@@ -312,15 +333,23 @@ function Filming({ picture }: { picture: Picture }) {
         {shown ? (
           <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
             {media}
-            {drawing && (brush.shown || unpainted) && (
+            {drawing && (brush.shown || waiting) && (
               <StrokeLayer strokes={used} size={shown} drawing brush={{ how, width: brush.width }}
-                onStroke={(stroke) => setStrokes((was) => (was.length >= MOST_STROKES ? was : [...was, stroke]))} />
+                onStroke={(stroke) => {
+                  // The kind just painted stays the brush's when more kinds are offered later.
+                  if (stroke.how !== brush.how) setBrush({ how: stroke.how })
+                  setStrokes((was) => (was.length >= MOST_STROKES ? was : [...was, stroke]))
+                }} />
             )}
           </div>
         ) : media}
         {unpainted && (
           <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
             {t('Draw on the picture where it moves, the way it moves.')}</p>
+        )}
+        {partless && !unpainted && (
+          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
+            {t('Paint over the part that moves.')}</p>
         )}
         {(making || keeping) && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
@@ -336,11 +365,8 @@ function Filming({ picture }: { picture: Picture }) {
         {drawing && (
           <section aria-label={t('Paint')} className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold">{t('Paint')}</h3>
-            {painting && (
-              <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })}
-                items={[{ value: 'flow', label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
-                  { value: 'sway', label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') },
-                  ...(lights ? [{ value: 'area' as const, label: t('Light here'), hint: t('Where the light or water is, and the way it goes') }] : [])]} />
+            {brushes.length > 1 && (
+              <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })} items={brushes} className="flex-wrap" />
             )}
             <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => `${value} %`}
               onChange={(value) => setBrush({ width: value })} />
@@ -358,6 +384,10 @@ function Filming({ picture }: { picture: Picture }) {
             {lights && (
               <p className="text-[11px] leading-snug text-muted-foreground">
                 {t('Paint where the light or water is, the way it goes. With nothing painted, it is over the whole picture.')}</p>
+            )}
+            {moving && (
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {t('Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.')}</p>
             )}
           </section>
         )}
@@ -401,6 +431,16 @@ function Filming({ picture }: { picture: Picture }) {
             <>
               <p className="text-[11px] leading-snug text-muted-foreground">{LIGHTS.find((one) => one.value === motion.light)?.hint}</p>
               <SliderField label={t('Strength of the light')} value={motion.glow} min={0} max={100} step={1} onChange={(glow) => setMotion({ glow })} />
+            </>
+          )}
+        </section>
+        <section aria-label={t('A part that moves')} className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold">{t('A part that moves')}</h3>
+          <ToggleGroup value={motion.part} onValueChange={(part) => setMotion({ part })} items={PARTS} className="flex-wrap" />
+          {moving && (
+            <>
+              <p className="text-[11px] leading-snug text-muted-foreground">{PARTS.find((one) => one.value === motion.part)?.hint}</p>
+              <SliderField label={t('How much it moves')} value={motion.swing} min={0} max={100} step={1} onChange={(swing) => setMotion({ swing })} />
             </>
           )}
         </section>
