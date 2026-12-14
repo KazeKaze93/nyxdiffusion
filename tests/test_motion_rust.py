@@ -182,7 +182,7 @@ class MotionTest(unittest.TestCase):
         self.assertNotEqual(record["sheet"], "%032x" % 1)
         self.assertEqual(record["video"], {"frames": 60, "fps": 30, "seconds": 2, "sound": None})
         self.assertEqual(record["params"]["motion"], {"move": "pan", "strength": 80, "focus": 70, "seconds": 2, "fps": 30, "size": 1080,
-                                                     "overlay": "none", "amount": 50, "place": "front"})
+                                                     "overlay": "none", "amount": 50, "place": "front", "light": "none", "glow": 50})
         self.assertEqual(record["params"]["prompt"], "a lighthouse")
         self.assertEqual((record["width"], record["height"]), (300, 200))
         film = os.path.join(self.folder, "images", record["id"] + ".mp4")
@@ -262,12 +262,49 @@ class MotionTest(unittest.TestCase):
         self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
         for motion, said in [({"move": "paint"}, "Paint where the picture moves first."),
                              ({"move": "paint", "paint": []}, "Paint where the picture moves first."),
-                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows or sways."),
+                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows, sways or marks where the light is."),
                              ({"move": "paint", "paint": [dict(stroke, width=40)]}, "A painted stroke is 1 to 30 wide."),
                              ({"move": "paint", "paint": [dict(stroke, points=[[0.5, 0.5]])]}, "A painted stroke has 2 to 400 points inside the picture."),
                              ({"move": "zoom", "paint": "all"}, "The painted strokes are not readable.")]:
             for path in ("/motion/preview", "/motion/keep"):
                 self.assertEqual(self.refused(path, "flat", motion), (400, {"error": said}), (path, motion))
+
+    def test_light_and_water(self):
+        """Light over a painted area moves it and nothing else, with any move; the area strokes are
+        kept with the film while there is a light; a light with no area lights the whole picture;
+        Paint needs a flow or sway stroke beside an area one; a wrong light is refused."""
+        # Over the red box (x 300-380, y 20-120 on 400 x 300).
+        area = {"how": "area", "width": 25, "points": [[0.75, 0.2333], [0.95, 0.2333]]}
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "strength": 0, "seconds": 2, "light": "caustics", "glow": 100, "paint": [area]})
+        self.assertEqual(status, 200, body)
+        kept = json.loads(body)["picture"]["params"]["motion"]
+        self.assertEqual((kept["light"], kept["glow"], kept["paint"]), ("caustics", 100, [{"how": "area", "width": 25.0, "points": [[0.75, 0.2333], [0.95, 0.2333]]}]))
+        frames = frames_of(os.path.join(self.folder, "images", json.loads(body)["picture"]["id"] + ".mp4"), 400, 300)
+        box = [np.abs(frames[i][30:110, 300:380].astype(int) - frames[i + 12][30:110, 300:380].astype(int)).mean() for i in (0, 10, 20, 30)]
+        far = [np.abs(frames[i][180:, :200].astype(int) - frames[i + 12][180:, :200].astype(int)).mean() for i in (0, 10, 20, 30)]
+        self.assertGreater(min(box), 3 * max(far) + 1, (box, far))
+        # With no area, the whole picture: the far corner shimmers too.
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "strength": 0, "seconds": 2, "light": "ripples", "glow": 100})
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
+        # Area strokes with no light, and flow strokes with another move, are not kept.
+        flow = {"how": "flow", "width": 20, "points": [[0.1, 0.5], [0.9, 0.5]]}
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "seconds": 2, "paint": [area, flow]})
+        self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "zoom", "seconds": 2, "light": "shine", "paint": [area, flow]})
+        self.assertEqual([one["how"] for one in json.loads(body)["picture"]["params"]["motion"]["paint"]], ["area"])
+        # Painted with both: both kept; the preview works with every light.
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "paint", "seconds": 2, "light": "glitter", "paint": [flow, area]})
+        self.assertEqual([one["how"] for one in json.loads(body)["picture"]["params"]["motion"]["paint"]], ["flow", "area"])
+        for light in ("ripples", "caustics", "rays", "shine", "glitter"):
+            status, kind, _ = self.motion("/motion/preview", "corner", {"move": "push", "seconds": 2, "light": light, "paint": [area]})
+            self.assertEqual((status, kind), (200, "video/mp4"), light)
+        for motion, said in [({"move": "paint", "light": "rays", "paint": [area]}, "Paint where the picture moves first."),
+                             ({"light": "fog"}, "The light is one of none, ripples, caustics, rays, shine and glitter."),
+                             ({"light": "rays", "glow": 150}, "The light's strength is 0 to 100."),
+                             ({"light": "rays", "paint": [dict(area, how="glow")]}, "A painted stroke flows, sways or marks where the light is.")]:
+            for path in ("/motion/preview", "/motion/keep"):
+                self.assertEqual(self.refused(path, "corner", motion), (400, {"error": said}), (path, motion))
 
     def test_keep_from_a_newer_version(self):
         status, _, body = self.motion("/motion/keep", "wide", {"move": "zoom", "seconds": 2}, source=BASE["ids"]["final"])

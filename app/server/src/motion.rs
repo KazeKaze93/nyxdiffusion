@@ -67,6 +67,9 @@ pub struct Settings {
     pub overlay: Overlay,
     pub amount: f32,
     pub behind: bool,
+    /// Light or water over the painted area (or the whole picture), and how strong (0..1).
+    pub light: Light,
+    pub glow: f32,
     /// The picture's seed: the particles are the same in a preview and its Keep. Not sent by
     /// the page: the server sets it from the version.
     pub seed: u64,
@@ -119,6 +122,47 @@ impl Overlay {
     }
 }
 
+/// Light or water moving over a part of the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    None,
+    /// Waves that bend what is under them.
+    Ripples,
+    /// The bright network light makes at the bottom of shallow water.
+    Caustics,
+    /// Rays from the brightest place, shimmering.
+    Rays,
+    /// A bright band that sweeps across, as on metal or glass.
+    Shine,
+    /// Sparkles that twinkle on the bright places.
+    Glitter,
+}
+
+impl Light {
+    fn parse(text: &str) -> Option<Light> {
+        match text {
+            "none" => Some(Light::None),
+            "ripples" => Some(Light::Ripples),
+            "caustics" => Some(Light::Caustics),
+            "rays" => Some(Light::Rays),
+            "shine" => Some(Light::Shine),
+            "glitter" => Some(Light::Glitter),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Light::None => "none",
+            Light::Ripples => "ripples",
+            Light::Caustics => "caustics",
+            Light::Rays => "rays",
+            Light::Shine => "shine",
+            Light::Glitter => "glitter",
+        }
+    }
+}
+
 pub const LONGEST: u32 = 1920;
 pub const NO_DEPTH: &str = "The depth of this picture is not worked out: there is no depth reader on this computer. Zoom and Pan need none.";
 
@@ -166,6 +210,11 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         Some(Some("behind")) => true,
         Some(_) => return Err("The particles go in front or behind.".into()),
     };
+    let light = match given.get("light") {
+        None => Light::None,
+        Some(value) => value.as_str().and_then(Light::parse).ok_or("The light is one of none, ripples, caustics, rays, shine and glitter.")?,
+    };
+    let glow = number(given, "glow", 50.0, 0.0, 100.0, "The light's strength is 0 to 100.")?;
     Ok(Settings {
         moving,
         strength: (strength / 100.0) as f32,
@@ -176,6 +225,8 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
         overlay,
         amount: (amount / 100.0) as f32,
         behind,
+        light,
+        glow: (glow / 100.0) as f32,
         seed: 0,
     })
 }
@@ -185,7 +236,8 @@ impl Settings {
     pub fn wire(&self) -> Value {
         json!({"move": self.moving.name(), "strength": (self.strength * 100.0).round(), "focus": (self.focus * 100.0).round(),
                "seconds": self.seconds, "fps": self.fps, "size": self.size, "overlay": self.overlay.name(),
-               "amount": (self.amount * 100.0).round(), "place": if self.behind { "behind" } else { "front" }})
+               "amount": (self.amount * 100.0).round(), "place": if self.behind { "behind" } else { "front" },
+               "light": self.light.name(), "glow": (self.glow * 100.0).round()})
     }
 
     pub fn frames(&self) -> usize {
@@ -378,12 +430,33 @@ struct PaintAt {
     sway: f32,
 }
 
-/// A stroke painted on the picture: the part under it flows on along it or sways back and forth
-/// along it. Its width is a share of the picture's long side, its points shares of its width
-/// and height.
+/// What a painted stroke does to the part under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Flows on along the stroke (Move::Paint).
+    Flow,
+    /// Sways back and forth along it (Move::Paint).
+    Sway,
+    /// Marks where the light or water is, and which way it goes (any move).
+    Area,
+}
+
+impl How {
+    fn name(self) -> &'static str {
+        match self {
+            How::Flow => "flow",
+            How::Sway => "sway",
+            How::Area => "area",
+        }
+    }
+}
+
+/// A stroke painted on the picture: the part under it flows on along it, sways back and forth
+/// along it, or carries the light. Its width is a share of the picture's long side, its points
+/// shares of its width and height.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
-    pub flows: bool,
+    pub how: How,
     pub width: f32,
     pub points: Vec<(f32, f32)>,
 }
@@ -391,8 +464,9 @@ pub struct Stroke {
 pub const MOST_STROKES: usize = 64;
 pub const MOST_POINTS: usize = 400;
 pub const NO_PAINT: &str = "Paint where the picture moves first.";
+const NO_HOW: &str = "A painted stroke flows, sways or marks where the light is.";
 
-/// The strokes a page sent, checked: [{how: flow or sway, width 1–30 (percent of the long side),
+/// The strokes a page sent, checked: [{how: flow, sway or area, width 1–30 (percent of the long side),
 /// points: [[x, y], …] 2 to 400 of them, each 0 to 1}], at most 64.
 pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
     let list = match value {
@@ -406,10 +480,11 @@ pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
     list.iter()
         .map(|one| {
             let one = one.as_object().ok_or("The painted strokes are not readable.")?;
-            let flows = match one.get("how").and_then(Value::as_str) {
-                Some("flow") => true,
-                Some("sway") => false,
-                _ => return Err("A painted stroke flows or sways.".to_string()),
+            let how = match one.get("how").and_then(Value::as_str) {
+                Some("flow") => How::Flow,
+                Some("sway") => How::Sway,
+                Some("area") => How::Area,
+                _ => return Err(NO_HOW.to_string()),
             };
             let width = one.get("width").and_then(Value::as_f64).filter(|w| (1.0..=30.0).contains(w)).ok_or("A painted stroke is 1 to 30 wide.")?;
             let points = one.get("points").and_then(Value::as_array).ok_or("A painted stroke has 2 to 400 points inside the picture.")?;
@@ -423,7 +498,7 @@ pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
                 .collect::<Option<Vec<_>>>()
                 .filter(|points| (2..=MOST_POINTS).contains(&points.len()))
                 .ok_or("A painted stroke has 2 to 400 points inside the picture.")?;
-            Ok(Stroke { flows, width: width as f32 / 100.0, points })
+            Ok(Stroke { how, width: width as f32 / 100.0, points })
         })
         .collect()
 }
@@ -436,22 +511,27 @@ pub fn strokes_wire(strokes: &[Stroke]) -> Value {
             .map(|one| {
                 let short = |v: f32| (f64::from(v) * 1e4).round() / 1e4;
                 let points: Vec<Value> = one.points.iter().map(|(x, y)| json!([short(*x), short(*y)])).collect();
-                json!({"how": if one.flows { "flow" } else { "sway" }, "width": (f64::from(one.width) * 1000.0).round() / 10.0, "points": points})
+                json!({"how": one.how.name(), "width": (f64::from(one.width) * 1000.0).round() / 10.0, "points": points})
             })
             .collect(),
     )
 }
 
-/// Each pixel's motion from the strokes, as [flow x, flow y, sway x, sway y]: for each kind, the
-/// strokes' directions where they reach, averaged by how near each is, times how much the
-/// nearest moves the pixel: all of it within half the brush's radius, none past its edge.
+/// Each pixel's motion from the strokes, as [flow x, flow y, sway x, sway y, area x, area y,
+/// area]: for each kind, the strokes' directions where they reach, averaged by how near each
+/// is, times how much the nearest covers the pixel: all of it within half the brush's radius,
+/// none past its edge; and for the light's area how much it covers the pixel.
 pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
     let long = w.max(h) as f32;
-    // Per kind: the weighed sum of directions, the sum of weights, the largest weight.
-    let mut sums = vec![[0.0f32; 4]; w * h];
-    let mut most = vec![[0.0f32; 2]; w * h];
+    // Per kind: the weighed sum of directions, the largest weight.
+    let mut sums = vec![[0.0f32; 6]; w * h];
+    let mut most = vec![[0.0f32; 3]; w * h];
     for stroke in strokes {
-        let kind = if stroke.flows { 0 } else { 1 };
+        let kind = match stroke.how {
+            How::Flow => 0,
+            How::Sway => 1,
+            How::Area => 2,
+        };
         let r = (stroke.width * long / 2.0).max(0.5);
         let points: Vec<(f32, f32)> = stroke.points.iter().map(|(x, y)| (x * w as f32, y * h as f32)).collect();
         for pair in points.windows(2) {
@@ -485,18 +565,103 @@ pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
             }
         }
     }
-    let mut out = Mat::new(w, h, 4);
+    let mut out = Mat::new(w, h, FIELD);
     for (at, (sum, most)) in sums.iter().zip(&most).enumerate() {
-        for kind in 0..2 {
+        for kind in 0..3 {
             let (vx, vy) = (sum[kind * 2], sum[kind * 2 + 1]);
             let norm = (vx * vx + vy * vy).sqrt();
             if norm > 1e-6 {
-                out.data[at * 4 + kind * 2] = vx / norm * most[kind];
-                out.data[at * 4 + kind * 2 + 1] = vy / norm * most[kind];
+                out.data[at * FIELD + kind * 2] = vx / norm * most[kind];
+                out.data[at * FIELD + kind * 2 + 1] = vy / norm * most[kind];
             }
         }
+        out.data[at * FIELD + 6] = most[2];
     }
     out
+}
+
+/// The channels of a stroke field: see field().
+pub const FIELD: usize = 7;
+
+/// How far ripples bend the picture at full strength, in shares of the long side.
+const RIPPLE: f32 = 0.008;
+/// Three waves: across and down the area's way (waves per long side), how many times each
+/// goes by in a cycle, and how much it counts.
+const WAVES: [(f32, f32, f32, f32); 3] = [(30.0, 4.0, 2.0, 1.0), (19.0, -7.0, 1.0, 0.7), (43.0, 11.0, 3.0, 0.4)];
+
+/// The light made ready: where the rays come from and their tint, the way the shine sweeps and
+/// how far the area reaches that way, and the glitter's sparkles.
+struct Lit {
+    origin: (f32, f32),
+    tint: [f32; 3],
+    along: (f32, f32),
+    extent: (f32, f32),
+    sparkles: Vec<Sparkle>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Sparkle {
+    x: f32,
+    y: f32,
+    phase: f32,
+    /// How many times it twinkles in the film: whole, so the loop has no seam.
+    twinkles: f32,
+    size: f32,
+    /// Its depth to the focus, for the camera.
+    relative: f32,
+}
+
+/// The light's time at one frame: `wave` goes round once a cycle (about 2 s), `slow` once in
+/// about 6 s, `sweep` is where the shine's band is (None while it rests).
+struct LightAt {
+    wave: f32,
+    slow: f32,
+    sweep: Option<f32>,
+}
+
+/// What the light does at one place: where the picture is read from (moved by water), how much
+/// light is added and in what colour, mixed with the picture's own by `share`.
+struct Shining {
+    offset: (f32, f32),
+    add: f32,
+    tint: [f32; 3],
+    share: f32,
+}
+
+fn luma(c: &[f32]) -> f32 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+/// The ripples' slope at (u, v) (long sides, along and across the area's way), along and across.
+fn ripple(u: f32, v: f32, wave: f32) -> (f32, f32) {
+    let tau = std::f32::consts::TAU;
+    let (mut su, mut sv) = (0.0, 0.0);
+    for (fu, fv, k, a) in WAVES {
+        let c = a * (tau * (fu * u + fv * v) - k * wave).cos();
+        let n = (fu * fu + fv * fv).sqrt();
+        su += c * fu / n;
+        sv += c * fv / n;
+    }
+    (su / 2.1, sv / 2.1)
+}
+
+/// The caustic network's brightness at (u, v) (long sides), 0..1: a tileable pattern of sines
+/// fed back into themselves (after David Hoskins), each turn at a whole multiple of `slow`.
+fn caustic(u: f32, v: f32, slow: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let (px, py) = ((u * 5.0).rem_euclid(1.0) * tau - 250.0, (v * 5.0).rem_euclid(1.0) * tau - 250.0);
+    let (mut ix, mut iy, mut c) = (px, py, 1.0f32);
+    let inten = 0.005;
+    for k in [-2.0f32, -1.0, 1.0, 2.0, 1.0] {
+        let t = 23.0 + slow * k;
+        let (nx, ny) = (px + (t - ix).cos() + (t + iy).sin(), py + (t - iy).sin() + (t + ix).cos());
+        ix = nx;
+        iy = ny;
+        let (a, b) = (px / ((ix + t).sin() / inten), py / ((iy + t).cos() / inten));
+        c += 1.0 / (a * a + b * b).sqrt().max(1e-6);
+    }
+    c /= 5.0;
+    (1.17 - c.powf(1.4)).abs().powi(8).min(1.0)
 }
 
 /// A still made ready to be filmed at one size.
@@ -511,6 +676,10 @@ pub struct Filming {
     /// The painted parts' motion: per pixel, where it flows and where it sways (each a direction
     /// times how much the pixel moves, 0 to 1), as [flow x, flow y, sway x, sway y].
     painted: Option<Mat>,
+    /// The light, when there is one (needs `painted` for its area).
+    lit: Option<Lit>,
+    /// The depth read per pixel (by-depth moves): where a sparkle sits.
+    depth: Option<Vec<f32>>,
 }
 
 /// The lower edges of the depth bands, evenly spaced, the first open below: a band no pixel
@@ -541,6 +710,7 @@ impl Filming {
         let rgb = if (source.w, source.h) == (w, h) { source } else { cv::resize_area(&source, w, h) };
         let amp = Filming::amplitude(settings, w, h);
         let overscan = 1.0 + 2.0 * amp.0.max(amp.1);
+        let mut kept = None;
         let layers = match depth.filter(|_| settings.moving.by_depth()) {
             None => {
                 let mut plate = Mat::new(w, h, 4);
@@ -554,6 +724,7 @@ impl Filming {
                 let sized = cv::resize_linear(depth, w, h);
                 let soft = cv::gaussian(&sized, (w.max(h) as f64 / 600.0).max(0.6));
                 let edges = bands(&soft.data);
+                kept = Some(soft.data.clone());
                 let mut layers = Vec::new();
                 for (j, low) in edges.iter().enumerate() {
                     let high = edges.get(j + 1).copied().unwrap_or(f32::INFINITY);
@@ -578,7 +749,7 @@ impl Filming {
         };
         let particles = particles(&settings);
         let margins = margins(&particles, w as f32, h as f32, settings.frames());
-        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None })
+        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None, lit: None, depth: kept })
     }
 
     /// The largest shift across and down, in shares of the width and the height.
@@ -685,12 +856,217 @@ impl Filming {
         Some(sheet)
     }
 
-    /// The painted strokes made ready: the film's parts under them flow or sway (Move::Paint).
+    /// The painted strokes made ready: the film's parts under them flow or sway (Move::Paint),
+    /// and the light is where the area strokes are (the whole picture when there are none).
     pub fn painted(mut self, strokes: &[Stroke]) -> Filming {
-        if self.settings.moving == Move::Paint {
-            self.painted = Some(field(strokes, self.w, self.h));
+        let paint = self.settings.moving == Move::Paint;
+        let light = self.settings.light != Light::None;
+        if !paint && !light {
+            return self;
         }
+        let kept: Vec<Stroke> = strokes.iter().filter(|one| if one.how == How::Area { light } else { paint }).cloned().collect();
+        let mut field = field(&kept, self.w, self.h);
+        if light {
+            let whole = !kept.iter().any(|one| one.how == How::Area);
+            if whole {
+                for at in 0..self.w * self.h {
+                    field.data[at * FIELD + 4] = 1.0;
+                    field.data[at * FIELD + 6] = 1.0;
+                }
+            }
+            self.lit = Some(self.lighting(&field, whole));
+        }
+        self.painted = Some(field);
         self
+    }
+
+    /// The light made ready over `field`'s area.
+    fn lighting(&self, field: &Mat, whole: bool) -> Lit {
+        let (w, h) = (self.w, self.h);
+        let long = w.max(h) as f32;
+        let rgb = &self.layers[self.layers.len() - 1].plate;
+        // The area's way, on the whole; a whole picture's shine goes a little downhill.
+        let (mut ax, mut ay) = (0.0f32, 0.0f32);
+        for at in 0..w * h {
+            ax += field.data[at * FIELD + 4];
+            ay += field.data[at * FIELD + 5];
+        }
+        let norm = (ax * ax + ay * ay).sqrt();
+        let along = if whole { (0.94, 0.34) } else if norm > 1e-3 { (ax / norm, ay / norm) } else { (1.0, 0.0) };
+        let mut extent = (f32::INFINITY, f32::NEG_INFINITY);
+        for y in 0..h {
+            for x in 0..w {
+                if field.data[(y * w + x) * FIELD + 6] > 0.05 {
+                    let s = (x as f32 + 0.5) * along.0 + (y as f32 + 0.5) * along.1;
+                    extent = (extent.0.min(s), extent.1.max(s));
+                }
+            }
+        }
+        if extent.0 > extent.1 {
+            extent = (0.0, 1.0);
+        }
+        // The rays' origin: the brightest block of the area.
+        let step = ((long / 200.0) as usize).max(1);
+        let (mut best, mut origin, mut tint) = (-1.0f32, (w as f32 / 2.0, h as f32 / 2.0), [1.0f32; 3]);
+        for by in (0..h).step_by(step) {
+            for bx in (0..w).step_by(step) {
+                let (mut lum, mut cover, mut colour, mut n) = (0.0, 0.0, [0.0f32; 3], 0.0);
+                for y in by..(by + step).min(h) {
+                    for x in bx..(bx + step).min(w) {
+                        let at = y * w + x;
+                        let c = &rgb.data[at * 4..at * 4 + 3];
+                        lum += luma(c);
+                        cover += field.data[at * FIELD + 6];
+                        for k in 0..3 {
+                            colour[k] += c[k];
+                        }
+                        n += 1.0;
+                    }
+                }
+                let score = lum / n * cover / n;
+                if score > best {
+                    best = score;
+                    origin = ((bx as f32 + (step as f32).min((w - bx) as f32) / 2.0), (by as f32 + (step as f32).min((h - by) as f32) / 2.0));
+                    let top = colour.iter().fold(1e-3f32, |a, b| a.max(*b));
+                    tint = colour.map(|c| 0.5 + 0.5 * c / top);
+                }
+            }
+        }
+        let sparkles = if self.settings.light == Light::Glitter { self.sparkles(field, rgb) } else { Vec::new() };
+        Lit { origin, tint, along, extent, sparkles }
+    }
+
+    /// The glitter's sparkles: on the area's bright places, the brighter the likelier.
+    fn sparkles(&self, field: &Mat, rgb: &Mat) -> Vec<Sparkle> {
+        let (w, h) = (self.w, self.h);
+        let grid = ((w.max(h) as f32 / 400.0) as usize).max(1);
+        // Bright is as bright as the area's brightest goes.
+        let mut top = 0.0f32;
+        for at in 0..w * h {
+            if field.data[at * FIELD + 6] > 0.05 {
+                top = top.max(luma(&rgb.data[at * 4..at * 4 + 3]));
+            }
+        }
+        let mut places = Vec::new();
+        let mut total = 0.0f32;
+        for y in (0..h).step_by(grid) {
+            for x in (0..w).step_by(grid) {
+                let at = y * w + x;
+                // Only what is bright: the brighter, the likelier.
+                let weight = field.data[at * FIELD + 6] * (luma(&rgb.data[at * 4..at * 4 + 3]) - 0.6 * top).max(0.0).powi(2);
+                if weight > 1e-4 {
+                    total += weight;
+                    places.push((x, y, total));
+                }
+            }
+        }
+        if places.is_empty() {
+            return Vec::new();
+        }
+        let cycles = (self.settings.seconds as f32 / 2.0).round().max(1.0);
+        let mut stream = Stream(self.settings.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA076_1D64_78BD_642F | 1);
+        let count = (30.0 + 220.0 * self.settings.glow).round() as usize;
+        (0..count)
+            .map(|_| {
+                let pick = stream.next() * total;
+                let (x, y, _) = places[places.partition_point(|place| place.2 < pick).min(places.len() - 1)];
+                let (x, y) = (x as f32 + stream.next() * grid as f32, y as f32 + stream.next() * grid as f32);
+                let relative = match &self.depth {
+                    Some(depth) if self.settings.moving.by_depth() => depth[(y as usize).min(h - 1) * w + (x as usize).min(w - 1)] - self.settings.focus,
+                    _ => 1.0,
+                };
+                Sparkle { x, y, phase: stream.next(), twinkles: cycles * (1.0 + (stream.next() * 3.0).floor().min(2.0)), size: stream.next(), relative }
+            })
+            .collect()
+    }
+
+    /// The light's time at frame `i`.
+    fn light_at(&self, i: usize) -> LightAt {
+        let s = &self.settings;
+        let tau = std::f32::consts::TAU;
+        // The frame after the last is the first, exactly.
+        let count = self.count().max(1);
+        let t = (i % count) as f32 / count as f32;
+        let cycles = (s.seconds as f32 / 2.0).round().max(1.0);
+        let phase = (t * cycles).fract();
+        LightAt { wave: tau * cycles * t, slow: tau * (s.seconds as f32 / 6.0).round().max(1.0) * t, sweep: (phase < 0.4).then(|| -0.15 + 1.3 * phase / 0.4) }
+    }
+
+    /// What the light does where the picture is read at `q` (film pixels).
+    fn shining(&self, lit: &Lit, at: &LightAt, q: (f32, f32)) -> Option<Shining> {
+        let field = self.painted.as_ref()?;
+        let (w, h) = (self.w, self.h);
+        let long = w.max(h) as f32;
+        let index = ((q.1 + 0.5).floor().clamp(0.0, h as f32 - 1.0) as usize * w + (q.0 + 0.5).floor().clamp(0.0, w as f32 - 1.0) as usize) * FIELD;
+        let cover = field.data[index + 6];
+        if cover <= 0.0 {
+            return None;
+        }
+        let glow = self.settings.glow;
+        let (dx, dy) = (field.data[index + 4], field.data[index + 5]);
+        let norm = (dx * dx + dy * dy).sqrt();
+        let (ux, uy) = if norm > 1e-4 { (dx / norm, dy / norm) } else { (1.0, 0.0) };
+        let (px, py) = (q.0 + 0.5, q.1 + 0.5);
+        let (u, v) = ((px * ux + py * uy) / long, (-px * uy + py * ux) / long);
+        let bend = |slope: (f32, f32), amount: f32| {
+            let reach = RIPPLE * glow * long * cover * amount;
+            ((slope.0 * ux - slope.1 * uy) * reach, (slope.0 * uy + slope.1 * ux) * reach)
+        };
+        Some(match self.settings.light {
+            Light::Ripples => {
+                let slope = ripple(u, v, at.wave);
+                Shining { offset: bend(slope, 1.0), add: 0.12 * glow * cover * slope.0.max(0.0), tint: [1.0; 3], share: 0.0 }
+            }
+            Light::Caustics => {
+                let slope = ripple(u, v, at.wave);
+                Shining { offset: bend(slope, 0.35), add: 1.4 * glow * cover * caustic(u, v, at.slow), tint: [1.0; 3], share: 0.4 }
+            }
+            Light::Rays => {
+                let (rx, ry) = (px - lit.origin.0, py - lit.origin.1);
+                let (r, angle) = ((rx * rx + ry * ry).sqrt() / long, ry.atan2(rx));
+                let mut s = 0.0;
+                for (k, turns, start, weight) in [(7.0f32, 1.0f32, 0.3f32, 0.5f32), (13.0, -1.0, 1.7, 0.3), (23.0, 2.0, 4.1, 0.2)] {
+                    s += weight * (0.5 + 0.5 * (k * angle + start + turns * at.slow).sin());
+                }
+                Shining { offset: (0.0, 0.0), add: 0.7 * glow * cover * s.powi(3) * (-r / 0.6).exp(), tint: lit.tint, share: 0.0 }
+            }
+            Light::Shine => {
+                let add = match at.sweep {
+                    None => 0.0,
+                    Some(band) => {
+                        let s = (px * lit.along.0 + py * lit.along.1 - lit.extent.0) / (lit.extent.1 - lit.extent.0).max(1.0);
+                        0.9 * glow * cover * (-((s - band) / 0.07).powi(2)).exp()
+                    }
+                };
+                Shining { offset: (0.0, 0.0), add, tint: [1.0; 3], share: -1.0 }
+            }
+            Light::Glitter | Light::None => return None,
+        })
+    }
+
+    /// The glitter of frame `i` drawn on a clear sheet.
+    fn glittered(&self, i: usize, camera: (f32, f32, f32)) -> Option<Mat> {
+        let lit = self.lit.as_ref().filter(|lit| !lit.sparkles.is_empty())?;
+        let long = self.w.max(self.h) as f32;
+        let count = self.count().max(1);
+        let t = (i % count) as f32 / count as f32;
+        let (cx, cy) = (self.w as f32 / 2.0, self.h as f32 / 2.0);
+        let mut sheet = Mat::new(self.w, self.h, 4);
+        for one in &lit.sparkles {
+            let bright = (std::f32::consts::TAU * (one.twinkles * t + one.phase)).sin().max(0.0).powi(4) * self.settings.glow.sqrt();
+            if bright < 0.02 {
+                continue;
+            }
+            let (scale, dx, dy) = self.placed(camera, one.relative);
+            let (x, y) = (cx + (one.x - cx) * scale + dx, cy + (one.y - cy) * scale + dy);
+            let colour = [1.0, 0.97, 0.9];
+            let arm = (0.008 + 0.014 * one.size) * long * bright;
+            for (ax, ay) in [(arm, 0.0), (-arm, 0.0), (0.0, arm), (0.0, -arm)] {
+                draw(&mut sheet, x, y, colour, bright, Shape::Streak(ax, ay, (0.0012 * long).max(1.0)));
+            }
+            draw(&mut sheet, x, y, colour, bright, Shape::Glow((0.002 + 0.002 * one.size) * long));
+        }
+        Some(sheet)
     }
 
     /// The paint's motion at frame `i`: two samples, each an offset and a weight, for every pixel
@@ -700,6 +1076,9 @@ impl Filming {
     /// part goes back and forth once a cycle. The film is a whole number of cycles of about 2 s.
     fn paint_at(&self, i: usize) -> Option<PaintAt> {
         self.painted.as_ref()?;
+        if self.settings.moving != Move::Paint {
+            return None;
+        }
         let s = &self.settings;
         let long = self.w.max(self.h) as f32;
         let cycles = (s.seconds as f32 / 2.0).round().max(1.0);
@@ -718,6 +1097,9 @@ impl Filming {
         let paint = self.paint_at(i);
         let camera = self.camera(i);
         let sheet = self.sprinkled(i);
+        let light_at = self.light_at(i);
+        let lit = self.lit.as_ref().map(|lit| (lit, &light_at));
+        let glitter = self.glittered(i, camera);
         // Where the particles go among the layers: after all of them, or behind: after the last
         // layer not nearer than the focus.
         let after = if self.settings.behind {
@@ -748,15 +1130,30 @@ impl Filming {
                         // A painted part is read from back along its stroke (see paint_at).
                         let taps = match (&paint, &self.painted) {
                             (Some(paint), Some(field)) => {
-                                let at = (y * w + x) * 4;
+                                let at = (y * w + x) * FIELD;
                                 let (fx, fy, sx, sy) = (field.data[at], field.data[at + 1], field.data[at + 2], field.data[at + 3]);
                                 let (ox, oy) = (sx * paint.sway, sy * paint.sway);
                                 paint.flows.map(|(along, weight)| (ox + fx * along, oy + fy * along, weight))
                             }
                             _ => [(0.0, 0.0, 1.0), (0.0, 0.0, 0.0)],
                         };
-                        for (k, value) in colour.iter_mut().enumerate() {
-                            let new = taps.iter().filter(|tap| tap.2 > 0.0).map(|(ox, oy, weight)| weight * bilinear(&layer.plate, q.0 - ox, q.1 - oy, k)).sum::<f32>();
+                        let shine = lit.and_then(|(lit, at)| self.shining(lit, at, q));
+                        let (rx, ry) = shine.as_ref().map_or((0.0, 0.0), |shine| shine.offset);
+                        let mut new = [0.0f32; 3];
+                        for (k, value) in new.iter_mut().enumerate() {
+                            *value = taps.iter().filter(|tap| tap.2 > 0.0).map(|(ox, oy, weight)| weight * bilinear(&layer.plate, q.0 - ox - rx, q.1 - oy - ry, k)).sum::<f32>();
+                        }
+                        if let Some(shine) = shine.filter(|shine| shine.add > 0.0) {
+                            // Light is added as a screen: what is bright already takes less of it.
+                            // A shine (share −1) shows most on bright parts, as on a polished one.
+                            let base = new;
+                            let add = if shine.share < 0.0 { shine.add * (0.4 + 0.6 * luma(&base)) } else { shine.add };
+                            for (k, value) in new.iter_mut().enumerate() {
+                                let tint = shine.tint[k] * (1.0 - shine.share.max(0.0)) + base[k] * shine.share.max(0.0);
+                                *value += add * tint * (1.0 - *value).max(0.0);
+                            }
+                        }
+                        for (value, new) in colour.iter_mut().zip(new) {
                             *value = *value * (1.0 - a) + new * a;
                         }
                     }
@@ -768,6 +1165,13 @@ impl Filming {
                                 *value = *value * (1.0 - cover) + sheet.data[at + k];
                             }
                         }
+                    }
+                }
+                if let Some(glitter) = &glitter {
+                    let at = (y * w + x) * 4;
+                    let cover = glitter.data[at + 3];
+                    for (k, value) in colour.iter_mut().enumerate() {
+                        *value = *value * (1.0 - cover) + glitter.data[at + k];
                     }
                 }
                 row[x * 3..x * 3 + 3].copy_from_slice(&colour);
@@ -916,7 +1320,7 @@ mod tests {
         }
         assert_eq!(clean(Some(&json!([1]))), Err("The motion's settings are not readable.".into()));
         assert_eq!(settings("sway", 40.0, 30.0).wire(), json!({"move": "sway", "strength": 40.0, "focus": 30.0, "seconds": 2, "fps": 24, "size": 1080,
-                                                             "overlay": "none", "amount": 50.0, "place": "front"}));
+                                                             "overlay": "none", "amount": 50.0, "place": "front", "light": "none", "glow": 50.0}));
         let rain = clean(Some(&json!({"overlay": "rain", "amount": 20, "place": "behind"}))).unwrap();
         assert_eq!((rain.overlay, rain.amount, rain.behind, rain.seed), (Overlay::Rain, 0.2, true, 0));
         assert_eq!(rain.wire()["place"], json!("behind"));
@@ -931,6 +1335,201 @@ mod tests {
             assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
         }
         assert_eq!(base.frames(), 144);
+        assert_eq!((base.light, base.glow), (Light::None, 0.5));
+        for name in ["none", "ripples", "caustics", "rays", "shine", "glitter"] {
+            let read = clean(Some(&json!({"light": name, "glow": 80}))).unwrap();
+            assert_eq!((read.light.name(), read.glow, read.wire()["light"].clone(), read.wire()["glow"].clone()), (name, 0.8, json!(name), json!(80.0)));
+        }
+        for (bad, why) in [
+            (json!({"light": "fog"}), "The light is one of none, ripples, caustics, rays, shine and glitter."),
+            (json!({"light": 2}), "The light is one of none, ripples, caustics, rays, shine and glitter."),
+            (json!({"glow": 101}), "The light's strength is 0 to 100."),
+            (json!({"glow": -0.5}), "The light's strength is 0 to 100."),
+        ] {
+            assert_eq!(clean(Some(&bad)), Err(why.to_string()), "{bad}");
+        }
+    }
+
+    /// A still film (zoom at no strength) with a light.
+    fn lighted(light: &str, glow: f64, seed: u64) -> Settings {
+        let mut settings = clean(Some(&json!({"move": "zoom", "strength": 0, "seconds": 2, "fps": 24, "light": light, "glow": glow}))).unwrap();
+        settings.seed = seed;
+        settings
+    }
+
+    fn area(width: f32, points: &[(f32, f32)]) -> Stroke {
+        Stroke { how: How::Area, width, points: points.to_vec() }
+    }
+
+    /// Over the left part of a 240 × 160 scene.
+    fn left() -> Vec<Stroke> {
+        vec![area(0.3, &[(0.05, 0.5), (0.35, 0.5)])]
+    }
+
+    #[test]
+    fn area_strokes_are_read_and_kept() {
+        let read = strokes(Some(&json!([{"how": "area", "width": 10, "points": [[0, 0], [1, 1]]}]))).unwrap();
+        assert_eq!(read, vec![area(0.1, &[(0.0, 0.0), (1.0, 1.0)])]);
+        assert_eq!(strokes_wire(&read)[0]["how"], json!("area"));
+        // Its own channels: the way and how much it covers; flow and sway stay empty.
+        let field = field(&[area(0.2, &[(0.1, 0.5), (0.9, 0.5)])], 200, 100);
+        assert_eq!(field.data[(50 * 200 + 100) * FIELD..][..FIELD], [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0]);
+        assert_eq!(field.data[(5 * 200 + 100) * FIELD + 6], 0.0);
+    }
+
+    #[test]
+    fn each_light_moves_only_its_area_and_loops() {
+        let (picture, _) = scene(240, 160);
+        let still = Filming::new(&picture, None, lighted("none", 50.0, 1), (240, 160)).unwrap().frame(0);
+        for light in ["ripples", "caustics", "rays", "shine", "glitter"] {
+            let filming = Filming::new(&picture, None, lighted(light, 100.0, 7), (240, 160)).unwrap().painted(&left());
+            assert_eq!(filming.frame(48), filming.frame(0), "{light}");
+            let frames: Vec<Pixels> = (0..48).step_by(3).map(|i| filming.frame(i)).collect();
+            // Something changes inside the area over the film.
+            let most = frames.iter().map(|frame| differ(frame, &still)).fold(0.0, f64::max);
+            assert!(most > 0.3, "{light} {most}");
+            let moving = frames.windows(2).map(|pair| changed(&pair[0], &pair[1])).max().unwrap();
+            assert!(moving > 30, "{light} {moving}");
+            // Far from it, nothing ever does.
+            for frame in &frames {
+                for (x, y) in [(200, 80), (230, 10), (150, 150), (60, 5), (60, 155)] {
+                    let at = (y * 240 + x) * 3;
+                    assert_eq!(frame.data[at..at + 3], still.data[at..at + 3], "{light} {x} {y}");
+                }
+            }
+            // No strength, no light.
+            let none = Filming::new(&picture, None, lighted(light, 0.0, 7), (240, 160)).unwrap().painted(&left());
+            assert_eq!(none.frame(10), still, "{light}");
+        }
+    }
+
+    #[test]
+    fn with_no_area_the_light_is_everywhere() {
+        let (picture, _) = scene(240, 160);
+        let still = Filming::new(&picture, None, lighted("none", 50.0, 1), (240, 160)).unwrap().frame(0);
+        let filming = Filming::new(&picture, None, lighted("ripples", 100.0, 1), (240, 160)).unwrap().painted(&[]);
+        let frame = filming.frame(5);
+        let corners = [(5usize, 5usize), (234, 5), (5, 154), (234, 154), (120, 80)];
+        let moved = corners.iter().filter(|(x, y)| (0..3).any(|k| frame.data[(y * 240 + x) * 3 + k] != still.data[(y * 240 + x) * 3 + k])).count();
+        assert!(moved >= 3, "{moved}");
+        assert!(filming.lit.as_ref().unwrap().along.1 > 0.0);
+        // Flow and sway strokes do nothing with another move; with no light nothing is made.
+        let plain = Filming::new(&picture, None, lighted("none", 50.0, 1), (240, 160)).unwrap().painted(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)])]);
+        assert!(plain.painted.is_none() && plain.lit.is_none());
+        let flowing = Filming::new(&picture, None, lighted("shine", 50.0, 1), (240, 160)).unwrap().painted(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)])]);
+        assert!(flowing.paint_at(5).is_none());
+        assert!(flowing.painted.as_ref().unwrap().data.chunks(FIELD).all(|one| one[0] == 0.0 && one[6] == 1.0));
+    }
+
+    /// A dark picture with a bright patch at x 150–170, y 30–50 of 240 × 160.
+    fn patched() -> Pixels {
+        let mut data = vec![30u8; 240 * 160 * 3];
+        for y in 30..50 {
+            for x in 150..170 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[250, 240, 200]);
+            }
+        }
+        Pixels::new(240, 160, 3, data)
+    }
+
+    #[test]
+    fn rays_come_from_the_brightest_place_and_glitter_sits_on_bright_places() {
+        let rays = Filming::new(&patched(), None, lighted("rays", 80.0, 1), (240, 160)).unwrap().painted(&[]);
+        let lit = rays.lit.as_ref().unwrap();
+        assert!((148.0..=172.0).contains(&lit.origin.0) && (28.0..=52.0).contains(&lit.origin.1), "{:?}", lit.origin);
+        assert!(lit.tint[2] < lit.tint[0], "{:?}", lit.tint);
+        // Brighter near the origin than far from it, on average over the film.
+        let near_far = |frame: &Pixels| {
+            let mean = |x0: usize, y0: usize| (y0..y0 + 10).flat_map(|y| (x0..x0 + 10).map(move |x| (y, x))).map(|(y, x)| f64::from(frame.data[(y * 240 + x) * 3])).sum::<f64>() / 100.0;
+            (mean(175, 55), mean(10, 140))
+        };
+        let (mut near, mut far) = (0.0, 0.0);
+        for i in (0..48).step_by(4) {
+            let (n, f) = near_far(&rays.frame(i));
+            near += n;
+            far += f;
+        }
+        assert!(near > far + 12.0 * 12.0, "{near} {far}");
+        // Glitter: on the patch, the same for a seed, elsewhere for another.
+        let glitter = |seed| Filming::new(&patched(), None, lighted("glitter", 50.0, seed), (240, 160)).unwrap().painted(&[]);
+        let one = glitter(5);
+        let sparkles = &one.lit.as_ref().unwrap().sparkles;
+        assert_eq!(sparkles.len(), 140);
+        assert!(sparkles.iter().all(|s| (150.0..171.0).contains(&s.x) && (30.0..51.0).contains(&s.y)));
+        assert!(sparkles.iter().all(|s| [1.0, 2.0, 3.0].contains(&s.twinkles)));
+        assert_eq!(glitter(5).frame(9), one.frame(9));
+        assert_ne!(glitter(6).frame(9), one.frame(9));
+        // A picture with nothing bright in the area has no sparkles.
+        let dark = Filming::new(&Pixels::new(240, 160, 3, vec![0; 240 * 160 * 3]), None, lighted("glitter", 50.0, 5), (240, 160)).unwrap().painted(&[]);
+        assert!(dark.lit.as_ref().unwrap().sparkles.is_empty() && dark.glittered(3, (0.0, 0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn the_shine_sweeps_along_the_area_then_rests() {
+        let flat = Pixels::new(240, 160, 3, vec![120; 240 * 160 * 3]);
+        let filming = Filming::new(&flat, None, lighted("shine", 100.0, 1), (240, 160)).unwrap().painted(&[area(0.3, &[(0.1, 0.5), (0.9, 0.5)])]);
+        assert_eq!(filming.lit.as_ref().unwrap().along, (1.0, 0.0));
+        let brightest = |i: usize| {
+            let frame = filming.frame(i);
+            (0..240).max_by_key(|x| frame.data[(80 * 240 + x) * 3]).unwrap()
+        };
+        // 48 frames a cycle: the band goes left to right over the first 40 %.
+        let (a, b, c) = (brightest(4), brightest(9), brightest(14));
+        assert!(a < b && b < c && c - a > 60, "{a} {b} {c}");
+        // Then it rests: the picture as it is.
+        for i in [20, 30, 47] {
+            assert!(filming.frame(i).data.iter().all(|v| *v == 120), "{i}");
+        }
+        // Light is added as a screen: on a bright picture the band stays short of white.
+        let bright = Filming::new(&Pixels::new(240, 160, 3, vec![200; 240 * 160 * 3]), None, lighted("shine", 50.0, 1), (240, 160)).unwrap()
+            .painted(&[area(0.3, &[(0.1, 0.5), (0.9, 0.5)])]);
+        let peak = *bright.frame(9).data.iter().max().unwrap();
+        assert!((210..=232).contains(&peak), "{peak}");
+        // The band goes the area's way: painted downwards, it sweeps down.
+        let down = Filming::new(&flat, None, lighted("shine", 100.0, 1), (240, 160)).unwrap().painted(&[area(0.3, &[(0.5, 0.05), (0.5, 0.95)])]);
+        assert_eq!(down.lit.as_ref().unwrap().along, (0.0, 1.0));
+        let lowest = |i: usize| {
+            let frame = down.frame(i);
+            (0..160).max_by_key(|y| frame.data[(y * 240 + 120) * 3]).unwrap()
+        };
+        assert!(lowest(4) + 40 < lowest(14), "{} {}", lowest(4), lowest(14));
+    }
+
+    #[test]
+    fn ripples_move_where_the_picture_is_read_by_up_to_their_reach() {
+        let (picture, _) = scene(240, 160);
+        let filming = Filming::new(&picture, None, lighted("ripples", 100.0, 1), (240, 160)).unwrap().painted(&[]);
+        let (lit, at) = (filming.lit.as_ref().unwrap(), filming.light_at(7));
+        let mut most = 0.0f32;
+        for y in (0..160).step_by(4) {
+            for x in (0..240).step_by(4) {
+                let shine = filming.shining(lit, &at, (x as f32, y as f32)).unwrap();
+                most = most.max((shine.offset.0 * shine.offset.0 + shine.offset.1 * shine.offset.1).sqrt());
+            }
+        }
+        // RIPPLE of the long side at full strength: 1.92 pixels at most.
+        assert!((0.9..=1.92).contains(&most), "{most}");
+    }
+
+    #[test]
+    fn ripples_bend_the_picture_and_go_with_any_move() {
+        let (picture, depth) = scene(240, 160);
+        let mut settings = lighted("ripples", 100.0, 1);
+        settings.moving = Move::Push;
+        settings.strength = 0.5;
+        let filming = Filming::new(&picture, Some(&depth), settings, (240, 160)).unwrap().painted(&left());
+        assert_eq!(filming.frame(48), filming.frame(0));
+        let plain = Filming::new(&picture, Some(&depth), Settings { light: Light::None, ..settings }, (240, 160)).unwrap();
+        // The ripples change the pushed frames in the area only.
+        let (a, b) = (filming.frame(20), plain.frame(20));
+        assert!(changed(&a, &b) > 100);
+        let at = (80 * 240 + 220) * 3;
+        assert_eq!(a.data[at..at + 3], b.data[at..at + 3]);
+        // A ripple slope is of whole waves: the same a cycle later.
+        let (a, b) = (ripple(0.3, 0.2, 1.0), ripple(0.3, 0.2, 1.0 + std::f32::consts::TAU));
+        assert!((a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4);
+        assert!((caustic(0.3, 0.2, 0.5) - caustic(0.3, 0.2, 0.5 + std::f32::consts::TAU)).abs() < 1e-3);
+        assert!((0.0..=1.0).contains(&caustic(0.11, 0.42, 2.0)));
     }
 
     #[test]
@@ -1028,7 +1627,7 @@ mod tests {
     }
 
     fn stroke(flows: bool, width: f32, points: &[(f32, f32)]) -> Stroke {
-        Stroke { flows, width, points: points.to_vec() }
+        Stroke { how: if flows { How::Flow } else { How::Sway }, width, points: points.to_vec() }
     }
 
     #[test]
@@ -1045,8 +1644,8 @@ mod tests {
             (json!({"how": "flow"}), "The painted strokes are not readable."),
             (json!([3]), "The painted strokes are not readable."),
             (Value::Array(vec![line(2)[0].clone(); 65]), "Paint at most 64 strokes."),
-            (json!([{"how": "spin", "width": 5, "points": [[0, 0], [1, 1]]}]), "A painted stroke flows or sways."),
-            (json!([{"width": 5, "points": [[0, 0], [1, 1]]}]), "A painted stroke flows or sways."),
+            (json!([{"how": "spin", "width": 5, "points": [[0, 0], [1, 1]]}]), NO_HOW),
+            (json!([{"width": 5, "points": [[0, 0], [1, 1]]}]), NO_HOW),
             (json!([{"how": "flow", "width": 0.5, "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
             (json!([{"how": "flow", "width": 31, "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
             (json!([{"how": "flow", "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
@@ -1065,7 +1664,7 @@ mod tests {
     fn the_field_follows_the_strokes_and_fades_at_the_brush_edge() {
         // A stroke right along the middle, 20 % wide on a 200 × 100 picture: a radius of 20.
         let field = field(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)])], 200, 100);
-        let at = |x: usize, y: usize| field.data[(y * 200 + x) * 4..][..4].to_vec();
+        let at = |x: usize, y: usize| field.data[(y * 200 + x) * FIELD..][..4].to_vec();
         assert_eq!(at(100, 50), vec![1.0, 0.0, 0.0, 0.0]);
         // Fully within half the radius, fading to none at the edge (a smoothstep).
         assert_eq!(at(100, 59), vec![1.0, 0.0, 0.0, 0.0]);
@@ -1078,17 +1677,17 @@ mod tests {
         assert_eq!(at(100, 5), vec![0.0; 4]);
         // A sway stroke goes to the sway channels, a stroke going left points left.
         let field = super::field(&[stroke(false, 0.2, &[(0.5, 0.1), (0.5, 0.9)]), stroke(true, 0.2, &[(0.9, 0.2), (0.1, 0.2)])], 200, 100);
-        let at = |x: usize, y: usize| field.data[(y * 200 + x) * 4..][..4].to_vec();
+        let at = |x: usize, y: usize| field.data[(y * 200 + x) * FIELD..][..4].to_vec();
         assert_eq!(at(100, 80), vec![0.0, 0.0, 0.0, 1.0]);
         assert_eq!(at(150, 20), vec![-1.0, 0.0, 0.0, 0.0]);
         // Two strokes the same way over a pixel do not add up past 1; opposite ones cancel.
         let same = super::field(&vec![stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)]); 2], 200, 100);
-        assert_eq!(same.data[(50 * 200 + 100) * 4], 1.0);
+        assert_eq!(same.data[(50 * 200 + 100) * FIELD], 1.0);
         let opposite = super::field(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)]), stroke(true, 0.2, &[(0.9, 0.5), (0.1, 0.5)])], 200, 100);
-        assert_eq!(opposite.data[(50 * 200 + 100) * 4..][..2], [0.0, 0.0]);
+        assert_eq!(opposite.data[(50 * 200 + 100) * FIELD..][..2], [0.0, 0.0]);
         // A bend: each pixel takes the nearer segment's way more.
         let bend = super::field(&[stroke(true, 0.1, &[(0.1, 0.5), (0.5, 0.5), (0.5, 0.95)])], 200, 100);
-        let (along, down) = (bend.data[(50 * 200 + 40) * 4], bend.data[(80 * 200 + 100) * 4 + 1]);
+        let (along, down) = (bend.data[(50 * 200 + 40) * FIELD], bend.data[(80 * 200 + 100) * FIELD + 1]);
         assert!(along > 0.99 && down > 0.99, "{along} {down}");
         // A stroke of one place moves nothing.
         assert!(super::field(&[stroke(true, 0.2, &[(0.5, 0.5), (0.5, 0.5)])], 200, 100).data.iter().all(|v| *v == 0.0));

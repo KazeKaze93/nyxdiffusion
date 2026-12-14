@@ -60,7 +60,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await panel(page).getByRole('radio', { name: '30' }).click()
 
   // Particles: none at first; snow shows how many and, with a depth move, in front or behind.
-  await expect(panel(page).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('region', { name: 'Particles' }).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
   await expect(panel(page).getByText('How many')).toHaveCount(0)
   const before = await preview(page).getAttribute('src')
   await panel(page).getByRole('radio', { name: 'Snow' }).click()
@@ -78,7 +78,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
   const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
   const film = films[0].pictures[0]
-  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind' })
+  expect(film.params.motion).toEqual({ move: 'orbit', strength: 50, focus: 70, seconds: 2, fps: 30, size: 720, overlay: 'snow', amount: 50, place: 'behind', light: 'none', glow: 50 })
   expect(film.video).toEqual({ frames: 60, fps: 30, seconds: 2, sound: null })
   expect([film.width, film.height]).toEqual([480, 720])
   expect(JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)).toBe(trayBefore)
@@ -188,4 +188,71 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
   expect(film.params.motion.paint).toHaveLength(1)
   expect(film.params.motion.paint[0].how).toBe('sway')
   expect(film.params.motion.paint[0].width).toBe(10)
+})
+
+test('Motion: light and water over a painted area, with any move, kept with the film', async ({ page, request }) => {
+  const picture = (await sheets(request))[0].pictures[0]
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('light-cleared')) return
+    localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 30 }))
+    localStorage.removeItem('nyxdiffusion.motion.brush')
+    sessionStorage.setItem('light-cleared', '1')
+  })
+  const sent: { paint?: { how: string }[]; move: string; light?: string; glow?: number }[] = []
+  page.on('request', (one) => { if (one.url().includes('/motion/')) sent.push(one.postDataJSON().motion) })
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Motion', exact: true }).click()
+  const light = page.getByRole('region', { name: 'Light and water' })
+
+  // No light: nothing to paint on, the light's strength hidden.
+  await expect(light.getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('application', { name: 'Paint where the picture moves' })).toHaveCount(0)
+  await expect(panel(page).getByText('Strength of the light', { exact: true })).toHaveCount(0)
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+
+  // Caustics: over the whole picture at first, then over a painted area.
+  await light.getByRole('radio', { name: 'Caustics' }).click()
+  await expect(panel(page).getByText('Strength of the light', { exact: true })).toBeVisible()
+  await expect.poll(() => sent[sent.length - 1]).toMatchObject({ move: 'zoom', light: 'caustics', glow: 50 })
+  expect(sent[sent.length - 1].paint).toBeUndefined()
+  // The paint tools hold only the area's brush with another move.
+  await expect(panel(page).getByRole('radio', { name: 'Flows' })).toHaveCount(0)
+  const canvas = page.getByRole('application', { name: 'Paint where the picture moves' })
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.8)
+  await page.mouse.down()
+  for (let k = 1; k <= 8; k++) await page.mouse.move(box.x + box.width * (0.2 + 0.06 * k), box.y + box.height * 0.8)
+  await page.mouse.up()
+  await expect(canvas.locator('[data-stroke="area"]')).toHaveCount(1)
+  await expect.poll(() => sent[sent.length - 1].paint?.map((one) => one.how)).toEqual(['area'])
+
+  // Painted: the area stays and the brush can paint it too; with only the area, nothing moves yet.
+  await panel(page).getByRole('radio', { name: 'Painted' }).click()
+  await expect(panel(page).getByRole('radio', { name: 'Light here' })).toBeVisible()
+  await expect(page.getByText('Draw on the picture where it moves, the way it moves.', { exact: true })).toBeVisible()
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeDisabled()
+
+  // No light: the area strokes are not shown or sent; back to caustics, they are again.
+  await light.getByRole('radio', { name: 'None' }).click()
+  await expect(canvas.locator('[data-stroke="area"]')).toHaveCount(0)
+  await panel(page).getByRole('radio', { name: 'Zoom' }).click()
+  await expect.poll(() => sent[sent.length - 1]).toMatchObject({ move: 'zoom', light: 'none' })
+  expect(sent[sent.length - 1].paint).toBeUndefined()
+  await light.getByRole('radio', { name: 'Caustics' }).click()
+  await expect(page.getByRole('application', { name: 'Paint where the picture moves' }).locator('[data-stroke="area"]')).toHaveCount(1)
+
+  // The light's strength, then Keep: the film's params hold the light and its area.
+  await panel(page).getByRole('slider').last().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => sent[sent.length - 1].glow).toBe(51)
+  await expect(preview(page)).toHaveAttribute('src', /^blob:/, { timeout: 60_000 })
+  await expect(keep).toBeEnabled({ timeout: 60_000 })
+  await keep.click()
+  await expect(page.getByText('Kept as a film: it is in the Video station.', { exact: true })).toBeVisible({ timeout: 120_000 })
+  const { sheets: films } = await (await request.get('/nyxdiffusion/videos')).json()
+  const film = films[0].pictures[0]
+  expect(film.params.motion).toMatchObject({ move: 'zoom', light: 'caustics', glow: 51 })
+  expect(film.params.motion.paint.map((one: { how: string }) => one.how)).toEqual(['area'])
 })
