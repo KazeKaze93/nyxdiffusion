@@ -294,6 +294,20 @@ TOOLS["adjust"] = {
         "tone": ("How much of the other picture's light the picture takes too: its brightness and contrast.", "0 keeps this picture's own light."),
         "pick": ("A picture whose colours this one takes: one in work, a reference card or a file.", "A frame of a film, a painting, an earlier picture of a series."),
     },
+    "gradient_map": {
+        "amount": ("How much of the gradient's colours the picture takes: 100 is all of them.", "Lower for a tint of them."),
+        "stops": ("The colours the picture's tones become, from its darkest on the left to its lightest on the right. "
+                  "Click a colour to change it.", "Two colours for a duotone."),
+        "preset": ("A ready gradient to start from.", "Sepia for an old photo, cyanotype for a blueprint."),
+        "reverse": ("Turns the gradient round: the dark tones take the light end's colour.", "A negative."),
+    },
+    "halftone": {
+        "amount": ("How much of the print dots the picture takes: 100 is dots alone.", "Lower for dots over the picture."),
+        "mode": ("Black ink on white paper, as manga screentone, or the four print colours, as a comic or a newspaper.", ""),
+        "shape": ("Round dots or lines.", "Lines for an engraved look."),
+        "size": ("How large a cell of the screen is, in pixels of the full picture.", "Larger for a bold pop-art look."),
+        "angle": ("The angle the dots or lines run at.", "45 is the usual angle of a screen."),
+    },
     "clarity": {
         "amount": ("Contrast between nearby areas in the midtones: crisper to the right, softer to the left.", "Texture and depth; less for skin."),
     },
