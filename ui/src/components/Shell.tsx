@@ -195,6 +195,7 @@ export function TopBar() {
     { id: 'extend', label: t('Extend'), hint: t('Grow the picture on any side: the model draws the new margins') },
     { id: 'redraw', label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene') },
     { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
+    { id: 'frame', label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants') },
   ]
   const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
   const settings = (
