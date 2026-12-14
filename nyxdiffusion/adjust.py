@@ -745,6 +745,56 @@ register("colour_match", 44, "Colours like a picture", ("name", "mean", "spread"
          lambda s: s["amount"] == 0 and s["tone"] == 0)
 
 
+# ------------------------------------------------------------ gradient map (45)
+
+# Gradient map and halftone are drawn by the app's server only (app/server/src/grade.rs); the
+# engine checks their settings as the server does and refuses to draw them.
+DRAWN_BY_THE_APP = "%s is drawn by the app, not by the engine alone."
+MAX_STOPS = 5
+_HEX = "0123456789abcdefABCDEF"
+
+
+def _hex_colour(value):
+    # type: (Any) -> Optional[str]
+    if isinstance(value, str) and len(value.encode("utf-8")) == 7 and value[:1] == "#" and all(c in _HEX for c in value[1:]):
+        return value.lower()
+    return None
+
+
+def _clean_gradient_map(given):
+    _only(given, ("amount", "stops"), "Gradient map")
+    amount = _number(given, "amount", "Gradient map", 0, 100, 0, whole=True)
+    if "stops" not in given:
+        return {"amount": amount, "stops": [[0, "#000000"], [100, "#ffffff"]]}
+    stops = given["stops"]
+    if not isinstance(stops, list) or not 2 <= len(stops) <= MAX_STOPS:
+        raise Refused("A gradient map has 2 to %d colours." % MAX_STOPS)
+    clean = []
+    last = 0
+    for stop in stops:
+        if not isinstance(stop, list) or len(stop) != 2:
+            raise Refused("A gradient map's colour could not be read.")
+        at = _number({"at": stop[0]}, "at", "The place of a colour", 0, 100, 0, whole=True)
+        colour = _hex_colour(stop[1])
+        if colour is None:
+            raise Refused("A gradient map's colours are written as #rrggbb.")
+        if at < last:
+            raise Refused("A gradient map's colours go from left to right.")
+        last = at
+        clean.append([at, colour])
+    return {"amount": amount, "stops": clean}
+
+
+def _drawn_by_the_app(title):
+    def apply(image, settings, ctx):
+        raise Refused(DRAWN_BY_THE_APP % title)
+    return apply
+
+
+register("gradient_map", 45, "Gradient map", ("amount", "stops"), _clean_gradient_map, _drawn_by_the_app("Gradient map"),
+         lambda s: s["amount"] == 0)
+
+
 # ------------------------------------------------------------ lut (43)
 
 # The LUTs taken in are kept by luts.Luts in NyxDiffusion's data; a step names one by id, with its
@@ -1018,6 +1068,29 @@ def _apply_vignette(image, settings, ctx):
 
 
 register("vignette", 72, "Vignette", ("amount", "midpoint", "roundness", "feather"), _clean_vignette, _apply_vignette,
+         lambda s: s["amount"] == 0)
+
+
+# ------------------------------------------------------------ halftone (75)
+
+def _word(given, key, words, start, sorry):
+    value = given.get(key, start)
+    if not isinstance(value, str) or value not in words:
+        raise Refused(sorry)
+    return value
+
+
+def _clean_halftone(given):
+    _only(given, ("amount", "mode", "shape", "size", "angle"), "Halftone")
+    amount = _number(given, "amount", "Halftone", 0, 100, 0, whole=True)
+    mode = _word(given, "mode", ("mono", "colour"), "mono", "Halftone is in black or in print colours.")
+    shape = _word(given, "shape", ("dot", "line"), "dot", "Halftone is made of dots or of lines.")
+    size = _number(given, "size", "Cell size", 2, 40, 8, whole=True)
+    angle = _number(given, "angle", "Angle", 0, 90, 45, whole=True)
+    return {"amount": amount, "mode": mode, "shape": shape, "size": size, "angle": angle}
+
+
+register("halftone", 75, "Halftone", ("amount", "mode", "shape", "size", "angle"), _clean_halftone, _drawn_by_the_app("Halftone"),
          lambda s: s["amount"] == 0)
 
 
@@ -1464,6 +1537,7 @@ SLIDERS = {
     "split_toning": ("shadows_hue", "shadows_amount", "highlights_hue", "highlights_amount", "balance"),
     "lut": ("strength", "pick"),
     "colour_match": ("amount", "tone", "pick"),
+    "gradient_map": ("amount", "stops", "preset", "reverse"),
     "clarity": ("amount",),
     "sharpen": ("amount", "radius", "edges"),
     "fine_detail": ("amount",),
@@ -1471,6 +1545,7 @@ SLIDERS = {
     "bloom": ("amount", "threshold", "spread"),
     "glow": ("strength", "reach", "hue", "colour", "point"),
     "vignette": ("amount", "midpoint", "roundness", "feather"),
+    "halftone": ("amount", "mode", "shape", "size", "angle"),
     "aberration": ("amount",),
     "grain": ("amount", "size", "colour"),
     "part": PART_FIELDS,

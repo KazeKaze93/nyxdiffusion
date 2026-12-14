@@ -23,6 +23,7 @@ const HSL_NAMES: [&str; 8] = ["red", "orange", "yellow", "green", "aqua", "blue"
 const HSL_FIELDS: [&str; 3] = ["hue", "saturation", "lightness"];
 const LEVEL_FIELDS: [&str; 5] = ["black", "gamma", "white", "out_black", "out_white"];
 const MASK_KINDS: [&str; 4] = ["brush", "gradient", "luminance", "depth"];
+const MAX_STOPS: usize = 5;
 const PART_FIELDS: [&str; 8] = ["brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen", "fine_detail"];
 
 /// A stack that cannot be used: the sentence the page shows.
@@ -272,6 +273,62 @@ fn colour_match(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
     Ok(found)
 }
 
+/// A colour written as #rrggbb, lowercased.
+fn hex_colour(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if text.len() == 7 && text.starts_with('#') && text[1..].chars().all(|c| c.is_ascii_hexdigit()) => Some(text.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+fn gradient_map(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
+    only(given, &["amount", "stops"], "Gradient map")?;
+    let amount = whole(given, "amount", "Gradient map", 0.0, 100.0, 0)?;
+    let stops = match given.get("stops") {
+        None => vec![json!([0, "#000000"]), json!([100, "#ffffff"])],
+        Some(Value::Array(stops)) if (2..=MAX_STOPS).contains(&stops.len()) => {
+            let mut clean = Vec::new();
+            let mut last = 0;
+            for stop in stops {
+                let Value::Array(pair) = stop else { return refuse("A gradient map's colour could not be read.") };
+                if pair.len() != 2 {
+                    return refuse("A gradient map's colour could not be read.");
+                }
+                let at = whole(&object(vec![("at", pair[0].clone())]), "at", "The place of a colour", 0.0, 100.0, 0)?;
+                let Some(colour) = hex_colour(&pair[1]) else { return refuse("A gradient map's colours are written as #rrggbb.") };
+                let at_whole = at.as_i64().unwrap_or(0);
+                if at_whole < last {
+                    return refuse("A gradient map's colours go from left to right.");
+                }
+                last = at_whole;
+                clean.push(json!([at, colour]));
+            }
+            clean
+        }
+        _ => return refuse(format!("A gradient map has 2 to {MAX_STOPS} colours.")),
+    };
+    Ok(object(vec![("amount", amount), ("stops", Value::Array(stops))]))
+}
+
+/// One of a few words, or `start` when it is left out.
+fn word_of(given: &Map<String, Value>, key: &str, words: &[&str], start: &str, sorry: &str) -> Checked<Value> {
+    match given.get(key) {
+        None => Ok(json!(start)),
+        Some(Value::String(text)) if words.contains(&text.as_str()) => Ok(json!(text)),
+        _ => refuse(sorry),
+    }
+}
+
+fn halftone(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
+    only(given, &["amount", "mode", "shape", "size", "angle"], "Halftone")?;
+    let amount = whole(given, "amount", "Halftone", 0.0, 100.0, 0)?;
+    let mode = word_of(given, "mode", &["mono", "colour"], "mono", "Halftone is in black or in print colours.")?;
+    let shape = word_of(given, "shape", &["dot", "line"], "dot", "Halftone is made of dots or of lines.")?;
+    let size = whole(given, "size", "Cell size", 2.0, 40.0, 8)?;
+    let angle = whole(given, "angle", "Angle", 0.0, 90.0, 45)?;
+    Ok(object(vec![("amount", amount), ("mode", mode), ("shape", shape), ("size", size), ("angle", angle)]))
+}
+
 fn lut_id() -> &'static Regex {
     static ID: OnceLock<Regex> = OnceLock::new();
     ID.get_or_init(|| Regex::new(r"^[0-9a-f]{16}$").expect("a fixed pattern"))
@@ -409,6 +466,7 @@ fn op(name: &str) -> Option<(&'static str, Cleaner)> {
         "saturation" => ("Saturation", saturation),
         "split_toning" => ("Split toning", split_toning),
         "colour_match" => ("Colours like a picture", colour_match),
+        "gradient_map" => ("Gradient map", gradient_map),
         "lut" => ("LUT", lut),
         "clarity" => ("Clarity", clarity),
         "sharpen" => ("Sharpen", sharpen),
@@ -417,6 +475,7 @@ fn op(name: &str) -> Option<(&'static str, Cleaner)> {
         "bloom" => ("Bloom", bloom),
         "glow" => ("Glow from a point", glow),
         "vignette" => ("Vignette", vignette),
+        "halftone" => ("Halftone", halftone),
         "aberration" => ("Chromatic aberration", aberration),
         "grain" => ("Grain", grain),
         _ => return None,
