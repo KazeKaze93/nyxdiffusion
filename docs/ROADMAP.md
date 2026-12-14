@@ -203,7 +203,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Item | Status | Layers |
 |---|---|---|
 | Painted motion: a part painted with a direction flows, sways or scrolls while the rest stays still (water, leaves, clouds, hair), a looping cinemagraph; the brush and masks of Repaint and Adjust | planned | core, page |
-| Depth parallax: a slow camera move (push in, orbit, sway) over the picture split by depth, the gaps filled by Repaint's take-away fill; a pan and zoom over a still as its plainest form | planned | core, page |
+| Depth parallax: a slow camera move (push in, orbit, sway) over the picture split by depth, the gaps filled by Repaint's take-away fill; a pan and zoom over a still as its plainest form: Motion, a new tool of Fix (server `motion.rs`: eight depth layers, each one's hidden part filled by a push-pull fill, one seamless loop of 2 to 12 s at 24 or 30 frames a second; the depth map Depth of field keeps; kept as an MP4 film of its own, shown in the Video station, now open without a video model). Films are written by the ffmpeg shipped with the app (an LGPL build, `film.rs`: MP4, WebM, GIF) | done | core, page |
 | Overlays that move: particles and weather (snow, rain, petals, embers, dust) behind or in front of the figure; water ripples and caustics in a mask; light that moves (rays, a shine sweep, glitter) | planned | core, page |
 | Small motions of a cut-out part (sway, pulse, shake, spin) and eyes that move and blink (one blink frame repainted by the model) | planned | core, page |
 | A Wallpaper Engine video wallpaper made from a film or a loop (the film, its project file and preview); a scene package with layers and depth only if its format can be written reliably | planned | core |

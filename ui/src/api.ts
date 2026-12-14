@@ -332,6 +332,14 @@ export const api = {
     if (!response.ok) await unwrap(response)
     return response.blob()
   },
+  /** A small looping film of Motion's move (video/mp4), as an object URL the caller revokes. */
+  motionPreview: async (id: string, source: string, motion: unknown) => {
+    const response = await fetch(BASE + '/motion/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, motion }) })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** Motion's film at its size, kept as a film of its own (the Video station shows it). */
+  motionKeep: (id: string, source: string, motion: unknown) => post<{ picture: Picture }>('/motion/keep', { id, source, motion }),
   frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),
   /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
   frameFit: (source: string, frame: unknown, ratio: [number, number]) =>

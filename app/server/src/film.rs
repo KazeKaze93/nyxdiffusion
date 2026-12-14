@@ -1,0 +1,220 @@
+//! Films written by the ffmpeg shipped with the app (app/ffmpeg.json: an LGPL build, fetched by
+//! app/scripts/ffmpeg.mjs): frames of 8-bit RGB piped in raw, out as MP4 (OpenH264), WebM (VP9)
+//! or a looping GIF with its own palette.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::pictures::Pixels;
+
+pub const FFMPEG: &str = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+pub const NO_FFMPEG: &str = "The app's ffmpeg is missing, so no film can be written. Install NyxDiffusion again.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Mp4,
+    Webm,
+    Gif,
+}
+
+impl Format {
+    pub fn parse(text: &str) -> Option<Format> {
+        match text {
+            "mp4" => Some(Format::Mp4),
+            "webm" => Some(Format::Webm),
+            "gif" => Some(Format::Gif),
+            _ => None,
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Mp4 => "mp4",
+            Format::Webm => "webm",
+            Format::Gif => "gif",
+        }
+    }
+}
+
+/// The app's ffmpeg: ffmpeg/bin beside the code once installed, app/ffmpeg/bin of the
+/// repository while developing.
+pub fn find(code: &Path) -> Option<PathBuf> {
+    [code.join("ffmpeg").join("bin").join(FFMPEG), code.join("app").join("ffmpeg").join("bin").join(FFMPEG)]
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+/// ffmpeg's arguments for frames of `size` at `fps` into `out`.
+pub fn arguments(format: Format, size: (u32, u32), fps: u32, out: &Path) -> Vec<String> {
+    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"].map(String::from).to_vec();
+    args.extend(["-s".into(), format!("{}x{}", size.0, size.1), "-r".into(), fps.to_string(), "-i".into(), "-".into()]);
+    // 4:2:0 colour needs an even width and height: a last row or column repeated.
+    let even = "pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:color=black,fillborders=right=1:bottom=1:mode=smear".to_string();
+    match format {
+        Format::Mp4 => {
+            let rate = (size.0 as u64 * size.1 as u64 * fps as u64 / 5).max(500_000);
+            args.extend(["-vf".into(), even, "-c:v".into(), "libopenh264".into(), "-b:v".into(), rate.to_string()]);
+            args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4"].map(String::from));
+        }
+        Format::Webm => {
+            args.extend(["-vf".into(), even]);
+            args.extend(["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-f", "webm"].map(String::from));
+        }
+        Format::Gif => {
+            args.extend(["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4", "-loop", "0", "-f", "gif"].map(String::from));
+        }
+    }
+    args.push(out.to_string_lossy().into_owned());
+    args
+}
+
+fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashes up from the app.
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// The frames, all of `size` and RGB, written as a film of `format` at `fps` frames a second.
+pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32, u32), fps: u32, format: Format, out: &Path) -> Result<usize, String> {
+    if size.0 == 0 || size.1 == 0 || !(1..=120).contains(&fps) {
+        return Err("A film needs a size and 1 to 120 frames a second.".into());
+    }
+    if !ffmpeg.is_file() {
+        return Err(NO_FFMPEG.into());
+    }
+    let mut child = quiet(&mut Command::new(ffmpeg))
+        .args(arguments(format, size, fps, out))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    let mut count = 0;
+    let mut wrong = None;
+    {
+        let mut input = child.stdin.take().ok_or("ffmpeg took no frames.")?;
+        for frame in frames {
+            if (frame.width, frame.height) != size || frame.channels != 3 {
+                wrong = Some(format!("Frame {} is {}x{} with {} channels, not {}x{} RGB.", count + 1, frame.width, frame.height, frame.channels, size.0, size.1));
+                break;
+            }
+            if input.write_all(&frame.data).is_err() {
+                break;
+            }
+            count += 1;
+        }
+    }
+    let done = child.wait_with_output().map_err(|error| format!("ffmpeg did not finish: {error}"))?;
+    if let Some(sentence) = wrong {
+        let _ = std::fs::remove_file(out);
+        return Err(sentence);
+    }
+    if count == 0 {
+        let _ = std::fs::remove_file(out);
+        return Err("A film needs at least one frame.".into());
+    }
+    if !done.status.success() {
+        let _ = std::fs::remove_file(out);
+        let said = String::from_utf8_lossy(&done.stderr);
+        return Err(format!("ffmpeg could not write the film: {}", said.lines().last().unwrap_or("no reason given").trim()));
+    }
+    Ok(count)
+}
+
+/// A film's frames read back as RGB of `size` (for checks).
+pub fn read(ffmpeg: &Path, film: &Path, size: (u32, u32)) -> Result<Vec<Vec<u8>>, String> {
+    let done = quiet(&mut Command::new(ffmpeg))
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(film)
+        .args(["-vf", &format!("format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    if !done.status.success() {
+        return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
+    }
+    let frame = (size.0 * size.1 * 3) as usize;
+    Ok(done.stdout.chunks(frame).filter(|chunk| chunk.len() == frame).map(<[u8]>::to_vec).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ffmpeg() -> PathBuf {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        find(&repo).expect("app/ffmpeg is missing: run `node app/scripts/ffmpeg.mjs` first")
+    }
+
+    /// A grey field with a red square that moves right by 4 pixels a frame.
+    fn frames(w: u32, h: u32, count: usize) -> Vec<Pixels> {
+        (0..count)
+            .map(|i| {
+                let mut data = vec![90u8; (w * h * 3) as usize];
+                for y in 8..24.min(h as usize) {
+                    for x in (4 * i)..(4 * i + 16).min(w as usize) {
+                        let at = (y * w as usize + x) * 3;
+                        data[at..at + 3].copy_from_slice(&[230, 20, 20]);
+                    }
+                }
+                Pixels::new(w, h, 3, data)
+            })
+            .collect()
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("nyxd-film-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.join(name)
+    }
+
+    #[test]
+    fn formats_written_and_read_back() {
+        let ffmpeg = ffmpeg();
+        for (format, magic, odd) in [(Format::Mp4, &b"ftyp"[..], (63, 47)), (Format::Webm, &[0x1A, 0x45, 0xDF, 0xA3][..], (64, 48)), (Format::Gif, &b"GIF89a"[..], (63, 47))] {
+            for size in [(64u32, 48u32), odd] {
+                let out = scratch(&format!("film-{}x{}.{}", size.0, size.1, format.extension()));
+                assert_eq!(write(&ffmpeg, frames(size.0, size.1, 12), size, 12, format, &out), Ok(12), "{format:?}");
+                let bytes = std::fs::read(&out).unwrap();
+                let at = if format == Format::Mp4 { 4 } else { 0 };
+                assert_eq!(&bytes[at..at + magic.len()], magic, "{format:?}");
+                let back = read(&ffmpeg, &out, size).unwrap();
+                assert_eq!(back.len(), 12, "{format:?} {size:?}");
+                // The square is red and moves; the field stays grey (within the codec's loss).
+                for (i, frame) in back.iter().enumerate() {
+                    let px = |x: usize, y: usize| &frame[(y * size.0 as usize + x) * 3..(y * size.0 as usize + x) * 3 + 3];
+                    let red = px(4 * i + 8, 16);
+                    assert!(red[0] > 160 && red[1] < 90 && red[2] < 90, "{format:?} frame {i}: {red:?}");
+                    let grey = px(size.0 as usize - 3, size.1 as usize - 3);
+                    assert!(grey.iter().all(|v| (*v as i32 - 90).abs() < 25), "{format:?} frame {i}: {grey:?}");
+                }
+                std::fs::remove_file(&out).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn refusals() {
+        let ffmpeg = ffmpeg();
+        let out = scratch("refused.mp4");
+        assert_eq!(write(Path::new("nowhere/ffmpeg.exe"), frames(32, 32, 2), (32, 32), 12, Format::Mp4, &out), Err(NO_FFMPEG.into()));
+        assert!(write(&ffmpeg, frames(32, 32, 2), (32, 32), 0, Format::Mp4, &out).is_err());
+        assert!(write(&ffmpeg, frames(32, 32, 2), (32, 32), 121, Format::Mp4, &out).is_err());
+        assert!(write(&ffmpeg, frames(32, 32, 2), (0, 32), 12, Format::Mp4, &out).is_err());
+        assert_eq!(write(&ffmpeg, Vec::new(), (32, 32), 12, Format::Mp4, &out), Err("A film needs at least one frame.".into()));
+        let mut mixed = frames(32, 32, 3);
+        mixed[1] = Pixels::new(16, 16, 3, vec![0; 16 * 16 * 3]);
+        assert_eq!(write(&ffmpeg, mixed, (32, 32), 12, Format::Mp4, &out), Err("Frame 2 is 16x16 with 3 channels, not 32x32 RGB.".into()));
+        assert!(!out.exists());
+        let alpha = vec![Pixels::new(32, 32, 4, vec![0; 32 * 32 * 4])];
+        assert_eq!(write(&ffmpeg, alpha, (32, 32), 12, Format::Gif, &out), Err("Frame 1 is 32x32 with 4 channels, not 32x32 RGB.".into()));
+        assert_eq!(Format::parse("webm"), Some(Format::Webm));
+        assert_eq!(Format::parse("MP4"), None);
+        assert_eq!(Format::parse("mov"), None);
+    }
+}
