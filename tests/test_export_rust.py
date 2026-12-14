@@ -407,6 +407,16 @@ class ExportTest(unittest.TestCase):
             ({"words": False, "names": "x" * 121}, "A file name pattern is 1 to 120 characters."),
         ):
             self.assertEqual(said({"ids": [odd], "settings": settings, "to": "download"}), (400, {"error": error}), settings)
+        # At the edges: 2000 pictures and a text of 200 characters are taken, one more is not.
+        status, answer = said({"ids": [odd] * 2000, "settings": {"words": False}, "to": "download"})
+        self.assertEqual((status, answer["run"]["total"]), (200, 2000))
+        self.assertEqual(self.call("/export/run/%s/cancel" % answer["run"]["id"], {}), (200, {}))
+        self.assertEqual(self.finished(answer["run"]["id"])["state"], "cancelled")
+        text = {"kind": "text", "font": "Bangers", "size": 2}
+        self.assertEqual(said({"ids": [odd], "settings": {"words": False, "mark": dict(text, text="x" * 201)}, "to": "download"}),
+                         (400, {"error": "The watermark's text is 1 to 200 characters on one line."}))
+        status, (_, headers) = self.call("/export/preview", {"id": odd, "settings": {"words": False, "mark": dict(text, text="x" * 200)}}, raw=True)
+        self.assertEqual((status, headers["x-nyxd-size"]), (200, "301x199"))
         self.assertEqual(self.call("/export/run/nope"), (404, {"error": "That export is not known."}))
         self.assertEqual(self.call("/export/run/nope/cancel", {}), (404, {"error": "That export is not running."}))
         self.assertEqual(self.call("/export/run/nope/file", raw=True)[0], 404)

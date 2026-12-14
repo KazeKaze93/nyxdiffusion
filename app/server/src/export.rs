@@ -979,6 +979,91 @@ mod tests {
         assert_eq!(mark_name("C:\\logos\\My Logo!.png"), "My Logo");
         assert_eq!(mark_name(".png"), "mark");
         assert!(mark_name_ok("My Logo") && !mark_name_ok("a.b") && !mark_name_ok(""));
+        let long = Item { id: "x".repeat(200), ..item() };
+        assert_eq!(name_of("{id}", &long, 1).chars().count(), 150);
+        assert_eq!(name_of("{id}é", &Item { id: "é".repeat(149), ..item() }, 1), "é".repeat(150));
+        // The day in local time: noon UTC is the same day everywhere within twelve hours.
+        assert_eq!(day_of(Some(&json!(1_615_809_600.0))), "2021-03-15");
+    }
+
+    fn bangers() -> FontVec {
+        open_font(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/bundled/Bangers-Regular.ttf")).unwrap()
+    }
+
+    #[test]
+    fn colours_come_back_from_premultiplying() {
+        // 101 at alpha 200 premultiplies to 79; 79 × 255 / 200 = 100.7 rounds back to 101.
+        let rgb = Pixels::new(4, 4, 3, vec![101; 48]);
+        let (colours, kept) = resized(&rgb, Some(&[200; 16]), 2, 2);
+        assert_eq!(colours.data, vec![101; 12]);
+        assert_eq!(kept, Some(vec![200; 4]));
+    }
+
+    #[test]
+    fn a_round_brush() {
+        let mut point = vec![0f32; 25];
+        point[12] = 1.0;
+        let grown = dilated(&point, 5, 5, 2);
+        assert_eq!((grown[0], grown[2], grown[6], grown[10]), (0.0, 1.0, 1.0, 1.0));
+        assert_eq!(grown.iter().filter(|value| **value > 0.0).count(), 13);
+        assert_eq!(dilated(&point, 5, 5, 0), point);
+    }
+
+    #[test]
+    fn text_edges() {
+        let font = bangers();
+        let plain = text_layer(&font, "Nyx", 100.0, [255, 255, 255], Edge::None);
+        let outlined = text_layer(&font, "Nyx", 100.0, [255, 255, 255], Edge::Outline);
+        // The edge is 6 % of the height (6 px), and the layer has twice that around it.
+        assert_eq!(outlined.width - plain.width, 24);
+        assert_eq!(outlined.height - plain.height, 24);
+        // A light text gets a black edge, a dark one a white edge.
+        assert!(outlined.rgb.iter().zip(&outlined.alpha).any(|(c, a)| *a > 0.99 && *c == [0.0; 3]));
+        let dark = text_layer(&font, "Nyx", 100.0, [20, 20, 20], Edge::Outline);
+        assert!(dark.rgb.iter().zip(&dark.alpha).any(|(c, a)| *a > 0.99 && *c == [255.0; 3]));
+        // A shadow is 70 % strong where the text is not.
+        let shadow = text_layer(&font, "Nyx", 100.0, [255, 255, 255], Edge::Shadow);
+        let most = shadow.rgb.iter().zip(&shadow.alpha).filter(|(c, _)| **c == [0.0; 3]).map(|(_, a)| *a).fold(0f32, f32::max);
+        assert!((most - 0.7).abs() < 1e-4, "{most}");
+    }
+
+    #[test]
+    fn text_too_wide_is_drawn_smaller() {
+        let mut rgb = Pixels::new(200, 100, 3, vec![100; 60000]);
+        let mark = Mark { kind: MarkKind::Text { text: "WWWWWWWWWW".into(), font: "Bangers".into(), colour: [255, 0, 0], edge: Edge::None }, place: 4, margin: 0.0, size: 50.0, opacity: 100.0 };
+        marked(&mut rgb, None, &mark, &Material::Font(bangers()));
+        let column = |x: usize| (0..100).any(|y| rgb.data[(y * 200 + x) * 3] != 100);
+        assert!(!column(0) && !column(199));
+        assert!((20..180).any(column));
+    }
+
+    #[test]
+    fn exif_flag_on_a_vp8x() {
+        let vp8x = [b"RIFF".as_slice(), &30u32.to_le_bytes(), b"WEBPVP8X", &10u32.to_le_bytes(), &[0x10, 0, 0, 0, 1, 0, 0, 1, 0, 0], b"ALPH", &0u32.to_le_bytes()].concat();
+        let wrapped = webp_with_exif(&vp8x, b"ab", 2, 2).unwrap();
+        assert_eq!(wrapped[20], 0x18);
+        assert_eq!(&wrapped[24..30], &[1, 0, 0, 1, 0, 0]);
+        assert!(wrapped.ends_with(b"EXIF\x02\0\0\0ab"));
+        assert!(webp_with_exif(b"RIFF\0\0\0\0WEBQ", b"", 1, 1).is_none());
+    }
+
+    #[test]
+    fn only_the_last_ten_runs_are_kept() {
+        let folder = std::env::temp_dir().join(format!("nyxd-export-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("first.zip");
+        std::fs::write(&file, b"z").unwrap();
+        let exports = Exports::default();
+        exports.start("first", 1, None);
+        exports.update("first", |run| run.file = Some(file.clone()));
+        for n in 0..9 {
+            exports.start(&format!("r{n}"), 1, None);
+        }
+        assert!(exports.get("first").is_some() && file.exists());
+        exports.start("r9", 1, None);
+        assert!(exports.get("first").is_none() && !file.exists());
+        assert!(exports.get("r0").is_some() && exports.get("r9").is_some());
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
