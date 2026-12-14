@@ -3841,6 +3841,10 @@
   "Sways": "摇摆",
   "The move is one of push, orbit, sway, zoom, pan and paint.": "运动为推近、环绕、摇摆、缩放、平移和绘制之一。",
   "The painted strokes are not readable.": "无法读取绘制的笔触。",
-  "Undo the last stroke": "撤销上一笔"
+  "Undo the last stroke": "撤销上一笔",
+  "Making the scene…": "正在制作场景…",
+  "Save as a scene wallpaper": "保存为场景壁纸",
+  "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none.": "这张图片的深度没有算出：这台电脑上没有深度读取模型。视频壁纸不需要深度。",
+  "The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.": "第一帧按深度切成随鼠标移动的图层。把 zip 解压到 Wallpaper Engine 的 projects\\myprojects 文件夹：它会出现在你的壁纸中。"
  }
 }

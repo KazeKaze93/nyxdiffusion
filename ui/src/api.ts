@@ -487,6 +487,13 @@ export const api = {
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,
   wallpaperUrl: (id: string) => `${BASE}/library/${id}/wallpaper`,
+  /** The picture `id` as a Wallpaper Engine scene cut into layers by its depth (a zip); the depth
+   *  is worked out first when it is not kept yet. */
+  sceneWallpaper: async (id: string) => {
+    const response = await fetch(`${BASE}/library/${id}/scene-wallpaper`)
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
   gifUrl: (id: string) => `${BASE}/library/${id}/gif`,
   /** A seamless loop of a film, kept beside it on its sheet. */
   videoLoop: (id: string, settings: LoopSettings) => post<{ film: Picture }>('/video/loop', { id, loop: settings }),

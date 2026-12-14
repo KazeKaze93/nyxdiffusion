@@ -3841,6 +3841,10 @@
   "Sways": "Качается",
   "The move is one of push, orbit, sway, zoom, pan and paint.": "Движение: наезд, облёт, покачивание, зум, панорама или нарисованное.",
   "The painted strokes are not readable.": "Нарисованные штрихи не читаются.",
-  "Undo the last stroke": "Отменить последний штрих"
+  "Undo the last stroke": "Отменить последний штрих",
+  "Making the scene…": "Делаем сцену…",
+  "Save as a scene wallpaper": "Сохранить как обои-сцену",
+  "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none.": "Глубина этой картинки не найдена: на этом компьютере нет модели глубины. Видеообоям она не нужна.",
+  "The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.": "Первый кадр, разрезанный на слои по глубине, которые двигаются за мышью. Распакуйте zip в папку Wallpaper Engine projects\\myprojects: сцена появится среди ваших обоев."
  }
 }

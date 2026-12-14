@@ -271,6 +271,7 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
             >
               {t('Save as a wallpaper')}
             </a>
+            <SceneWallpaper id={showing} seed={film.params.seed} />
             <a
               href={api.gifUrl(showing)}
               download={`film-${film.params.seed ?? ''}.gif`}
@@ -284,6 +285,38 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  )
+}
+
+/** Save the film's first frame as a Wallpaper Engine scene: the picture cut into layers by its
+ *  depth, which move with the mouse. The depth is worked out first, so it can take a while. */
+function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const made = await api.sceneWallpaper(id)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(made)
+      link.download = `scene-wallpaper-${seed ?? ''}.zip`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void save()}
+      title={t('The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.')}
+      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60"
+    >
+      {busy ? t('Making the scene…') : t('Save as a scene wallpaper')}
+    </button>
   )
 }
 

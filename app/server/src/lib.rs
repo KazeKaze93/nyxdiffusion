@@ -42,6 +42,7 @@ pub mod models;
 pub mod motion;
 pub mod looping;
 pub mod wallpaper;
+pub mod scene_wallpaper;
 pub mod jobs;
 pub mod luts;
 pub mod card_answers;
@@ -271,6 +272,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
         .route(&format!("{PREFIX}/library/{{id}}/wallpaper"), get(library_wallpaper))
+        .route(&format!("{PREFIX}/library/{{id}}/scene-wallpaper"), get(library_scene_wallpaper))
         .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
@@ -3578,6 +3580,43 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     })
     .await;
     match made {
+        Ok(data) => {
+            let disposition = format!("attachment; filename=\"{name}.zip\"");
+            ([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// GET /library/{id}/scene-wallpaper: the picture `id` (a film's cover) as a Wallpaper Engine
+/// scene wallpaper cut into layers by its depth, a zip with one folder named by the seed. The
+/// depth is worked out first when it is not kept yet.
+async fn library_scene_wallpaper(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let asked = id.clone();
+    let found = ask_library(&shared, move |library, _| {
+        let Some(version) = library.record(&asked)? else { return Ok(None) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &asked, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(None);
+        };
+        Ok(Some((opened.rgb, version.get("params").and_then(Value::as_object).cloned().unwrap_or_default())))
+    })
+    .await;
+    let (picture, params) = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => return not_here(),
+        Err(response) => return response,
+    };
+    if let Err(why) = ensure_depth(&shared, &id).await {
+        let why = if why == grade::NO_DEPTH { scene_wallpaper::NO_DEPTH.to_string() } else { why };
+        return answered(400, json!({"error": why}));
+    }
+    let Some(depth) = depth_map(shared.library.folder(), &id) else { return answered(400, json!({"error": scene_wallpaper::NO_DEPTH})) };
+    let title = wallpaper::title(&params);
+    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let name = format!("scene-wallpaper{seed}");
+    let folder = name.clone();
+    match on_files(move || scene_wallpaper::package(&picture, &depth, &title, &folder)).await {
         Ok(data) => {
             let disposition = format!("attachment; filename=\"{name}.zip\"");
             ([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
