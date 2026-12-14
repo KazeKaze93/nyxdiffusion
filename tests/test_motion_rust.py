@@ -71,7 +71,8 @@ def frames_of(film, width, height):
     return [np.frombuffer(done.stdout[at:at + size], np.uint8).reshape(height, width, 3) for at in range(0, len(done.stdout) - size + 1, size)]
 
 
-class MotionTest(unittest.TestCase):
+class Served(unittest.TestCase):
+    """The server on a copy of the test library, an engine for its depth; no tests of its own."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-motion-")
@@ -141,6 +142,9 @@ class MotionTest(unittest.TestCase):
         depth[y0:y1, x0:x1] = 230
         Image.fromarray(depth, "L").save(os.path.join(self.folder, "images", BASE["ids"][name] + ".depth.png"))
 
+
+class MotionTest(Served):
+
     # ------------------------------------------------------------ preview
 
     def test_preview_is_a_small_looping_mp4(self):
@@ -183,7 +187,7 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(record["video"], {"frames": 60, "fps": 30, "seconds": 2, "sound": None})
         self.assertEqual(record["params"]["motion"], {"move": "pan", "strength": 80, "focus": 70, "seconds": 2, "fps": 30, "size": 1080,
                                                      "overlay": "none", "amount": 50, "place": "front", "light": "none", "glow": 50,
-                                                     "part": "none", "swing": 50})
+                                                     "part": "none", "swing": 50, "blink": False, "glance": False})
         self.assertEqual(record["params"]["prompt"], "a lighthouse")
         self.assertEqual((record["width"], record["height"]), (300, 200))
         film = os.path.join(self.folder, "images", record["id"] + ".mp4")
@@ -263,7 +267,7 @@ class MotionTest(unittest.TestCase):
         self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
         for motion, said in [({"move": "paint"}, "Paint where the picture moves first."),
                              ({"move": "paint", "paint": []}, "Paint where the picture moves first."),
-                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows, sways, or marks where the light is or the part that moves."),
+                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows, sways, or marks where the light is, the part that moves or the eyes."),
                              ({"move": "paint", "paint": [dict(stroke, width=40)]}, "A painted stroke is 1 to 30 wide."),
                              ({"move": "paint", "paint": [dict(stroke, points=[[0.5, 0.5]])]}, "A painted stroke has 2 to 400 points inside the picture."),
                              ({"move": "zoom", "paint": "all"}, "The painted strokes are not readable.")]:
@@ -303,7 +307,7 @@ class MotionTest(unittest.TestCase):
         for motion, said in [({"move": "paint", "light": "rays", "paint": [area]}, "Paint where the picture moves first."),
                              ({"light": "fog"}, "The light is one of none, ripples, caustics, rays, shine and glitter."),
                              ({"light": "rays", "glow": 150}, "The light's strength is 0 to 100."),
-                             ({"light": "rays", "paint": [dict(area, how="glow")]}, "A painted stroke flows, sways, or marks where the light is or the part that moves.")]:
+                             ({"light": "rays", "paint": [dict(area, how="glow")]}, "A painted stroke flows, sways, or marks where the light is, the part that moves or the eyes.")]:
             for path in ("/motion/preview", "/motion/keep"):
                 self.assertEqual(self.refused(path, "corner", motion), (400, {"error": said}), (path, motion))
 
@@ -436,6 +440,89 @@ class MotionTest(unittest.TestCase):
             self.assertEqual(self.ask(path, {"id": BASE["ids"]["page"], "source": BASE["ids"]["page"], "motion": zoom})[0], 400)
             self.assertEqual(self.ask(path, b"not json")[0], 404)
         self.assertEqual(self.library_ids(), before)
+
+
+
+class MotionEyesTest(Served):
+    """Eyes that blink and look aside: a variant Repaint made (the eyes closed, looking aside)
+    kept by /motion/eyes beside its version, then shown where the eyes are painted."""
+
+    def prepare(self):
+        from nyxdiffusion.library import Library
+        library = Library(self.folder)
+        flat = BASE["arrays"]["flat"].copy()
+        flat[90:110, 130:170] = (220, 30, 30)
+        self.ids = {
+            "closed": library.add(Image.fromarray(flat), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["flat"], kind="variant")["id"],
+            "small": library.add(Image.new("RGB", (30, 20)), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["flat"], kind="variant")["id"],
+            "other": library.add(Image.new("RGB", (400, 300)), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["corner"], kind="variant")["id"],
+        }
+        library.close()
+
+    def eyes(self, variant, which="closed", name="flat"):
+        status, _, body = self.ask("/motion/eyes", {"id": BASE["ids"][name], "source": BASE["ids"][name], "variant": variant, "which": which})
+        return status, json.loads(body)
+
+    def kept_file(self, which):
+        return os.path.join(self.folder, "images", "%s.eyes-%s.png" % (BASE["ids"]["flat"], which))
+
+    def test_eyes_kept_and_blinking(self):
+        flat = BASE["ids"]["flat"]
+        eyes = {"how": "eyes", "width": 10, "points": [[0.45, 0.5], [0.55, 0.5]]}
+        # Nothing made yet: blinking and looking aside say what to do first; no eye strokes either.
+        for motion, said in [({"blink": True, "paint": [eyes]}, "Make the closed eyes first."),
+                             ({"glance": True, "paint": [eyes]}, "Make the eyes that look aside first."),
+                             ({"blink": True}, "Paint over the eyes first."),
+                             ({"blink": "yes", "paint": [eyes]}, "Blinking is on or off.")]:
+            for path in ("/motion/preview", "/motion/keep"):
+                self.assertEqual(self.refused(path, "flat", dict({"move": "zoom", "seconds": 2}, **motion)), (400, {"error": said}), (path, motion))
+        made = lambda: json.loads(self.ask("/motion/eyes/made", {"id": flat, "source": flat})[2])
+        self.assertEqual(made(), {"closed": False, "aside": False})
+        # Kept as the version's closed eyes; the variant stays what it was.
+        self.assertEqual(self.eyes(self.ids["closed"]), (200, {"which": "closed", "source": flat}))
+        self.assertEqual(made(), {"closed": True, "aside": False})
+        with Image.open(self.kept_file("closed")) as kept:
+            self.assertEqual(np.asarray(kept.convert("RGB"))[100, 150].tolist(), [220, 30, 30])
+        # A blinking film: shut at 0.79 s (frame 19 of 48), open at the start; the eyes' strokes kept.
+        status, _, body = self.motion("/motion/keep", "flat", {"move": "zoom", "strength": 0, "seconds": 2, "blink": True, "paint": [eyes]})
+        self.assertEqual(status, 200, body)
+        record = json.loads(body)["picture"]
+        kept = record["params"]["motion"]
+        self.assertEqual((kept["blink"], kept["glance"], [one["how"] for one in kept["paint"]]), (True, False, ["eyes"]))
+        frames = frames_of(os.path.join(self.folder, "images", record["id"] + ".mp4"), 300, 200)
+        red = lambda frame: int(((frame[..., 0] > 160) & (frame[..., 1] < 90)).sum())
+        self.assertEqual(red(frames[0]), 0)
+        self.assertGreater(red(frames[19]), 500)
+        self.assertEqual(red(frames[34]), 0)
+        # Eye strokes are not kept when the eyes do nothing.
+        status, _, body = self.motion("/motion/keep", "flat", {"move": "zoom", "seconds": 2, "paint": [eyes]})
+        self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
+        # Looking aside from the same frame (kept as "aside" too): on at 1.4 s.
+        self.assertEqual(self.eyes(self.ids["closed"], "aside")[0], 200)
+        status, kind, _ = self.motion("/motion/preview", "flat", {"move": "pan", "seconds": 2, "blink": True, "glance": True, "paint": [eyes]})
+        self.assertEqual((status, kind), (200, "video/mp4"))
+
+    def test_eyes_refused(self):
+        drafts = BASE["ids"]
+        for given, answer in [
+            (dict(variant=self.ids["closed"], which="open"), (400, {"error": "The eyes are closed or look aside."})),
+            (dict(variant=self.ids["closed"], which=""), (400, {"error": "The eyes are closed or look aside."})),
+            (dict(variant="nope"), (404, {"error": "That variant is gone: make the eyes again."})),
+            (dict(variant=drafts["corner"]), (404, {"error": "That variant is gone: make the eyes again."})),
+            (dict(variant=self.ids["other"]), (404, {"error": "That variant is gone: make the eyes again."})),
+            (dict(variant=self.ids["small"]), (400, {"error": "Those eyes were made for another version: make them again."})),
+        ]:
+            self.assertEqual(self.eyes(**given), answer, given)
+        status, _, body = self.ask("/motion/eyes", {"id": "nope", "source": "nope", "variant": self.ids["closed"], "which": "closed"})
+        self.assertEqual((status, json.loads(body)), (404, {"error": "That picture is not in the library."}))
+        self.assertFalse(os.path.exists(self.kept_file("closed")))
+        status, _, body = self.ask("/motion/eyes/made", {"id": "nope", "source": "nope"})
+        self.assertEqual((status, json.loads(body)), (404, {"error": "That picture is not in the library."}))
+
+    def test_eye_frames_go_with_their_version(self):
+        files = self.works.library._files_of("x")
+        for which in ("closed", "aside"):
+            self.assertIn(os.path.join(self.works.library.images, "x.eyes-%s.png" % which), files)
 
 
 if __name__ == "__main__":
