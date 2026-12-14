@@ -40,8 +40,11 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod warp;
 pub mod looping;
+pub mod cutting;
 pub mod wallpaper;
+pub mod scene_wallpaper;
 pub mod jobs;
 pub mod luts;
 pub mod card_answers;
@@ -271,7 +274,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/{{id}}/sound"), get(|state, path, request| library_beside(state, path, request, "audio")))
         .route(&format!("{PREFIX}/library/{{id}}/mesh"), get(|state, path, request| library_beside(state, path, request, "mesh")))
         .route(&format!("{PREFIX}/library/{{id}}/wallpaper"), get(library_wallpaper))
+        .route(&format!("{PREFIX}/library/{{id}}/scene-wallpaper"), get(library_scene_wallpaper))
         .route(&format!("{PREFIX}/library/{{id}}/gif"), get(library_gif))
+        .route(&format!("{PREFIX}/library/{{id}}/webm"), get(library_webm))
         .route(&format!("{PREFIX}/setup"), get(setup_current).post(setup_set))
         .route(&format!("{PREFIX}/setups"), get(setups_list))
         .route(&format!("{PREFIX}/setups/save"), axum::routing::post(|state, body| setups_post(state, body, setups::Setups::answer_save)))
@@ -380,7 +385,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/motion/eyes"), axum::routing::post(motion_eyes))
         .route(&format!("{PREFIX}/motion/eyes/made"), axum::routing::post(motion_eyes_made))
+        .route(&format!("{PREFIX}/warp/preview"), axum::routing::post(warp_preview))
+        .route(&format!("{PREFIX}/warp/keep"), axum::routing::post(warp_keep))
+        .route(&format!("{PREFIX}/warp/film"), axum::routing::post(warp_film))
+        .route(&format!("{PREFIX}/warp/film/keep"), axum::routing::post(warp_film_keep))
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
+        .route(&format!("{PREFIX}/video/edit"), axum::routing::post(video_edit))
+        .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -2819,6 +2830,171 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
+/// What a warp is made from: the checked warp, the tray picture's record, the version and its
+/// picture (with its alpha), words and params.
+struct WarpSource {
+    warp: warp::Warp,
+    record: serde_json::Map<String, Value>,
+    source: String,
+    picture: pictures::Pixels,
+    alpha: Option<Vec<u8>>,
+    infotext: String,
+    params: serde_json::Map<String, Value>,
+}
+
+/// The body {id, source, warp} of Warp's routes, checked and opened; `film` asks for poses.
+async fn warp_source(shared: &Shared, given: serde_json::Map<String, Value>, film: bool) -> Result<WarpSource, Response> {
+    let warp = warp::clean(given.get("warp"), film).map_err(|why| answered(400, json!({"error": why})))?;
+    let opened = ask_library(shared, move |library, _| {
+        let (record, source) = match adjust_target(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let missing = (404, json!({"error": "That picture is not in the library."}));
+        let Some(version) = library.record(&source)? else { return Ok(Err(missing)) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &source, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(Err(missing));
+        };
+        let params = version.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let infotext = opened.texts.get("parameters").unwrap_or("").to_string();
+        Ok(Ok(WarpSource { warp, record, source, picture: opened.rgb, alpha: opened.alpha, infotext, params }))
+    })
+    .await?;
+    opened.map_err(|(status, answer)| answered(status, answer))
+}
+
+/// POST /warp/preview {id, source, warp}: the version warped, small (640 on the long side), as
+/// image/png for the page to show while the pins are dragged.
+async fn warp_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), false).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let drawn = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, 640);
+        let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
+        Ok::<_, String>(pictures::png(&warping.posed(&made.warp.to, warp::STILL_TURNS).0, &[]))
+    })
+    .await;
+    match drawn {
+        Ok(data) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /warp/keep {id, source, warp}: the version warped at full size (its alpha with it),
+/// kept as a new version of the tray picture; the warp kept in its params.
+async fn warp_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), false).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let drawn = on_files(move || {
+        let size = (made.picture.width, made.picture.height);
+        let mut warping = warp::Warping::new(&made.picture, made.alpha.as_deref(), &made.warp, size)?;
+        let (rgb, alpha) = warping.posed(&made.warp.to, warp::STILL_TURNS);
+        Ok::<_, String>((made, rgb, alpha))
+    })
+    .await;
+    let (made, rgb, alpha) = match drawn {
+        Ok(drawn) => drawn,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&made.params);
+        params.insert("fixed".into(), json!("warp"));
+        params.insert("warp".into(), json!({"from": made.source, "warp": made.warp.wire(false)}));
+        let sheet = importing::text_or_empty(made.record.get("sheet"));
+        let parent = importing::text_or_empty(made.record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
+        let kept = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok(json!({"picture": kept, "tray": library.tray()?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// The pin film of `made` at `size` and `fps` written by the app's ffmpeg into `out`: its
+/// cover (the first frame) and how many frames it has.
+fn warp_film_write(code: &std::path::Path, made: &WarpSource, size: (u32, u32), fps: u32, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let mut warping = warp::Warping::new(&made.picture, None, &made.warp, size)?;
+    let count = (made.warp.seconds * fps) as usize;
+    let mut cover = None;
+    let frames = warping.film(&made.warp.poses, count).inspect(|frame| {
+        if cover.is_none() {
+            cover = Some(frame.clone());
+        }
+    });
+    let written = film::write(&ffmpeg, frames, size, fps, film::Format::Mp4, out)?;
+    Ok((cover.ok_or("The film has no frames.")?, written))
+}
+
+/// POST /warp/film {id, source, warp}: a small film through the poses and back (480 on the long
+/// side, 12 frames a second) for the page to loop, as video/mp4.
+async fn warp_film(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), true).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let written = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, 480);
+        let out = std::env::temp_dir().join(format!("nyxd-warp-{}.mp4", library::token()));
+        let done = warp_film_write(&code, &made, size, 12, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match written {
+        Ok(data) => ([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /warp/film/keep {id, source, warp}: the pin film at its size kept as a film of its own,
+/// as Motion keeps one (a draft on a sheet of its own, made from the version); the warp and its
+/// poses kept in its params as "warp_loop".
+async fn warp_film_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let made = match warp_source(&shared, object_of(&body), true).await {
+        Ok(made) => made,
+        Err(refused) => return refused,
+    };
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let size = motion::film_size(made.picture.width, made.picture.height, made.warp.size);
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        let fps = made.warp.fps;
+        warp_film_write(&code, &made, size, fps, &out).map(|(cover, count)| (made, cover, count, out))
+    })
+    .await;
+    let (made, cover, count, film) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = making::carried(&made.params);
+        params.insert("warp_loop".into(), made.warp.wire(true));
+        let about = json!({"frames": count, "fps": made.warp.fps, "seconds": made.warp.seconds, "sound": null});
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &made.source };
+        let beside = library::Beside { key: "video", about, file: film.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&film);
+        }
+        Ok(json!({"picture": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
 /// A film of the library to make something of: its file, its record, its size and its frames a
 /// second; refused when there is none.
 type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), u32);
@@ -2885,7 +3061,7 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         Err(response) => return response,
     };
     let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-    if params.contains_key("motion") || params.contains_key("loop") {
+    if params.contains_key("motion") || params.contains_key("loop") || params.contains_key("warp_loop") {
         return answered(400, json!({"error": looping::ALREADY}));
     }
     let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
@@ -2915,6 +3091,179 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
+    }
+}
+
+/// An edit asked of the film editor, read with what it is rendered from.
+struct EditAsked {
+    edit: cutting::Edit,
+    sources: cutting::Sources,
+    /// The first film's size and frames a second: the edit's own.
+    first: (u32, u32),
+    fps: u32,
+}
+
+/// How long a film of the library plays, by its record.
+fn film_seconds(record: &serde_json::Map<String, Value>, fps: u32) -> f64 {
+    let about = record.get("video");
+    let frames = about.and_then(|about| about.get("frames")).and_then(Value::as_f64).filter(|frames| *frames > 0.0);
+    let seconds = about.and_then(|about| about.get("seconds")).and_then(Value::as_f64).filter(|seconds| *seconds > 0.0);
+    frames.map(|frames| frames / f64::from(fps.max(1))).or(seconds).unwrap_or(0.0)
+}
+
+/// The body {edit} of the film editor's preview and render, checked against the library: each
+/// clip a film of it and trimmed inside it, the music a sound of it.
+async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response> {
+    let given = object_of(body);
+    let mut edit = cutting::clean(given.get("edit")).map_err(|why| answered(400, json!({"error": why})))?;
+    let asked = edit.clone();
+    let found = ask_library(shared, move |library, _| {
+        let mut films = Vec::new();
+        for (i, clip) in asked.clips.iter().enumerate() {
+            match film_of(library, &clip.id)? {
+                Ok(found) => films.push(found),
+                Err(_) => return Ok(Err((404, format!("Clip {}: that film is not in the library.", i + 1)))),
+            }
+        }
+        let music = match &asked.music {
+            None => None,
+            Some(music) => match library.beside(&music.id, "audio")? {
+                Some(path) => Some(path),
+                None => return Ok(Err((404, cutting::NO_SOUND.to_string()))),
+            },
+        };
+        Ok(Ok((films, music)))
+    })
+    .await?;
+    let (films, music) = found.map_err(|(status, why)| answered(status, json!({"error": why})))?;
+    let (first, fps) = (films[0].2, films[0].3);
+    let code = shared.config.code.clone();
+    let asked: Vec<(std::path::PathBuf, f64)> = films.into_iter().map(|(path, record, _, fps)| (path, film_seconds(&record, fps))).collect();
+    // How long each film is and whether it has sound, as ffmpeg reads the file itself (its
+    // record says so too, but a record may round).
+    let probed = on_files(move || {
+        let ffmpeg = film::find(&code);
+        asked
+            .into_iter()
+            .map(|(path, recorded)| {
+                let probed = ffmpeg.as_ref().map(|ffmpeg| cutting::probe(ffmpeg, &path)).unwrap_or(cutting::Probed { seconds: None, sound: false });
+                (path, probed.seconds.unwrap_or(recorded), probed.sound)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await;
+    let lengths: Vec<f64> = probed.iter().map(|(_, seconds, _)| *seconds).collect();
+    cutting::inside(&mut edit, &lengths).map_err(|why| answered(400, json!({"error": why})))?;
+    let sounds = probed.iter().map(|(_, _, sound)| *sound).collect();
+    let paths = probed.into_iter().map(|(path, ..)| path).collect();
+    Ok(EditAsked { edit, sources: cutting::Sources { films: paths, sounds, music }, first, fps })
+}
+
+/// The edit rendered by the app's ffmpeg into `out`, `long` pixels at most on its long side
+/// (never more than its first film's) at `fps`: its size and whether it has sound.
+fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
+    let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    let size = cutting::frame_size(asked.first, asked.edit.shape, asked.first.0.max(asked.first.1).clamp(64, long));
+    let texts: Vec<&str> = asked.edit.titles.iter().map(|title| title.text.as_str()).collect();
+    let font = cutting::font_for(&cutting::fonts(code), &texts);
+    let work = std::env::temp_dir().join(format!("nyxd-edit-{}", library::token()));
+    let sound = cutting::render(&ffmpeg, &work, font.as_deref(), &asked.edit, &asked.sources, size, fps, out)?;
+    Ok((size, sound))
+}
+
+/// POST /video/edit/preview {edit}: the edit as a small film (480 pixels on its long side at
+/// most, 12 frames a second at most), as video/mp4.
+async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let asked = match edit_asked(&shared, &body).await {
+        Ok(asked) => asked,
+        Err(refused) => return refused,
+    };
+    let code = shared.config.code.clone();
+    let written = on_files(move || {
+        let out = std::env::temp_dir().join(format!("nyxd-edit-{}.mp4", library::token()));
+        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(12), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match written {
+        Ok(data) => ([(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")], data).into_response(),
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// POST /video/edit {edit}: the edit rendered at its size (its first film's long side, 1920 at
+/// most) and kept as a new film of the library on a sheet of its own, the edit in its params.
+async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let asked = match edit_asked(&shared, &body).await {
+        Ok(asked) => asked,
+        Err(refused) => return refused,
+    };
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let written = on_files(move || {
+        let out = data.join("images").join(format!("{}.making.mp4", library::token()));
+        let made = render_edit(&code, &asked, cutting::LARGEST_SIDE, asked.fps, &out).and_then(|(size, sound)| {
+            let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+            let cover = film::Frames::open(&ffmpeg, &out, "", size)?.next().ok_or("The film has no frames.")?;
+            Ok((cover, sound))
+        });
+        if made.is_err() {
+            let _ = std::fs::remove_file(&out);
+        }
+        made.map(|(cover, sound)| (asked, cover, sound, out))
+    })
+    .await;
+    let (asked, cover, sound, made) = match written {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = serde_json::Map::new();
+        params.insert("edit".into(), asked.edit.wire());
+        let seconds = asked.edit.length();
+        let about = json!({"frames": (seconds * f64::from(asked.fps)).round() as u64, "fps": asked.fps, "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id };
+        let beside = library::Beside { key: "video", about, file: made.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&made);
+        }
+        Ok(json!({"film": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// GET /library/{id}/webm: the film as a WebM (VP9 pictures, Opus sound), named by the
+/// picture's seed.
+async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let found = ask_library(&shared, move |library, _| film_of(library, &id)).await;
+    let (film, record) = match found {
+        Ok(Ok((film, record, _, _))) => (film, record),
+        Ok(Err(_)) => return not_here(),
+        Err(response) => return response,
+    };
+    let code = shared.config.code.clone();
+    let made = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        let out = std::env::temp_dir().join(format!("nyxd-webm-{}.webm", library::token()));
+        let done = cutting::webm(&ffmpeg, &film, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_file(&out);
+        done
+    })
+    .await;
+    match made {
+        Ok(data) => {
+            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let disposition = format!("attachment; filename=\"film{seed}.webm\"");
+            ([(header::CONTENT_TYPE, "video/webm".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
     }
 }
 
@@ -3686,6 +4035,43 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     })
     .await;
     match made {
+        Ok(data) => {
+            let disposition = format!("attachment; filename=\"{name}.zip\"");
+            ([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
+                .into_response()
+        }
+        Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// GET /library/{id}/scene-wallpaper: the picture `id` (a film's cover) as a Wallpaper Engine
+/// scene wallpaper cut into layers by its depth, a zip with one folder named by the seed. The
+/// depth is worked out first when it is not kept yet.
+async fn library_scene_wallpaper(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    let asked = id.clone();
+    let found = ask_library(&shared, move |library, _| {
+        let Some(version) = library.record(&asked)? else { return Ok(None) };
+        let Some(opened) = std::fs::read(library::picture_file(library.folder(), &asked, false)).ok().and_then(|data| pictures::open(&data)) else {
+            return Ok(None);
+        };
+        Ok(Some((opened.rgb, version.get("params").and_then(Value::as_object).cloned().unwrap_or_default())))
+    })
+    .await;
+    let (picture, params) = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => return not_here(),
+        Err(response) => return response,
+    };
+    if let Err(why) = ensure_depth(&shared, &id).await {
+        let why = if why == grade::NO_DEPTH { scene_wallpaper::NO_DEPTH.to_string() } else { why };
+        return answered(400, json!({"error": why}));
+    }
+    let Some(depth) = depth_map(shared.library.folder(), &id) else { return answered(400, json!({"error": scene_wallpaper::NO_DEPTH})) };
+    let title = wallpaper::title(&params);
+    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let name = format!("scene-wallpaper{seed}");
+    let folder = name.clone();
+    match on_files(move || scene_wallpaper::package(&picture, &depth, &title, &folder)).await {
         Ok(data) => {
             let disposition = format!("attachment; filename=\"{name}.zip\"");
             ([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)

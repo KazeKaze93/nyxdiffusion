@@ -35,6 +35,7 @@ from test_host_facts import Host  # noqa: E402
 
 FFMPEG = os.path.join(REPO, "app", "ffmpeg", "bin", "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
 NO_DEPTH = "The depth of this picture is not worked out: there is no depth reader on this computer. Zoom and Pan need none."
+NO_DEPTH_SCENE = "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none."
 
 
 def setUpModule():
@@ -240,6 +241,99 @@ class MotionTest(Served):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/wallpaper" % (self.port, picture), timeout=60)
             self.assertEqual(caught.exception.code, 404)
+
+    def scene_wallpaper(self, picture):
+        """(status, headers, body) of GET /library/{picture}/scene-wallpaper."""
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/scene-wallpaper" % (self.port, picture), timeout=300) as answer:
+                return answer.status, answer.headers, answer.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers, error.read()
+
+    def test_a_film_as_a_wallpaper_engine_scene(self):
+        import io
+        import zipfile
+        status, _, body = self.motion("/motion/keep", "wide", {"move": "pan", "seconds": 2, "fps": 24})
+        self.assertEqual(status, 200, body)
+        record = json.loads(body)["picture"]
+        # The film's cover with a depth map kept beside it (this test's engine has its own copy
+        # of the library, without the new film).
+        depth = np.full((200, 300), 25, np.uint8)
+        depth[50:150, 100:200] = 230
+        Image.fromarray(depth, "L").save(os.path.join(self.folder, "images", record["id"] + ".depth.png"))
+        status, headers, data = self.scene_wallpaper(record["id"])
+        self.assertEqual(status, 200, data[:300])
+        self.assertEqual(headers.get("Content-Type"), "application/zip")
+        self.assertEqual(headers.get("Content-Disposition"), 'attachment; filename="scene-wallpaper-%d.zip"' % record["params"]["seed"])
+        self.assertEqual(self.depth_asked(), [])
+        folder = "scene-wallpaper-%d/" % record["params"]["seed"]
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            names = package.namelist()
+            # One folder, ready to drop into Wallpaper Engine's projects/myprojects.
+            self.assertTrue(all(name.startswith(folder) for name in names), names)
+            project = json.loads(package.read(folder + "project.json"))
+            self.assertEqual((project["type"], project["file"], project["preview"], project["title"]), ("scene", "scene.json", "preview.jpg", "a lighthouse"))
+            scene = json.loads(package.read(folder + project["file"]))
+            self.assertTrue(scene["general"]["cameraparallax"])
+            self.assertEqual(scene["general"]["orthogonalprojection"], {"width": 300, "height": 200})
+            objects = scene["objects"]
+            self.assertEqual(len(objects), 2)
+            self.assertEqual(objects[0]["parallaxDepth"], "0.00000 0.00000")
+            wanted = {folder + "project.json", folder + "scene.json", folder + "preview.jpg"}
+            for one in objects:
+                model = json.loads(package.read(folder + one["image"]))
+                material = json.loads(package.read(folder + model["material"]))
+                texture = material["passes"][0]["textures"][0]
+                with Image.open(io.BytesIO(package.read(folder + "materials/%s.png" % texture))) as layer:
+                    self.assertEqual((layer.mode, layer.size), ("RGBA", (300, 200)))
+                self.assertEqual(json.loads(package.read(folder + "materials/%s.tex-json" % texture))["format"], "rgba8888")
+                wanted |= {folder + one["image"], folder + model["material"], folder + "materials/%s.png" % texture, folder + "materials/%s.tex-json" % texture}
+            # Nothing more and nothing less than what the scene names.
+            self.assertEqual(set(names), wanted)
+            with Image.open(io.BytesIO(package.read(folder + "preview.jpg"))) as preview:
+                self.assertEqual((preview.format, preview.size), ("JPEG", (300, 200)))
+
+    def test_a_scene_asks_for_the_depth_once(self):
+        for _ in range(2):
+            status, _, data = self.scene_wallpaper(BASE["ids"]["smooth"])
+            self.assertEqual(status, 200, data[:300])
+        self.assertEqual(len(self.depth_asked()), 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "images", BASE["ids"]["smooth"] + ".depth.png")))
+
+    def test_a_scene_is_cut_by_the_kept_depth(self):
+        import io
+        import zipfile
+        self.put_depth("corner", (300, 20, 380, 120))
+        status, headers, data = self.scene_wallpaper(BASE["ids"]["corner"])
+        self.assertEqual(status, 200, data[:300])
+        self.assertEqual(self.depth_asked(), [])
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            folder = package.namelist()[0].split("/")[0] + "/"
+            self.assertEqual(headers.get("Content-Disposition"), 'attachment; filename="%s.zip"' % folder[:-1])
+            scene = json.loads(package.read(folder + "scene.json"))
+            # Far ground and the near box: two layers, the far one still, the near one moving.
+            self.assertEqual([one["parallaxDepth"] for one in scene["objects"]], ["0.00000 0.00000", "0.66700 0.66700"])
+            back = np.asarray(Image.open(io.BytesIO(package.read(folder + "materials/layer1.png"))))
+            near = np.asarray(Image.open(io.BytesIO(package.read(folder + "materials/layer2.png"))))
+        self.assertEqual(back.shape, (300, 400, 4))
+        self.assertTrue((back[..., 3] == 255).all())
+        # The near layer is the box, see-through elsewhere.
+        self.assertTrue((near[30:110, 310:370, 3] == 255).all())
+        self.assertTrue((near[200:, :200, 3] == 0).all())
+        np.testing.assert_array_equal(near[30:110, 310:370, :3], BASE["arrays"]["corner"][30:110, 310:370])
+        # Behind the box the back is filled from around it, not left as the box.
+        red = (back[30:110, 310:370, 0] > 160) & (back[30:110, 310:370, 1] < 90)
+        self.assertLess(red.mean(), 0.05)
+
+    def test_scene_refusals(self):
+        self.works.host.depth_readers = lambda: []
+        status, _, body = self.scene_wallpaper(BASE["ids"]["wide"])
+        self.assertEqual((status, json.loads(body)), (400, {"error": NO_DEPTH_SCENE}))
+        self.assertTrue(self.depth_asked())
+        for picture in ("0" * 32, "..%5C..%5Cx", "a.b"):
+            self.assertEqual(self.scene_wallpaper(picture)[0], 404, picture)
+        # No depth file was made by a refusal.
+        self.assertFalse([name for name in os.listdir(os.path.join(self.folder, "images")) if name.endswith(".depth.png")])
 
     def test_painted_motion(self):
         """A part painted with a stroke moves, the rest stays as the picture is; the strokes are kept

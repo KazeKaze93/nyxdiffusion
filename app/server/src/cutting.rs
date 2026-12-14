@@ -1,0 +1,1035 @@
+//! The film editor of the Video station: films of the library on a line, each trimmed and sped
+//! up or slowed, joined by cuts or crossfades, with music of the Audio station, titles over a
+//! time range, and a shape for Shorts and Reels (9:16), rendered by the app's ffmpeg in one
+//! filter graph (trim by seeking each input, setpts, fps, scale and crop or pad, xfade, concat,
+//! atempo, acrossfade, amix, afade, drawtext).
+//!
+//! Clip i is the film's `from` .. `to` seconds played at `speed`: it lasts (to - from) / speed
+//! on the line. Its `fade` is the crossfade from the clip before (0: a cut), at most half as
+//! long as each of the two clips it joins, so two fades never overlap.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Map, Value};
+
+pub const MOST_CLIPS: usize = 50;
+pub const MOST_TITLES: usize = 10;
+pub const MOST_LETTERS: usize = 200;
+pub const MOST_LINES: usize = 3;
+/// The longest edit, in seconds.
+pub const MOST_SECONDS: f64 = 600.0;
+/// The shortest a clip plays, in seconds.
+pub const SHORTEST: f64 = 0.2;
+/// The long side of an edit's preview.
+pub const PREVIEW_SIDE: u32 = 480;
+/// The long side of an edit kept, at most.
+pub const LARGEST_SIDE: u32 = 1920;
+
+pub const NOT_AN_EDIT: &str = "The edit is described by clips, music, sound, titles, shape and fit.";
+pub const CLIP_COUNT: &str = "An edit has 1 to 50 clips.";
+pub const TOO_LONG: &str = "An edit is at most 10 minutes long.";
+pub const SOUND_SWITCH: &str = "The films' own sound is on or off.";
+pub const MUSIC: &str = "The music is a sound of the library with a volume and a fade-out.";
+pub const MUSIC_VOLUME: &str = "The music's volume is 0 to 200%.";
+pub const MUSIC_FADE: &str = "The music's fade-out is 0 to 10 seconds.";
+pub const TITLE_COUNT: &str = "An edit has at most 10 titles.";
+pub const PLACE: &str = "A title goes at the top, the middle or the bottom.";
+pub const SIZE: &str = "A title is small, medium or large.";
+pub const SHAPE: &str = "The shape is the film's own, 16:9, 9:16 or 1:1.";
+pub const FIT: &str = "The film is fitted to its shape by crop or by bars.";
+pub const NO_SOUND: &str = "That sound is not in the library.";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub id: String,
+    pub from: f64,
+    pub to: f64,
+    pub speed: f64,
+    pub fade: f64,
+}
+
+impl Clip {
+    /// How long the clip plays on the line.
+    pub fn length(&self) -> f64 {
+        (self.to - self.from) / self.speed
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Music {
+    pub id: String,
+    /// 0 to 2: silent to twice as loud.
+    pub volume: f64,
+    /// Seconds of the fade-out at the film's end.
+    pub fade: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Title {
+    pub text: String,
+    pub from: f64,
+    pub to: f64,
+    pub place: Place,
+    pub size: Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// The first clip's own.
+    Film,
+    Wide,
+    Tall,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    Crop,
+    Bars,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edit {
+    pub clips: Vec<Clip>,
+    pub music: Option<Music>,
+    /// Whether the films' own sound is kept.
+    pub sound: bool,
+    pub titles: Vec<Title>,
+    pub shape: Shape,
+    pub fit: Fit,
+}
+
+/// How long clips play together, their crossfades taken off.
+pub fn length(clips: &[Clip]) -> f64 {
+    clips.iter().map(|clip| clip.length() - clip.fade).sum()
+}
+
+/// A number given, finite.
+fn number(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|number| number.is_finite())
+}
+
+/// `key` of `given`: `usual` when it is not there, refused with `why` when it is not a number
+/// in `range`.
+fn ranged(given: &Map<String, Value>, key: &str, usual: f64, range: std::ops::RangeInclusive<f64>, why: &str) -> Result<f64, String> {
+    match given.get(key) {
+        None => Ok(usual),
+        Some(value) => number(value).filter(|number| range.contains(number)).ok_or_else(|| why.to_string()),
+    }
+}
+
+/// A word of `given` among `words`, `usual` when it is not there.
+fn word<T: Copy>(given: &Map<String, Value>, key: &str, usual: T, words: &[(&str, T)], why: &str) -> Result<T, String> {
+    match given.get(key) {
+        None => Ok(usual),
+        Some(value) => value.as_str().and_then(|text| words.iter().find(|(word, _)| *word == text)).map(|(_, found)| *found).ok_or_else(|| why.to_string()),
+    }
+}
+
+const PLACES: [(&str, Place); 3] = [("top", Place::Top), ("middle", Place::Middle), ("bottom", Place::Bottom)];
+const SIZES: [(&str, Size); 3] = [("small", Size::Small), ("medium", Size::Medium), ("large", Size::Large)];
+const SHAPES: [(&str, Shape); 4] = [("film", Shape::Film), ("16:9", Shape::Wide), ("9:16", Shape::Tall), ("1:1", Shape::Square)];
+const FITS: [(&str, Fit); 2] = [("crop", Fit::Crop), ("bars", Fit::Bars)];
+
+fn name_of<T: Copy + PartialEq>(words: &[(&'static str, T)], value: T) -> &'static str {
+    words.iter().find(|(_, one)| *one == value).map(|(word, _)| *word).unwrap_or_default()
+}
+
+/// Seconds as the page shows them: one decimal.
+fn seconds(value: f64) -> String {
+    format!("{value:.1}")
+}
+
+fn clip_of(n: usize, given: &Value) -> Result<Clip, String> {
+    let given = given.as_object().ok_or_else(|| format!("Clip {n} names no film."))?;
+    let id = given.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or_else(|| format!("Clip {n} names no film."))?;
+    let (from, to) = match (given.get("from").and_then(number), given.get("to").and_then(number)) {
+        (Some(from), Some(to)) if from >= 0.0 && to > from => (from, to),
+        _ => return Err(format!("Clip {n}: the trim is a start and an end in seconds, the end after the start.")),
+    };
+    let speed = ranged(given, "speed", 1.0, 0.25..=4.0, &format!("Clip {n}: the speed is 0.25 to 4 times."))?;
+    let fade = ranged(given, "fade", 0.0, 0.0..=2.0, &format!("Clip {n}: a crossfade is 0 to 2 seconds."))?;
+    let clip = Clip { id: id.to_string(), from, to, speed, fade: if n == 1 { 0.0 } else { fade } };
+    if clip.length() < SHORTEST - 1e-9 {
+        return Err(format!("Clip {n} is too short: it must play at least 0.2 seconds."));
+    }
+    Ok(clip)
+}
+
+fn title_of(n: usize, given: &Value, total: f64) -> Result<Title, String> {
+    let empty = Map::new();
+    let given = given.as_object().unwrap_or(&empty);
+    let text = given.get("text").and_then(Value::as_str).unwrap_or_default().replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err(format!("Title {n} has no text."));
+    }
+    if text.chars().count() > MOST_LETTERS {
+        return Err(format!("Title {n} is longer than 200 letters."));
+    }
+    if text.lines().count() > MOST_LINES {
+        return Err(format!("Title {n} has more than 3 lines."));
+    }
+    // Other control characters would show as boxes.
+    let text: String = text.chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
+    let (from, to) = match (given.get("from").and_then(number), given.get("to").and_then(number)) {
+        (Some(from), Some(to)) if from >= 0.0 && to > from && to <= total + 0.005 => (from, to),
+        _ => return Err(format!("Title {n} must start and end inside the film, 0 to {} seconds.", seconds(total))),
+    };
+    let place = word(given, "place", Place::Bottom, &PLACES, PLACE)?;
+    let size = word(given, "size", Size::Medium, &SIZES, SIZE)?;
+    Ok(Title { text, from, to, place, size })
+}
+
+/// The edit asked, checked as far as it can be without the library: what is not given takes
+/// its usual value (speed 1, a cut, the films' sound on, no music or titles, the first film's
+/// shape, crop).
+pub fn clean(given: Option<&Value>) -> Result<Edit, String> {
+    let Some(Value::Object(given)) = given else { return Err(NOT_AN_EDIT.into()) };
+    let clips = match given.get("clips") {
+        Some(Value::Array(clips)) if (1..=MOST_CLIPS).contains(&clips.len()) => clips,
+        _ => return Err(CLIP_COUNT.into()),
+    };
+    let clips = clips.iter().enumerate().map(|(i, clip)| clip_of(i + 1, clip)).collect::<Result<Vec<Clip>, String>>()?;
+    for (i, pair) in clips.windows(2).enumerate() {
+        let fade = pair[1].fade;
+        if fade > pair[0].length() / 2.0 + 1e-9 || fade > pair[1].length() / 2.0 + 1e-9 {
+            return Err(format!("Clip {}: a crossfade is at most half as long as each clip it joins.", i + 2));
+        }
+    }
+    let total = length(&clips);
+    if total > MOST_SECONDS + 1e-9 {
+        return Err(TOO_LONG.into());
+    }
+    let sound = match given.get("sound") {
+        None => true,
+        Some(Value::Bool(sound)) => *sound,
+        Some(_) => return Err(SOUND_SWITCH.into()),
+    };
+    let music = match given.get("music") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(music)) => {
+            let id = music.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or(MUSIC)?;
+            let volume = ranged(music, "volume", 1.0, 0.0..=2.0, MUSIC_VOLUME)?;
+            let fade = ranged(music, "fade", 0.0, 0.0..=10.0, MUSIC_FADE)?;
+            Some(Music { id: id.to_string(), volume, fade })
+        }
+        Some(_) => return Err(MUSIC.into()),
+    };
+    let titles = match given.get("titles") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(titles)) if titles.len() <= MOST_TITLES => titles.iter().enumerate().map(|(i, title)| title_of(i + 1, title, total)).collect::<Result<Vec<Title>, String>>()?,
+        Some(_) => return Err(TITLE_COUNT.into()),
+    };
+    let shape = word(given, "shape", Shape::Film, &SHAPES, SHAPE)?;
+    let fit = word(given, "fit", Fit::Crop, &FITS, FIT)?;
+    Ok(Edit { clips, music, sound, titles, shape, fit })
+}
+
+/// Each clip's trim checked against its film's length in seconds (`lengths`, in the clips'
+/// order); a trim that ends a hair past the film's end is pulled back to it.
+pub fn inside(edit: &mut Edit, lengths: &[f64]) -> Result<(), String> {
+    for (i, (clip, film)) in edit.clips.iter_mut().zip(lengths).enumerate() {
+        if clip.to > film + 0.05 {
+            return Err(format!("Clip {}: the trim must stay inside the film, 0 to {} seconds.", i + 1, seconds(*film)));
+        }
+        clip.to = clip.to.min(*film);
+        if clip.length() < SHORTEST - 1e-9 || clip.to <= clip.from {
+            return Err(format!("Clip {} is too short: it must play at least 0.2 seconds.", i + 1));
+        }
+    }
+    Ok(())
+}
+
+impl Edit {
+    pub fn length(&self) -> f64 {
+        length(&self.clips)
+    }
+
+    pub fn wire(&self) -> Value {
+        let clips: Vec<Value> = self.clips.iter().map(|clip| json!({"id": clip.id, "from": clip.from, "to": clip.to, "speed": clip.speed, "fade": clip.fade})).collect();
+        let titles: Vec<Value> = self
+            .titles
+            .iter()
+            .map(|title| json!({"text": title.text, "from": title.from, "to": title.to, "place": name_of(&PLACES, title.place), "size": name_of(&SIZES, title.size)}))
+            .collect();
+        let music = self.music.as_ref().map(|music| json!({"id": music.id, "volume": music.volume, "fade": music.fade}));
+        json!({"clips": clips, "music": music, "sound": self.sound, "titles": titles, "shape": name_of(&SHAPES, self.shape), "fit": name_of(&FITS, self.fit)})
+    }
+}
+
+/// The size of the edit's frames: `long` pixels on the long side, in the first film's shape
+/// (`first`) or the one asked; even both ways, as 4:2:0 colour needs.
+pub fn frame_size(first: (u32, u32), shape: Shape, long: u32) -> (u32, u32) {
+    let even = |value: f64| ((value / 2.0).round() as u32).max(1) * 2;
+    let long = f64::from(long.max(2));
+    match shape {
+        Shape::Film => {
+            let (w, h) = (f64::from(first.0.max(1)), f64::from(first.1.max(1)));
+            let scale = long / w.max(h);
+            (even(w * scale), even(h * scale))
+        }
+        Shape::Wide => (even(long), even(long * 9.0 / 16.0)),
+        Shape::Tall => (even(long * 9.0 / 16.0), even(long)),
+        Shape::Square => (even(long), even(long)),
+    }
+}
+
+/// A title's letters in pixels high, by the frame's short side.
+pub fn font_size(size: (u32, u32), title: Size) -> u32 {
+    let short = f64::from(size.0.min(size.1));
+    let share = match title {
+        Size::Small => 18.0,
+        Size::Medium => 12.0,
+        Size::Large => 8.0,
+    };
+    ((short / share).round() as u32).max(8)
+}
+
+/// `text` broken into lines that fit `width` pixels in letters `font` pixels high (a letter
+/// taken as 0.55 of its height wide): at spaces where it can, inside a word too long for a line.
+pub fn wrap(text: &str, width: u32, font: u32) -> String {
+    let most = ((f64::from(width) * 0.9 / (f64::from(font.max(1)) * 0.55)).floor() as usize).max(4);
+    let mut lines: Vec<String> = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let mut word: Vec<char> = word.chars().collect();
+            loop {
+                let used = line.chars().count();
+                let room = if used == 0 { most } else { most.saturating_sub(used + 1) };
+                if word.len() <= room {
+                    if used > 0 {
+                        line.push(' ');
+                    }
+                    line.extend(word.iter());
+                    break;
+                }
+                if used > 0 {
+                    lines.push(std::mem::take(&mut line));
+                    continue;
+                }
+                lines.push(word.drain(..most).collect());
+            }
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+/// The atempo filters for `speed`: one atempo takes 0.5 to 100, so a slower one is two.
+pub fn tempo(speed: f64) -> String {
+    if (speed - 1.0).abs() < 1e-9 {
+        String::new()
+    } else if speed < 0.5 {
+        format!("atempo=0.5,atempo={},", trimmed(speed / 0.5))
+    } else {
+        format!("atempo={},", trimmed(speed))
+    }
+}
+
+/// A number for the graph: four decimals at most, no trailing zeros.
+pub fn trimmed(value: f64) -> String {
+    let text = format!("{value:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text.is_empty() || text == "-0" { "0".into() } else { text.to_string() }
+}
+
+/// The filter graph of an edit and whether it has sound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Graph {
+    pub text: String,
+    pub audio: bool,
+}
+
+/// The filter graph of `edit` at `size` and `fps`: input i is clip i's film already cut to its
+/// trim (seeked with -ss and -t), `sounds[i]` whether it has sound; the music, when there is
+/// one, is the input after the clips. Title k is drawn from the file `title{k}.txt` in the font
+/// file `font` beside the graph (ffmpeg runs in their folder: no path is written in the graph).
+pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &str) -> Graph {
+    let (w, h) = size;
+    let mut parts: Vec<String> = Vec::new();
+    let fit = match edit.fit {
+        Fit::Crop => format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"),
+        Fit::Bars => format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"),
+    };
+    for (i, clip) in edit.clips.iter().enumerate() {
+        // The last frame held a moment, then cut to the clip's length: each clip lasts exactly
+        // what the crossfades after it were placed by.
+        parts.push(format!(
+            "[{i}:v]setpts=(PTS-STARTPTS)/{},fps={fps},{fit},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration={},settb=AVTB[v{i}]",
+            trimmed(clip.speed),
+            trimmed(clip.length())
+        ));
+    }
+    let mut at = edit.clips[0].length();
+    let mut last = "v0".to_string();
+    for (i, clip) in edit.clips.iter().enumerate().skip(1) {
+        let made = format!("j{i}");
+        if clip.fade > 0.0 {
+            parts.push(format!("[{last}][v{i}]xfade=transition=fade:duration={}:offset={}[{made}]", trimmed(clip.fade), trimmed(at - clip.fade)));
+        } else {
+            parts.push(format!("[{last}][v{i}]concat=n=2:v=1:a=0[{made}]"));
+        }
+        at += clip.length() - clip.fade;
+        last = made;
+    }
+    for (k, title) in edit.titles.iter().enumerate() {
+        let letters = font_size(size, title.size);
+        let y = match title.place {
+            Place::Top => "h*0.06".to_string(),
+            Place::Middle => "(h-text_h)/2".to_string(),
+            Place::Bottom => "h*0.94-text_h".to_string(),
+        };
+        parts.push(format!(
+            "[{last}]drawtext=fontfile={font}:textfile=title{k}.txt:expansion=none:fontsize={letters}:fontcolor=white:borderw={}:bordercolor=black@0.85:line_spacing={}:text_align=C:x=(w-text_w)/2:y={y}:enable='between(t,{},{})'[t{k}]",
+            (letters / 14).max(1),
+            letters / 5,
+            trimmed(title.from),
+            trimmed(title.to)
+        ));
+        last = format!("t{k}");
+    }
+    parts.push(format!("[{last}]format=yuv420p[vout]"));
+
+    let own = edit.sound && sounds.iter().take(edit.clips.len()).any(|sound| *sound);
+    let stereo = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+    if own {
+        for (i, clip) in edit.clips.iter().enumerate() {
+            let length = trimmed(clip.length());
+            if sounds.get(i).copied().unwrap_or(false) {
+                parts.push(format!("[{i}:a]asetpts=PTS-STARTPTS,{}{stereo},apad,atrim=duration={length}[a{i}]", tempo(clip.speed)));
+            } else {
+                parts.push(format!("anullsrc=r=48000:cl=stereo,{stereo},atrim=duration={length}[a{i}]"));
+            }
+        }
+        let mut last = "a0".to_string();
+        for (i, clip) in edit.clips.iter().enumerate().skip(1) {
+            let made = format!("b{i}");
+            if clip.fade > 0.0 {
+                parts.push(format!("[{last}][a{i}]acrossfade=d={}[{made}]", trimmed(clip.fade)));
+            } else {
+                parts.push(format!("[{last}][a{i}]concat=n=2:v=0:a=1[{made}]"));
+            }
+            last = made;
+        }
+        parts.push(format!("[{last}]anull[own]"));
+    }
+    if let Some(music) = &edit.music {
+        let fade = if music.fade > 0.0 {
+            let fade = music.fade.min(at);
+            format!(",afade=t=out:st={}:d={}", trimmed(at - fade), trimmed(fade))
+        } else {
+            String::new()
+        };
+        parts.push(format!("[{}:a]{stereo},volume={},apad,atrim=duration={}{fade}[music]", edit.clips.len(), trimmed(music.volume), trimmed(at)));
+    }
+    let audio = match (own, edit.music.is_some()) {
+        (true, true) => {
+            parts.push("[own][music]amix=inputs=2:duration=first:normalize=0[aout]".into());
+            true
+        }
+        (true, false) => {
+            parts.push("[own]anull[aout]".into());
+            true
+        }
+        (false, true) => {
+            parts.push("[music]anull[aout]".into());
+            true
+        }
+        (false, false) => false,
+    };
+    Graph { text: parts.join(";\n"), audio }
+}
+
+/// ffmpeg's arguments for an edit: each clip's film seeked to its trim, the music, the graph
+/// read from `graph` (a file name in the folder ffmpeg runs in), written as an MP4 (H.264 by
+/// OpenH264, AAC sound) of `size` at `fps` into `out`.
+pub fn arguments(edit: &Edit, sources: &Sources, graph: &str, audio: bool, size: (u32, u32), fps: u32, out: &Path) -> Vec<String> {
+    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error"].map(String::from).to_vec();
+    for (clip, film) in edit.clips.iter().zip(&sources.films) {
+        args.extend(["-ss".into(), trimmed(clip.from), "-t".into(), trimmed(clip.to - clip.from), "-i".into(), film.to_string_lossy().into_owned()]);
+    }
+    if let Some(music) = &sources.music {
+        args.extend(["-i".into(), music.to_string_lossy().into_owned()]);
+    }
+    args.extend(["-/filter_complex".into(), graph.into(), "-map".into(), "[vout]".into()]);
+    if audio {
+        args.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "160k"].map(String::from));
+    }
+    let rate = (u64::from(size.0) * u64::from(size.1) * u64::from(fps) / 5).max(500_000);
+    args.extend(["-c:v".into(), "libopenh264".into(), "-b:v".into(), rate.to_string(), "-r".into(), fps.to_string()]);
+    args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4"].map(String::from));
+    args.push(out.to_string_lossy().into_owned());
+    args
+}
+
+/// Whether every letter of `texts` (spaces aside) has a glyph in the font `data`.
+pub fn covers(data: &[u8], texts: &[&str]) -> bool {
+    let Ok(face) = ttf_parser::Face::parse(data, 0) else { return false };
+    texts.iter().flat_map(|text| text.chars()).filter(|c| !c.is_whitespace()).all(|c| face.glyph_index(c).is_some())
+}
+
+/// The fonts a title may be drawn in, the first that has all its letters winning: the app's
+/// own PT Sans, then fonts of the system with more scripts (Chinese, Japanese, Korean).
+pub fn fonts(code: &Path) -> Vec<PathBuf> {
+    let mut found = vec![code.join("fonts").join("bundled").join("PTSans-Regular.ttf")];
+    if let Some(windir) = std::env::var_os("WINDIR").filter(|value| !value.is_empty()) {
+        let folder = PathBuf::from(windir).join("Fonts");
+        found.extend(["msyh.ttc", "msgothic.ttc", "malgun.ttf", "simsun.ttc", "segoeui.ttf", "arial.ttf"].map(|name| folder.join(name)));
+    }
+    found.extend(
+        [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        ]
+        .map(PathBuf::from),
+    );
+    found
+}
+
+/// The font file to draw `texts` in: the first of `candidates` there that has all their
+/// letters, else the first there at all.
+pub fn font_for(candidates: &[PathBuf], texts: &[&str]) -> Option<PathBuf> {
+    let there: Vec<&PathBuf> = candidates.iter().filter(|path| path.is_file()).collect();
+    there.iter().find(|path| std::fs::read(path).is_ok_and(|data| covers(&data, texts))).or(there.first()).map(|path| (*path).clone())
+}
+
+/// What ffmpeg says of a film: how long it plays (None when it does not say) and whether it
+/// has sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Probed {
+    pub seconds: Option<f64>,
+    pub sound: bool,
+}
+
+/// What ffmpeg's description of a file (`said`, its words on stderr for `-i`) tells.
+pub fn probed(said: &str) -> Probed {
+    let seconds = said.lines().find_map(|line| {
+        let at = line.find("Duration: ")? + 10;
+        let parts: Vec<f64> = line.get(at..at + 11)?.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
+        (parts.len() == 3).then(|| parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]).filter(|seconds| *seconds > 0.0)
+    });
+    let sound = said.lines().any(|line| line.trim_start().starts_with("Stream #") && line.contains(": Audio:"));
+    Probed { seconds, sound }
+}
+
+/// What ffmpeg reads of the film at `path` (nothing for a film it cannot read).
+pub fn probe(ffmpeg: &Path, path: &Path) -> Probed {
+    match crate::film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null()).output() {
+        Ok(done) => probed(&String::from_utf8_lossy(&done.stderr)),
+        Err(_) => Probed { seconds: None, sound: false },
+    }
+}
+
+/// What an edit is rendered from: each clip's film and whether it has sound, the music's file.
+pub struct Sources {
+    pub films: Vec<PathBuf>,
+    pub sounds: Vec<bool>,
+    pub music: Option<PathBuf>,
+}
+
+/// The edit rendered by `ffmpeg` into `out` as an MP4 of `size` at `fps`, its titles drawn in
+/// the font file `font`. The graph, the titles' texts and a copy of the font are written into
+/// the folder `work`, removed after. Answers whether the film has sound.
+#[allow(clippy::too_many_arguments)]
+pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sources: &Sources, size: (u32, u32), fps: u32, out: &Path) -> Result<bool, String> {
+    if !ffmpeg.is_file() {
+        return Err(crate::film::NO_FFMPEG.into());
+    }
+    let done = (|| {
+        std::fs::create_dir_all(work).map_err(|error| error.to_string())?;
+        let font_name = match font {
+            Some(font) if !edit.titles.is_empty() => {
+                let name = format!("font.{}", font.extension().and_then(|ending| ending.to_str()).unwrap_or("ttf"));
+                std::fs::copy(font, work.join(&name)).map_err(|_| "The titles' font could not be read.".to_string())?;
+                name
+            }
+            None if !edit.titles.is_empty() => return Err("There is no font to draw the titles in.".to_string()),
+            _ => String::new(),
+        };
+        for (k, title) in edit.titles.iter().enumerate() {
+            let text = wrap(&title.text, size.0, font_size(size, title.size));
+            std::fs::write(work.join(format!("title{k}.txt")), text).map_err(|error| error.to_string())?;
+        }
+        let graph = graph(edit, &sources.sounds, size, fps, &font_name);
+        std::fs::write(work.join("graph.txt"), &graph.text).map_err(|error| error.to_string())?;
+        let args = arguments(edit, sources, "graph.txt", graph.audio, size, fps, out);
+        let done = crate::film::quiet(&mut Command::new(ffmpeg))
+            .args(args)
+            .current_dir(work)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+        if !done.status.success() || !out.is_file() {
+            let said = String::from_utf8_lossy(&done.stderr);
+            return Err(format!("ffmpeg could not write the film: {}", said.lines().last().unwrap_or("no reason given").trim()));
+        }
+        Ok(graph.audio)
+    })();
+    let _ = std::fs::remove_dir_all(work);
+    if done.is_err() {
+        let _ = std::fs::remove_file(out);
+    }
+    done
+}
+
+/// ffmpeg's arguments for a film of the library as a WebM: VP9 pictures, Opus sound.
+pub fn webm_arguments(film: &Path, out: &Path) -> Vec<String> {
+    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-i"].map(String::from).to_vec();
+    args.push(film.to_string_lossy().into_owned());
+    args.extend(
+        ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-b:a", "128k", "-f", "webm"]
+            .map(String::from),
+    );
+    args.push(out.to_string_lossy().into_owned());
+    args
+}
+
+/// A film of the library written into `out` as a WebM.
+pub fn webm(ffmpeg: &Path, film: &Path, out: &Path) -> Result<(), String> {
+    let done = crate::film::quiet(&mut Command::new(ffmpeg)).args(webm_arguments(film, out)).stdin(Stdio::null()).output();
+    match done {
+        Ok(done) if done.status.success() && out.is_file() => Ok(()),
+        _ => {
+            let _ = std::fs::remove_file(out);
+            Err("The WebM could not be made.".into())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(id: &str, from: f64, to: f64, speed: f64, fade: f64) -> Value {
+        json!({"id": id, "from": from, "to": to, "speed": speed, "fade": fade})
+    }
+
+    fn edit(extra: Value) -> Value {
+        let mut given = json!({"clips": [clip("a", 0.0, 4.0, 1.0, 0.0), clip("b", 1.0, 3.0, 0.5, 1.0)]});
+        for (key, value) in extra.as_object().unwrap() {
+            given[key] = value.clone();
+        }
+        given
+    }
+
+    fn refused(given: Value) -> String {
+        clean(Some(&given)).unwrap_err()
+    }
+
+    #[test]
+    fn an_edit_with_its_usual_values() {
+        let made = clean(Some(&json!({"clips": [{"id": "a", "from": 0, "to": 2}]}))).unwrap();
+        assert_eq!(made.clips, vec![Clip { id: "a".into(), from: 0.0, to: 2.0, speed: 1.0, fade: 0.0 }]);
+        assert_eq!((made.music.clone(), made.sound, made.titles.len(), made.shape, made.fit), (None, true, 0, Shape::Film, Fit::Crop));
+        assert_eq!(made.wire(), json!({"clips": [{"id": "a", "from": 0.0, "to": 2.0, "speed": 1.0, "fade": 0.0}], "music": null, "sound": true, "titles": [], "shape": "film", "fit": "crop"}));
+    }
+
+    #[test]
+    fn lengths_add_up_less_the_crossfades() {
+        let made = clean(Some(&edit(json!({})))).unwrap();
+        // 4 s, then 2 s at half speed (4 s), joined by a crossfade of 1 s.
+        assert_eq!(made.clips[1].length(), 4.0);
+        assert_eq!(made.length(), 7.0);
+        // The first clip has no crossfade: there is nothing before it.
+        let made = clean(Some(&json!({"clips": [clip("a", 0.0, 4.0, 1.0, 1.5)]}))).unwrap();
+        assert_eq!(made.clips[0].fade, 0.0);
+        assert_eq!(made.length(), 4.0);
+    }
+
+    #[test]
+    fn a_whole_edit_read_and_written_back() {
+        let given = edit(json!({
+            "music": {"id": "m", "volume": 0.5, "fade": 2},
+            "sound": false,
+            "titles": [{"text": "  Hello\r\nthere ", "from": 0.5, "to": 7, "place": "top", "size": "large"}],
+            "shape": "9:16",
+            "fit": "bars",
+        }));
+        let made = clean(Some(&given)).unwrap();
+        assert_eq!(made.music, Some(Music { id: "m".into(), volume: 0.5, fade: 2.0 }));
+        assert_eq!(made.titles, vec![Title { text: "Hello\nthere".into(), from: 0.5, to: 7.0, place: Place::Top, size: Size::Large }]);
+        assert_eq!((made.sound, made.shape, made.fit), (false, Shape::Tall, Fit::Bars));
+        // What is written is read back the same.
+        assert_eq!(clean(Some(&made.wire())).unwrap(), made);
+        for (shape, word) in [(Shape::Film, "film"), (Shape::Wide, "16:9"), (Shape::Tall, "9:16"), (Shape::Square, "1:1")] {
+            assert_eq!(clean(Some(&edit(json!({"shape": word})))).unwrap().shape, shape);
+        }
+        for (place, word) in [(Place::Top, "top"), (Place::Middle, "middle"), (Place::Bottom, "bottom")] {
+            let title = json!([{"text": "x", "from": 0, "to": 1, "place": word}]);
+            assert_eq!(clean(Some(&edit(json!({"titles": title})))).unwrap().titles[0].place, place);
+        }
+        for (size, word) in [(Size::Small, "small"), (Size::Medium, "medium"), (Size::Large, "large")] {
+            let title = json!([{"text": "x", "from": 0, "to": 1, "size": word}]);
+            assert_eq!(clean(Some(&edit(json!({"titles": title})))).unwrap().titles[0].size, size);
+        }
+        // A tab or another control character would show as a box: a space instead.
+        let tabbed = clean(Some(&edit(json!({"titles": [{"text": "a\tb\u{7}c\nd", "from": 0, "to": 1}]})))).unwrap();
+        assert_eq!(tabbed.titles[0].text, "a b c\nd");
+        let title = clean(Some(&edit(json!({"titles": [{"text": "x", "from": 0, "to": 1}]})))).unwrap();
+        assert_eq!((title.titles[0].place, title.titles[0].size), (Place::Bottom, Size::Medium));
+        let music = clean(Some(&edit(json!({"music": {"id": "m"}})))).unwrap().music.unwrap();
+        assert_eq!((music.volume, music.fade), (1.0, 0.0));
+    }
+
+    #[test]
+    fn the_edges_of_every_range_are_taken() {
+        // 1 and 50 clips; speeds 0.25 and 4; a crossfade of 2 s; a clip of 0.2 s.
+        assert!(clean(Some(&json!({"clips": (0..50).map(|_| clip("a", 0.0, 1.0, 1.0, 0.0)).collect::<Vec<_>>()}))).is_ok());
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 1.0, 0.25, 0.0), clip("b", 0.0, 4.0, 4.0, 0.0)]}))).is_ok());
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 4.0, 1.0, 0.0), clip("b", 0.0, 4.0, 1.0, 2.0)]}))).is_ok());
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 0.2, 1.0, 0.0)]}))).is_ok());
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 0.8, 4.0, 0.0)]}))).is_ok());
+        // Exactly half of each clip.
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 2.0, 1.0, 0.0), clip("b", 0.0, 2.0, 1.0, 1.0)]}))).is_ok());
+        // Ten minutes, and the music's and titles' limits.
+        assert!(clean(Some(&json!({"clips": [clip("a", 0.0, 150.0, 0.25, 0.0)]}))).is_ok());
+        assert!(clean(Some(&edit(json!({"music": {"id": "m", "volume": 0, "fade": 10}})))).is_ok());
+        assert!(clean(Some(&edit(json!({"music": {"id": "m", "volume": 2, "fade": 0}})))).is_ok());
+        let titles: Vec<Value> = (0..10).map(|_| json!({"text": "x".repeat(200), "from": 0, "to": 7})).collect();
+        assert!(clean(Some(&edit(json!({"titles": titles})))).is_ok());
+        assert!(clean(Some(&edit(json!({"titles": [{"text": "a\nb\nc", "from": 6.9, "to": 7.004}]})))).is_ok());
+        assert!(clean(Some(&edit(json!({"titles": null, "music": null})))).is_ok());
+    }
+
+    #[test]
+    fn what_is_refused_and_why() {
+        let many: Vec<Value> = (0..51).map(|_| clip("a", 0.0, 1.0, 1.0, 0.0)).collect();
+        for (given, why) in [
+            (json!(null), NOT_AN_EDIT.to_string()),
+            (json!([1, 2]), NOT_AN_EDIT.to_string()),
+            (json!({}), CLIP_COUNT.to_string()),
+            (json!({"clips": []}), CLIP_COUNT.to_string()),
+            (json!({"clips": many}), CLIP_COUNT.to_string()),
+            (json!({"clips": "a"}), CLIP_COUNT.to_string()),
+            (json!({"clips": [1]}), "Clip 1 names no film.".into()),
+            (json!({"clips": [{"from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
+            (json!({"clips": [{"id": "", "from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
+            (json!({"clips": [{"id": 5, "from": 0, "to": 1}]}), "Clip 1 names no film.".into()),
+            (json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0), {"id": "b", "to": 1}]}), "Clip 2: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [{"id": "a", "from": "0", "to": 1}]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [clip("a", -0.1, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [clip("a", 1.0, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [clip("a", 2.0, 1.0, 1.0, 0.0)]}), "Clip 1: the trim is a start and an end in seconds, the end after the start.".into()),
+            (json!({"clips": [clip("a", 0.0, 1.0, 0.24, 0.0)]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
+            (json!({"clips": [clip("a", 0.0, 1.0, 4.01, 0.0)]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
+            (json!({"clips": [{"id": "a", "from": 0, "to": 1, "speed": "fast"}]}), "Clip 1: the speed is 0.25 to 4 times.".into()),
+            (json!({"clips": [clip("a", 0.0, 9.0, 1.0, 0.0), clip("b", 0.0, 9.0, 1.0, 2.01)]}), "Clip 2: a crossfade is 0 to 2 seconds.".into()),
+            (json!({"clips": [clip("a", 0.0, 9.0, 1.0, 0.0), clip("b", 0.0, 9.0, 1.0, -0.5)]}), "Clip 2: a crossfade is 0 to 2 seconds.".into()),
+            (json!({"clips": [clip("a", 0.0, 0.19, 1.0, 0.0)]}), "Clip 1 is too short: it must play at least 0.2 seconds.".into()),
+            (json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0), clip("b", 0.0, 0.79, 4.0, 0.0)]}), "Clip 2 is too short: it must play at least 0.2 seconds.".into()),
+            // The fade is longer than half the clip before, or than half its own clip.
+            (json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0), clip("b", 0.0, 9.0, 1.0, 0.6)]}), "Clip 2: a crossfade is at most half as long as each clip it joins.".into()),
+            (json!({"clips": [clip("a", 0.0, 9.0, 1.0, 0.0), clip("b", 0.0, 9.0, 1.0, 0.0), clip("c", 0.0, 1.0, 1.0, 0.6)]}), "Clip 3: a crossfade is at most half as long as each clip it joins.".into()),
+            (json!({"clips": [clip("a", 0.0, 150.1, 0.25, 0.0)]}), TOO_LONG.into()),
+            (edit(json!({"sound": "yes"})), SOUND_SWITCH.into()),
+            (edit(json!({"music": "m"})), MUSIC.into()),
+            (edit(json!({"music": {"volume": 1}})), MUSIC.into()),
+            (edit(json!({"music": {"id": ""}})), MUSIC.into()),
+            (edit(json!({"music": {"id": "m", "volume": 2.01}})), MUSIC_VOLUME.into()),
+            (edit(json!({"music": {"id": "m", "volume": -0.1}})), MUSIC_VOLUME.into()),
+            (edit(json!({"music": {"id": "m", "fade": 10.5}})), MUSIC_FADE.into()),
+            (edit(json!({"music": {"id": "m", "fade": -1}})), MUSIC_FADE.into()),
+            (edit(json!({"titles": (0..11).map(|_| json!({"text": "x", "from": 0, "to": 1})).collect::<Vec<_>>()})), TITLE_COUNT.into()),
+            (edit(json!({"titles": "x"})), TITLE_COUNT.into()),
+            (edit(json!({"titles": [{"text": "  \n ", "from": 0, "to": 1}]})), "Title 1 has no text.".into()),
+            (edit(json!({"titles": [{"from": 0, "to": 1}]})), "Title 1 has no text.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1}, {"text": "y".repeat(201), "from": 0, "to": 1}]})), "Title 2 is longer than 200 letters.".into()),
+            (edit(json!({"titles": [{"text": "a\nb\nc\nd", "from": 0, "to": 1}]})), "Title 1 has more than 3 lines.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 7.1}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": -1, "to": 1}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 2, "to": 2}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "to": 2}]})), "Title 1 must start and end inside the film, 0 to 7.0 seconds.".into()),
+            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1, "place": "left"}]})), PLACE.into()),
+            (edit(json!({"titles": [{"text": "x", "from": 0, "to": 1, "size": 3}]})), SIZE.into()),
+            (edit(json!({"shape": "4:3"})), SHAPE.into()),
+            (edit(json!({"shape": 1})), SHAPE.into()),
+            (edit(json!({"fit": "stretch"})), FIT.into()),
+        ] {
+            assert_eq!(refused(given.clone()), why, "{given}");
+        }
+    }
+
+    #[test]
+    fn trims_must_stay_inside_their_films() {
+        let mut made = clean(Some(&edit(json!({})))).unwrap();
+        assert_eq!(inside(&mut made.clone(), &[3.9, 5.0]), Err("Clip 1: the trim must stay inside the film, 0 to 3.9 seconds.".into()));
+        assert_eq!(inside(&mut made.clone(), &[4.0, 2.5]), Err("Clip 2: the trim must stay inside the film, 0 to 2.5 seconds.".into()));
+        // A hair past the end is pulled back to it.
+        assert_eq!(inside(&mut made, &[3.96, 3.0]), Ok(()));
+        assert_eq!((made.clips[0].to, made.clips[1].to), (3.96, 3.0));
+        // A clip whose film is shorter than its start.
+        let mut late = clean(Some(&json!({"clips": [clip("a", 1.95, 2.0, 0.25, 0.0)]}))).unwrap();
+        assert_eq!(inside(&mut late, &[1.96]), Err("Clip 1 is too short: it must play at least 0.2 seconds.".into()));
+    }
+
+    #[test]
+    fn frame_sizes_by_shape() {
+        assert_eq!(frame_size((1280, 720), Shape::Film, 1280), (1280, 720));
+        assert_eq!(frame_size((1280, 720), Shape::Film, 480), (480, 270));
+        assert_eq!(frame_size((480, 640), Shape::Film, 480), (360, 480));
+        assert_eq!(frame_size((641, 361), Shape::Film, 641), (642, 362));
+        assert_eq!(frame_size((1280, 720), Shape::Wide, 1280), (1280, 720));
+        assert_eq!(frame_size((1280, 720), Shape::Tall, 1280), (720, 1280));
+        assert_eq!(frame_size((1280, 720), Shape::Tall, 1920), (1080, 1920));
+        assert_eq!(frame_size((1280, 720), Shape::Square, 1000), (1000, 1000));
+        assert_eq!(frame_size((0, 0), Shape::Film, 0), (2, 2));
+    }
+
+    #[test]
+    fn titles_are_sized_by_the_short_side_and_wrapped() {
+        assert_eq!(font_size((1080, 1920), Size::Small), 60);
+        assert_eq!(font_size((1080, 1920), Size::Medium), 90);
+        assert_eq!(font_size((1920, 1080), Size::Large), 135);
+        assert_eq!(font_size((40, 40), Size::Small), 8);
+        // 0.9 x 400 / (20 x 0.55) = 32 letters a line.
+        assert_eq!(wrap("short", 400, 20), "short");
+        assert_eq!(wrap("one two three four five six seven eight nine ten", 400, 20), "one two three four five six\nseven eight nine ten");
+        assert_eq!(wrap("a\nb", 400, 20), "a\nb");
+        assert_eq!(wrap("x".repeat(70).as_str(), 400, 20), format!("{}\n{}\n{}", "x".repeat(32), "x".repeat(32), "x".repeat(6)));
+        assert_eq!(wrap("ab cdefghij", 40, 10), "ab\ncdefgh\nij");
+        assert_eq!(wrap("ab  cd", 400, 20), "ab cd");
+        // Exactly a line's worth stays on one line.
+        assert_eq!(wrap(&format!("{} {}", "x".repeat(15), "y".repeat(16)), 400, 20), format!("{} {}", "x".repeat(15), "y".repeat(16)));
+        assert_eq!(wrap(&format!("{} {}", "x".repeat(15), "y".repeat(17)), 400, 20), format!("{}\n{}", "x".repeat(15), "y".repeat(17)));
+        assert_eq!(wrap("x", 1, 100), "x");
+    }
+
+    #[test]
+    fn tempo_and_numbers() {
+        assert_eq!(tempo(1.0), "");
+        assert_eq!(tempo(2.0), "atempo=2,");
+        assert_eq!(tempo(0.5), "atempo=0.5,");
+        assert_eq!(tempo(0.25), "atempo=0.5,atempo=0.5,");
+        assert_eq!(tempo(0.4), "atempo=0.5,atempo=0.8,");
+        assert_eq!(tempo(4.0), "atempo=4,");
+        assert_eq!(tempo(1.25), "atempo=1.25,");
+        assert_eq!(tempo(0.75), "atempo=0.75,");
+        assert_eq!(trimmed(1.0), "1");
+        assert_eq!(trimmed(0.0), "0");
+        assert_eq!(trimmed(1.23456), "1.2346");
+        assert_eq!(trimmed(2.5), "2.5");
+        assert_eq!(trimmed(-0.00001), "0");
+    }
+
+    #[test]
+    fn the_graph_of_cuts_and_crossfades() {
+        let given = json!({"clips": [clip("a", 0.0, 4.0, 1.0, 0.0), clip("b", 1.0, 3.0, 0.5, 1.0), clip("c", 0.0, 2.0, 2.0, 0.0)], "fit": "bars"});
+        let made = clean(Some(&given)).unwrap();
+        let graph = graph(&made, &[true, false, false], (360, 640), 24, "");
+        let lines: Vec<&str> = graph.text.split(";\n").collect();
+        assert!(graph.audio);
+        assert_eq!(lines[0], "[0:v]setpts=(PTS-STARTPTS)/1,fps=24,scale=360:640:force_original_aspect_ratio=decrease,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration=4,settb=AVTB[v0]");
+        assert!(lines[1].starts_with("[1:v]setpts=(PTS-STARTPTS)/0.5,fps=24,"), "{}", lines[1]);
+        assert!(lines[1].ends_with("trim=duration=4,settb=AVTB[v1]"));
+        assert!(lines[2].ends_with("trim=duration=1,settb=AVTB[v2]"));
+        // Clip 2 fades in from 3 s (4 s less its 1 s fade); clip 3 is cut on at 7 s.
+        assert_eq!(lines[3], "[v0][v1]xfade=transition=fade:duration=1:offset=3[j1]");
+        assert_eq!(lines[4], "[j1][v2]concat=n=2:v=1:a=0[j2]");
+        assert_eq!(lines[5], "[j2]format=yuv420p[vout]");
+        // The first film's sound, silence for the others, joined the same way.
+        assert_eq!(lines[6], "[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=4[a0]");
+        assert_eq!(lines[7], "anullsrc=r=48000:cl=stereo,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=4[a1]");
+        assert_eq!(lines[8], "anullsrc=r=48000:cl=stereo,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=1[a2]");
+        assert_eq!(lines[9], "[a0][a1]acrossfade=d=1[b1]");
+        assert_eq!(lines[10], "[b1][a2]concat=n=2:v=0:a=1[b2]");
+        assert_eq!(lines[11], "[b2]anull[own]");
+        assert_eq!(lines[12], "[own]anull[aout]");
+        assert_eq!(lines.len(), 13);
+        // A clip with sound at another speed is sped up the same.
+        let graph_b = super::graph(&made, &[false, true, true], (360, 640), 24, "");
+        assert!(graph_b.text.contains("[1:a]asetpts=PTS-STARTPTS,atempo=0.5,aresample"));
+        assert!(graph_b.text.contains("[2:a]asetpts=PTS-STARTPTS,atempo=2,aresample"));
+        assert!(!graph_b.text.contains("crop"));
+    }
+
+    #[test]
+    fn the_graph_of_crop_music_and_titles() {
+        let given = edit(json!({
+            "music": {"id": "m", "volume": 0.5, "fade": 2},
+            "titles": [{"text": "Hi", "from": 0.5, "to": 3, "place": "top", "size": "small"}, {"text": "Bye", "from": 5, "to": 7, "place": "middle", "size": "large"}],
+        }));
+        let made = clean(Some(&given)).unwrap();
+        let text = graph(&made, &[false, false], (720, 1280), 30, "font.ttf").text;
+        assert!(text.contains("scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1"), "{text}");
+        assert!(text.contains("[j1]drawtext=fontfile=font.ttf:textfile=title0.txt:expansion=none:fontsize=40:fontcolor=white:borderw=2:bordercolor=black@0.85:line_spacing=8:text_align=C:x=(w-text_w)/2:y=h*0.06:enable='between(t,0.5,3)'[t0]"), "{text}");
+        assert!(text.contains("[t0]drawtext=fontfile=font.ttf:textfile=title1.txt:expansion=none:fontsize=90:fontcolor=white:borderw=6:bordercolor=black@0.85:line_spacing=18:text_align=C:x=(w-text_w)/2:y=(h-text_h)/2:enable='between(t,5,7)'[t1]"), "{text}");
+        assert!(text.contains("[t1]format=yuv420p[vout]"));
+        // No film has sound: the music alone, 7 s long, fading out over its last 2.
+        assert!(!text.contains("[own]"));
+        assert!(text.contains("[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.5,apad,atrim=duration=7,afade=t=out:st=5:d=2[music]"), "{text}");
+        assert!(text.ends_with("[music]anull[aout]"));
+        let bottom = clean(Some(&edit(json!({"titles": [{"text": "x", "from": 0, "to": 1}]})))).unwrap();
+        assert!(graph(&bottom, &[], (100, 100), 24, "f.ttf").text.contains(":y=h*0.94-text_h:"));
+        // With the films' sound too, the two are mixed; the fade is never longer than the film.
+        let both = clean(Some(&edit(json!({"music": {"id": "m", "fade": 10}})))).unwrap();
+        let mixed = graph(&both, &[true, false], (720, 1280), 30, "");
+        assert!(mixed.text.contains("volume=1,apad,atrim=duration=7,afade=t=out:st=0:d=7[music]"), "{}", mixed.text);
+        assert!(mixed.text.ends_with("[own][music]amix=inputs=2:duration=first:normalize=0[aout]"));
+        let flat = clean(Some(&edit(json!({"music": {"id": "m"}})))).unwrap();
+        assert!(graph(&flat, &[false, false], (720, 1280), 30, "").text.contains("atrim=duration=7[music]"));
+        // The films' sound off: no sound at all without music.
+        let quiet = clean(Some(&edit(json!({"sound": false})))).unwrap();
+        let silent = graph(&quiet, &[true, true], (720, 1280), 30, "");
+        assert!(!silent.audio);
+        assert!(!silent.text.contains(":a]"));
+        assert!(!silent.text.contains("aout"));
+        // On, but no film has any.
+        assert!(!graph(&clean(Some(&edit(json!({})))).unwrap(), &[false, false], (720, 1280), 30, "").audio);
+    }
+
+    #[test]
+    fn the_arguments_seek_each_film_to_its_trim() {
+        let made = clean(Some(&edit(json!({"music": {"id": "m"}})))).unwrap();
+        let sources = Sources { films: vec![PathBuf::from("a.mp4"), PathBuf::from("b.mp4")], sounds: vec![false, false], music: Some(PathBuf::from("m.flac")) };
+        let args = arguments(&made, &sources, "graph.txt", true, (720, 1280), 24, Path::new("out.mp4"));
+        let joined = args.join(" ");
+        assert!(joined.starts_with("-y -hide_banner -loglevel error -ss 0 -t 4 -i a.mp4 -ss 1 -t 2 -i b.mp4 -i m.flac -/filter_complex graph.txt -map [vout] -map [aout] -c:a aac -b:a 160k -c:v libopenh264 -b:v 4423680 -r 24 "), "{joined}");
+        assert!(joined.ends_with("-pix_fmt yuv420p -movflags +faststart -f mp4 out.mp4"));
+        let silent = arguments(&made, &Sources { music: None, ..sources }, "graph.txt", false, (64, 64), 12, Path::new("out.mp4")).join(" ");
+        assert!(!silent.contains("[aout]") && !silent.contains("m.flac"));
+        assert!(silent.contains("-b:v 500000 "));
+        let webm = webm_arguments(Path::new("in.mp4"), Path::new("out.webm")).join(" ");
+        assert_eq!(webm, "-y -hide_banner -loglevel error -i in.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -deadline good -cpu-used 4 -pix_fmt yuv420p -c:a libopus -b:a 128k -f webm out.webm");
+    }
+
+    fn repo() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    }
+
+    #[test]
+    fn the_font_is_the_first_with_every_letter() {
+        let pt = repo().join("fonts").join("bundled").join("PTSans-Regular.ttf");
+        let data = std::fs::read(&pt).unwrap();
+        assert!(covers(&data, &["Hello, world!", "Привет\nмир"]));
+        assert!(!covers(&data, &["你好"]));
+        assert!(!covers(b"not a font", &["a"]));
+        let nowhere = PathBuf::from("nowhere/font.ttf");
+        assert_eq!(font_for(&[nowhere.clone(), pt.clone()], &["Hello"]), Some(pt.clone()));
+        // A font with no such letters is still the one used when there is no other.
+        assert_eq!(font_for(std::slice::from_ref(&pt), &["你好"]), Some(pt.clone()));
+        assert_eq!(font_for(&[nowhere], &["Hello"]), None);
+        assert_eq!(fonts(&repo())[0], pt);
+    }
+
+    #[test]
+    fn what_ffmpeg_says_of_a_film() {
+        let said = "Input #0, mov,mp4, from 'a.mp4':\n  Duration: 01:02:03.50, start: 0.000000, bitrate: 601 kb/s\n  Stream #0:0[0x1](und): Video: h264, yuv420p\n  Stream #0:1[0x2](und): Audio: aac (LC), 48000 Hz\n";
+        assert_eq!(probed(said), Probed { seconds: Some(3723.5), sound: true });
+        assert_eq!(probed("  Duration: 00:00:02.25, start: 0\n  Stream #0:0: Video: vp9\n"), Probed { seconds: Some(2.25), sound: false });
+        // A sound named in the metadata is no sound; no duration or N/A is none.
+        assert_eq!(probed("    title: Audio: none\n  Duration: N/A, bitrate: N/A\n"), Probed { seconds: None, sound: false });
+        assert_eq!(probed("  Duration: 00:00:00.00, start\n"), Probed { seconds: None, sound: false });
+        assert_eq!(probed("  Duration: 00:00"), Probed { seconds: None, sound: false });
+        assert_eq!(probed(""), Probed { seconds: None, sound: false });
+    }
+
+    fn ffmpeg() -> PathBuf {
+        crate::film::find(&repo()).expect("app/ffmpeg is missing: run `node app/scripts/ffmpeg.mjs` first")
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("nyxd-cutting-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.join(name)
+    }
+
+    /// A film of `seconds` at `fps` whose frame i is grey `10 * i % 250`, with a tone when `tone`.
+    fn film(name: &str, size: (u32, u32), fps: u32, seconds: u32, tone: bool) -> PathBuf {
+        let out = scratch(name);
+        let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"].map(String::from).to_vec();
+        args.push(format!("color=c=black:s={}x{}:r={fps}:d={seconds},geq=lum='mod(N*10,250)':cb=128:cr=128", size.0, size.1));
+        if tone {
+            args.extend(["-f", "lavfi", "-i"].map(String::from));
+            args.push(format!("sine=frequency=440:duration={seconds}"));
+            args.extend(["-c:a", "aac"].map(String::from));
+        }
+        args.extend(["-c:v", "libopenh264", "-b:v", "2000000", "-pix_fmt", "yuv420p"].map(String::from));
+        args.push(out.to_string_lossy().into_owned());
+        let done = Command::new(ffmpeg()).args(&args).output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        out
+    }
+
+    fn duration(path: &Path) -> f64 {
+        let done = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(path).output().unwrap();
+        let said = String::from_utf8_lossy(&done.stderr).to_string();
+        let at = said.find("Duration: ").expect("a duration") + 10;
+        let parts: Vec<f64> = said[at..at + 11].split(':').map(|part| part.parse().unwrap()).collect();
+        parts[0] * 3600.0 + parts[1] * 60.0 + parts[2]
+    }
+
+    #[test]
+    fn an_edit_rendered() {
+        let ffmpeg = ffmpeg();
+        let a = film("a.mp4", (160, 96), 20, 3, true);
+        let b = film("b.mp4", (96, 160), 10, 2, false);
+        let (heard, silent) = (probe(&ffmpeg, &a), probe(&ffmpeg, &b));
+        assert!(heard.sound && !silent.sound);
+        assert!((heard.seconds.unwrap() - 3.0).abs() < 0.05 && (silent.seconds.unwrap() - 2.0).abs() < 0.05, "{heard:?} {silent:?}");
+        assert_eq!(probe(&ffmpeg, Path::new("nowhere.mp4")), Probed { seconds: None, sound: false });
+        assert_eq!(probe(Path::new("nowhere/ffmpeg.exe"), &a), Probed { seconds: None, sound: false });
+        let given = json!({
+            "clips": [clip("a", 0.5, 2.5, 2.0, 0.0), clip("b", 0.0, 2.0, 1.0, 0.4)],
+            "titles": [{"text": "Hello 100%", "from": 0.2, "to": 2.0}],
+            "shape": "9:16",
+        });
+        let mut made = clean(Some(&given)).unwrap();
+        inside(&mut made, &[3.0, 2.0]).unwrap();
+        let sources = Sources { films: vec![a.clone(), b.clone()], sounds: vec![true, false], music: None };
+        let out = scratch("edit.mp4");
+        let font = fonts(&repo())[0].clone();
+        let work = scratch("work");
+        assert_eq!(render(&ffmpeg, &work, Some(&font), &made, &sources, (90, 160), 20, &out), Ok(true));
+        assert!(!work.exists());
+        // 1 s, then 2 s joined by a fade of 0.4 s: 2.6 s.
+        assert!((duration(&out) - 2.6).abs() < 0.08, "{}", duration(&out));
+        let frames = crate::film::read(&ffmpeg, &out, (90, 160)).unwrap();
+        assert!((51..=53).contains(&frames.len()), "{}", frames.len());
+        // Clip 1 plays the film's frames 10.. at twice the speed: frame 2 of the edit shows the
+        // film's frame 14 (grey 140, 144 once in RGB) in the corner, where no title is.
+        let corner = |frame: &Vec<u8>| frame[(150 * 90 + 2) * 3] as i32;
+        assert!((corner(&frames[2]) - 144).abs() < 16, "{}", corner(&frames[2]));
+        // The end is clip 2's last frame: grey 190 (203 in RGB).
+        assert!((corner(frames.last().unwrap()) - 203).abs() < 16, "{}", corner(frames.last().unwrap()));
+        // Without titles no font is needed; with titles and none, it is refused.
+        let plain = clean(Some(&json!({"clips": [clip("b", 0.0, 1.0, 1.0, 0.0)], "sound": false}))).unwrap();
+        let only_b = Sources { films: vec![b.clone()], sounds: vec![false], music: None };
+        assert_eq!(render(&ffmpeg, &work, None, &plain, &only_b, (96, 160), 10, &out), Ok(false));
+        assert_eq!(render(&ffmpeg, &work, None, &made, &sources, (90, 160), 20, &out), Err("There is no font to draw the titles in.".into()));
+        assert!(!out.exists() && !work.exists());
+        assert_eq!(render(Path::new("nowhere/ffmpeg.exe"), &work, None, &plain, &only_b, (96, 160), 10, &out), Err(crate::film::NO_FFMPEG.into()));
+        // A film that is not there: ffmpeg's own words, nothing left behind.
+        let missing = Sources { films: vec![scratch("gone.mp4")], sounds: vec![false], music: None };
+        assert!(render(&ffmpeg, &work, None, &plain, &missing, (96, 160), 10, &out).unwrap_err().starts_with("ffmpeg could not write the film: "));
+        assert!(!out.exists() && !work.exists());
+        // As a WebM.
+        let webm_out = scratch("edit.webm");
+        assert_eq!(webm(&ffmpeg, &a, &webm_out), Ok(()));
+        assert_eq!(&std::fs::read(&webm_out).unwrap()[..4], &[0x1A, 0x45, 0xDF, 0xA3]);
+        assert_eq!(webm(&ffmpeg, &scratch("gone.mp4"), &webm_out), Err("The WebM could not be made.".into()));
+        assert!(!webm_out.exists());
+        let _ = std::fs::remove_dir_all(a.parent().unwrap());
+    }
+}

@@ -104,6 +104,20 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   expect(saved.suggestedFilename()).toBe(`wallpaper-${film.params.seed}.zip`)
   const zip = await (await saved.createReadStream()).toArray()
   expect(Buffer.concat(zip).subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004')
+
+  // Saved as a Wallpaper Engine scene: the first frame cut into layers by depth, a zip of one
+  // folder with the scene's project, named by the seed.
+  const savingScene = page.waitForEvent('download', { timeout: 120_000 })
+  await player.getByRole('button', { name: 'Save as a scene wallpaper' }).click()
+  const scene = await savingScene
+  expect(scene.suggestedFilename()).toBe(`scene-wallpaper-${film.params.seed}.zip`)
+  const sceneZip = Buffer.concat(await (await scene.createReadStream()).toArray())
+  expect(sceneZip.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004')
+  const names = sceneZip.toString('latin1')
+  for (const name of ['project.json', 'scene.json', 'preview.jpg', 'materials/layer1.png', 'materials/layer1.tex-json', 'models/layer1.json']) {
+    expect(names).toContain(`scene-wallpaper-${film.params.seed}/${name}`)
+  }
+  await expect(player.getByRole('button', { name: 'Save as a scene wallpaper' })).toBeEnabled()
 })
 
 test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', async ({ page, request }) => {
