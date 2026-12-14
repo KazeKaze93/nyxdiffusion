@@ -356,6 +356,18 @@ class Host(object):
         for later starts from it and gives the same picture. True when it is ready."""
         return False
 
+    def edit_models(self):
+        # type: () -> List[str]
+        """The models that change a picture as words say, reading the picture as their
+        reference (FLUX.2 Klein); none here."""
+        return []
+
+    def edit(self, image, words, how):
+        # type: (Image.Image, str, Dict[str, Any]) -> Tuple[Image.Image, str]
+        """The picture changed as `words` say by the edit model how["model"], from how["seed"];
+        at the picture's size. Returns (image, infotext)."""
+        raise RuntimeError("Editing with words runs on NyxDiffusion's own engine.")
+
     def finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
         """Finish a picture from the picture itself: enlarge it how["scale"] times with
@@ -667,6 +679,18 @@ class FakeHost(Host):
         size = (int(round(image.width * how["scale"] / 8.0)) * 8, int(round(image.height * how["scale"] / 8.0)) * 8)
         out = image.resize(size, Image.NEAREST if how.get("upscaler") == "Nearest" else Image.LANCZOS)
         ImageDraw.Draw(out).text((12, 28), "finished x%.2f at %.2f" % (how["scale"], how["denoise"]), fill=(255, 255, 255))
+        return out, ""
+
+    def edit_models(self):
+        return ["fake-edit.safetensors"]
+
+    def edit(self, image, words, how):
+        """The picture under a tint of the seed, the model and the words written on it."""
+        if self.delay:
+            time.sleep(self.delay)
+        tint = Image.new("RGB", image.size, _color(random.Random(int(how["seed"])), 0.7, 0.9))
+        out = Image.blend(image.convert("RGB"), tint, 0.35)
+        ImageDraw.Draw(out).text((8, 8), "%s: %s" % (how["model"], words[:40]), fill=(255, 255, 255))
         return out, ""
 
     def repaint(self, image, mask, params, how):

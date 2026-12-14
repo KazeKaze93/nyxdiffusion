@@ -225,6 +225,9 @@ TAKE_LIMITS = {"strength": (0.0, 0.8)}
 # Redrawing a whole picture with new words (image to image): how much may change, how many tries.
 REDRAW = {"strength": 0.5, "count": 4}
 REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
+# Editing with words (an edit model, FLUX.2 Klein): how many tries.
+INSTRUCT = {"count": 4}
+INSTRUCT_LIMITS = {"count": (1, 8)}
 # Extending the canvas: how much of the new margins' start (the picture's stretched edge) is
 # drawn over, and how many tries.
 EXTEND = {"strength": 1.0, "count": 4}
@@ -785,7 +788,7 @@ class Works(object):
         params = dict(carried(pieces[0]["params"]))
         # What was this piece's own and not the collage's: its own words and cards, its regions,
         # what was done to it.
-        for key in ("own", "drawn", "repaint", "redraw", "extend", "fixed", "regions", "imported", "like", "references", "controls"):
+        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "fixed", "regions", "imported", "like", "references", "controls"):
             params.pop(key, None)
         words = collage.words_of([str(record["params"].get("prompt") or "") for record in pieces],
                                  str(behind["params"].get("prompt") or "") if behind is not None else "")
@@ -1174,6 +1177,8 @@ class Works(object):
                 self._turbo_after(job)
         if job.kind == "redraw":
             return self._run_redraw(job)
+        if job.kind == "instruct":
+            return self._run_instruct(job)
         if job.kind == "extend":
             try:
                 return self._run_extend(job)
@@ -1731,6 +1736,8 @@ class Works(object):
                                      take=dict(TAKE, limits=dict((key, list(value)) for key, value in TAKE_LIMITS.items()),
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
+                     "instruct": dict(INSTRUCT, limits=dict((key, list(value)) for key, value in INSTRUCT_LIMITS.items()),
+                                      models=self.host.edit_models()),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS, "emotions": [name for name, _words in axes.EMOTIONS]}}
@@ -3584,6 +3591,63 @@ class Works(object):
             job.pictures.append(variant["id"])
             job.done += 1
 
+    def answer_instruct(self, body):
+        """Change a picked picture as words say, with an edit model: body["id"], body["words"]
+        ("make it night"), body["model"] (one of host.edit_models(); the first when not given),
+        body["count"] variants from body["seed"] on. The whole picture is drawn anew by the model
+        with the picture as its reference; the variants stand as Repaint's do until one is
+        chosen (answer_promote)."""
+        body = body or {}
+        picture_id = str(body.get("id") or "")
+        source = self.library.latest(picture_id)
+        if source is None or self.library.get(source) is None:
+            return 404, {"error": "That picture is not in the library."}
+        words = body.get("words") if isinstance(body.get("words"), str) else ""
+        if not words.strip():
+            return 400, {"error": "Write what to change."}
+        models = self.host.edit_models()
+        if not models:
+            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models."}
+        model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else models[0]
+        if model not in models:
+            return 400, {"error": "That edit model is not on disk: pick another."}
+
+        def whole(key, default, low, high):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+                value = default
+            return int(round(max(low, min(high, value))))
+
+        seed = whole("seed", -1, -1, 2 ** 32 - 1)
+        request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        self.library.drop_variants(picture_id)
+        count = whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
+        return 200, {"job": self.queue.submit("instruct", request, count)}
+
+    def _run_instruct(self, job):
+        # type: (Job) -> None
+        request = job.request
+        if not self._carry_on(request["source"], lambda: job.stop):
+            return
+        record = self.library.get(request["source"])
+        image = self.library.open(request["source"])
+        if record is None or image is None:
+            raise RuntimeError("The picture is gone from the library.")
+        for index in range(job.total):
+            if job.stop:
+                return
+            how = {"words": request["words"], "model": request["model"], "seed": request["seed"] + index}
+            out, infotext = self.host.edit(image, request["words"], how)
+            if job.stop:
+                return  # given up half-way: not kept
+            if out.size != image.size:
+                out = out.resize(image.size, Image.LANCZOS)
+            variant = self.library.add(out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext,
+                                       parent=request["picture"], kind="variant", made_from=request["source"])
+            job.pictures.append(variant["id"])
+            job.done += 1
+
     def answer_extend(self, body):
         """Extend a picked picture's canvas: body["id"], body["sides"] {"left", "right", "top",
         "bottom"} in pixels (canvas.clean_sides), body["prompt"] what the larger frame shows
@@ -4229,7 +4293,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),

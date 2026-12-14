@@ -178,6 +178,8 @@ interface State {
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
+  /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
+  instruct: (words: string, model: string, count: number) => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -293,7 +295,7 @@ name`. */
 export type TileSize = 'S' | 'M' | 'L'
 
 /** The tools of the Fix station. */
-export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'adjust' | 'frame' | 'motion' | 'warp'
+export type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'adjust' | 'frame' | 'motion' | 'warp'
 
 /** How far each side of a picture grows, in its pixels. */
 export interface Sides {
@@ -862,6 +864,20 @@ ${one.name}`, one])) } }))
       try {
         // A new seed each time, as Repaint has (-1).
         const { job } = await api.redraw({ id, prompt, strength, count, seed: -1 })
+        started(job)
+        return job.id
+      } catch (error) {
+        fail(error)
+        return null
+      }
+    },
+
+    instruct: async (words, model, count) => {
+      const id = get().fixing
+      if (!id) return null
+      try {
+        // A new seed each time, as Repaint has (-1).
+        const { job } = await api.instruct({ id, words, model, count, seed: -1 })
         started(job)
         return job.id
       } catch (error) {

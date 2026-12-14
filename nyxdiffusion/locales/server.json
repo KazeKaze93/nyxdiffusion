@@ -262,6 +262,7 @@
  "Each region needs a negative, or none at all.",
  "Each region needs its LoRAs, or none: {0} masks, {1} entries.",
  "Each region needs its words: {0} masks, {1} prompts.",
+ "Editing with words runs on NyxDiffusion's own engine.",
  "Enlarges the model's own latent instead of the picture: needs a strength of about 0.5 or more.",
  "Euler with a correction from the last step's direction: one model call per step, a little sharper.",
  "Even letters on straight lines.",
@@ -467,6 +468,7 @@
  "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.",
  "No captioner is on disk: put a Florence-2, Qwen-VL or JoyCaption model's folder (config.json and its .safetensors) into a Captioners folder beside the models.",
  "No collage was given.",
+ "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models.",
  "No enlarging before the model's pass.",
  "No figure was found in the part of the picture this frame keeps: add one and set its pose, or make the frame the picture's shape.",
  "No figure was found in the pose.",
@@ -614,6 +616,8 @@
  "That add-on is not waiting any more: add it again.",
  "That checkpoint is not here.",
  "That does not look like a Civitai API key.",
+ "That edit model is not on disk any more: pick another.",
+ "That edit model is not on disk: pick another.",
  "That file is empty or too large.",
  "That file is not a .cube LUT.",
  "That file is not a .cube LUT: it has no LUT_3D_SIZE or LUT_1D_SIZE line.",
@@ -903,5 +907,6 @@
  "Write what the larger frame should show.",
  "Write what the picture should show.",
  "Write what the pictures should show, or choose cards that say it.",
- "Write what the sound should be."
+ "Write what the sound should be.",
+ "Write what to change."
 ]
