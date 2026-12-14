@@ -236,6 +236,39 @@ class MotionTest(unittest.TestCase):
                 urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/wallpaper" % (self.port, picture), timeout=60)
             self.assertEqual(caught.exception.code, 404)
 
+    def test_painted_motion(self):
+        """A part painted with a stroke moves, the rest stays as the picture is; the strokes are kept
+        with the film; Paint with no stroke, and strokes that are not right, are refused."""
+        # Across the red box's left edge (box x 300-380, y 20-120 on 400 x 300).
+        stroke = {"how": "flow", "width": 20, "points": [[0.6, 0.2333], [0.9, 0.2333]]}
+        status, _, body = self.motion("/motion/keep", "corner", {"move": "paint", "strength": 100, "seconds": 2, "paint": [stroke]})
+        self.assertEqual(status, 200, body)
+        record = json.loads(body)["picture"]
+        kept = record["params"]["motion"]
+        self.assertEqual((kept["move"], kept["paint"]), ("paint", [{"how": "flow", "width": 20.0, "points": [[0.6, 0.2333], [0.9, 0.2333]]}]))
+        frames = frames_of(os.path.join(self.folder, "images", record["id"] + ".mp4"), 400, 300)
+        self.assertEqual(len(frames), 48)
+        # The box's edge under the stroke moves from frame to frame; the bottom, far from it,
+        # stays (all but what the film's encoding moves).
+        edge = [np.abs(frames[i][55:85, 280:320].astype(int) - frames[i + 12][55:85, 280:320].astype(int)).mean() for i in (0, 10, 20, 30)]
+        bottom = [np.abs(frames[i][220:].astype(int) - frames[i + 12][220:].astype(int)).mean() for i in (0, 10, 20, 30)]
+        self.assertGreater(min(edge), 3 * max(bottom) + 1, (edge, bottom))
+        # The preview moves the same parts.
+        status, kind, body = self.motion("/motion/preview", "corner", {"move": "paint", "strength": 100, "seconds": 2, "paint": [stroke]})
+        self.assertEqual((status, kind), (200, "video/mp4"))
+        # Strokes sent with another move are not kept.
+        status, _, body = self.motion("/motion/keep", "flat", {"move": "zoom", "seconds": 2, "paint": [stroke]})
+        self.assertEqual(status, 200, body)
+        self.assertNotIn("paint", json.loads(body)["picture"]["params"]["motion"])
+        for motion, said in [({"move": "paint"}, "Paint where the picture moves first."),
+                             ({"move": "paint", "paint": []}, "Paint where the picture moves first."),
+                             ({"move": "paint", "paint": [dict(stroke, how="spin")]}, "A painted stroke flows or sways."),
+                             ({"move": "paint", "paint": [dict(stroke, width=40)]}, "A painted stroke is 1 to 30 wide."),
+                             ({"move": "paint", "paint": [dict(stroke, points=[[0.5, 0.5]])]}, "A painted stroke has 2 to 400 points inside the picture."),
+                             ({"move": "zoom", "paint": "all"}, "The painted strokes are not readable.")]:
+            for path in ("/motion/preview", "/motion/keep"):
+                self.assertEqual(self.refused(path, "flat", motion), (400, {"error": said}), (path, motion))
+
     def test_keep_from_a_newer_version(self):
         status, _, body = self.motion("/motion/keep", "wide", {"move": "zoom", "seconds": 2}, source=BASE["ids"]["final"])
         self.assertEqual(status, 200, body)
@@ -305,7 +338,7 @@ class MotionTest(unittest.TestCase):
 
     def test_refusals_keep_nothing(self):
         before = self.library_ids()
-        for motion, said in [({"move": "spin"}, "The move is one of push, orbit, sway, zoom and pan."),
+        for motion, said in [({"move": "spin"}, "The move is one of push, orbit, sway, zoom, pan and paint."),
                              ({"strength": 120}, "The strength is 0 to 100."),
                              ({"seconds": 20}, "A film from a still is 2 to 12 seconds long."),
                              ({"fps": 60}, "A film from a still has 24 or 30 frames a second."),
