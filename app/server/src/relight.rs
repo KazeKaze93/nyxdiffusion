@@ -1,0 +1,357 @@
+//! Fix's Light tool. Without a model: the picture's depth map read as a relief, its slopes lit by
+//! one light from a direction and a height, with a colour, over the light the picture has (a
+//! surface facing the viewer keeps its brightness, one turned to the light brightens, one turned
+//! away darkens). With a model: the words that tell an edit model the same light.
+
+use serde_json::{json, Map, Value};
+
+use crate::cv::{self, Mat};
+use crate::pictures::{self, Pixels};
+
+/// The light the page starts with: warm, from the upper left, half way up.
+pub const START: Light = Light { from: 135.0, height: 35.0, colour: [255, 214, 160], strength: 60.0, ambient: 50.0, relief: 50.0 };
+pub const NO_LIGHT: &str = "The light is a set of numbers.";
+pub const NO_FROM: &str = "The light comes from 0 to 360 degrees.";
+pub const NO_HEIGHT: &str = "The light stands 5 to 90 degrees high.";
+pub const NO_COLOUR: &str = "The light's colour is written #rrggbb.";
+pub const NO_STRENGTH: &str = "The light's strength is 0 to 100.";
+pub const NO_AMBIENT: &str = "The light around is 0 to 100.";
+pub const NO_RELIEF: &str = "The relief is 0 to 100.";
+/// How far a strength of 100 lights a surface turned full to the light, over the light around.
+const GAIN: f32 = 1.5;
+/// How high the relief of a depth of 0..1 stands at a relief of 100, in the picture's long sides.
+const STEEP: f32 = 0.5;
+/// A slope much steeper than this is not a surface but where one thing stands before another (a
+/// figure before the sky): it fades to flat there, or the edge would glow or go black.
+const EDGE: f32 = 1.2;
+
+/// One light. `from`: the side it comes from, in degrees, 0 the right, 90 above, 180 the left,
+/// 270 below. `height`: how high it stands over the picture, 90 straight in front.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    pub from: f32,
+    pub height: f32,
+    pub colour: [u8; 3],
+    pub strength: f32,
+    pub ambient: f32,
+    pub relief: f32,
+}
+
+impl Light {
+    pub fn wire(&self) -> Value {
+        let [r, g, b] = self.colour;
+        json!({"from": self.from, "height": self.height, "colour": format!("#{r:02x}{g:02x}{b:02x}"),
+               "strength": self.strength, "ambient": self.ambient, "relief": self.relief})
+    }
+
+    /// The direction to the light: across (right), down the picture, towards the viewer.
+    fn towards(&self) -> [f32; 3] {
+        let (across, up) = (self.from.to_radians(), self.height.to_radians());
+        [up.cos() * across.cos(), -up.cos() * across.sin(), up.sin()]
+    }
+}
+
+/// A light as the page sends it; what it leaves out is START's.
+pub fn clean(given: Option<&Value>) -> Result<Light, &'static str> {
+    let empty = Map::new();
+    let given = match given {
+        None | Some(Value::Null) => &empty,
+        Some(Value::Object(given)) => given,
+        Some(_) => return Err(NO_LIGHT),
+    };
+    let number = |key: &str, start: f32, low: f32, high: f32, why: &'static str| -> Result<f32, &'static str> {
+        match given.get(key) {
+            None => Ok(start),
+            Some(value) => match value.as_f64() {
+                Some(found) if (f64::from(low)..=f64::from(high)).contains(&found) => Ok(found as f32),
+                _ => Err(why),
+            },
+        }
+    };
+    let colour = match given.get("colour") {
+        None => START.colour,
+        Some(value) => colour_of(value.as_str().unwrap_or("")).ok_or(NO_COLOUR)?,
+    };
+    Ok(Light {
+        from: number("from", START.from, 0.0, 360.0, NO_FROM)?,
+        height: number("height", START.height, 5.0, 90.0, NO_HEIGHT)?,
+        colour,
+        strength: number("strength", START.strength, 0.0, 100.0, NO_STRENGTH)?,
+        ambient: number("ambient", START.ambient, 0.0, 100.0, NO_AMBIENT)?,
+        relief: number("relief", START.relief, 0.0, 100.0, NO_RELIEF)?,
+    })
+}
+
+fn colour_of(text: &str) -> Option<[u8; 3]> {
+    let hex = text.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let part = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+/// The picture lit by `light` at `size`, its relief read from `depth` (0..1, near bright, of
+/// any size).
+pub fn lit(picture: &Pixels, depth: &Mat, light: &Light, size: (u32, u32)) -> Pixels {
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let rgb = if (picture.width, picture.height) == size {
+        picture.clone()
+    } else {
+        pictures::resize(picture, size.0, size.1, pictures::Filter::Bicubic, [0.0, 0.0, f64::from(picture.width), f64::from(picture.height)])
+    };
+    let long = w.max(h) as f32;
+    // The slopes of the relief, in pixels of height to pixels across (each difference spans two
+    // pixels), from the depth barely smoothed: an edge where one thing stands before another is
+    // steep and narrow there, and is faded out whole before the slopes are smoothed, so the light
+    // falls on shapes and no rim glows round a figure.
+    let height = cv::gaussian(&cv::resize_linear(depth, w, h), 1.0);
+    let steep = light.relief / 100.0 * STEEP * long / 2.0;
+    let at = |x: usize, y: usize| height.data[y * w + x];
+    let mut slopes = Mat::new(w, h, 2);
+    for y in 0..h {
+        for x in 0..w {
+            let across = (at((x + 1).min(w - 1), y) - at(x.saturating_sub(1), y)) * steep;
+            let down = (at(x, (y + 1).min(h - 1)) - at(x, y.saturating_sub(1))) * steep;
+            let keep = (-(across * across + down * down) / (EDGE * EDGE)).exp();
+            slopes.data[(y * w + x) * 2] = across * keep;
+            slopes.data[(y * w + x) * 2 + 1] = down * keep;
+        }
+    }
+    let slopes = cv::gaussian(&slopes, f64::from(1.0 + long * 0.006));
+    let towards = light.towards();
+    let around = light.ambient / 100.0;
+    let reach = light.strength / 100.0 * GAIN;
+    let most = f32::from(*light.colour.iter().max().unwrap()).max(1.0);
+    let tint = light.colour.map(|c| f32::from(c) / most);
+    // A surface facing the viewer keeps its brightness: the gains are over its light.
+    let facing = around + reach * towards[2];
+    let mut out = vec![0u8; w * h * 3];
+    for i in 0..w * h {
+        let (across, down) = (slopes.data[i * 2], slopes.data[i * 2 + 1]);
+        let size = (across * across + down * down + 1.0).sqrt();
+        let shade = ((-across * towards[0] - down * towards[1] + towards[2]) / size).max(0.0);
+        let place = i * rgb.channels;
+        for c in 0..3 {
+            let gain = if facing < 1e-3 { 1.0 } else { (around + reach * shade * tint[c]) / facing };
+            out[i * 3 + c] = (f32::from(rgb.data[place + c]) * gain).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    Pixels::new(size.0, size.1, 3, out)
+}
+
+/// The words that tell an edit model to finish this light: the version lit by `lit` is its
+/// reference, so the model is asked to make that light believable, not to invent one.
+pub fn words(light: &Light) -> String {
+    const SIDES: [&str; 8] = ["the right", "the upper right", "above", "the upper left", "the left", "the lower left", "below", "the lower right"];
+    let side = SIDES[((light.from / 45.0).round() as usize) % 8];
+    let coming = if light.height >= 75.0 { "from straight in front".to_string() } else { format!("from {side}") };
+    let height = if light.height < 20.0 { ", low, with long shadows" } else if (55.0..75.0).contains(&light.height) { ", from high up" } else { "" };
+    let how = if light.strength >= 70.0 { "strong, " } else if light.strength <= 30.0 { "soft, " } else { "" };
+    let around = if light.ambient <= 25.0 { " The rest of the picture is dark." } else { "" };
+    // Said to a model, in English, never translated: the page's strings script does not take it.
+    const ASK: &str = "Make the lighting look natural and believable, as it is lit now:";
+    let what = format!("{how}{}", colour_words(light.colour));
+    let article = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    format!("{ASK} {article} {what} light coming {coming}{height}.{around} Keep everything else as it is.")
+}
+
+/// A light's colour in words: white when it is near grey, "pale" when it is little coloured (a
+/// model told "blue" floods the picture with it).
+fn colour_words(colour: [u8; 3]) -> String {
+    let [r, g, b] = colour.map(|c| f32::from(c) / 255.0);
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let span = most - least;
+    if span < 0.15 * most.max(1e-3) {
+        return "white".into();
+    }
+    let hue = 60.0
+        * if most == r {
+            ((g - b) / span).rem_euclid(6.0)
+        } else if most == g {
+            (b - r) / span + 2.0
+        } else {
+            (r - g) / span + 4.0
+        };
+    let name = match hue {
+        h if !(15.0..330.0).contains(&h) => "red",
+        h if h < 45.0 => "orange",
+        h if h < 70.0 => "yellow",
+        h if h < 170.0 => "green",
+        h if h < 260.0 => "blue",
+        _ => "purple",
+    };
+    if span < 0.5 * most { format!("pale {name}") } else { name.into() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(value: u8, w: u32, h: u32) -> Pixels {
+        Pixels::new(w, h, 3, vec![value; (w * h * 3) as usize])
+    }
+
+    /// A depth map of a dome in the middle (1 at its top, 0 at its foot), w × h.
+    fn dome(w: usize, h: usize) -> Mat {
+        let r = w.min(h) as f32 * 0.4;
+        let data = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as f32 - w as f32 / 2.0, (i / w) as f32 - h as f32 / 2.0);
+                (1.0 - (x * x + y * y) / (r * r)).max(0.0).sqrt()
+            })
+            .collect();
+        Mat { w, h, c: 1, data }
+    }
+
+    fn grey(picture: &Pixels, x: usize, y: usize) -> u8 {
+        picture.data[(y * picture.width as usize + x) * 3]
+    }
+
+    #[test]
+    fn the_light_is_checked() {
+        assert_eq!(clean(None), Ok(START));
+        assert_eq!(clean(Some(&Value::Null)), Ok(START));
+        assert_eq!(clean(Some(&json!({}))), Ok(START));
+        assert_eq!(clean(Some(&json!(3))), Err(NO_LIGHT));
+        assert_eq!(clean(Some(&json!([1]))), Err(NO_LIGHT));
+        let made = clean(Some(&json!({"from": 0, "height": 90, "colour": "#A0b0C0", "strength": 0, "ambient": 100, "relief": 100}))).unwrap();
+        assert_eq!(made, Light { from: 0.0, height: 90.0, colour: [160, 176, 192], strength: 0.0, ambient: 100.0, relief: 100.0 });
+        assert_eq!(clean(Some(&json!({"from": 360}))).unwrap().from, 360.0);
+        assert_eq!(clean(Some(&json!({"height": 5}))).unwrap().height, 5.0);
+        for (given, why) in [
+            (json!({"from": -1}), NO_FROM),
+            (json!({"from": 360.5}), NO_FROM),
+            (json!({"from": "90"}), NO_FROM),
+            (json!({"height": 4.9}), NO_HEIGHT),
+            (json!({"height": 91}), NO_HEIGHT),
+            (json!({"colour": "fff"}), NO_COLOUR),
+            (json!({"colour": "#ffff"}), NO_COLOUR),
+            (json!({"colour": "#gg0000"}), NO_COLOUR),
+            (json!({"colour": "#ff00001"}), NO_COLOUR),
+            (json!({"colour": 5}), NO_COLOUR),
+            (json!({"colour": null}), NO_COLOUR),
+            (json!({"strength": 101}), NO_STRENGTH),
+            (json!({"strength": true}), NO_STRENGTH),
+            (json!({"ambient": -0.1}), NO_AMBIENT),
+            (json!({"relief": 100.01}), NO_RELIEF),
+        ] {
+            assert_eq!(clean(Some(&given)), Err(why), "{given}");
+        }
+        assert_eq!(START.wire(), json!({"from": 135.0, "height": 35.0, "colour": "#ffd6a0", "strength": 60.0, "ambient": 50.0, "relief": 50.0}));
+        assert_eq!(clean(Some(&START.wire())), Ok(START));
+    }
+
+    #[test]
+    fn a_flat_picture_facing_the_viewer_keeps_its_light() {
+        // No relief (an even depth): every surface faces the viewer, a white light changes nothing.
+        let picture = flat(120, 40, 30);
+        let even = Mat { w: 10, h: 10, c: 1, data: vec![0.5; 100] };
+        let white = Light { colour: [255, 255, 255], ..START };
+        assert_eq!(lit(&picture, &even, &white, (40, 30)), picture);
+        // A warm light tints it: red kept, blue lowered by the colour's share (over the light around).
+        let warm = lit(&picture, &even, &Light { colour: [255, 128, 0], ambient: 0.0, ..START }, (40, 30));
+        assert_eq!(&warm.data[..3], &[120, 60, 0]);
+        // No light at all: the picture as it is.
+        assert_eq!(lit(&picture, &even, &Light { strength: 0.0, ambient: 0.0, ..START }, (40, 30)), picture);
+    }
+
+    #[test]
+    fn the_side_turned_to_the_light_brightens_and_the_other_darkens() {
+        let picture = flat(100, 120, 100);
+        let depth = dome(120, 100);
+        let white = Light { colour: [255, 255, 255], from: 180.0, height: 30.0, ..START };
+        let left = lit(&picture, &depth, &white, (120, 100));
+        // Light from the left: the dome's left flank bright, its right flank dark, its top and the
+        // flat ground around as they were.
+        assert!(grey(&left, 35, 50) > 120, "{}", grey(&left, 35, 50));
+        assert!(grey(&left, 85, 50) < 80, "{}", grey(&left, 85, 50));
+        assert!(grey(&left, 60, 50).abs_diff(100) <= 3, "{}", grey(&left, 60, 50));
+        assert!(grey(&left, 2, 2).abs_diff(100) <= 1);
+        // From the right: the other way round; from above: the top flank.
+        let right = lit(&picture, &depth, &Light { from: 0.0, ..white }, (120, 100));
+        assert!(grey(&right, 85, 50) > 120 && grey(&right, 35, 50) < 80);
+        let above = lit(&picture, &depth, &Light { from: 90.0, ..white }, (120, 100));
+        assert!(grey(&above, 60, 25) > 120 && grey(&above, 60, 75) < 80, "{} {}", grey(&above, 60, 25), grey(&above, 60, 75));
+        // More relief, more contrast; none, none.
+        let low = lit(&picture, &depth, &Light { relief: 10.0, ..white }, (120, 100));
+        assert!(grey(&low, 35, 50) < grey(&left, 35, 50) && grey(&low, 35, 50) > 100);
+        assert_eq!(lit(&picture, &depth, &Light { relief: 0.0, ..white }, (120, 100)), picture);
+        // More light around, less contrast.
+        let soft = lit(&picture, &depth, &Light { ambient: 100.0, ..white }, (120, 100));
+        assert!(grey(&soft, 85, 50) > grey(&left, 85, 50));
+    }
+
+    #[test]
+    fn lit_at_another_size_from_a_depth_map_of_any_size() {
+        let picture = flat(100, 240, 200);
+        let small = lit(&picture, &dome(60, 50), &Light { colour: [255, 255, 255], from: 180.0, ..START }, (120, 100));
+        assert_eq!((small.width, small.height, small.channels), (120, 100, 3));
+        assert!(grey(&small, 35, 50) > grey(&small, 85, 50));
+        // A picture with alpha: its colours lit, three channels out.
+        let rgba = Pixels::new(4, 4, 4, vec![200; 64]);
+        let out = lit(&rgba, &Mat { w: 4, h: 4, c: 1, data: vec![0.0; 16] }, &Light { colour: [255, 255, 255], ..START }, (4, 4));
+        assert_eq!(out.data, vec![200; 48]);
+    }
+
+    #[test]
+    fn the_words_say_the_light() {
+        const HEAD: &str = "Make the lighting look natural and believable, as it is lit now: ";
+        const TAIL: &str = " Keep everything else as it is.";
+        let said = |light: Light| {
+            let words = words(&light);
+            assert!(words.starts_with(HEAD) && words.ends_with(TAIL), "{words}");
+            words[HEAD.len()..words.len() - TAIL.len()].to_string()
+        };
+        assert_eq!(said(START), "a pale orange light coming from the upper left.");
+        assert_eq!(said(Light { from: 0.0, height: 10.0, colour: [255, 255, 255], strength: 90.0, ..START }), "a strong, white light coming from the right, low, with long shadows.");
+        assert_eq!(said(Light { from: 270.0, height: 60.0, colour: [40, 90, 255], strength: 20.0, ambient: 10.0, ..START }),
+                   "a soft, blue light coming from below, from high up. The rest of the picture is dark.");
+        assert_eq!(said(Light { height: 80.0, ..START }), "a pale orange light coming from straight in front.");
+        // "an" before a vowel, after "strong" or "soft" "a" again.
+        assert_eq!(said(Light { colour: [255, 140, 0], ..START }), "an orange light coming from the upper left.");
+        assert_eq!(said(Light { colour: [255, 140, 0], strength: 80.0, ..START }), "a strong, orange light coming from the upper left.");
+        // The eight sides, rounded to the nearest; 360 is the right again.
+        let sides: Vec<String> = [0.0, 22.0, 23.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0, 338.0, 360.0]
+            .iter()
+            .map(|from| said(Light { from: *from, ..START }).split("coming from ").nth(1).unwrap().trim_end_matches('.').to_string())
+            .collect();
+        assert_eq!(sides, ["the right", "the right", "the upper right", "above", "the upper left", "the left", "the lower left", "below", "the lower right", "the right", "the right"]);
+        // Edges of the bands.
+        assert!(said(Light { height: 19.9, ..START }).ends_with(", low, with long shadows."));
+        assert!(!said(Light { height: 20.0, ..START }).contains("low"));
+        assert!(!said(Light { height: 54.9, ..START }).contains("high"));
+        assert!(said(Light { height: 55.0, ..START }).ends_with(", from high up."));
+        assert!(said(Light { height: 74.9, ..START }).ends_with(", from high up."));
+        assert!(said(Light { height: 75.0, ..START }).ends_with("from straight in front."));
+        assert!(said(Light { strength: 70.0, ..START }).starts_with("a strong, "));
+        assert!(!said(Light { strength: 69.9, ..START }).contains("strong"));
+        assert!(said(Light { strength: 30.0, ..START }).starts_with("a soft, "));
+        assert!(!said(Light { strength: 31.0, ..START }).contains("soft"));
+        assert!(said(Light { ambient: 25.0, ..START }).ends_with(" The rest of the picture is dark."));
+        assert!(!said(Light { ambient: 26.0, ..START }).contains("dark"));
+    }
+
+    #[test]
+    fn colours_by_name() {
+        for (colour, name) in [
+            ([255, 255, 255], "white"),
+            ([40, 40, 40], "white"),
+            ([0, 0, 0], "white"),
+            ([255, 230, 220], "white"),
+            ([255, 0, 0], "red"),
+            ([255, 0, 40], "red"),
+            ([255, 140, 0], "orange"),
+            ([255, 230, 0], "yellow"),
+            ([0, 255, 0], "green"),
+            ([0, 120, 255], "blue"),
+            ([160, 0, 255], "purple"),
+            ([159, 196, 255], "pale blue"),
+            ([255, 214, 160], "pale orange"),
+            ([255, 127, 127], "red"),
+            ([255, 128, 128], "pale red"),
+        ] {
+            assert_eq!(colour_words(colour), name, "{colour:?}");
+        }
+    }
+}

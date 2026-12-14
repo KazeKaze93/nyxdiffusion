@@ -348,6 +348,16 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The version lit by Light, small (image/png), as an object URL the caller revokes. */
+  relightPreview: async (id: string, source: string, light: unknown, signal?: AbortSignal) => {
+    const response = await fetch(BASE + '/relight/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, light }), signal })
+    if (!response.ok) return unwrap<string>(response) // throws with the server's reason
+    return URL.createObjectURL(await response.blob())
+  },
+  /** The version lit at full size, kept as a new version of the tray picture. */
+  relightKeep: (id: string, source: string, light: unknown) => post<{ picture: Picture; tray: Picture[] }>('/relight/keep', { id, source, light }),
+  /** The words that tell an edit model to finish a light. */
+  relightWords: (light: unknown) => post<{ words: string }>('/relight/words', { light }),
   /** Warp at full size, kept as a new version of the tray picture. */
   warpKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture; tray: Picture[] }>('/warp/keep', { id, source, warp }),
   /** A small looping film through Warp's poses and back (video/mp4), as an object URL the caller revokes. */
