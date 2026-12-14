@@ -1735,6 +1735,10 @@ mod tests {
         let at = |i: usize| film.eyes_at(i);
         assert_eq!(at(0), (0.0, 0.0));
         assert_eq!(at(19).0, 1.0);
+        // The lids close in 0.08 s and open in 0.12 s, eased: at 24 frames a second the closing
+        // has one frame between open and shut, the opening two, then open.
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(at(17).0 < 0.05 && near(at(18).0, 0.684) && near(at(21).0, 0.684) && near(at(22).0, 0.188) && at(23).0 == 0.0, "{:?}", (17..24).map(|i| at(i).0).collect::<Vec<_>>());
         assert_eq!(at(34), (0.0, 1.0));
         assert_eq!(at(48), at(0));
         // Closing takes about 0.08 s, opening 0.12 s: shut for at most 0.25 s, never in steps.
@@ -1743,6 +1747,10 @@ mod tests {
         assert!(shut.iter().filter(|v| **v > 0.0 && **v < 1.0).count() >= 2, "{shut:?}");
         let aside: Vec<usize> = (0..48).filter(|&i| at(i).1 > 0.0).collect();
         assert_eq!((aside[0], *aside.last().unwrap()), (29, 40));
+        // The eyes turn aside in 0.04 s: a fifth of the way on the first frame, all the way on the next.
+        assert!(near(at(29).1, 0.208) && at(30).1 == 1.0, "{:?}", (at(29), at(30)));
+        // Past the end of the loop the film goes round again.
+        assert_eq!((at(48 + 19), at(48 + 34)), (at(19), at(34)));
         // Six seconds: two blinks a loop, the look aside at most 1.2 s.
         let long = eyed(true, true, 6, "zoom");
         let shut: Vec<f32> = (0..144).map(|i| long.eyes_at(i).0).collect();
@@ -1758,7 +1766,17 @@ mod tests {
         // Open: the picture; shut and aside: the red frame where the eyes are, nothing else.
         assert_eq!(red(&film.frame(0)), 0);
         let shut = film.frame(19);
-        assert!(red(&shut) > 600, "{}", red(&shut));
+        // The painted cover counts double: the whole red frame shows, its rim too, as the picture
+        // with it would through the same camera.
+        let mut data = vec![100u8; 240 * 160 * 3];
+        for y in 70..90 {
+            for x in 100..140 {
+                data[(y * 240 + x) * 3..][..3].copy_from_slice(&[220, 30, 30]);
+            }
+        }
+        let same = clean(Some(&json!({"move": "zoom", "strength": 100, "seconds": 2, "fps": 24}))).unwrap();
+        let plain = Filming::new(&Pixels::new(240, 160, 3, data), None, same, (240, 160)).unwrap();
+        assert_eq!(red(&shut), red(&plain.frame(19)));
         assert!(reds(&shut).iter().all(|&(x, y)| (96..144).contains(&x) && (66..94).contains(&y)));
         assert!(red(&film.frame(34)) > 600);
         // Half-way through closing: some of it.
@@ -1775,6 +1793,30 @@ mod tests {
         let picture = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
         let unpainted = Filming::new(&picture, None, clean(Some(&json!({"move": "zoom", "seconds": 2, "blink": true}))).unwrap(), (240, 160)).unwrap().with_eyes(&[], Some(&picture), None);
         assert!(unpainted.eyes.is_none());
+    }
+
+    #[test]
+    fn a_blink_while_looking_aside_shows_the_closed_eyes() {
+        // Six seconds: the second blink (shut at about 4.15 s) falls in the look aside (3.6–4.8 s).
+        let grey = Pixels::new(240, 160, 3, vec![100u8; 240 * 160 * 3]);
+        let painted = |colour: [u8; 3]| {
+            let mut data = grey.data.clone();
+            for y in 70..90 {
+                for x in 100..140 {
+                    data[(y * 240 + x) * 3..][..3].copy_from_slice(&colour);
+                }
+            }
+            Pixels::new(240, 160, 3, data)
+        };
+        let (closed, aside) = (painted([220, 30, 30]), painted([30, 30, 220]));
+        let settings = clean(Some(&json!({"move": "zoom", "strength": 0, "seconds": 6, "fps": 24, "blink": true, "glance": true}))).unwrap();
+        let eyes = vec![Stroke { how: How::Eyes, width: 0.15, points: vec![(105.0 / 240.0, 0.5), (135.0 / 240.0, 0.5)] }];
+        let film = Filming::new(&grey, None, settings, (240, 160)).unwrap().with_eyes(&eyes, Some(&closed), Some(&aside));
+        let both = (0..144).find(|&i| film.eyes_at(i) == (1.0, 1.0)).expect("a blink in the look aside");
+        let middle = |i: usize| film.frame(i).data[(80 * 240 + 120) * 3..][..3].to_vec();
+        assert_eq!(middle(both), vec![220, 30, 30]);
+        let aside_only = (0..144).find(|&i| film.eyes_at(i) == (0.0, 1.0)).unwrap();
+        assert_eq!(middle(aside_only), vec![30, 30, 220]);
     }
 
     #[test]

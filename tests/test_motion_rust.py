@@ -456,6 +456,8 @@ class MotionEyesTest(Served):
             "closed": library.add(Image.fromarray(flat), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["flat"], kind="variant")["id"],
             "small": library.add(Image.new("RGB", (30, 20)), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["flat"], kind="variant")["id"],
             "other": library.add(Image.new("RGB", (400, 300)), {"prompt": "closed eyes"}, "x", parent=BASE["ids"]["corner"], kind="variant")["id"],
+            # A version of the picture, not a variant: never taken as eyes.
+            "final": library.add(Image.fromarray(flat), {"prompt": "a version"}, "x", parent=BASE["ids"]["flat"], kind="final")["id"],
         }
         library.close()
 
@@ -510,6 +512,7 @@ class MotionEyesTest(Served):
             (dict(variant="nope"), (404, {"error": "That variant is gone: make the eyes again."})),
             (dict(variant=drafts["corner"]), (404, {"error": "That variant is gone: make the eyes again."})),
             (dict(variant=self.ids["other"]), (404, {"error": "That variant is gone: make the eyes again."})),
+            (dict(variant=self.ids["final"]), (404, {"error": "That variant is gone: make the eyes again."})),
             (dict(variant=self.ids["small"]), (400, {"error": "Those eyes were made for another version: make them again."})),
         ]:
             self.assertEqual(self.eyes(**given), answer, given)
