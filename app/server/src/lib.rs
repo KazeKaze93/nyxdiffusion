@@ -2681,7 +2681,8 @@ fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Se
         let held = made.paint.iter().find(|one| one.how == motion::How::Part).map(|one| one.points[0]);
         motion::Filming::new(&back, made.depth.as_deref(), settings, size)?.painted(&made.paint).with_part(&part, held)
     };
-    let filming = filming.with_eyes(&made.paint, made.closed.as_ref(), made.aside.as_ref());
+    let tone = |frame: &Option<pictures::Pixels>| frame.as_ref().map(|one| motion::toned(one, &made.picture, &made.paint));
+    let filming = filming.with_eyes(&made.paint, tone(&made.closed).as_ref(), tone(&made.aside).as_ref());
     let cover = filming.frame(0);
     let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
     Ok((cover, count))
