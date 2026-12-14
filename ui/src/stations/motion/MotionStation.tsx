@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
-import { SliderField, ToggleGroup } from '@/components/ui/controls'
+import { Button } from '@/components/ui/button'
+import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -13,7 +15,13 @@ import type { Picture } from '@/types'
  * (motion.rs, by the app's own ffmpeg); Keep makes it at its size and keeps it as a film of its
  * own, which the Video station shows. */
 
-export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan'
+export type Move = 'push' | 'orbit' | 'sway' | 'zoom' | 'pan' | 'paint'
+/** A stroke painted for the Painted move: its points in shares of the picture, its width in
+ * percent of the long side. */
+export type Stroke = { how: 'flow' | 'sway'; width: number; points: [number, number][] }
+const MOST_STROKES = 64
+const MOST_POINTS = 400
+const BRUSH_KEY = 'nyxdiffusion.motion.brush'
 export type Overlay = 'none' | 'snow' | 'rain' | 'petals' | 'embers' | 'dust'
 export type Motion = {
   move: Move; strength: number; focus: number; seconds: number; fps: 24 | 30; size: 0 | 720 | 1080
@@ -38,7 +46,82 @@ const MOVES: { value: Move; label: string; hint: string }[] = [
   { value: 'sway', label: t('Sway'), hint: t('The camera sways from side to side') },
   { value: 'zoom', label: t('Zoom'), hint: t('The whole picture zooms in and back, with no depth') },
   { value: 'pan', label: t('Pan'), hint: t('The whole picture slides from side to side, with no depth') },
+  { value: 'paint', label: t('Painted'), hint: t('Only the parts you paint move: they flow on or sway along your strokes; the rest stays still') },
 ]
+
+function storedBrush(): { how: Stroke['how']; width: number; shown: boolean } {
+  try {
+    const kept = JSON.parse(localStorage.getItem(BRUSH_KEY) ?? 'null') as { how?: string; width?: number; shown?: boolean } | null
+    const width = typeof kept?.width === 'number' && kept.width >= 1 && kept.width <= 30 ? Math.round(kept.width) : 8
+    return { how: kept?.how === 'sway' ? 'sway' : 'flow', width, shown: kept?.shown !== false }
+  } catch {
+    return { how: 'flow', width: 8, shown: true }
+  }
+}
+
+/** The strokes drawn over the picture shown at `size` (pixels): a band as wide as the brush and
+ * a line with an arrow along it, the way the part moves. While `drawing`, the pointer paints. */
+function StrokeLayer({ strokes, size, drawing, brush, onStroke }: {
+  strokes: Stroke[]
+  size: { width: number; height: number }
+  drawing: boolean
+  brush: { how: Stroke['how']; width: number }
+  onStroke: (stroke: Stroke) => void
+}) {
+  const [now, setNow] = useState<[number, number][] | null>(null)
+  const long = Math.max(size.width, size.height)
+  const at = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
+    const box = event.currentTarget.getBoundingClientRect()
+    const share = (value: number) => Math.min(1, Math.max(0, value))
+    return [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)]
+  }
+  const shown = now ? [...strokes, { ...brush, points: now }] : strokes
+  const colour = (how: Stroke['how']) => (how === 'flow' ? 'hsl(var(--primary))' : 'hsl(var(--foreground))')
+  return (
+    <svg
+      role={drawing ? 'application' : undefined}
+      aria-label={drawing ? t('Paint where the picture moves') : undefined}
+      width={size.width}
+      height={size.height}
+      viewBox={`0 0 ${size.width} ${size.height}`}
+      className={drawing ? 'absolute inset-0 cursor-crosshair touch-none' : 'pointer-events-none absolute inset-0'}
+      onPointerDown={(event) => {
+        if (!drawing || event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setNow([at(event)])
+      }}
+      onPointerMove={(event) => {
+        if (!now || now.length >= MOST_POINTS) return
+        const point = at(event)
+        const last = now[now.length - 1]
+        if (Math.hypot((point[0] - last[0]) * size.width, (point[1] - last[1]) * size.height) >= 3) setNow([...now, point])
+      }}
+      onPointerUp={() => {
+        if (now && now.length >= 2) onStroke({ ...brush, points: now })
+        setNow(null)
+      }}
+    >
+      <defs>
+        {(['flow', 'sway'] as const).map((how) => (
+          <marker key={how} id={`motion-arrow-${how}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill={colour(how)} />
+          </marker>
+        ))}
+      </defs>
+      {shown.map((stroke, index) => {
+        const points = stroke.points.map(([x, y]) => `${x * size.width},${y * size.height}`).join(' ')
+        return (
+          <g key={index} data-stroke={stroke.how}>
+            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeOpacity={0.25} strokeWidth={(stroke.width / 100) * long}
+              strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={points} fill="none" stroke={colour(stroke.how)} strokeWidth={2} strokeDasharray={stroke.how === 'sway' ? '6 4' : undefined}
+              markerEnd={`url(#motion-arrow-${stroke.how})`} markerStart={stroke.how === 'sway' ? `url(#motion-arrow-${stroke.how})` : undefined} />
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
 
 /** The film's size for a picture of `width` × `height` with its long side at `long` (0: its own,
  * up to 1920), never larger than the picture: as motion.rs works it out. */
@@ -96,6 +179,26 @@ function Filming({ picture }: { picture: Picture }) {
   const [making, setMaking] = useState(false)
   const [keeping, setKeeping] = useState(false)
   const [error, setError] = useState('')
+  const [strokes, setStrokes] = useState<Stroke[]>([])
+  const [brush, setBrushState] = useState(storedBrush)
+  const setBrush = (changes: Partial<ReturnType<typeof storedBrush>>) =>
+    setBrushState((was) => {
+      const next = { ...was, ...changes }
+      localStorage.setItem(BRUSH_KEY, JSON.stringify(next))
+      return next
+    })
+  const painting = motion.move === 'paint'
+  const unpainted = painting && strokes.length === 0
+  // The space the picture is shown in, to fit it and the strokes drawn over it.
+  const stage = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth - 32, height: element.clientHeight - 32 }))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   const setMotion = (changes: Partial<Motion>) =>
     setMotionState((was) => {
       const next = { ...was, ...changes }
@@ -106,12 +209,20 @@ function Filming({ picture }: { picture: Picture }) {
   // The preview: made again a moment after the move, strength, focus or length change.
   const asked = useRef(0)
   const previewed = JSON.stringify({ move: motion.move, strength: motion.strength, focus: motion.focus, seconds: motion.seconds,
-    overlay: motion.overlay, amount: motion.amount, place: motion.place })
+    overlay: motion.overlay, amount: motion.amount, place: motion.place, paint: painting ? strokes : [] })
+  const asking = () => (painting ? { ...motion, paint: strokes } : { ...motion })
   useEffect(() => {
     const number = ++asked.current
+    if (unpainted) {
+      // Nothing painted yet: the picture is shown to paint on, with no film.
+      setFilm((was) => (was && URL.revokeObjectURL(was), ''))
+      setError('')
+      setMaking(false)
+      return
+    }
     setMaking(true)
     const timer = window.setTimeout(() => {
-      api.motionPreview(picture.id, source, { ...motion }).then(
+      api.motionPreview(picture.id, source, asking()).then(
         (url) => {
           if (number !== asked.current) return URL.revokeObjectURL(url)
           setFilm((was) => {
@@ -140,7 +251,7 @@ function Filming({ picture }: { picture: Picture }) {
     if (keeping) return
     setKeeping(true)
     try {
-      await api.motionKeep(picture.id, source, motion)
+      await api.motionKeep(picture.id, source, asking())
       useStore.setState({ error: '', notice: t('Kept as a film: it is in the Video station.') })
     } catch (failed) {
       useStore.setState({ error: said(failed) })
@@ -152,28 +263,44 @@ function Filming({ picture }: { picture: Picture }) {
     seed: String(picture.params.seed ?? ''),
     size: size ? `${size.width} × ${size.height}` : sizeOf(picture),
     keep: () => void keep(),
-    canKeep: !!film && !error && !keeping,
+    canKeep: !!film && !error && !keeping && !unpainted,
     keepHint: t('Keep this film: the Video station shows it; the picture stays as it is'),
     close: () => useStore.getState().closeFix(),
   })
 
   const byDepth = BY_DEPTH.includes(motion.move)
+  const scale = width && height && room.width > 0 && room.height > 0 ? Math.min(room.width / width, room.height / height) : 0
+  const shown = scale ? { width: Math.round(width * scale), height: Math.round(height * scale) } : null
+  const media = film ? (
+    <video
+      key={film}
+      src={film}
+      aria-label={t('The film from the still')}
+      autoPlay
+      loop
+      muted
+      playsInline
+      className={shown ? 'h-full w-full rounded-sm object-contain' : 'max-h-full max-w-full rounded-sm object-contain'}
+    />
+  ) : (
+    <img src={api.imageUrl(source, 'full')} alt={t('The picture')}
+      className={cn(shown ? 'h-full w-full object-contain' : 'max-h-full max-w-full object-contain', !painting && 'opacity-60')} />
+  )
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
-        {film ? (
-          <video
-            key={film}
-            src={film}
-            aria-label={t('The film from the still')}
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="max-h-full max-w-full rounded-sm object-contain"
-          />
-        ) : (
-          <img src={api.imageUrl(source, 'full')} alt={t('The picture')} className="max-h-full max-w-full object-contain opacity-60" />
+      <div ref={stage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
+        {shown ? (
+          <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
+            {media}
+            {painting && (brush.shown || unpainted) && (
+              <StrokeLayer strokes={strokes} size={shown} drawing brush={brush}
+                onStroke={(stroke) => setStrokes((was) => (was.length >= MOST_STROKES ? was : [...was, stroke]))} />
+            )}
+          </div>
+        ) : media}
+        {unpainted && (
+          <p className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
+            {t('Draw on the picture where it moves, the way it moves.')}</p>
         )}
         {(making || keeping) && (
           <p role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-card/90 px-3 py-1.5 text-xs text-muted-foreground">
@@ -186,6 +313,24 @@ function Filming({ picture }: { picture: Picture }) {
           <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} className="flex-wrap" />
           <p className="text-[11px] leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
         </section>
+        {painting && (
+          <section aria-label={t('Paint')} className="flex flex-col gap-2">
+            <h3 className="text-xs font-semibold">{t('Paint')}</h3>
+            <ToggleGroup value={brush.how} onValueChange={(how) => setBrush({ how })}
+              items={[{ value: 'flow', label: t('Flows'), hint: t('Moves on along the stroke and comes round again: water, clouds, smoke') },
+                { value: 'sway', label: t('Sways'), hint: t('Moves back and forth along the stroke: leaves, hair, cloth') }]} />
+            <SliderField label={t('Brush')} value={brush.width} min={1} max={30} step={1} format={(value) => `${value} %`}
+              onChange={(value) => setBrush({ width: value })} />
+            <div className="flex gap-1.5">
+              <Button size="sm" variant="outline" disabled={strokes.length === 0} onClick={() => setStrokes((was) => was.slice(0, -1))}>
+                {t('Undo the last stroke')}</Button>
+              <Button size="sm" variant="outline" disabled={strokes.length === 0} onClick={() => setStrokes([])}>{t('Clear')}</Button>
+            </div>
+            <SwitchField label={t('Show the strokes')} checked={brush.shown} onChange={(value) => setBrush({ shown: value })} />
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {t('Draw on the picture where it moves, the way it moves: along a river, across the clouds, down the hair. What is not painted stays still.')}</p>
+          </section>
+        )}
         <SliderField label={t('Strength')} value={motion.strength} min={0} max={100} step={1} onChange={(strength) => setMotion({ strength })} />
         {byDepth && (
           <SliderField label={t('Stays still')} hint={t('Which depth does not move: 0 is the far background, 100 the nearest part.')}

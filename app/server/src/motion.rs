@@ -16,6 +16,8 @@ pub enum Move {
     Sway,
     Zoom,
     Pan,
+    /// Parts painted on the picture flow or sway; the rest stays still.
+    Paint,
 }
 
 impl Move {
@@ -26,6 +28,7 @@ impl Move {
             "sway" => Some(Move::Sway),
             "zoom" => Some(Move::Zoom),
             "pan" => Some(Move::Pan),
+            "paint" => Some(Move::Paint),
             _ => None,
         }
     }
@@ -37,6 +40,7 @@ impl Move {
             Move::Sway => "sway",
             Move::Zoom => "zoom",
             Move::Pan => "pan",
+            Move::Paint => "paint",
         }
     }
 
@@ -136,7 +140,7 @@ pub fn clean(value: Option<&Value>) -> Result<Settings, String> {
     };
     let moving = match given.get("move") {
         None => Move::Push,
-        Some(value) => value.as_str().and_then(Move::parse).ok_or("The move is one of push, orbit, sway, zoom and pan.")?,
+        Some(value) => value.as_str().and_then(Move::parse).ok_or("The move is one of push, orbit, sway, zoom, pan and paint.")?,
     };
     let strength = number(given, "strength", 50.0, 0.0, 100.0, "The strength is 0 to 100.")?;
     let focus = number(given, "focus", 70.0, 0.0, 100.0, "The focus is 0 to 100.")?;
@@ -363,6 +367,138 @@ fn margins(particles: &[Particle], w: f32, h: f32, frames: usize) -> (f32, f32) 
 }
 
 
+/// How far a flowing part moves in a second at full strength, and how far a swaying part goes
+/// each way, in shares of the long side.
+const FLOW: f32 = 0.03;
+const SWAYING: f32 = 0.015;
+
+/// The paint's motion at one frame: see Filming::paint_at.
+struct PaintAt {
+    flows: [(f32, f32); 2],
+    sway: f32,
+}
+
+/// A stroke painted on the picture: the part under it flows on along it or sways back and forth
+/// along it. Its width is a share of the picture's long side, its points shares of its width
+/// and height.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    pub flows: bool,
+    pub width: f32,
+    pub points: Vec<(f32, f32)>,
+}
+
+pub const MOST_STROKES: usize = 64;
+pub const MOST_POINTS: usize = 400;
+pub const NO_PAINT: &str = "Paint where the picture moves first.";
+
+/// The strokes a page sent, checked: [{how: flow or sway, width 1–30 (percent of the long side),
+/// points: [[x, y], …] 2 to 400 of them, each 0 to 1}], at most 64.
+pub fn strokes(value: Option<&Value>) -> Result<Vec<Stroke>, String> {
+    let list = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err("The painted strokes are not readable.".into()),
+    };
+    if list.len() > MOST_STROKES {
+        return Err("Paint at most 64 strokes.".into());
+    }
+    list.iter()
+        .map(|one| {
+            let one = one.as_object().ok_or("The painted strokes are not readable.")?;
+            let flows = match one.get("how").and_then(Value::as_str) {
+                Some("flow") => true,
+                Some("sway") => false,
+                _ => return Err("A painted stroke flows or sways.".to_string()),
+            };
+            let width = one.get("width").and_then(Value::as_f64).filter(|w| (1.0..=30.0).contains(w)).ok_or("A painted stroke is 1 to 30 wide.")?;
+            let points = one.get("points").and_then(Value::as_array).ok_or("A painted stroke has 2 to 400 points inside the picture.")?;
+            let inside = |value: &Value| value.as_f64().filter(|v| (0.0..=1.0).contains(v)).map(|v| v as f32);
+            let points = points
+                .iter()
+                .map(|point| match point.as_array().map(Vec::as_slice) {
+                    Some([x, y]) => Some((inside(x)?, inside(y)?)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .filter(|points| (2..=MOST_POINTS).contains(&points.len()))
+                .ok_or("A painted stroke has 2 to 400 points inside the picture.")?;
+            Ok(Stroke { flows, width: width as f32 / 100.0, points })
+        })
+        .collect()
+}
+
+/// As kept in a film's params.
+pub fn strokes_wire(strokes: &[Stroke]) -> Value {
+    Value::Array(
+        strokes
+            .iter()
+            .map(|one| {
+                let short = |v: f32| (f64::from(v) * 1e4).round() / 1e4;
+                let points: Vec<Value> = one.points.iter().map(|(x, y)| json!([short(*x), short(*y)])).collect();
+                json!({"how": if one.flows { "flow" } else { "sway" }, "width": (f64::from(one.width) * 1000.0).round() / 10.0, "points": points})
+            })
+            .collect(),
+    )
+}
+
+/// Each pixel's motion from the strokes, as [flow x, flow y, sway x, sway y]: for each kind, the
+/// strokes' directions where they reach, averaged by how near each is, times how much the
+/// nearest moves the pixel: all of it within half the brush's radius, none past its edge.
+pub fn field(strokes: &[Stroke], w: usize, h: usize) -> Mat {
+    let long = w.max(h) as f32;
+    // Per kind: the weighed sum of directions, the sum of weights, the largest weight.
+    let mut sums = vec![[0.0f32; 4]; w * h];
+    let mut most = vec![[0.0f32; 2]; w * h];
+    for stroke in strokes {
+        let kind = if stroke.flows { 0 } else { 1 };
+        let r = (stroke.width * long / 2.0).max(0.5);
+        let points: Vec<(f32, f32)> = stroke.points.iter().map(|(x, y)| (x * w as f32, y * h as f32)).collect();
+        for pair in points.windows(2) {
+            let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
+            let (dx, dy) = (bx - ax, by - ay);
+            let length = (dx * dx + dy * dy).sqrt();
+            if length < 1e-4 {
+                continue;
+            }
+            let (ux, uy) = (dx / length, dy / length);
+            let x0 = (ax.min(bx) - r).floor().max(0.0) as usize;
+            let x1 = ((ax.max(bx) + r).ceil().max(0.0) as usize).min(w);
+            let y0 = (ay.min(by) - r).floor().max(0.0) as usize;
+            let y1 = ((ay.max(by) + r).ceil().max(0.0) as usize).min(h);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let (px, py) = (x as f32 + 0.5 - ax, y as f32 + 0.5 - ay);
+                    let along = (px * ux + py * uy).clamp(0.0, length);
+                    let (ex, ey) = (px - along * ux, py - along * uy);
+                    let d = (ex * ex + ey * ey).sqrt();
+                    let t = ((r - d) / (0.5 * r)).clamp(0.0, 1.0);
+                    let weight = t * t * (3.0 - 2.0 * t);
+                    if weight <= 0.0 {
+                        continue;
+                    }
+                    let at = y * w + x;
+                    sums[at][kind * 2] += weight * ux;
+                    sums[at][kind * 2 + 1] += weight * uy;
+                    most[at][kind] = most[at][kind].max(weight);
+                }
+            }
+        }
+    }
+    let mut out = Mat::new(w, h, 4);
+    for (at, (sum, most)) in sums.iter().zip(&most).enumerate() {
+        for kind in 0..2 {
+            let (vx, vy) = (sum[kind * 2], sum[kind * 2 + 1]);
+            let norm = (vx * vx + vy * vy).sqrt();
+            if norm > 1e-6 {
+                out.data[at * 4 + kind * 2] = vx / norm * most[kind];
+                out.data[at * 4 + kind * 2 + 1] = vy / norm * most[kind];
+            }
+        }
+    }
+    out
+}
+
 /// A still made ready to be filmed at one size.
 pub struct Filming {
     settings: Settings,
@@ -372,6 +508,9 @@ pub struct Filming {
     overscan: f32,
     particles: Vec<Particle>,
     margins: (f32, f32),
+    /// The painted parts' motion: per pixel, where it flows and where it sways (each a direction
+    /// times how much the pixel moves, 0 to 1), as [flow x, flow y, sway x, sway y].
+    painted: Option<Mat>,
 }
 
 /// The lower edges of the depth bands, evenly spaced, the first open below: a band no pixel
@@ -439,7 +578,7 @@ impl Filming {
         };
         let particles = particles(&settings);
         let margins = margins(&particles, w as f32, h as f32, settings.frames());
-        Ok(Filming { settings, w, h, layers, overscan, particles, margins })
+        Ok(Filming { settings, w, h, layers, overscan, particles, margins, painted: None })
     }
 
     /// The largest shift across and down, in shares of the width and the height.
@@ -448,7 +587,7 @@ impl Filming {
         let across = match settings.moving {
             Move::Orbit | Move::Sway => 0.04 * settings.strength * reach,
             Move::Pan => 0.05 * settings.strength,
-            Move::Push | Move::Zoom => 0.0,
+            Move::Push | Move::Zoom | Move::Paint => 0.0,
         };
         let down = if settings.moving == Move::Orbit { across * 0.4 * w as f32 / h as f32 } else { 0.0 };
         (across, down)
@@ -465,6 +604,7 @@ impl Filming {
             Move::Orbit => (phase.sin(), phase.cos(), 0.0),
             Move::Sway | Move::Pan => (phase.sin(), 0.0, 0.0),
             Move::Push | Move::Zoom => (0.0, 0.0, (1.0 - phase.cos()) / 2.0),
+            Move::Paint => (0.0, 0.0, 0.0),
         }
     }
 
@@ -545,8 +685,37 @@ impl Filming {
         Some(sheet)
     }
 
+    /// The painted strokes made ready: the film's parts under them flow or sway (Move::Paint).
+    pub fn painted(mut self, strokes: &[Stroke]) -> Filming {
+        if self.settings.moving == Move::Paint {
+            self.painted = Some(field(strokes, self.w, self.h));
+        }
+        self
+    }
+
+    /// The paint's motion at frame `i`: two samples, each an offset and a weight, for every pixel
+    /// to scale by its own field. A flowing part moves on along its stroke by `reach` over a
+    /// cycle, seen twice half a cycle apart and blended, each sample weighed most at the middle
+    /// of its run: at the start of a cycle the one sample that was faded out jumps back. A swaying
+    /// part goes back and forth once a cycle. The film is a whole number of cycles of about 2 s.
+    fn paint_at(&self, i: usize) -> Option<PaintAt> {
+        self.painted.as_ref()?;
+        let s = &self.settings;
+        let long = self.w.max(self.h) as f32;
+        let cycles = (s.seconds as f32 / 2.0).round().max(1.0);
+        let phase = (i as f32 / self.count().max(1) as f32 * cycles).fract();
+        let reach = FLOW * s.strength * long * s.seconds as f32 / cycles;
+        let second = (phase + 0.5).fract();
+        let weight = 1.0 - (2.0 * phase - 1.0).abs();
+        Some(PaintAt {
+            flows: [(reach * (phase - 0.5), weight), (reach * (second - 0.5), 1.0 - weight)],
+            sway: SWAYING * s.strength * long * (std::f32::consts::TAU * phase).sin(),
+        })
+    }
+
     /// Frame `i` of the film.
     pub fn frame(&self, i: usize) -> Pixels {
+        let paint = self.paint_at(i);
         let camera = self.camera(i);
         let sheet = self.sprinkled(i);
         // Where the particles go among the layers: after all of them, or behind: after the last
@@ -576,8 +745,18 @@ impl Filming {
                         Some(alpha) => bilinear(alpha, q.0, q.1, 0),
                     };
                     if j == 0 || a > 0.0 {
+                        // A painted part is read from back along its stroke (see paint_at).
+                        let taps = match (&paint, &self.painted) {
+                            (Some(paint), Some(field)) => {
+                                let at = (y * w + x) * 4;
+                                let (fx, fy, sx, sy) = (field.data[at], field.data[at + 1], field.data[at + 2], field.data[at + 3]);
+                                let (ox, oy) = (sx * paint.sway, sy * paint.sway);
+                                paint.flows.map(|(along, weight)| (ox + fx * along, oy + fy * along, weight))
+                            }
+                            _ => [(0.0, 0.0, 1.0), (0.0, 0.0, 0.0)],
+                        };
                         for (k, value) in colour.iter_mut().enumerate() {
-                            let new = bilinear(&layer.plate, q.0, q.1, k);
+                            let new = taps.iter().filter(|tap| tap.2 > 0.0).map(|(ox, oy, weight)| weight * bilinear(&layer.plate, q.0 - ox, q.1 - oy, k)).sum::<f32>();
                             *value = *value * (1.0 - a) + new * a;
                         }
                     }
@@ -721,8 +900,8 @@ mod tests {
         assert_eq!(clean(Some(&json!({}))).unwrap(), base);
         assert_eq!(clean(Some(&json!({"move": "orbit", "fps": 30, "size": 0}))).unwrap().fps, 30);
         for (bad, why) in [
-            (json!({"move": "spin"}), "The move is one of push, orbit, sway, zoom and pan."),
-            (json!({"move": 3}), "The move is one of push, orbit, sway, zoom and pan."),
+            (json!({"move": "spin"}), "The move is one of push, orbit, sway, zoom, pan and paint."),
+            (json!({"move": 3}), "The move is one of push, orbit, sway, zoom, pan and paint."),
             (json!({"strength": 101}), "The strength is 0 to 100."),
             (json!({"strength": "50"}), "The strength is 0 to 100."),
             (json!({"focus": -1}), "The focus is 0 to 100."),
@@ -846,6 +1025,144 @@ mod tests {
             let frame = filming.frame(i);
             assert!(frame.data.chunks(3).all(|p| p.iter().map(|v| u32::from(*v)).sum::<u32>() > 60), "frame {i}");
         }
+    }
+
+    fn stroke(flows: bool, width: f32, points: &[(f32, f32)]) -> Stroke {
+        Stroke { flows, width, points: points.to_vec() }
+    }
+
+    #[test]
+    fn strokes_checked() {
+        assert_eq!(strokes(None).unwrap(), Vec::new());
+        let given = json!([{"how": "flow", "width": 12.5, "points": [[0.1, 0.2], [0.3, 0.4]]}, {"how": "sway", "width": 1, "points": [[0, 0], [1, 1], [0.5, 0.5]]}]);
+        let read = strokes(Some(&given)).unwrap();
+        assert_eq!(read, vec![stroke(true, 0.125, &[(0.1, 0.2), (0.3, 0.4)]), stroke(false, 0.01, &[(0.0, 0.0), (1.0, 1.0), (0.5, 0.5)])]);
+        assert_eq!(strokes(Some(&strokes_wire(&read))).unwrap(), read);
+        let line = |n: usize| json!([{"how": "flow", "width": 5, "points": vec![[0.5, 0.5]; n]}]);
+        assert_eq!(strokes(Some(&line(400))).unwrap()[0].points.len(), 400);
+        assert_eq!(strokes(Some(&Value::Array(vec![line(2)[0].clone(); 64]))).unwrap().len(), 64);
+        for (given, why) in [
+            (json!({"how": "flow"}), "The painted strokes are not readable."),
+            (json!([3]), "The painted strokes are not readable."),
+            (Value::Array(vec![line(2)[0].clone(); 65]), "Paint at most 64 strokes."),
+            (json!([{"how": "spin", "width": 5, "points": [[0, 0], [1, 1]]}]), "A painted stroke flows or sways."),
+            (json!([{"width": 5, "points": [[0, 0], [1, 1]]}]), "A painted stroke flows or sways."),
+            (json!([{"how": "flow", "width": 0.5, "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
+            (json!([{"how": "flow", "width": 31, "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
+            (json!([{"how": "flow", "points": [[0, 0], [1, 1]]}]), "A painted stroke is 1 to 30 wide."),
+            (json!([{"how": "flow", "width": 5, "points": [[0, 0]]}]), "A painted stroke has 2 to 400 points inside the picture."),
+            (line(401), "A painted stroke has 2 to 400 points inside the picture."),
+            (json!([{"how": "flow", "width": 5, "points": [[0, 0], [1.1, 1]]}]), "A painted stroke has 2 to 400 points inside the picture."),
+            (json!([{"how": "flow", "width": 5, "points": [[0, 0], [-0.1, 1]]}]), "A painted stroke has 2 to 400 points inside the picture."),
+            (json!([{"how": "flow", "width": 5, "points": [[0, 0], [1]]}]), "A painted stroke has 2 to 400 points inside the picture."),
+            (json!([{"how": "flow", "width": 5, "points": "here"}]), "A painted stroke has 2 to 400 points inside the picture."),
+        ] {
+            assert_eq!(strokes(Some(&given)).unwrap_err(), why, "{given}");
+        }
+    }
+
+    #[test]
+    fn the_field_follows_the_strokes_and_fades_at_the_brush_edge() {
+        // A stroke right along the middle, 20 % wide on a 200 × 100 picture: a radius of 20.
+        let field = field(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)])], 200, 100);
+        let at = |x: usize, y: usize| field.data[(y * 200 + x) * 4..][..4].to_vec();
+        assert_eq!(at(100, 50), vec![1.0, 0.0, 0.0, 0.0]);
+        // Fully within half the radius, fading to none at the edge (a smoothstep).
+        assert_eq!(at(100, 59), vec![1.0, 0.0, 0.0, 0.0]);
+        // Row 65's centre is 15.5 from the stroke: t = (20 − 15.5) / 10 = 0.45, smoothstep 0.425.
+        let edge = at(100, 65)[0];
+        assert!((edge - 0.425_25).abs() < 1e-3, "{edge}");
+        assert_eq!(at(100, 71), vec![0.0; 4]);
+        // Past its ends the brush is round; far from it, nothing.
+        assert!(at(12, 50)[0] > 0.99 && at(1, 50)[0] < 0.5);
+        assert_eq!(at(100, 5), vec![0.0; 4]);
+        // A sway stroke goes to the sway channels, a stroke going left points left.
+        let field = super::field(&[stroke(false, 0.2, &[(0.5, 0.1), (0.5, 0.9)]), stroke(true, 0.2, &[(0.9, 0.2), (0.1, 0.2)])], 200, 100);
+        let at = |x: usize, y: usize| field.data[(y * 200 + x) * 4..][..4].to_vec();
+        assert_eq!(at(100, 80), vec![0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(at(150, 20), vec![-1.0, 0.0, 0.0, 0.0]);
+        // Two strokes the same way over a pixel do not add up past 1; opposite ones cancel.
+        let same = super::field(&vec![stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)]); 2], 200, 100);
+        assert_eq!(same.data[(50 * 200 + 100) * 4], 1.0);
+        let opposite = super::field(&[stroke(true, 0.2, &[(0.1, 0.5), (0.9, 0.5)]), stroke(true, 0.2, &[(0.9, 0.5), (0.1, 0.5)])], 200, 100);
+        assert_eq!(opposite.data[(50 * 200 + 100) * 4..][..2], [0.0, 0.0]);
+        // A bend: each pixel takes the nearer segment's way more.
+        let bend = super::field(&[stroke(true, 0.1, &[(0.1, 0.5), (0.5, 0.5), (0.5, 0.95)])], 200, 100);
+        let (along, down) = (bend.data[(50 * 200 + 40) * 4], bend.data[(80 * 200 + 100) * 4 + 1]);
+        assert!(along > 0.99 && down > 0.99, "{along} {down}");
+        // A stroke of one place moves nothing.
+        assert!(super::field(&[stroke(true, 0.2, &[(0.5, 0.5), (0.5, 0.5)])], 200, 100).data.iter().all(|v| *v == 0.0));
+    }
+
+    /// A grey picture with a white dot at (100, 50).
+    fn dotted() -> Pixels {
+        let mut data = vec![60u8; 200 * 100 * 3];
+        for y in 48..53 {
+            for x in 98..103 {
+                data[(y * 200 + x) * 3..][..3].copy_from_slice(&[255, 255, 255]);
+            }
+        }
+        Pixels::new(200, 100, 3, data)
+    }
+
+    /// The middle of the brightest columns and of the brightest rows of a frame: where the
+    /// heavier copy of the dot is.
+    fn brightest(frame: &Pixels) -> (usize, usize) {
+        // Brightness over the grey ground only: the ground would drown the dot's two copies.
+        let value = |x: usize, y: usize| u32::from(frame.data[(y * 200 + x) * 3].saturating_sub(60));
+        let middle = |sums: Vec<u32>| {
+            let top = *sums.iter().max().unwrap();
+            let near: Vec<usize> = (0..sums.len()).filter(|k| sums[*k] * 100 >= top * 97).collect();
+            (near.iter().sum::<usize>() as f32 / near.len() as f32).round() as usize
+        };
+        (middle((0..200).map(|x| (0..100).map(|y| value(x, y)).sum()).collect()), middle((0..100).map(|y| (0..200).map(|x| value(x, y)).sum()).collect()))
+    }
+
+    #[test]
+    fn a_painted_part_flows_along_its_stroke_and_the_rest_stays_still() {
+        let filming = Filming::new(&dotted(), None, settings("paint", 100.0, 50.0), (200, 100)).unwrap()
+            .painted(&[stroke(true, 0.3, &[(0.1, 0.5), (0.9, 0.5)])]);
+        // 2 s: one cycle of 48 frames; at full strength 12 pixels a cycle. Before the cycle's
+        // middle the heavier copy of the dot is behind where it was, after it ahead.
+        let (early, late) = (brightest(&filming.frame(14)).0, brightest(&filming.frame(34)).0);
+        assert!((96..=99).contains(&early) && (101..=104).contains(&late) && (4..=6).contains(&(late - early)), "{early} {late}");
+        // A loop: the frame after the last is the first.
+        assert_eq!(filming.frame(48), filming.frame(0));
+        // No step jumps, round the cycle's start included: the copy that comes back is faded out.
+        let steps: Vec<f64> = (0..48).map(|i| differ(&filming.frame(i), &filming.frame((i + 1) % 48))).collect();
+        let mut sorted = steps.clone();
+        sorted.sort_by(f64::total_cmp);
+        assert!(steps.iter().all(|step| *step < 2.5 * sorted[24]), "{steps:?}");
+        // What is not painted never moves.
+        let base = dotted();
+        for i in [0, 7, 14, 30, 47] {
+            let frame = filming.frame(i);
+            for (x, y) in [(5, 5), (100, 5), (195, 95), (100, 95)] {
+                let at = (y * 200 + x) * 3;
+                assert_eq!(frame.data[at..at + 3], base.data[at..at + 3], "{i} {x} {y}");
+            }
+        }
+        // No strength, no motion; another move takes no paint.
+        let still = Filming::new(&dotted(), None, settings("paint", 0.0, 50.0), (200, 100)).unwrap().painted(&[stroke(true, 0.3, &[(0.1, 0.5), (0.9, 0.5)])]);
+        assert_eq!(still.frame(14), still.frame(34));
+        let zoom = Filming::new(&dotted(), None, settings("zoom", 0.0, 50.0), (200, 100)).unwrap().painted(&[stroke(true, 0.3, &[(0.1, 0.5), (0.9, 0.5)])]);
+        assert!(zoom.painted.is_none());
+    }
+
+    #[test]
+    fn a_swaying_part_goes_back_and_forth() {
+        let filming = Filming::new(&dotted(), None, settings("paint", 100.0, 50.0), (200, 100)).unwrap()
+            .painted(&[stroke(false, 0.3, &[(0.5, 0.2), (0.5, 0.8)])]);
+        // 3 pixels each way along the stroke (down), a quarter and three quarters into the cycle.
+        let rows: Vec<usize> = [0, 12, 24, 36].iter().map(|i| brightest(&filming.frame(*i)).1).collect();
+        assert_eq!(rows, vec![50, 53, 50, 47]);
+        // Longer films sway once every 2 s or so: 6 s, three times.
+        let mut long = settings("paint", 100.0, 50.0);
+        long.seconds = 6;
+        let filming = Filming::new(&dotted(), None, long, (200, 100)).unwrap().painted(&[stroke(false, 0.3, &[(0.5, 0.2), (0.5, 0.8)])]);
+        assert_eq!(brightest(&filming.frame(12)).1, 53);
+        assert_eq!(brightest(&filming.frame(48 + 12)).1, 53);
+        assert_eq!(brightest(&filming.frame(48 + 36)).1, 47);
     }
 
     fn with(moving: &str, overlay: &str, amount: f64, place: &str, seed: u64) -> Settings {

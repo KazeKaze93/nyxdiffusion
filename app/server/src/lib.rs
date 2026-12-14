@@ -2593,11 +2593,18 @@ struct MotionSource {
     picture: pictures::Pixels,
     params: serde_json::Map<String, Value>,
     depth: Option<Arc<cv::Mat>>,
+    /// The strokes painted for Move::Paint (none for another move).
+    paint: Vec<motion::Stroke>,
 }
 
 /// The body {id, source, motion} of Motion's preview and Keep, checked and opened.
 async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<MotionSource, Response> {
     let mut settings = motion::clean(given.get("motion")).map_err(|why| answered(400, json!({"error": why})))?;
+    let paint = motion::strokes(given.get("motion").and_then(|motion| motion.get("paint"))).map_err(|why| answered(400, json!({"error": why})))?;
+    let paint = if settings.moving == motion::Move::Paint { paint } else { Vec::new() };
+    if settings.moving == motion::Move::Paint && paint.is_empty() {
+        return Err(answered(400, json!({"error": motion::NO_PAINT})));
+    }
     let opened = ask_library(shared, move |library, _| {
         let source = match adjust_target(library, &given)? {
             Ok((_, source)) => source,
@@ -2624,14 +2631,14 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     } else {
         None
     };
-    Ok(MotionSource { settings, source, picture, params, depth })
+    Ok(MotionSource { settings, source, picture, params, depth, paint })
 }
 
 /// The film of `made` written by the app's ffmpeg into `out`, at `size` and `fps`: the cover
 /// (its first frame) and how many frames it has.
 fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Settings, size: (u32, u32), out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
-    let filming = motion::Filming::new(&made.picture, made.depth.as_deref(), settings, size)?;
+    let filming = motion::Filming::new(&made.picture, made.depth.as_deref(), settings, size)?.painted(&made.paint);
     let cover = filming.frame(0);
     let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
     Ok((cover, count))
@@ -2681,7 +2688,11 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     };
     let answer = ask_library(&shared, move |library, packs| {
         let mut params = making::carried(&made.params);
-        params.insert("motion".into(), made.settings.wire());
+        let mut wire = made.settings.wire();
+        if !made.paint.is_empty() {
+            wire["paint"] = motion::strokes_wire(&made.paint);
+        }
+        params.insert("motion".into(), wire);
         let fps = made.settings.fps;
         let about = json!({"frames": count, "fps": fps, "seconds": made.settings.seconds, "sound": null});
         let sheet = library::token();
