@@ -3965,6 +3965,10 @@
   "Too short to crossfade.": "太短，无法交叉淡化。",
   "Up to 3 lines": "最多 3 行",
   "VP9 with Opus sound: smaller, for the web": "VP9 加 Opus 声音：更小，适合网页",
-  "Words of title {0}": "标题 {0} 的文字"
+  "Words of title {0}": "标题 {0} 的文字",
+  "Making the scene…": "正在制作场景…",
+  "Save as a scene wallpaper": "保存为场景壁纸",
+  "The depth of this picture is not worked out: there is no depth reader on this computer. The video wallpaper needs none.": "这张图片的深度没有算出：这台电脑上没有深度读取模型。视频壁纸不需要深度。",
+  "The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.": "第一帧按深度切成随鼠标移动的图层。把 zip 解压到 Wallpaper Engine 的 projects\\myprojects 文件夹：它会出现在你的壁纸中。"
  }
 }

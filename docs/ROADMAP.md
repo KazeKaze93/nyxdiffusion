@@ -209,7 +209,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Small motions of a cut-out part: painted over, cut out with its place filled from around it, then it sways from where its stroke starts, pulses, shakes or spins, a whole number of times per loop, riding with the camera's move | done | core, page |
 | Eyes that move and blink (one blink frame repainted by the model) | planned | core, page |
 | A Wallpaper Engine video wallpaper made from a film or a loop: Save as a wallpaper in the Video station, a zip of the film, its `project.json` and a looping GIF preview (server `wallpaper.rs`) | done | core, page |
-| A Wallpaper Engine scene package with layers and depth, only if its format can be written reliably | planned | core |
+| A Wallpaper Engine scene package with layers and depth, only if its format can be written reliably | done | core |
 
 **Video and the film editor:**
 
