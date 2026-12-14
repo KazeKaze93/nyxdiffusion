@@ -87,11 +87,11 @@ test('Gradient map and halftone: presets, reverse, a colour changed, ink and sha
   await first.fill('#ff0000')
   await first.blur()
 
-  // The halftone: in Texture, above the aberration and the grain.
+  // The halftone: in Texture, after the line art, above the aberration and the grain.
   await only(page, 'Texture')
-  const halftone = panel(page).getByRole('slider', { name: 'Amount', exact: true }).first()
+  const halftone = panel(page).getByRole('slider', { name: 'Amount', exact: true }).nth(1)
   await expect(halftone).toHaveAttribute('aria-valuenow', '0')
-  await expect(panel(page).getByRole('slider', { name: 'Cell size' })).toHaveAttribute('aria-valuenow', '8')
+  await expect(panel(page).getByRole('slider', { name: 'Cell size', exact: true })).toHaveAttribute('aria-valuenow', '8')
   await expect(panel(page).getByRole('slider', { name: 'Angle' })).toHaveAttribute('aria-valuenow', '45')
   const ink = panel(page).getByRole('radiogroup', { name: 'Ink of the halftone' })
   const shape = panel(page).getByRole('radiogroup', { name: 'Shape of the halftone' })
@@ -103,7 +103,7 @@ test('Gradient map and halftone: presets, reverse, a colour changed, ink and sha
   await ink.getByRole('radio', { name: 'Print colours' }).click()
   await shape.getByRole('radio', { name: 'Lines' }).click()
   await expect(shape.getByRole('radio', { name: 'Lines' })).toHaveAttribute('aria-checked', 'true')
-  const size = panel(page).getByRole('slider', { name: 'Cell size' })
+  const size = panel(page).getByRole('slider', { name: 'Cell size', exact: true })
   await size.focus()
   await page.keyboard.press('End')
   await expect(size).toHaveAttribute('aria-valuenow', '40')

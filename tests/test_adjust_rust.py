@@ -62,6 +62,7 @@ SCALARS = {
     "saturation": ("saturation", "vibrance"), "clarity": ("amount",), "sharpen": ("amount", "radius", "edges"),
     "fine_detail": ("amount",), "bloom": ("amount", "threshold", "spread"), "glow": ("strength", "reach", "hue", "colour", "x", "y"),
     "vignette": ("amount", "midpoint", "roundness", "feather"), "aberration": ("amount",), "grain": ("amount", "size", "colour"),
+    "line_art": ("amount", "detail", "width", "clean", "tones", "size"),
 }
 OPS = sorted(adjust.OPS)
 CHANNELS = ["all", "r", "g", "b", "x", "R"]
