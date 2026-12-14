@@ -3865,17 +3865,17 @@
   "How much it moves": "Насколько движется",
   "How much the part moves is 0 to 100.": "Насколько движется часть: от 0 до 100.",
   "No part moves on its own": "Никакая часть не движется сама",
-  "Paint over the part that moves, a little past its edge: it is cut out, and what was behind it is filled from around it.": "Закрасьте движущуюся часть, чуть заходя за край: она вырезается, а то, что было за ней, заполняется из окружения.",
   "Paint over the part that moves.": "Закрасьте часть, которая движется.",
   "Paint the part that moves first.": "Сначала закрасьте часть, которая движется.",
   "Pulse": "Пульс",
   "Shake": "Дрожь",
   "Spin": "Вращение",
-  "Swings back and forth from its top: a lantern, an earring, a sign": "Качается туда-обратно от верхней точки: фонарь, серьга, вывеска",
   "The part": "Часть",
   "The part that moves on its own": "Часть, которая движется сама",
   "The part's move is one of none, sway, pulse, shake and spin.": "Движение части: нет, качание, пульс, дрожь или вращение.",
   "Trembles fast in place: a phone ringing, something cold or scared": "Быстро дрожит на месте: звонящий телефон, кто-то замёрзший или испуганный",
-  "Turns round its middle: a wheel, a fan, a coin, a star": "Вращается вокруг центра: колесо, вентилятор, монета, звезда"
+  "Turns round its middle: a wheel, a fan, a coin, a star": "Вращается вокруг центра: колесо, вентилятор, монета, звезда",
+  "Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot": "Качается туда-обратно от места, где вы начали её закрашивать: фонарь от крюка, дерево от основания",
+  "Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.": "Закрасьте движущуюся часть, чуть заходя за край и начиная с места, где она закреплена: она вырезается, а то, что было за ней, заполняется из окружения."
  }
 }

@@ -170,7 +170,7 @@ impl Light {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     None,
-    /// Back and forth from its top, as something hanging.
+    /// Back and forth from where it is held: where its first stroke starts.
     Sway,
     /// Grows and shrinks a little.
     Pulse,
@@ -1091,30 +1091,31 @@ impl Filming {
     }
 
     /// The part cut out by cut_out() made ready to move (when the settings have a part's move):
-    /// at the film's size, turning from its top for a sway and from its middle otherwise.
-    pub fn with_part(mut self, part: &Mat) -> Filming {
+    /// at the film's size, swaying from `held` (shares of the width and height: where its first
+    /// stroke starts; its middle when None) and turning or growing round its middle.
+    pub fn with_part(mut self, part: &Mat, held: Option<(f32, f32)>) -> Filming {
         if self.settings.part == Part::None {
             return self;
         }
         let (w, h) = (self.w, self.h);
         let sprite = if (part.w, part.h) == (w, h) { part.clone() } else { cv::resize_area(part, w, h) };
-        let (mut sx, mut sy, mut total, mut top) = (0.0f32, 0.0f32, 0.0f32, f32::INFINITY);
+        let (mut sx, mut sy, mut total) = (0.0f32, 0.0f32, 0.0f32);
         for y in 0..h {
             for x in 0..w {
                 let a = sprite.data[(y * w + x) * 4 + 3];
                 sx += a * (x as f32 + 0.5);
                 sy += a * (y as f32 + 0.5);
                 total += a;
-                if a > 0.5 {
-                    top = top.min(y as f32);
-                }
             }
         }
         if total <= 1e-3 {
             return self;
         }
         let centre = (sx / total, sy / total);
-        let pivot = if self.settings.part == Part::Sway && top.is_finite() { (centre.0, top) } else { centre };
+        let pivot = match held {
+            Some((x, y)) if self.settings.part == Part::Sway => (x * w as f32, y * h as f32),
+            _ => centre,
+        };
         let relative = match &self.depth {
             Some(depth) if self.settings.moving.by_depth() => depth[(centre.1 as usize).min(h - 1) * w + (centre.0 as usize).min(w - 1)] - self.settings.focus,
             _ => 1.0,
@@ -1574,7 +1575,7 @@ mod tests {
         settings.part = Part::parse(part).unwrap();
         settings.swing = swing as f32;
         let (back, sprite) = cut_out(&picture, &strokes);
-        Filming::new(&back, None, settings, (240, 160)).unwrap().painted(&strokes).with_part(&sprite)
+        Filming::new(&back, None, settings, (240, 160)).unwrap().painted(&strokes).with_part(&sprite, Some(strokes[0].points[0]))
     }
 
     fn reds(frame: &Pixels) -> Vec<(usize, usize)> {
@@ -1624,7 +1625,7 @@ mod tests {
         assert!(moving("none", 1.0).cut.is_none());
         let mut settings = lighted("none", 0.0, 1);
         settings.part = Part::Pulse;
-        let empty = Filming::new(&picture, None, settings, (240, 160)).unwrap().with_part(&Mat::new(240, 160, 4));
+        let empty = Filming::new(&picture, None, settings, (240, 160)).unwrap().with_part(&Mat::new(240, 160, 4), None);
         assert!(empty.cut.is_none());
     }
 
@@ -1634,15 +1635,25 @@ mod tests {
         let sway = moving("sway", 1.0);
         assert_eq!(reds(&sway.frame(0)), reds(&barred().0));
         assert_eq!(sway.part_at(12).angle, SWING);
-        // It turns from the top of the painted part: the bar's middle, below it, goes sideways by
-        // about its distance times sin(angle).
+        // It turns from where its stroke starts, the bar's left end: the right end swings up and
+        // down by about its distance times sin(angle), the left end stays.
         let pivot = sway.cut.as_ref().unwrap().pivot;
-        assert!((pivot.0 - 120.0).abs() < 1.0 && (40.0..60.0).contains(&pivot.1), "{pivot:?}");
-        let (x, y) = red_centre(&sway.frame(12));
-        let expected = (79.5 - pivot.1) * SWING.sin();
-        assert!(((x - 119.5).abs() - expected).abs() < 0.3 * expected && (y - 79.5).abs() < 3.0, "{x} {y} {expected}");
-        let back = red_centre(&sway.frame(36));
-        assert!(((back.0 - 119.5) + (x - 119.5)).abs() < 1.0, "{back:?}");
+        assert_eq!(pivot, (100.0, 80.0));
+        let ends = |frame: &Pixels| {
+            let red = reds(frame);
+            let rows = |near: &dyn Fn(usize) -> bool| {
+                let ys: Vec<usize> = red.iter().filter(|p| near(p.0)).map(|p| p.1).collect();
+                ys.iter().sum::<usize>() as f32 / ys.len().max(1) as f32
+            };
+            (rows(&|x| (90..96).contains(&x)), rows(&|x| x >= 150))
+        };
+        let (left, right) = ends(&sway.frame(12));
+        let expected = 50.0 * SWING.sin();
+        assert!((left - 79.5).abs() < 2.0 && ((right - 79.5).abs() - expected).abs() < 0.35 * expected, "{left} {right} {expected}");
+        let (_, back) = ends(&sway.frame(36));
+        assert!(((back - 79.5) + (right - 79.5)).abs() < 1.5, "{back} {right}");
+        // Pulse and spin go round the middle, whatever the stroke.
+        assert!((moving("pulse", 1.0).cut.as_ref().unwrap().pivot.0 - 120.0).abs() < 1.0);
         // Pulse: largest half-way, as it was at the start and end.
         let pulse = moving("pulse", 1.0);
         let (start, middle) = (reds(&pulse.frame(0)).len(), reds(&pulse.frame(24)).len());
@@ -1670,7 +1681,7 @@ mod tests {
         long.swing = 1.0;
         let (picture, strokes) = barred();
         let (back, sprite) = cut_out(&picture, &strokes);
-        let six = Filming::new(&back, None, long, (240, 160)).unwrap().with_part(&sprite);
+        let six = Filming::new(&back, None, long, (240, 160)).unwrap().with_part(&sprite, None);
         assert!((six.part_at(48 + 12).angle - SWING).abs() < 1e-5);
     }
 
@@ -1683,7 +1694,7 @@ mod tests {
         settings.part = Part::Pulse;
         settings.swing = 0.0;
         let (back, sprite) = cut_out(&picture, &strokes);
-        let with = Filming::new(&back, None, settings, (240, 160)).unwrap().with_part(&sprite);
+        let with = Filming::new(&back, None, settings, (240, 160)).unwrap().with_part(&sprite, None);
         let plain = Filming::new(&picture, None, Settings { part: Part::None, ..settings }, (240, 160)).unwrap();
         // A part that does not move itself goes with the picture as if never cut.
         let (a, b) = (red_centre(&with.frame(12)), red_centre(&plain.frame(12)));

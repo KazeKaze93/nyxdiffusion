@@ -36,7 +36,7 @@ export const START: Motion = {
 }
 const PARTS: { value: PartMove; label: string; hint: string }[] = [
   { value: 'none', label: t('None'), hint: t('No part moves on its own') },
-  { value: 'sway', label: t('Sway'), hint: t('Swings back and forth from its top: a lantern, an earring, a sign') },
+  { value: 'sway', label: t('Sway'), hint: t('Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot') },
   { value: 'pulse', label: t('Pulse'), hint: t('Grows and shrinks a little: a heart, a glowing orb, a bubble') },
   { value: 'shake', label: t('Shake'), hint: t('Trembles fast in place: a phone ringing, something cold or scared') },
   { value: 'spin', label: t('Spin'), hint: t('Turns round its middle: a wheel, a fan, a coin, a star') },
@@ -387,7 +387,7 @@ function Filming({ picture }: { picture: Picture }) {
             )}
             {moving && (
               <p className="text-[11px] leading-snug text-muted-foreground">
-                {t('Paint over the part that moves, a little past its edge: it is cut out, and what was behind it is filled from around it.')}</p>
+                {t('Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.')}</p>
             )}
           </section>
         )}

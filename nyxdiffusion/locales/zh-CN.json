@@ -3865,17 +3865,17 @@
   "How much it moves": "运动幅度",
   "How much the part moves is 0 to 100.": "部分的运动幅度为 0 到 100。",
   "No part moves on its own": "没有部分单独运动",
-  "Paint over the part that moves, a little past its edge: it is cut out, and what was behind it is filled from around it.": "涂满会动的部分，稍微超出边缘：它会被剪下，其后方由周围内容填补。",
   "Paint over the part that moves.": "涂满会动的部分。",
   "Paint the part that moves first.": "请先涂出会动的部分。",
   "Pulse": "脉动",
   "Shake": "抖动",
   "Spin": "旋转",
-  "Swings back and forth from its top: a lantern, an earring, a sign": "从顶部来回摆动：灯笼、耳环、招牌",
   "The part": "部分",
   "The part that moves on its own": "单独运动的部分",
   "The part's move is one of none, sway, pulse, shake and spin.": "部分的运动为无、摆动、脉动、抖动和旋转之一。",
   "Trembles fast in place: a phone ringing, something cold or scared": "在原地快速颤动：响铃的手机、受冻或受惊的东西",
-  "Turns round its middle: a wheel, a fan, a coin, a star": "绕中心旋转：车轮、风扇、硬币、星星"
+  "Turns round its middle: a wheel, a fan, a coin, a star": "绕中心旋转：车轮、风扇、硬币、星星",
+  "Swings back and forth from where you start painting it: a lantern from its hook, a tree from its foot": "从你开始涂抹的地方来回摆动：灯笼从挂钩、树从树根",
+  "Paint over the part that moves, a little past its edge, starting where it is held: it is cut out, and what was behind it is filled from around it.": "涂满会动的部分，稍微超出边缘，从它被固定的地方开始：它会被剪下，其后方由周围内容填补。"
  }
 }

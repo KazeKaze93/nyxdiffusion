@@ -2655,7 +2655,8 @@ fn motion_film(code: &std::path::Path, made: &MotionSource, settings: motion::Se
     } else {
         // The part cut out and its place filled: the film is made from the rest, the part on top.
         let (back, part) = motion::cut_out(&made.picture, &made.paint);
-        motion::Filming::new(&back, made.depth.as_deref(), settings, size)?.painted(&made.paint).with_part(&part)
+        let held = made.paint.iter().find(|one| one.how == motion::How::Part).map(|one| one.points[0]);
+        motion::Filming::new(&back, made.depth.as_deref(), settings, size)?.painted(&made.paint).with_part(&part, held)
     };
     let cover = filming.frame(0);
     let count = film::write(&ffmpeg, (0..filming.count()).map(|i| filming.frame(i)), size, settings.fps, film::Format::Mp4, out)?;
