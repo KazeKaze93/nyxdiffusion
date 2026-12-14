@@ -329,6 +329,25 @@ class DepthTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertLessEqual(np.abs(kept - halves(240, 160).astype(np.int16)).max(), 1)
 
+    def test_a_middle_depth(self):
+        """A map all at grey 128 is depth 50: in a part from 45 to 55, not in one from 55 to 100."""
+        out = io.BytesIO()
+        Image.new("L", (240, 160), 128).save(out, "PNG")
+        self.worker.answer = {"map": base64.b64encode(out.getvalue()).decode("ascii")}
+        source = halves(240, 160).astype(np.int16)
+        status, inside = self.keep("main", depth_part(**{"from": 45, "to": 55}))
+        self.assertEqual(status, 200)
+        self.assertLess(inside[:, :100].mean(), source[:, :100].mean() - 30)
+        status, outside = self.keep("main", depth_part(**{"from": 55, "to": 100}))
+        self.assertLessEqual(np.abs(outside - source).max(), 1)
+
+    def test_other_parts_ask_no_depth(self):
+        for kind in ({"kind": "luminance", "from": 50, "to": 100, "soft": 0}, {"kind": "gradient", "from": [0, 0], "to": [1, 1]}):
+            stack = {"v": 1, "steps": [], "parts": [{"name": "A", "mask": kind, "adjust": {"brightness": -60}}]}
+            self.assertEqual(self.keep("main", stack)[0], 200, kind)
+        self.assertEqual(self.depth_asks(), [])
+        self.assertFalse(os.path.exists(self.map_file("main")))
+
     def test_pictures_that_are_not_there(self):
         for source in ("0" * 32, "../images/x", "", None, 5):
             self.assertEqual(self.ask("/adjust/depth", {"source": source}), (404, {"error": "That picture is not in the library."}), source)
