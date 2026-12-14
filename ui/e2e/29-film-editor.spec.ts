@@ -34,7 +34,10 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   expect((await making).ok()).toBe(true)
   await settled(request)
   await expect(films(page).first()).toBeVisible()
-  const before = await films(page).count()
+  // Counted on the server, which the page catches up with: its tiles may come in one by one.
+  const stored = async () => (await (await request.get('/nyxdiffusion/videos')).json()).sheets.flatMap((sheet: { pictures: unknown[] }) => sheet.pictures)
+  const before = (await stored()).length
+  await expect(films(page)).toHaveCount(before)
 
   await page.getByRole('button', { name: 'Edit films' }).click()
   const editor = page.getByRole('main', { name: 'Film editor' })
@@ -87,7 +90,7 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   // A small preview keeps nothing.
   await editor.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(editor.getByRole('region', { name: 'Preview' }).locator('video')).toHaveAttribute('src', /^blob:/)
-  expect((await (await request.get('/nyxdiffusion/videos')).json()).sheets.flatMap((sheet: { pictures: unknown[] }) => sheet.pictures)).toHaveLength(before)
+  expect(await stored()).toHaveLength(before)
 
   // Made: the edit is sent as set, and kept as a new film.
   let asked: { edit: Record<string, unknown> } | null = null
