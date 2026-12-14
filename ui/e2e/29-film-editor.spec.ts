@@ -28,7 +28,10 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   const earlier = await filmIds(request)
   const form = page.getByRole('complementary', { name: 'The film to make' })
   await form.getByLabel('What happens').fill('colours drift slowly')
+  // The job is asked for before it is waited for: else settled() may look before it is there.
+  const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
   await form.getByRole('button', { name: 'Make 2 films' }).click()
+  expect((await making).ok()).toBe(true)
   await settled(request)
   await expect(films(page).first()).toBeVisible()
   const before = await films(page).count()
