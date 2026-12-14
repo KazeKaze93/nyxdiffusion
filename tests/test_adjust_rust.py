@@ -123,6 +123,19 @@ class Maker(object):
                     given[key] = dict((one, self.value()) for one in ("hue", "amount") if self.chance(0.6)) if self.chance(0.9) else self.pick(ODD)
             if self.chance(0.5):
                 given["balance"] = self.value()
+        elif name == "depth_of_field":
+            for key in ("amount", "zone"):
+                if self.chance(0.6):
+                    given[key] = self.value()
+            if self.chance(0.5):
+                given["source"] = self.pick(["depth", "gradient", "Depth", "", None, 1, "lens"])
+            if self.chance(0.4):
+                given["near"] = self.pick([True, False, 1, 0, None, "yes"])
+            for key in ("focus", "from", "to"):
+                if self.chance(0.5):
+                    given[key] = self.point()
+            if self.chance(0.08):
+                given["to"] = given.get("from", [0.5, 1.0])
         elif name == "colour_match":
             if self.chance(0.5):
                 given["name"] = self.pick(["", "seed 7", "x" * 80, "x" * 81, u"кадр", 5, None])
@@ -155,7 +168,7 @@ class Maker(object):
         return step
 
     def mask(self):
-        kind = self.pick(["brush", "gradient", "luminance", "luminance", "gradient", "brush", "other", None, 3])
+        kind = self.pick(["brush", "gradient", "luminance", "luminance", "gradient", "brush", "depth", "depth", "other", None, 3])
         mask = {"kind": kind} if self.chance(0.97) else {}
         if self.chance(0.3):
             mask["invert"] = self.pick([True, False, 1, None])

@@ -22,7 +22,7 @@ const CHANNELS: [&str; 4] = ["all", "r", "g", "b"];
 const HSL_NAMES: [&str; 8] = ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"];
 const HSL_FIELDS: [&str; 3] = ["hue", "saturation", "lightness"];
 const LEVEL_FIELDS: [&str; 5] = ["black", "gamma", "white", "out_black", "out_white"];
-const MASK_KINDS: [&str; 3] = ["brush", "gradient", "luminance"];
+const MASK_KINDS: [&str; 4] = ["brush", "gradient", "luminance", "depth"];
 const PART_FIELDS: [&str; 8] = ["brightness", "contrast", "temperature", "tint", "saturation", "clarity", "sharpen", "fine_detail"];
 
 /// A stack that cannot be used: the sentence the page shows.
@@ -311,6 +311,42 @@ fn fine_detail(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
     Ok(object(vec![("amount", signed(given, "amount", "Fine detail")?)]))
 }
 
+/// A point of the picture, or `start` when it is left out.
+fn point_or(given: &Map<String, Value>, key: &str, what: &str, start: [f64; 2]) -> Checked<Value> {
+    match given.get(key) {
+        None => Ok(json!(start)),
+        found => point(found, what),
+    }
+}
+
+fn depth_of_field(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
+    only(given, &["amount", "source", "focus", "zone", "near", "from", "to"], "Depth of field")?;
+    let source = match given.get("source") {
+        None => "depth".to_string(),
+        Some(Value::String(text)) if text == "depth" || text == "gradient" => text.clone(),
+        _ => return refuse("Depth of field works by the depth or by a gradient."),
+    };
+    let near = match given.get("near") {
+        None => false,
+        Some(Value::Bool(on)) => *on,
+        _ => return refuse("Near too is on or off."),
+    };
+    let start = point_or(given, "from", "The gradient's start", [0.5, 1.0])?;
+    let end = point_or(given, "to", "The gradient's end", [0.5, 0.0])?;
+    if start == end {
+        return refuse("Drag the gradient longer.");
+    }
+    Ok(object(vec![
+        ("amount", whole(given, "amount", "Blur", 0.0, 100.0, 0)?),
+        ("source", json!(source)),
+        ("focus", point_or(given, "focus", "The focus", [0.5, 0.5])?),
+        ("zone", whole(given, "zone", "Sharp zone", 0.0, 100.0, 20)?),
+        ("near", json!(near)),
+        ("from", start),
+        ("to", end),
+    ]))
+}
+
 fn bloom(given: &Map<String, Value>) -> Checked<Map<String, Value>> {
     only(given, &["amount", "threshold", "spread"], "Bloom")?;
     Ok(object(vec![
@@ -377,6 +413,7 @@ fn op(name: &str) -> Option<(&'static str, Cleaner)> {
         "clarity" => ("Clarity", clarity),
         "sharpen" => ("Sharpen", sharpen),
         "fine_detail" => ("Fine detail", fine_detail),
+        "depth_of_field" => ("Depth of field", depth_of_field),
         "bloom" => ("Bloom", bloom),
         "glow" => ("Glow from a point", glow),
         "vignette" => ("Vignette", vignette),
@@ -517,9 +554,10 @@ fn mask(given: Option<&Value>) -> Checked<Map<String, Value>> {
         }
         return Ok(object(vec![("kind", json!(kind)), ("invert", json!(invert)), ("from", start), ("to", end)]));
     }
-    only(mask, &["kind", "invert", "from", "to", "soft"], "A brightness mask")?;
-    let from = whole(mask, "from", "From", 0.0, 100.0, 0)?;
-    let to = whole(mask, "to", "To", 0.0, 100.0, 35)?;
+    let (title, start, stop) = if kind == "depth" { ("A depth mask", 50, 100) } else { ("A brightness mask", 0, 35) };
+    only(mask, &["kind", "invert", "from", "to", "soft"], title)?;
+    let from = whole(mask, "from", "From", 0.0, 100.0, start)?;
+    let to = whole(mask, "to", "To", 0.0, 100.0, stop)?;
     let soft = whole(mask, "soft", "Soft", 0.0, 50.0, 10)?;
     if from.as_i64() >= to.as_i64() {
         return refuse("From must be below To.");
