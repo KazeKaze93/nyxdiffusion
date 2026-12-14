@@ -1,10 +1,13 @@
 import { Crosshair, MoveDiagonal } from 'lucide-react'
+import { useEffect } from 'react'
+
+import { api } from '@/api'
 
 import { cn } from '@/lib/utils'
 
 import { LINK, Muted, Segmented, StepSlider, Sub, useWords } from '../controls'
 import { hueColour, lightColour } from '../Slider'
-import { numberOf, settingOf, withStep } from '../stack'
+import { numberOf, settingOf, stepOf, withStep } from '../stack'
 import { useAdjust } from '../store'
 import { t } from '@/lib/i18n'
 
@@ -42,6 +45,28 @@ function DepthOfField() {
   const near = useAdjust((state) => settingOf<boolean>(state.stack, 'depth_of_field', 'near'))
   const blurred = useAdjust((state) => numberOf(state.stack, 'depth_of_field', 'amount') > 0)
   const depth = useAdjust((state) => (state.depth?.source === state.source ? state.depth : null))
+  const focused = useAdjust((state) => Array.isArray(stepOf(state.stack, 'depth_of_field')?.focus))
+  const sourceId = useAdjust((state) => state.source)
+  // Blur turned on with no focus set: it goes on the subject (the picture's centre is often the
+  // far end of what it shows, and nothing lies behind that). Not a step of its own in the history.
+  useEffect(() => {
+    if (!blurred || focused || !sourceId) return
+    let live = true
+    api
+      .adjustFocus(sourceId)
+      .then(({ focus }) => {
+        const state = useAdjust.getState()
+        if (!live || state.source !== sourceId || numberOf(state.stack, 'depth_of_field', 'amount') <= 0) return
+        if (Array.isArray(stepOf(state.stack, 'depth_of_field')?.focus)) return
+        state.live(withStep(state.stack, 'depth_of_field', { focus }))
+      })
+      .catch(() => {
+        // The centre stays: the focus is set by hand.
+      })
+    return () => {
+      live = false
+    }
+  }, [blurred, focused, sourceId])
   const nearWords = useWords('depth_of_field', 'near')
   const sourceWords = useWords('depth_of_field', 'source')
   const change = (changes: Record<string, unknown>) => {
