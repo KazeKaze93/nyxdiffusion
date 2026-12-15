@@ -69,14 +69,36 @@ export function stretchesOf(films: Picture[]): Picture[][] {
     .filter((group) => group.length === group[0].params.keys!.of && group.every((film, part) => film.params.keys!.part === part))
 }
 
-/** The edit that joins the stretches of a film into one: each after the first starts a frame
- * in, as that frame is the picture the one before ended on. */
-export function joinEdit(stretches: Picture[]): FilmEdit {
-  const clips = stretches.map((film, part) => {
+/** The edit that joins films one after another, each starting where the one before ends: each
+ * after the first starts a frame in, as that frame is the one the film before ended on. */
+export function joinClips(films: { id: string; film: Picture }[]): FilmEdit {
+  const clips = films.map(({ id, film }, part) => {
     const about = film.video ?? { frames: 1, fps: 24, seconds: 0, sound: false }
-    return { id: film.finished || film.id, from: part ? 1 / about.fps : 0, to: Math.floor((about.frames / about.fps) * 1000) / 1000, speed: 1, fade: 0 }
+    return { id, from: part ? 1 / about.fps : 0, to: Math.floor((about.frames / about.fps) * 1000) / 1000, speed: 1, fade: 0 }
   })
   return { clips, music: null, sound: true, titles: [], shape: 'film', fit: 'crop' }
+}
+
+/** The stretches of a film through keyframes joined into one, each in its finished version if any. */
+export function joinEdit(stretches: Picture[]): FilmEdit {
+  return joinClips(stretches.map((film) => ({ id: film.finished || film.id, film })))
+}
+
+/** A film shown as `id` and the films it carries on, going back from one to the one it started
+ * from the end of (params.after, a draft or its finished version), the first one first. */
+export function chainOf(id: string, film: Picture, films: Picture[]): { id: string; film: Picture }[] {
+  const byId = new Map(films.map((one) => [one.id, one]))
+  const byFinished = new Map(films.filter((one) => one.finished).map((one) => [one.finished!, one]))
+  const chain = [{ id, film }]
+  const seen = new Set([film.id])
+  for (let at = film; at.params.after; ) {
+    const before = byId.get(at.params.after) ?? byFinished.get(at.params.after)
+    if (!before || seen.has(before.id)) break
+    seen.add(before.id)
+    chain.unshift({ id: at.params.after, film: before })
+    at = before
+  }
+  return chain
 }
 
 /** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
@@ -185,9 +207,14 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
   )
 }
 
-function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
+function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain }: {
   film: Picture
   onClose: () => void
+  /** Carry the film shown on from its end; undefined when the model cannot start on a picture. */
+  onCarry?: (id: string) => void
+  /** How many films the film shown and those it carries on make; joined into one by onChain. */
+  chain: number
+  onChain: (id: string) => void
   onFinish: (id: string) => void
   onFrame: (id: string, at: number) => void
   onSound: (id: string, sound: string) => void
@@ -268,6 +295,18 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop }: {
               title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
               {t('Take this frame to Fix')}
             </Button>
+            {onCarry && (
+              <Button size="sm" variant="outline" onClick={() => onCarry(showing)}
+                title={t('A new film that starts on the last frame of this one, so the two follow on as one')}>
+                {t('Carry on from its end')}
+              </Button>
+            )}
+            {chain > 1 && (
+              <Button size="sm" variant="outline" onClick={() => onChain(showing)}
+                title={t('This film and the {0} it carries on, joined one after another into one film', chain - 1)}>
+                {t('Join with the films it carries on')}
+              </Button>
+            )}
             {sounds.length > 0 && (
               <>
                 <Select label={t('Sound for the film')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
@@ -407,6 +446,8 @@ export function VideoStation() {
   const [error, setError] = useState('')
   // A sheet of films through keyframes asked for here: its stretches are joined once all are made.
   const toJoin = useRef<{ sheet: string; films: number } | null>(null)
+  // A film to carry on from its end: the new film starts on its last frame.
+  const [after, setAfter] = useState('')
   const [joining, setJoining] = useState(false)
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
@@ -531,9 +572,24 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
+  const allFilms = sheets.flatMap((sheet) => sheet.pictures)
+  const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
+  const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
+  const joinChain = async (id: string) => {
+    if (!open) return
+    setOpen(null)
+    try {
+      await api.editFilm(joinClips(chainOf(id, open, allFilms)))
+      load()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
   const player = open && (
     <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
-      onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop} />
+      onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
+      onCarry={canCarry ? (id) => { setOpen(null); setEditing(false); setAfter(id) } : undefined}
+      chain={chainOf(open.id, open, allFilms).length} onChain={(id) => void joinChain(id)} />
   )
 
   if (!video || !form || video.models.length === 0) {
@@ -555,15 +611,16 @@ export function VideoStation() {
   const family = video.families[model.family]
   const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
   // Keyframes: only between a first and a last picture, on a model that ends on one.
-  const keyed = family.lastFrame && !!first && !!form.last
+  const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
+  const keyed = family.lastFrame && (!!first || !!carried) && !!form.last
   const between = keyed ? form.between.filter(Boolean) : []
   const make = async () => {
     setError('')
     try {
       const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
-        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
-        between,
+        count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? form.last : '',
+        between, after: carried ? after : '',
       })
       toJoin.current = between.length ? { sheet, films: form.count } : null
       watchJobs()
@@ -594,7 +651,19 @@ export function VideoStation() {
             placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
           />
         </Field>
-        {family.firstFrame ? (
+        {carried ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">{t('Start on')}</span>
+            <div role="group" aria-label={t('Carries on a film')} className="flex items-center gap-2">
+              <img src={api.imageUrl(after, 'thumb')} alt="" className="h-12 w-12 rounded-[5px] object-cover" />
+              <p className="min-w-0 flex-1 text-xs">{t('The last frame of a film: the new one carries it on')}</p>
+              <button type="button" aria-label={t('Start on a picture instead')} onClick={() => setAfter('')}
+                className="rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : family.firstFrame ? (
           <FramePicker label={t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
         ) : (
           <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>

@@ -128,6 +128,15 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(video.clean(both, "minimax_h3")["between"], [])
         self.assertEqual(video.options({}, {})["between"], 4)
 
+    def test_a_film_carried_on_starts_on_no_picture_beside_it(self):
+        made = video.clean({"prompt": "x", "after": "film", "first": "a", "last": "z", "between": ["b"]}, "minimax_h3")
+        self.assertEqual((made["after"], made["first"], made["last"], made["between"]), ("film", "", "z", ["b"]))
+        self.assertEqual(video.clean({"prompt": "x", "after": "film"}, "wan22_5b")["after"], "film")
+        made = video.clean({"prompt": "x", "after": "film", "first": "a"}, "wan_t2v")
+        self.assertEqual((made["after"], made["first"]), ("", ""))
+        self.assertEqual(video.clean({"prompt": "x", "first": "a"}, "minimax_h3")["after"], "")
+        self.assertEqual(video.clean({"prompt": "x", "after": "film", "between": ["b"]}, "minimax_h3")["between"], [])
+
     def test_defaults_of_the_family_and_of_the_fast_lora(self):
         usual = video.clean({"prompt": "x"}, "minimax_h3", seed=1)
         self.assertEqual((usual["width"], usual["height"], usual["seconds"], usual["steps"]), (1344, 768, 5.0, 20))
@@ -370,6 +379,51 @@ class RoutesTest(unittest.TestCase):
                 self.assertNotIn("keys", records[0]["params"])
                 self.assertEqual((records[0]["params"]["first"], records[0]["params"]["last"]), (ids[0], ids[3]))
                 self.assertEqual(host.pairs, [(colours[0], colours[3])])
+
+    def test_a_film_carried_on_from_the_end_of_another(self):
+        host = FakeHost()
+        works = self.works(host)
+        red = works.library.add(Image.new("RGB", (64, 64), (220, 0, 0)), {"prompt": "red"}, "pictures")["id"]
+        blue = works.library.add(Image.new("RGB", (64, 64), (0, 0, 220)), {"prompt": "blue"}, "pictures")["id"]
+        green = works.library.add(Image.new("RGB", (64, 64), (0, 220, 0)), {"prompt": "green"}, "pictures")["id"]
+        asked = {"prompt": "the colour changes", "model": "fake-video.safetensors", "count": 1, "seed": 3, "seconds": 1,
+                 "width": 512, "height": 512}
+        status, answer = works.answer_video(dict(asked, first=red, last=blue))
+        job = self.wait(works, answer["job"]["id"])
+        before = job.pictures[0]
+        # Carried on: it starts on the last frame of the film before (blue), on a sheet of its own.
+        status, answer = works.answer_video(dict(asked, after=before, first=green))
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        carried = works.library.get(job.pictures[0])
+        self.assertEqual((carried["params"]["after"], carried["params"]["first"]), (before, ""))
+        start = video.frame_at(works.video_file(carried["id"])[0], 0).getpixel((32, 32))
+        self.assertGreater(start[2], 180)
+        self.assertLess(start[0] + start[1], 60)
+        self.assertNotEqual(carried["sheet"], works.library.get(before)["sheet"])
+        # Through a picture to an end: only the first stretch starts where the film before ends.
+        status, answer = works.answer_video(dict(asked, after=before, between=[green], last=red))
+        job = self.wait(works, answer["job"]["id"])
+        stretches = [works.library.get(one)["params"] for one in job.pictures]
+        self.assertEqual([(one["after"], one["first"], one["last"]) for one in stretches], [(before, "", green), ("", green, red)])
+        start = video.frame_at(works.video_file(job.pictures[1])[0], 0).getpixel((32, 32))
+        self.assertGreater(start[1], 180)
+        # Finished: from the same end again.
+        status, finish = works.answer_video_finish({"id": carried["id"]})
+        job = self.wait(works, finish["job"]["id"])
+        final = works.library.get(job.pictures[0])
+        self.assertEqual(final["params"]["after"], before)
+        self.assertGreater(video.frame_at(works.video_file(final["id"])[0], 0).getpixel((32, 32))[2], 180)
+        # A picture is not a film to carry on; nor is a film that is gone. Finished then, from words.
+        refused = (400, {"error": "The film to carry on is not in the library any more."})
+        self.assertEqual(works.answer_video(dict(asked, after=red)), refused)
+        os.remove(works.library.video_path(before))
+        self.assertEqual(works.answer_video(dict(asked, after=before)), refused)
+        status, finish = works.answer_video_finish({"id": carried["id"]})
+        job = self.wait(works, finish["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        self.assertEqual(works.library.get(job.pictures[0])["params"]["after"], "")
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()

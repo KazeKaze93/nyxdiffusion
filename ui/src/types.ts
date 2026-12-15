@@ -764,6 +764,8 @@ export interface Picture {
     warp_loop?: { seconds: number; fps: number; size: number; poses: number[][][] }
     /** A stretch of a film through keyframes: which film of its sheet, which stretch of how many. */
     keys?: { film: number; part: number; of: number }
+    /** The film this one carries on from its end (a draft or its finished version). */
+    after?: string
   }
   picked: boolean
   rejected: boolean
@@ -876,6 +878,8 @@ export interface VideoAsked {
   last: string
   /** Keyframes: pictures passed through in order between the first and the last. */
   between: string[]
+  /** A film carried on: the new one starts on its last frame. */
+  after: string
 }
 
 export interface Sheet {
