@@ -9,6 +9,7 @@ import { t } from '@/lib/i18n'
 import { jobLine } from '@/components/Shell'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
+import { SOUND_FILES } from '../audio/AudioStation'
 import type { FilmEdit, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
@@ -657,7 +658,27 @@ export function VideoStation() {
     const words = String(found.params.prompt ?? '')
     const short = words.length > 36 ? `${words.slice(0, 36)}…` : words
     if (found.video) return short ? t('Film: {0}', short) : t('Edited film')
+    if (found.params.imported) return t('File: {0}', short)
     return `${short} · ${t('seed')} ${found.params.seed ?? ''}`
+  }
+  const voiceFile = useRef<HTMLInputElement>(null)
+  const [takingVoice, setTakingVoice] = useState(false)
+  // A voice of one's own: the file kept as a sound of the library (the Audio station shows it
+  // too) and chosen at once.
+  const takeVoice = async (chosen: File | undefined) => {
+    if (!chosen) return
+    setError('')
+    setTakingVoice(true)
+    try {
+      const { sound } = await api.addSound(chosen, chosen.name)
+      setHeard((was) => [sound, ...was])
+      setForm({ voice: sound.id })
+    } catch (failed) {
+      setError((failed as Error).message)
+    } finally {
+      setTakingVoice(false)
+      if (voiceFile.current) voiceFile.current.value = ''
+    }
   }
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
@@ -758,6 +779,10 @@ export function VideoStation() {
           <Field label={t('Voice')} hint={t('A sound of the Audio station or a film with its sound: the picture speaks or sings it.')}>
             <Select label={t('Voice')} value={form.voice || NO_VOICE} options={[NO_VOICE, ...voices.map((one) => one.id)]} renderOption={voiceName}
               onValueChange={(id) => setForm({ voice: id === NO_VOICE ? '' : id })} />
+            <input ref={voiceFile} type="file" accept={SOUND_FILES} hidden aria-label={t('A voice file')} onChange={(event) => void takeVoice(event.target.files?.[0])} />
+            <Button variant="outline" size="sm" className="mt-1.5 w-full" disabled={takingVoice} onClick={() => voiceFile.current?.click()}>
+              {takingVoice ? t('Adding the sound…') : t('A voice from a file…')}
+            </Button>
           </Field>
         )}
         {carried ? (
