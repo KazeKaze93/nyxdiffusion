@@ -355,6 +355,21 @@ class RoutesTest(unittest.TestCase):
         record = works.library.get(job.pictures[0])
         self.assertNotIn("keys", record["params"])
         self.assertEqual((record["params"]["first"], record["params"]["last"]), (ids[0], ""))
+        # One picture between: two stretches; none between: one film from the first to the last.
+        for between, parts in (([ids[1]], 2), ([], 1)):
+            host.pairs.clear()
+            status, answer = works.answer_video(dict(asked, between=between, count=1))
+            self.assertEqual(status, 200)
+            job = self.wait(works, answer["job"]["id"])
+            self.assertEqual(job.total, parts)
+            records = [works.library.get(one) for one in job.pictures]
+            if parts == 2:
+                self.assertEqual([record["params"]["keys"] for record in records], [{"film": 0, "part": 0, "of": 2}, {"film": 0, "part": 1, "of": 2}])
+                self.assertEqual(host.pairs, [(colours[0], colours[1]), (colours[1], colours[3])])
+            else:
+                self.assertNotIn("keys", records[0]["params"])
+                self.assertEqual((records[0]["params"]["first"], records[0]["params"]["last"]), (ids[0], ids[3]))
+                self.assertEqual(host.pairs, [(colours[0], colours[3])])
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()
