@@ -1201,16 +1201,119 @@ class ComfyHost(Host):
                 self._video = loaded
         return loaded[1:]
 
-    def make_video(self, request, first, last, path, stopped):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+    def make_video(self, request, first, last, path, stopped, motion=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str]) -> Optional[Dict[str, Any]]
         """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
         sound: what ComfyUI's own workflow for the family does. `first` and `last` are pictures
         (PIL) to start and end on, or None. Gives {"cover": the first frame (PIL), "lora": the fast
         LoRA used or ""}; None when it was stopped."""
         def work():
+            if video.FAMILIES[request["family"]]["graph"] == "wan_animate2":
+                return self._animated_video(request, first, motion, path)
             return self._made_video(request, first, last, path)
 
         return self._on_queue(work, stopped)
+
+    # Wan Animate makes its film in pieces of this many frames, each going on from the last frame
+    # of the one before (ComfyUI's blueprint makes one piece of 81).
+    ANIMATE_PIECE = 81
+
+    def _animated_video(self, request, first, motion, path):
+        """A character (`first`) moved as the people of the film at `motion` move: ComfyUI's
+        blueprint "Motion Transfer (Wan Animate 2 Distilled)", piece after piece, each going on
+        from the last frame of the one before. The film keeps the motion film's sound."""
+        import comfy.model_management
+        import comfy.samplers
+        import comfy.utils
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_custom_sampler, nodes_model_advanced, nodes_video, nodes_wan
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = video.FAMILIES[family]
+        model, clip, vae, _audio = self._video_models(request["model"], family)
+        seen = getattr(self, "_clip_vision", None)
+        found = part_named(_files("clip_vision"), parts["clip_vision"])
+        if found is None:
+            raise RuntimeError("The video model %s needs a CLIP vision model named %s, in the clip_vision folder." % (request["model"], " or ".join(parts["clip_vision"])))
+        if seen is None or seen[0] != found:
+            seen = (found, nodes.CLIPVisionLoader().load_clip(found)[0])
+            self._clip_vision = seen
+        vision = seen[1]
+        source = InputImpl.VideoFromFile(motion).get_components()
+        poses, sound = source.images, source.audio
+        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        character = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...] if first is not None else None
+        if character is not None:
+            character = comfy.utils.common_upscale(character.movedim(-1, 1), width, height, "area", "center").movedim(1, -1)
+        sized = comfy.utils.common_upscale(poses[:1].movedim(-1, 1), width, height, "area", "center").movedim(1, -1)
+        seeing = nodes.CLIPVisionEncode().encode(vision, character, "none")[0] if character is not None else None
+        seeing_pose = nodes.CLIPVisionEncode().encode(vision, sized, "none")[0]
+        encode = nodes.CLIPTextEncode()
+        positive = encode.encode(clip, request["prompt"])[0]
+        negative = encode.encode(clip, parts["negative"])[0]
+        pose_words = encode.encode(clip, "")[0]
+        model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+        model = out(nodes_wan.WanAnimate2Cache.execute(model, "gpu", "int8"))[0]
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        pieces = []
+        made_frames = 0
+        offset = 0
+        before = None
+        number = 0
+        pieces_count = max(1, -(-(total - 1) // (self.ANIMATE_PIECE - 1)))
+        self._part = 0.0
+        try:
+            while made_frames < total:
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                left = total - made_frames + (1 if before is not None else 0)
+                length = min(self.ANIMATE_PIECE, max(5, ((left - 1 + 3) // 4) * 4 + 1))
+                conds = out(nodes_wan.WanAnimate2ToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, offset, reference_image=character, pose_video=poses,
+                    clip_vision_output=seeing, positive_pose=pose_words, clip_vision_output_pose=seeing_pose, continue_motion=before))
+                piece_positive, piece_negative, latent, trim_latent, trim_image, offset = conds[:6]
+                guider = comfy.samplers.CFGGuider(model)
+                guider.set_conds(piece_positive, piece_negative)
+                guider.set_cfg(parts["cfg"])
+                samples = latent["samples"]
+                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                steps = max(1, sigmas.shape[-1] - 1)
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
+
+                made = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                made = made.to(comfy.model_management.intermediate_device())[:, :, int(trim_latent):]
+                frames = nodes.VAEDecode().decode(vae, {"samples": made})[0]
+                if frames.dim() == 5:
+                    frames = frames.reshape(-1, *frames.shape[-3:])
+                if before is not None:
+                    frames = frames[max(1, int(trim_image)):]
+                frames = frames[:total - made_frames]
+                pieces.append(frames)
+                made_frames += int(frames.shape[0])
+                before = frames
+                number += 1
+                if offset >= int(poses.shape[0]):
+                    break
+        finally:
+            self._part = 0.0
+        frames = torch.cat(pieces, dim=0)
+        if sound is not None:  # the motion film's sound, as long as the new film
+            sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
+        film = nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound)
+        out(film)[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "lora": "", "frames": int(frames.shape[0]), "sound": sound is not None}
 
     def _made_video(self, request, first, last, path):
         import comfy.model_management

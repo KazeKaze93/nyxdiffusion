@@ -24,6 +24,8 @@ interface Form {
   last: string
   /** Pictures to pass through between the first and the last, in order. */
   between: string[]
+  /** The film whose motion the picture takes (Wan Animate). */
+  motion: string
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
@@ -41,11 +43,12 @@ function startForm(video: VideoOptions): Form {
     fast: !!family?.fast,
     last: '',
     between: [],
+    motion: '',
   }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, last: '', between: [] }
+    const merged = { ...usual, ...kept, last: '', between: [], motion: '' }
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
     return merged
@@ -449,6 +452,45 @@ function FramePicker({ label, value, tray, onChange }: { label: string; value: s
   )
 }
 
+/** The offered size of the same shape as a film (landscape, portrait or square), the nearest
+ * to `now` in area: a character moved as a film moves is made in the film's shape, or the
+ * film's people are cut off. `now` when no size has that shape. */
+export function sizeLike(sizes: { width: number; height: number }[], width: number, height: number, now: { width: number; height: number }) {
+  const shape = (w: number, h: number) => Math.sign(Math.round((w / h) * 100) - 100)
+  const alike = sizes.filter((one) => shape(one.width, one.height) === shape(width, height))
+  if (!alike.length) return now
+  const area = now.width * now.height
+  return alike.reduce((best, one) => (Math.abs(one.width * one.height - area) < Math.abs(best.width * best.height - area) ? one : best))
+}
+
+/** A film of the station chosen by its first frame: the film whose motion a picture takes. */
+function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      {films.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('Make or edit a film first: its motion is what the picture takes.')}</p>
+      ) : (
+        <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+          {films.map((film) => (
+            <button
+              key={film.id}
+              type="button"
+              aria-pressed={value === film.id}
+              aria-label={film.params.edit ? t('Edited film') : t('Film of seed {0}', String(film.params.seed ?? ''))}
+              onClick={() => onChange(value === film.id ? '' : film.id)}
+              className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                value === film.id ? 'ring-2 ring-foreground' : 'opacity-80 hover:opacity-100')}
+            >
+              <img src={api.imageUrl(film.id, 'thumb')} alt="" className="size-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
   const tray = useStore((state) => state.tray)
@@ -645,7 +687,7 @@ export function VideoStation() {
       const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
         count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? form.last : '',
-        between, after: carried ? after : '',
+        between, after: carried ? after : '', motion_from: family.motion ? form.motion : '',
       })
       toJoin.current = between.length ? { sheet, films: form.count } : null
       watchJobs()
@@ -676,6 +718,13 @@ export function VideoStation() {
             placeholder={t('A sailboat drifts across a calm lake at sunrise; water lapping, birds far away.')}
           />
         </Field>
+        {family.motion && (
+          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id) => {
+            const film = allFilms.find((one) => one.id === id)
+            const like = film ? sizeLike(video.sizes, film.width, film.height, size) : size
+            setForm({ motion: id, size: sizeKey(like.width, like.height) })
+          }} />
+        )}
         {carried ? (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">{t('Start on')}</span>
@@ -689,7 +738,7 @@ export function VideoStation() {
             </div>
           </div>
         ) : family.firstFrame ? (
-          <FramePicker label={t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
+          <FramePicker label={family.motion ? t('The picture to move') : t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
         ) : (
           <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
         )}
@@ -736,7 +785,10 @@ export function VideoStation() {
           onChange={(fast) => setForm({ fast })}
         />
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running}>
+        {family.motion && (
+          <p className="text-xs text-muted-foreground">{t('The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.')}</p>
+        )}
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried)))}>
           {t('Make {0} {0|film|films}', form.count)}
         </Button>
         <p className="text-xs text-muted-foreground">
