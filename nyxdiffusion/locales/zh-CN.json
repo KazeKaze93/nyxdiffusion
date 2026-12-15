@@ -4136,6 +4136,14 @@
   "The picture that speaks": "说话的图片",
   "The voice is not in the library any more: choose a sound, or a film with its sound.": "这段声音已不在库中：请选择一个声音，或带声音的影片。",
   "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "这里没有让影片说话的模型：请把 InfiniteTalk（wan2.1_infiniteTalk_single）放进 model_patches 文件夹，并把 wav2vec2 音频编码器放进 audio_encoders。",
-  "Voice": "声音"
+  "Voice": "声音",
+  "A sound file": "音频文件",
+  "A voice file": "语音文件",
+  "A voice from a file…": "从文件选择语音…",
+  "Add a sound file": "添加音频文件",
+  "Adding the sound…": "正在添加音频…",
+  "File: {0}": "文件：{0}",
+  "Sound {0}": "音频 {0}",
+  "That file has no sound that can be read.": "该文件中没有可读取的音频。"
  }
 }
