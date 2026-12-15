@@ -223,7 +223,8 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | A first and a last frame on Wan: FLF2V 14B (Wan 2.2 5B is not trained for an end frame: tried and dropped) | planned | core |
 | Video upscaling that holds from frame to frame: Enlarge the film in the player (×1.5 to ×4, the longest side at most 3840), SeedVR2 3B or 7B as ComfyUI's own blueprint runs it (tiles, one step in chunks of time the free memory allows), the film's sound kept, a new film beside it | done | core, page |
 | Other video upscalers (FlashVSR and the like) and the frames put between frames already listed in section 11 | planned | core |
-| Video to video: motion carried over from a reference film (Wan Animate), lip sync to a voice (InfiniteTalk, Wan S2V); restyling with Wan VACE is in section 11 | planned | core, page |
+| Motion from a film: Wan Animate 2 (distilled, ComfyUI's Motion Transfer blueprint) moves the picture's character as the people of a film of the library move, face and hands too; at the film's rate, no longer than it, in pieces of 81 frames going on from each other, the film's sound kept; the size takes the film's shape; told by the file's metadata | done | core, page |
+| Lip sync to a voice (InfiniteTalk, Wan S2V); restyling with Wan VACE is in section 11 | planned | core, page |
 | Seamless loops, for avatars and previews, from a film or from motion made from a still: Make a loop in the Video station's film dialog, blended where the film comes round best or played back and forth, kept as a new film beside it; Save as GIF for any film (server `looping.rs`; Motion's films loop already) | done | core, page |
 | The strength of an effect driven by a sound track's loudness (music visualisers) | later | core, page |
 
