@@ -111,11 +111,23 @@ class FamiliesTest(unittest.TestCase):
     def test_wan_image_to_video_and_its_kin_are_told_apart(self):
         i2v = {"patch_embedding.weight": {"shape": [5120, 36, 1, 2, 2]}, "head.modulation": {"shape": [1]}, "img_emb.proj.0.weight": {"shape": [1280]}}
         self.assertEqual(video.family_of_names(i2v), "wan_i2v")
-        # Wan 2.1 first-last-frame (img_emb.emb_pos) is not it; nor a file without CLIP vision features.
-        self.assertIsNone(video.family_of_names(dict(i2v, **{"img_emb.emb_pos": {"shape": [1, 514, 1280]}})))
+        # Wan 2.1 first-last-frame (img_emb.emb_pos) is a family of its own; a file without CLIP
+        # vision features is neither.
+        flf = dict(i2v, **{"img_emb.emb_pos": {"shape": [1, 514, 1280]}})
+        self.assertEqual(video.family_of_names(flf), "wan_flf2v")
+        self.assertIsNone(video.family_of_names(dict(flf, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
         self.assertIsNone(video.family_of_names(dict((key, value) for key, value in i2v.items() if key != "img_emb.proj.0.weight")))
         self.assertEqual(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 16, 1, 2, 2]}})), "wan_t2v")
         self.assertIsNone(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
+
+    def test_wan_first_last_frame_takes_both_pictures(self):
+        made = video.clean({"prompt": "x", "first": "a", "last": "b", "between": ["c"], "voice": "v", "motion_from": "m"}, "wan_flf2v")
+        self.assertEqual((made["first"], made["last"], made["between"], made["voice"], made["motion_from"]), ("a", "b", ["c"], "", ""))
+        self.assertEqual((made["steps"], made["fps"], made["width"], made["height"], made["frames"]), (20, 16, 1344, 768, 49))
+        parts = video.FAMILIES["wan_flf2v"]
+        self.assertEqual((parts["sampler"], parts["scheduler"], parts["cfg"], parts["shift"]), ("uni_pc", "simple", 3.0, 8.0))
+        family = video.options({"a": "wan_flf2v"}, {})["families"]["wan_flf2v"]
+        self.assertEqual((family["firstFrame"], family["lastFrame"], family["talk"], family["fast"]), (True, True, False, ""))
 
     def test_a_film_as_long_as_its_voice(self):
         made = video.clean({"prompt": "x", "voice": "v", "first": "a", "seconds": 3}, "wan_i2v")
@@ -556,6 +568,21 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertIn("motion from is not in the library", job.error)
         self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
+
+    def test_a_film_from_one_picture_to_another_on_wan(self):
+        works = self.works(FakeHost())
+        red = works.library.add(Image.new("RGB", (64, 64), (220, 0, 0)), {"prompt": "red"}, "pictures")["id"]
+        blue = works.library.add(Image.new("RGB", (64, 64), (0, 0, 220)), {"prompt": "blue"}, "pictures")["id"]
+        status, answer = works.answer_video({"prompt": "red turns blue", "model": "fake-wan-flf2v.safetensors", "count": 1, "seed": 2,
+                                             "first": red, "last": blue, "seconds": 2})
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        film = works.library.get(job.pictures[0])
+        self.assertEqual((film["params"]["first"], film["params"]["last"], film["params"]["family"]), (red, blue, "wan_flf2v"))
+        start, end = (video.frame_at(works.video_file(film["id"])[0], at).getpixel((4, 4)) for at in (0, 10))
+        self.assertGreater(start[0], start[2])
+        self.assertGreater(end[2], end[0])
 
     def voice(self, works, seconds=2.0):
         """A sound of the library: a tone that grows louder, `seconds` long."""

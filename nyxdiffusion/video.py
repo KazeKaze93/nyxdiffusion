@@ -78,6 +78,15 @@ FAMILIES = {
                 "fps": 16, "talk_fps": 25, "grid": (4, 1), "first_frame": True, "last_frame": False,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 5.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 20, "fast_steps": 6, "seconds": 5.0, "width": 864, "height": 480}},
+    # Wan 2.1 first-last-frame (14B, 720p): from one picture to another, CLIP vision features of
+    # both (img_emb.emb_pos tells it from image to video). As ComfyUI's template
+    # wan2.1_flf2v_720_f16: uni_pc/simple, 20 steps, CFG 3, shift 8, 16 frames a second.
+    "wan_flf2v": {"graph": "wan_flf2v", "tell": [("patch_embedding.weight", "head.modulation", "img_emb.emb_pos")],
+                  "channels": {"patch_embedding.weight": 36},
+                  "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                  "clip_vision": ("clip_vision_h",), "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
+                  "sampler": "uni_pc", "scheduler": "simple", "cfg": 3.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                  "defaults": {"steps": 20, "fast_steps": 20, "seconds": 3.0, "width": 1344, "height": 768}},
     # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
     "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
              "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
