@@ -2,7 +2,7 @@
 # (python.lock) is what the app installs; make it again with app/scripts/python-lock.mjs.
 --extra-index-url https://download.pytorch.org/whl/cu130
 
-# ComfyUI's core, 0.47.0 (requirements.txt), without its own page's packages
+# ComfyUI's core, 0.49.1 (requirements.txt), without its own page's packages
 # (comfyui-frontend-package, comfyui-workflow-templates, comfyui-embedded-docs).
 torch==2.14.1+cu130
 torchsde
@@ -25,7 +25,7 @@ SQLAlchemy>=2.0.0
 filelock
 av>=17.1.0
 comfy-aimdo==0.6.2
-comfy-kitchen==0.2.43
+comfy-kitchen==0.2.44
 requests
 simpleeval>=1.0.0
 blake3
