@@ -547,6 +547,9 @@ export const api = {
   videoSound: (id: string, sound: string) => post<{ film: Picture }>('/video/sound', { id, sound }),
   enlargeVideo: (id: string, scale: number) => post<{ job: Job; sheet: string }>('/video/upscale', { id, scale }),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
+  /** A sound file of one's own (or a film's sound) kept as a sound of the library, on a sheet of its own. */
+  addSound: (file: Blob, name: string) =>
+    fetch(`${BASE}/sounds/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ sound: Picture }>(response)),
   sounds: () => get<{ sheets: Sheet[]; keep: number }>('/sounds'),
   makeAudio: (body: AudioAsked) => post<{ job: Job; sheet: string }>('/audio', body),
   meshUrl: (id: string) => `${BASE}/library/${id}/mesh`,
