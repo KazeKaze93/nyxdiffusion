@@ -373,7 +373,7 @@ Order of work: the waves below, one after another; inside a wave the rows are in
 | Direct3D-V3-1.1 in the 3D station (`Direct3DV3_1_1` since 0.48.2), beside Hunyuan 3D 2.1 and TRELLIS.2, when its file is on disk | planned | core, page |
 | Kandinsky ImageSR 2.0: a one-step 1×/2×/4× upscaler (Kandinsky 5 transformer, FLUX.1-schnell's VAE; MIT; fp8 about 4 GB) as a way of enlarging in Finish and Fix, when on disk; sdnext took it on 2026-12-13 | planned | core, page |
 | Ideogram 4.6 Dev: an open 9.3B editing model (weights gated on Hugging Face since 2026-12-09, diffusers' `Ideogram46Pipeline` for bf16 only), for "Editing with words" in 6c. Its weights are under a non-commercial agreement (Apache-2.0 code): the app says so before it is used; waits for the core or a loader of NyxDiffusion's own | later | core, page |
-| SDXL LoRAs whose keys a trainer wrote differently, read as InvokeAI now reads them (its LoRA key reset of 2026-12) | planned | core |
+| SDXL LoRAs that change a layer under two names (the Stability AI and the diffusers one, as merge tools write them): both halves put on and added up, the same copies once, as InvokeAI reads them since 2026-12-14; ComfyUI alone keeps the last name read (nyxdiffusion/lora_halves.py; the prompt's LoRAs, block weights, LoRAs over the steps and in regions) | done | core |
 
 ## 12. More of the work in Rust
 
