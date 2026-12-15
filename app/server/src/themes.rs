@@ -139,22 +139,22 @@ fn stem(path: &Path) -> String {
 }
 
 /// A theme's sounds that can be used, by name: each a plain file name beside the theme's file
-/// (`folder`), of a kind in SOUND_ENDINGS, there, a file and not a link, and small enough.
+/// (`folder`), of a kind in SOUND_ENDINGS, there, a file and not a link (so it cannot lead out of
+/// the folder), and small enough.
 pub fn sound_files(given: &Value, folder: &Path) -> Vec<(&'static str, PathBuf)> {
     let Some(Value::Object(sounds)) = given.get("sounds") else { return Vec::new() };
-    let Ok(home) = folder.canonicalize() else { return Vec::new() };
     let mut usable = Vec::new();
     for name in SOUNDS {
         let Some(file) = sounds.get(name).and_then(Value::as_str) else { continue };
-        let plain = !file.is_empty() && Path::new(file).file_name().and_then(|one| one.to_str()) == Some(file) && !file.contains(['/', '\\', ':']);
+        // Its own last part: no folder, drive or "..".
+        let plain = Path::new(file).file_name().and_then(|one| one.to_str()) == Some(file);
         let ending = Path::new(file).extension().and_then(|one| one.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
         if !plain || !SOUND_ENDINGS.contains(&ending.as_str()) {
             continue;
         }
         let path = folder.join(file);
         let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        let inside = path.canonicalize().ok().and_then(|real| real.parent().map(|parent| parent == home)).unwrap_or(false);
-        if meta.is_file() && meta.len() <= MOST_SOUND_BYTES && inside {
+        if meta.is_file() && meta.len() <= MOST_SOUND_BYTES {
             usable.push((name, path));
         }
     }

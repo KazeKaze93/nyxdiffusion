@@ -42,6 +42,8 @@ async function makeOne(page: Page, prompt: string) {
 }
 
 test('off at first: nothing played, but each can be tried at the volume set', async ({ page, request }) => {
+  // A job of an earlier file still running would be heard here.
+  await settled(request)
   await listen(page)
   await open(page)
   await makeOne(page, 'a quiet lake')
@@ -70,6 +72,8 @@ test('off at first: nothing played, but each can be tried at the volume set', as
 })
 
 test('on: a sheet done and a pick are heard; the switch and volume kept after a reload; at 0 nothing', async ({ page, request }) => {
+  // A job of an earlier file still running would be heard here.
+  await settled(request)
   await listen(page)
   await open(page)
   await openSounds(page)
@@ -97,23 +101,30 @@ test('on: a sheet done and a pick are heard; the switch and volume kept after a 
   await page.getByRole('slider').focus()
   await page.keyboard.press('Home')
   await expect(page.getByText('0%', { exact: true })).toBeVisible()
+  // No job may end meanwhile: what is heard from here is only the try.
+  await settled(request)
+  await page.waitForTimeout(1500)
+  const heard = (await played(page)).length
   await page.getByRole('button', { name: 'Try: A job done' }).click()
-  expect(await names(page)).toEqual(['done', 'pick'])
+  await page.waitForTimeout(300)
+  expect((await played(page)).length).toBe(heard)
   await page.keyboard.press('End')
   await page.getByRole('switch').click()
   await expect(page.getByRole('switch')).not.toBeChecked()
 })
 
-test('a job that fails is heard; jobs already over when the page opens and one cancelled are not', async ({ page }) => {
+test('a job that fails is heard; jobs already over when the page opens, one cancelled and the engine’s own are not', async ({ page }) => {
   await listen(page)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await page.addInitScript(() => (globalThis as any).localStorage.setItem('nyxdiffusion.sounds', JSON.stringify({ on: true, volume: 2 })))
-  const job = (id: string, state: string) => ({ id, kind: 'sheet', state, total: 1, done: 0, progress: 0, error: state === 'failed' ? 'broke' : '', pictures: [], sheet: '' })
+  const job = (id: string, state: string, kind = 'sheet') => ({ id, kind, state, total: 1, done: 0, progress: 0, error: state === 'failed' ? 'broke' : '', pictures: [], sheet: '' })
   let asked = 0
   await page.route('**/nyxdiffusion/jobs', (route) => {
     asked++
     const first = asked === 1
-    route.fulfill({ json: { jobs: [job('old', 'done'), job('gone', 'failed'), job('a', first ? 'running' : 'failed'), job('b', first ? 'waiting' : 'cancelled')] } })
+    // Work of the engine's own that nobody asked for says nothing either.
+    const own = ['go_on', 'prepare', 'turbo'].map((kind) => job(kind, first ? 'running' : 'done', kind))
+    route.fulfill({ json: { jobs: [job('old', 'done'), job('gone', 'failed'), job('a', first ? 'running' : 'failed'), job('b', first ? 'waiting' : 'cancelled'), ...own] } })
   })
   await open(page)
   await expect.poll(() => names(page), { timeout: 15_000 }).toEqual(['failed'])
@@ -158,4 +169,24 @@ test('a theme that brings sounds: its own played, the rest the app’s', async (
     rmSync(join(folder, 'bells.json'), { force: true })
     rmSync(join(folder, 'chime.wav'), { force: true })
   }
+})
+
+test('something kept is heard', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a lighthouse', count: 1, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  const { sheets } = await (await request.get('/nyxdiffusion/library')).json()
+  const id = sheets[0].pictures[0].id as string
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await listen(page)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.sounds', JSON.stringify({ on: true, volume: 0.5 }))`)
+  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Relight', exact: true }).click()
+  await page.getByRole('complementary', { name: 'Relight' }).getByRole('button', { name: 'Sunset' }).click()
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeEnabled()
+  expect(await names(page)).toEqual([])
+  await keep.click()
+  await expect.poll(() => names(page)).toEqual(['keep'])
 })
