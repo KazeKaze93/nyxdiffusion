@@ -4104,6 +4104,14 @@
   "Keyframes: the film passes through these pictures in order, made as one stretch from each to the next": "关键帧：影片按顺序经过这些图片，每两张之间生成一段",
   "Length of each stretch": "每段时长",
   "Pass through {0}": "经过 {0}",
-  "Take out picture {0} to pass through": "移除要经过的图片 {0}"
+  "Take out picture {0} to pass through": "移除要经过的图片 {0}",
+  "A new film that starts on the last frame of this one, so the two follow on as one": "从这部影片的最后一帧开始的新影片，两部连起来如同一部",
+  "Carries on a film": "接续一部影片",
+  "Carry on from its end": "从结尾接着拍",
+  "Join with the films it carries on": "与它接续的影片合并",
+  "Start on a picture instead": "改为从图片开始",
+  "The film to carry on is not in the library any more.": "要接续的影片已不在图库中。",
+  "The last frame of a film: the new one carries it on": "一部影片的最后一帧：新影片将接着它",
+  "This film and the {0} it carries on, joined one after another into one film": "这部影片与它接续的 {0} 部依次合成一部影片"
  }
 }

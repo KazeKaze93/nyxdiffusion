@@ -3071,6 +3071,8 @@ class Works(object):
                              else "The picture to end on is not in the library any more."}
         if any(self.library.path(one) is None for one in request["between"]):
             return 400, {"error": "A picture to pass through is not in the library any more."}
+        if request["after"] and self.library.video_path(request["after"]) is None:
+            return 400, {"error": "The film to carry on is not in the library any more."}
         if request["fast"] and not self.host.video_fast(request["family"]):
             request["fast"] = False
             request["steps"] = video.FAMILIES[request["family"]]["defaults"]["steps"]
@@ -3089,6 +3091,10 @@ class Works(object):
         for one in ids:
             path = self.library.path(one) if one else None
             pictures.append(Image.open(path).convert("RGB") if path else None)
+        # Carried on from a film: its last frame is the first picture (a time past its end).
+        carried = self.library.video_path(request["after"]) if request.get("after") else None
+        if carried:
+            pictures[0] = self.host.video_frame(carried, 1e9).convert("RGB")
         stretches = len(ids) - 1
         for number in range(job.total):
             if job.stop:
@@ -3099,6 +3105,8 @@ class Works(object):
             if stretches > 1:
                 params["first"], params["last"] = ids[part], ids[part + 1]
                 params["keys"] = {"film": film_number, "part": part, "of": stretches}
+                if part:
+                    params["after"] = ""  # only the first stretch starts where the film carried on ends
             film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
             try:
                 made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
@@ -3139,6 +3147,8 @@ class Works(object):
         for key in ("first", "last"):
             if request[key] and self.library.path(request[key]) is None:
                 request[key] = ""
+        if request["after"] and self.library.video_path(request["after"]) is None:
+            request["after"] = ""
         request["parent"] = record["id"]
         request["sheet"] = record["sheet"]
         request["label"] = "Finishing a film"

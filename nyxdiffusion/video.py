@@ -162,12 +162,17 @@ def clean(body, family, seed=None):
         "count": number("count", 1, MAX_COUNT, 1, int),
         "first": str(body.get("first") or "") if parts.get("first_frame") else "",
         "last": str(body.get("last") or "") if parts.get("last_frame") else "",
+        # A film carried on from the end of another (a film of the library, by id): its last
+        # frame is the first picture, so a picture to start on is not taken beside it.
+        "after": str(body.get("after") or "") if parts.get("first_frame") else "",
     }
+    if request["after"]:
+        request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it
     # is made as one stretch from each to the next, joined afterwards.
     between = body.get("between")
     request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
-                          if isinstance(between, list) and request["first"] and request["last"] else [])
+                          if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] else [])
     return request
 
 

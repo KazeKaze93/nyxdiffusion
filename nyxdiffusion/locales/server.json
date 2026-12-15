@@ -680,6 +680,7 @@
  "The file is not on Civitai's own host.",
  "The file that came is not the one Civitai lists (its sha256 differs); it is not kept.",
  "The film has no frames.",
+ "The film to carry on is not in the library any more.",
  "The folder can be opened only on the machine the host runs on.",
  "The folder could not be opened.",
  "The font \"{0}\" has no letters for {1} in the {2}: they are drawn as empty boxes.",

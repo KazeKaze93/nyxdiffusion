@@ -218,7 +218,7 @@ Agreed with the author on 2026-12-12, after a look at what the station tools lac
 | Item | Status | Layers |
 |---|---|---|
 | A film editor on ffmpeg, no model: films of the library on a line, trimmed, reordered, sped up or slowed, with transitions; music from the Audio station, titles and subtitles; export as MP4, WebM or GIF with shapes for Shorts and Reels (9:16) | done | core, page, app |
-| A film carried on from its last frame, and films chained into a longer one | planned | core, page |
+| A film carried on from its last frame (Carry on from its end in the player: the new film starts on that frame, on any model that starts on a picture), and films chained into a longer one (Join with the films it carries on: the chain followed back, each film after the first a frame in) | done | core, page |
 | A film from a first and a last frame (MiniMax H3's End on) and through keyframes: up to four pictures passed through in order, made as one stretch from each to the next with the same seed, joined by the film editor at once (a stretch after the first starts a frame in) | done | core, page |
 | A first and a last frame on Wan: FLF2V 14B (Wan 2.2 5B is not trained for an end frame: tried and dropped) | planned | core |
 | Video upscaling that holds from frame to frame (SeedVR2 and the like), beside the frames put between frames already listed in section 11 | planned | core, page |
