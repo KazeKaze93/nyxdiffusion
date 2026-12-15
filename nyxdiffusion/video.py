@@ -207,6 +207,9 @@ def describe(request):
                 ("Frames", request.get("frames")), ("FPS", request.get("fps")), ("Seconds", request.get("seconds"))]
     if request.get("fast"):
         settings.append(("Fast LoRA", request.get("lora") or "yes"))
+    enlarged = request.get("enlarged")
+    if isinstance(enlarged, dict):
+        settings.append(("Enlarged", "x%s by %s" % (enlarged.get("scale"), enlarged.get("model"))))
     keys = request.get("keys")
     if isinstance(keys, dict):
         settings.append(("Stretch", "%s of %s" % (int(keys.get("part", 0)) + 1, keys.get("of"))))

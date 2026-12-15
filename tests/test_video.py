@@ -187,6 +187,8 @@ class RequestTest(unittest.TestCase):
         self.assertNotIn("Stretch", text)
         text = video.describe({"prompt": "a boat", "steps": 8, "keys": {"film": 0, "part": 1, "of": 3}})
         self.assertTrue(text.endswith(", Stretch: 2 of 3"), text)
+        text = video.describe({"prompt": "a boat", "steps": 8, "enlarged": {"from": "a", "scale": 2.0, "model": "seedvr2.safetensors"}})
+        self.assertTrue(text.endswith(", Enlarged: x2.0 by seedvr2.safetensors"), text)
 
 
 class LibraryTest(unittest.TestCase):
@@ -468,7 +470,7 @@ class RoutesTest(unittest.TestCase):
         # Beside the film on its sheet, three times as large, with what it was made from.
         self.assertEqual(big["sheet"], film["sheet"])
         self.assertEqual((big["width"], big["height"]), (192, 192))
-        self.assertEqual((big["params"]["width"], big["params"]["height"]), (192, 192))
+        self.assertEqual((big["params"]["width"], big["params"]["height"]), (512, 384))
         self.assertEqual(big["params"]["enlarged"], {"from": film["id"], "scale": 3.0, "model": "fake-seedvr2.safetensors"})
         self.assertEqual((big["params"]["seed"], big["params"]["prompt"], big["kind"]), (9, "a red square", "draft"))
         self.assertEqual((big["video"]["frames"], big["video"]["fps"], big["video"]["seconds"]), (6, 24, 0.25))
