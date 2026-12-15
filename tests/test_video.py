@@ -115,6 +115,7 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(video.family_of_names(dict(i2v, **{"img_emb.emb_pos": {"shape": [1, 514, 1280]}})))
         self.assertIsNone(video.family_of_names(dict((key, value) for key, value in i2v.items() if key != "img_emb.proj.0.weight")))
         self.assertEqual(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 16, 1, 2, 2]}})), "wan_t2v")
+        self.assertIsNone(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
 
     def test_a_film_as_long_as_its_voice(self):
         made = video.clean({"prompt": "x", "voice": "v", "first": "a", "seconds": 3}, "wan_i2v")
