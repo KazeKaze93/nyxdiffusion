@@ -660,7 +660,8 @@ class FakeHost(Host):
     sounds = True
 
     def audio_models(self):
-        return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio"} if self.sounds else {}
+        return {"fake-song.safetensors": "ace_step15", "fake-sounds.safetensors": "stable_audio",
+                "flash-song.safetensors": "ace_music_flash"} if self.sounds else {}
 
     def make_sound(self, request, path, stopped):
         import numpy as np
