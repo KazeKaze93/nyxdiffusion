@@ -3053,7 +3053,7 @@ class Works(object):
         # type: () -> Dict[str, Any]
         models = self.host.video_models()
         return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
-                             self.host.video_upscalers())
+                             self.host.video_upscalers(), [family for family in set(models.values()) if self.host.video_talk(family)])
 
     def answer_video(self, body):
         """Ask for a sheet of films: the request of the Video station (video.clean), each film with
@@ -3076,7 +3076,7 @@ class Works(object):
             return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The film to carry on is not in the library any more."}
-        wrong = self._fit_motion(request)
+        wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         if request["fast"] and not self.host.video_fast(request["family"]):
@@ -3105,6 +3105,39 @@ class Works(object):
             return "Choose the picture to move: the character takes the motion of the film."
         return ""
 
+    def _voice_of(self, voice_id):
+        # type: (str) -> Tuple[Optional[str], float]
+        """(the sound file, its seconds) of a voice: a sound of the library, or a film with its
+        sound; (None, 0) for anything else."""
+        record = self.library.get(voice_id) if voice_id else None
+        if record is None:
+            return None, 0.0
+        heard = self.library.sound_path(voice_id)
+        if heard:
+            return heard, float((record.get("audio") or {}).get("seconds") or 0)
+        about = record.get("video") or {}
+        film = self.library.video_path(voice_id)
+        if film and about.get("sound"):
+            return film, float(about.get("seconds") or 0)
+        return None, 0.0
+
+    def _fit_voice(self, request):
+        # type: (Dict[str, Any]) -> str
+        """For a request with a voice (InfiniteTalk): the voice checked and the request made as
+        long as it, at the talking rate. The error, or "" when all is well."""
+        if not request.get("voice"):
+            return ""
+        if not self.host.video_talk(request["family"]):
+            return ("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
+                    "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
+        heard, seconds = self._voice_of(request["voice"])
+        if heard is None:
+            return "The voice is not in the library any more: choose a sound, or a film with its sound."
+        if not request["first"] and not request["after"]:
+            return "Choose the picture that speaks."
+        video.fit_to_voice(request, seconds)
+        return ""
+
     def _run_video(self, job):
         # type: (Job) -> None
         request = job.request
@@ -3122,6 +3155,9 @@ class Works(object):
         motion = self.library.video_path(request["motion_from"]) if request.get("motion_from") else None
         if request.get("motion_from") and motion is None:
             raise RuntimeError("The film to take the motion from is not in the library any more.")
+        voice = self._voice_of(request["voice"])[0] if request.get("voice") else None
+        if request.get("voice") and voice is None:
+            raise RuntimeError("The voice is not in the library any more: choose a sound, or a film with its sound.")
         stretches = len(ids) - 1
         for number in range(job.total):
             if job.stop:
@@ -3138,6 +3174,8 @@ class Works(object):
             try:
                 if motion:
                     made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion)
+                elif voice:
+                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop, voice=voice)
                 else:
                     made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
                 if made is None or job.stop:
@@ -3179,7 +3217,7 @@ class Works(object):
                 request[key] = ""
         if request["after"] and self.library.video_path(request["after"]) is None:
             request["after"] = ""
-        wrong = self._fit_motion(request)
+        wrong = self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         request["parent"] = record["id"]

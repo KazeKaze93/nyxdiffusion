@@ -4127,6 +4127,15 @@
   "The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.": "图片中的角色会像影片中的人物一样动作，脸和手也一样；保留影片的声音。时长不超过原影片。",
   "The film to take the motion from is not in the library any more.": "要沿用动作的影片已不在库中。",
   "The picture to move": "要动起来的图片",
-  "The video model {0} needs a CLIP vision model named {1}, in the clip_vision folder.": "视频模型 {0} 需要 clip_vision 文件夹中名为 {1} 的 CLIP vision 模型。"
+  "The video model {0} needs a CLIP vision model named {1}, in the clip_vision folder.": "视频模型 {0} 需要 clip_vision 文件夹中名为 {1} 的 CLIP vision 模型。",
+  "A sound of the Audio station or a film with its sound: the picture speaks or sings it.": "Audio 工作站的声音，或带声音的影片：图片会说出或唱出它。",
+  "Choose the picture that speaks.": "请选择要说话的图片。",
+  "Film: {0}": "影片：{0}",
+  "None: the picture just moves": "无：图片只是动起来",
+  "The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "图片说出或唱出这段声音：嘴唇、脸和身体随之而动，每秒 25 帧。影片与声音等长，最长 {0} 秒，并以它作为影片的声音。",
+  "The picture that speaks": "说话的图片",
+  "The voice is not in the library any more: choose a sound, or a film with its sound.": "这段声音已不在库中：请选择一个声音，或带声音的影片。",
+  "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "这里没有让影片说话的模型：请把 InfiniteTalk（wan2.1_infiniteTalk_single）放进 model_patches 文件夹，并把 wav2vec2 音频编码器放进 audio_encoders。",
+  "Voice": "声音"
  }
 }

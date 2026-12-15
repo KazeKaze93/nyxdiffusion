@@ -4127,6 +4127,15 @@
   "The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.": "Персонаж с картинки двигается так же, как люди в фильме, включая лицо и руки; звук фильма сохраняется. Не длиннее самого фильма.",
   "The film to take the motion from is not in the library any more.": "Фильма, из которого брать движения, больше нет в библиотеке.",
   "The picture to move": "Картинка, которую оживить",
-  "The video model {0} needs a CLIP vision model named {1}, in the clip_vision folder.": "Видеомодели {0} нужна модель CLIP vision с именем {1} в папке clip_vision."
+  "The video model {0} needs a CLIP vision model named {1}, in the clip_vision folder.": "Видеомодели {0} нужна модель CLIP vision с именем {1} в папке clip_vision.",
+  "A sound of the Audio station or a film with its sound: the picture speaks or sings it.": "Звук со станции Audio или фильм со звуком: картинка его произнесёт или споёт.",
+  "Choose the picture that speaks.": "Выберите картинку, которая будет говорить.",
+  "Film: {0}": "Фильм: {0}",
+  "None: the picture just moves": "Нет: картинка просто двигается",
+  "The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "Картинка произносит или поёт голос: губы, лицо и тело двигаются в такт, 25 кадров в секунду. Фильм длится столько же, сколько голос, но не больше {0} с, и голос становится его звуком.",
+  "The picture that speaks": "Картинка, которая говорит",
+  "The voice is not in the library any more: choose a sound, or a film with its sound.": "Голоса больше нет в библиотеке: выберите звук или фильм со звуком.",
+  "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "Здесь нет модели, чтобы фильм заговорил: положите InfiniteTalk (wan2.1_infiniteTalk_single) в папку model_patches и аудиоэнкодер wav2vec2 в audio_encoders.",
+  "Voice": "Голос"
  }
 }

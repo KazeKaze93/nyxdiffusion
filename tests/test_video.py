@@ -94,18 +94,46 @@ class FamiliesTest(unittest.TestCase):
                    "patch_embedding.weight": {"shape": [5120, 36, 1, 2, 2]}, "head.modulation": {"shape": [1, 2, 5120]},
                    "img_emb.proj.0.weight": {"shape": [1280]}}
         self.assertEqual(video.family_of_names(animate), "wan_animate2")
-        # Without the metadata it is a Wan i2v file, which no family here takes; nor with another model type.
+        # Without the metadata it is a Wan 2.1 image-to-video file.
         plain = dict((key, value) for key, value in animate.items() if key != "__metadata__")
-        self.assertIsNone(video.family_of_names(plain))
+        self.assertEqual(video.family_of_names(plain), "wan_i2v")
+        # A model type no family knows is not heeded: the tensors tell.
         other = dict(animate, __metadata__={"config": '{"transformer": {"model_type": "s2v"}}'})
-        self.assertIsNone(video.family_of_names(other))
+        self.assertEqual(video.family_of_names(other), "wan_i2v")
         broken = dict(animate, __metadata__={"config": "not json"})
-        self.assertIsNone(video.family_of_names(broken))
+        self.assertEqual(video.family_of_names(broken), "wan_i2v")
         # A Wan 2.1 text-to-video file is still that, metadata or not; one saying animate2 is not.
         t2v = {"patch_embedding.weight": {"shape": [1536, 16, 1, 2, 2]}, "head.modulation": {"shape": [1]}}
         self.assertEqual(video.family_of_names(t2v), "wan_t2v")
         self.assertEqual(video.family_of_names(dict(t2v, __metadata__={"config": '{"transformer": {"model_type": "t2v"}}'})), "wan_t2v")
         self.assertIsNone(video.family_of_names(dict(t2v, __metadata__={"config": '{"transformer": {"model_type": "animate2"}}'})))
+
+    def test_wan_image_to_video_and_its_kin_are_told_apart(self):
+        i2v = {"patch_embedding.weight": {"shape": [5120, 36, 1, 2, 2]}, "head.modulation": {"shape": [1]}, "img_emb.proj.0.weight": {"shape": [1280]}}
+        self.assertEqual(video.family_of_names(i2v), "wan_i2v")
+        # Wan 2.1 first-last-frame (img_emb.emb_pos) is not it; nor a file without CLIP vision features.
+        self.assertIsNone(video.family_of_names(dict(i2v, **{"img_emb.emb_pos": {"shape": [1, 514, 1280]}})))
+        self.assertIsNone(video.family_of_names(dict((key, value) for key, value in i2v.items() if key != "img_emb.proj.0.weight")))
+        self.assertEqual(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 16, 1, 2, 2]}})), "wan_t2v")
+        self.assertIsNone(video.family_of_names(dict(i2v, **{"patch_embedding.weight": {"shape": [5120, 20, 1, 2, 2]}})))
+
+    def test_a_film_as_long_as_its_voice(self):
+        made = video.clean({"prompt": "x", "voice": "v", "first": "a", "seconds": 3}, "wan_i2v")
+        self.assertEqual((made["voice"], made["fps"], made["steps"]), ("v", 16, 20))
+        self.assertEqual(video.clean({"prompt": "x", "voice": "v"}, "wan_t2v")["voice"], "")
+        self.assertEqual(video.clean({"prompt": "x", "fast": True}, "wan_i2v")["steps"], 6)
+        video.fit_to_voice(made, 4.0)  # 100 frames at 25: 97 on the grid
+        self.assertEqual((made["fps"], made["frames"], made["seconds"]), (25, 97, 3.88))
+        video.fit_to_voice(made, 0.1)
+        self.assertEqual(made["frames"], 5)
+        video.fit_to_voice(made, -3)
+        self.assertEqual(made["frames"], 5)
+        video.fit_to_voice(made, 600)  # no longer than a request may be
+        self.assertEqual((made["frames"], made["seconds"]), (373, 14.92))
+        self.assertTrue(video.options({"a": "wan_i2v"}, {}, (), ["wan_i2v"])["families"]["wan_i2v"]["talk"])
+        self.assertFalse(video.options({"a": "wan_i2v"}, {})["families"]["wan_i2v"]["talk"])
+        self.assertFalse(video.options({"a": "minimax_h3"}, {}, (), ["minimax_h3"])["families"]["minimax_h3"]["talk"])
+        self.assertIn("Voice: v", video.describe(dict(made, prompt="x")))
 
     def test_a_film_moved_as_another_takes_its_rate_and_length(self):
         made = video.clean({"prompt": "x", "motion_from": "dance", "first": "a", "seconds": 5}, "wan_animate2")
@@ -528,6 +556,87 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertIn("motion from is not in the library", job.error)
         self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
+
+    def voice(self, works, seconds=2.0):
+        """A sound of the library: a tone that grows louder, `seconds` long."""
+        import math
+        import struct
+        import wave
+
+        path = os.path.join(self.root, "voice.flac")
+        rate = 16000
+        with wave.open(path, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(rate)
+            count = int(seconds * rate)
+            out.writeframes(b"".join(struct.pack("<h", int(30000 * (index / float(count)) * math.sin(index / 8.0))) for index in range(count)))
+        return works.library.add_sound(path, Image.new("RGB", (8, 8)), {"prompt": "a voice"}, "sounds", {"seconds": seconds, "rate": rate, "channels": 1})["id"]
+
+    def test_a_picture_speaks_a_voice(self):
+        works = self.works(FakeHost())
+        face = works.library.add(Image.new("RGB", (64, 64), (40, 40, 160)), {"prompt": "a face"}, "pictures")["id"]
+        voice = self.voice(works, 2.0)
+        asked = {"prompt": "she speaks", "model": "fake-wan-i2v.safetensors", "count": 2, "seed": 3, "seconds": 9, "first": face, "voice": voice, "fast": True}
+        self.assertTrue(works.video_options()["families"]["wan_i2v"]["talk"])
+        self.assertEqual(works.answer_video(dict(asked, first="")), (400, {"error": "Choose the picture that speaks."}))
+        gone = (400, {"error": "The voice is not in the library any more: choose a sound, or a film with its sound."})
+        self.assertEqual(works.answer_video(dict(asked, voice="nothing")), gone)
+        self.assertEqual(works.answer_video(dict(asked, voice=face)), gone)  # a picture is no voice
+        status, answer = works.answer_video(asked)
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        # As long as the voice at 25 a second (50 frames make 49), seed by seed, with the voice as its sound.
+        self.assertEqual((job.request["fps"], job.request["frames"], job.request["seconds"]), (25, 49, 1.96))
+        films = [works.library.get(one) for one in job.pictures]
+        self.assertEqual([film["params"]["seed"] for film in films], [3, 4])
+        film = films[0]
+        self.assertEqual((film["params"]["voice"], film["video"]["sound"], film["video"]["fps"]), (voice, True, 25))
+        import av
+
+        with av.open(works.video_file(film["id"])[0]) as made:
+            self.assertEqual(len(made.streams.audio), 1)
+        # Louder at the end than at the start: the fake host lights the picture with the voice.
+        first, last = (video.frame_at(works.video_file(film["id"])[0], at).getpixel((4, 4)) for at in (0, 0.2))
+        self.assertGreater(last[0], first[0])
+        # A film with its sound is a voice too; one without sound is not.
+        status, plain = works.answer_video({"prompt": "c", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        silent = self.wait(works, plain["job"]["id"]).pictures[0]
+        self.assertEqual(works.answer_video(dict(asked, voice=silent)), gone)
+        status, sounded = works.answer_video_sound({"id": silent, "sound": voice})
+        self.assertEqual(status, 200)
+        status, answer = works.answer_video(dict(asked, voice=sounded["film"]["id"], count=1))
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(self.wait(works, answer["job"]["id"]).state, "done")
+        # Finished: the same voice again; the voice gone, finishing is refused and a job asked for fails.
+        status, finish = works.answer_video_finish({"id": film["id"]})
+        self.assertEqual(status, 200, finish)
+        final = works.library.get(self.wait(works, finish["job"]["id"]).pictures[0])
+        self.assertEqual((final["params"]["voice"], final["params"]["fps"]), (voice, 25))
+        works.host.delay = 0.3
+        works.answer_video({"prompt": "y", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        status, answer = works.answer_video(dict(asked, count=1))
+        os.remove(works.library.sound_path(voice))
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "failed")
+        self.assertIn("The voice is not in the library", job.error)
+        self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
+
+    def test_a_voice_without_a_model_to_speak_with(self):
+        host = FakeHost()
+        host.talks = False
+        works = self.works(host)
+        face = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a face"}, "pictures")["id"]
+        self.assertFalse(works.video_options()["families"]["wan_i2v"]["talk"])
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-wan-i2v.safetensors", "first": face, "voice": self.voice(works)})
+        self.assertEqual(status, 400)
+        self.assertIn("no model here to make a film speak", answer["error"])
+        # Without a voice the same model makes a film from the picture, at its own rate.
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-wan-i2v.safetensors", "first": face, "seconds": 2})
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual((job.state, job.request["fps"], job.request["voice"]), ("done", 16, ""))
 
     def test_a_film_enlarged(self):
         host = FakeHost()
