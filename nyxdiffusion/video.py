@@ -66,6 +66,18 @@ FAMILIES = {
                      "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False, "motion": True,
                      "sampler": "lcm", "scheduler": "simple", "cfg": 1.0, "shift": 5.0, "negative": WAN_NEGATIVE,
                      "defaults": {"steps": 10, "fast_steps": 10, "seconds": 5.0, "width": 480, "height": 864}},
+    # Wan 2.1 image to video (14B, 480p or 720p): 36 channels in and CLIP vision features of the
+    # picture. With a voice it talks: InfiniteTalk (a model patch) moves the lips, face and body
+    # to the voice, at 25 frames a second as ComfyUI's template "video_wan2_1_infinitetalk" runs
+    # it (lightx2v's LoRA, euler/normal, 6 steps, CFG 1), the film as long as the voice.
+    "wan_i2v": {"graph": "wan_i2v", "tell": [("patch_embedding.weight", "head.modulation", "img_emb.proj.0.weight")],
+                "channels": {"patch_embedding.weight": 36}, "without": ("img_emb.emb_pos",),
+                "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                "clip_vision": ("clip_vision_h",), "talk": ("infinitetalk",), "audio_encoder": ("wav2vec2",),
+                "fast": ("lightx2v", "i2v"), "fast_sampling": {"sampler": "euler", "scheduler": "normal", "cfg": 1.0},
+                "fps": 16, "talk_fps": 25, "grid": (4, 1), "first_frame": True, "last_frame": False,
+                "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 5.0, "negative": WAN_NEGATIVE,
+                "defaults": {"steps": 20, "fast_steps": 6, "seconds": 5.0, "width": 864, "height": 480}},
     # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
     "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
              "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
@@ -190,6 +202,8 @@ def clean(body, family, seed=None):
         "after": str(body.get("after") or "") if parts.get("first_frame") else "",
         # The film whose motion the character takes (Wan Animate), a film of the library by id.
         "motion_from": str(body.get("motion_from") or "") if parts.get("motion") else "",
+        # The voice the picture speaks or sings (InfiniteTalk): a sound or a film of the library.
+        "voice": str(body.get("voice") or "") if parts.get("talk") else "",
     }
     if request["after"]:
         request["first"] = ""
@@ -211,6 +225,18 @@ def fit_to_motion(request, frames, fps):
     request["fps"] = int(round(fps)) if abs(fps - round(fps)) < 1e-6 else fps
     request["frames"] = count
     request["seconds"] = round(count / fps, 2)
+
+
+def fit_to_voice(request, seconds):
+    # type: (Dict[str, Any], float) -> None
+    """A request that speaks a voice of `seconds`: at the family's talking rate, as long as the
+    voice (no longer than a request may be), on the grid (4k + 1), at least 5 frames."""
+    fps = FAMILIES[request["family"]].get("talk_fps") or request["fps"]
+    wanted = int(round(min(max(float(seconds), 0.0), SECONDS[1]) * fps))
+    count = max(5, ((max(1, wanted) - 1) // 4) * 4 + 1)
+    request["fps"] = fps
+    request["frames"] = count
+    request["seconds"] = round(count / float(fps), 2)
 
 
 def is_upscaler(names):
@@ -244,6 +270,8 @@ def describe(request):
     enlarged = request.get("enlarged")
     if isinstance(enlarged, dict):
         settings.append(("Enlarged", "x%s by %s" % (enlarged.get("scale"), enlarged.get("model"))))
+    if request.get("voice"):
+        settings.append(("Voice", request.get("voice")))
     keys = request.get("keys")
     if isinstance(keys, dict):
         settings.append(("Stretch", "%s of %s" % (int(keys.get("part", 0)) + 1, keys.get("of"))))
@@ -290,16 +318,17 @@ def write_film(pictures, fps, path):
             film.mux(packet)
 
 
-def options(models, fast, upscalers=()):
-    # type: (Dict[str, str], Dict[str, str], Iterable[str]) -> Dict[str, Any]
+def options(models, fast, upscalers=(), talking=()):
+    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
     each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
-    the models that enlarge films."""
+    the models that enlarge films; `talking`: the families that can speak a voice here."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
         families[family] = {"fps": parts["fps"], "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
                             "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")),
+                            "talk": bool(parts.get("talk")) and family in set(talking),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],

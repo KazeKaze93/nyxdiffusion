@@ -26,6 +26,8 @@ interface Form {
   between: string[]
   /** The film whose motion the picture takes (Wan Animate). */
   motion: string
+  /** The voice the picture speaks (InfiniteTalk), '' for none. */
+  voice: string
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
@@ -44,11 +46,12 @@ function startForm(video: VideoOptions): Form {
     last: '',
     between: [],
     motion: '',
+    voice: '',
   }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, last: '', between: [], motion: '' }
+    const merged = { ...usual, ...kept, last: '', between: [], motion: '', voice: '' }
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
     return merged
@@ -491,6 +494,14 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
   )
 }
 
+/** The Select's value for "no voice" (a Select has no empty value). */
+const NO_VOICE = 'none'
+
+/** The model a form names, or the first there is. */
+function chosenModelOf(video: VideoOptions | undefined, name: string | undefined) {
+  return video?.models.length ? video.models.find((one) => one.name === name) ?? video.models[0] : undefined
+}
+
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
   const tray = useStore((state) => state.tray)
@@ -631,6 +642,23 @@ export function VideoStation() {
     }
   }
   const allFilms = sheets.flatMap((sheet) => sheet.pictures)
+  // The voices a picture may speak: the Audio station's sounds and the films with their sound.
+  const [heard, setHeard] = useState<Picture[]>([])
+  const talks = !!(chosenModelOf(video, form?.model) && video?.families[chosenModelOf(video, form?.model)!.family]?.talk)
+  useEffect(() => {
+    if (!talks) return
+    api.sounds().then(({ sheets: found }) => setHeard(found.flatMap((sheet) => sheet.pictures)), () => setHeard([]))
+  }, [talks])
+  const voices = [...heard, ...allFilms.filter((one) => one.video?.sound)]
+  const voiceName = (id: string) => {
+    if (id === NO_VOICE) return t('None: the picture just moves')
+    const found = voices.find((one) => one.id === id)
+    if (!found) return id
+    const words = String(found.params.prompt ?? '')
+    const short = words.length > 36 ? `${words.slice(0, 36)}…` : words
+    if (found.video) return short ? t('Film: {0}', short) : t('Edited film')
+    return `${short} · ${t('seed')} ${found.params.seed ?? ''}`
+  }
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
   const enlarge = async (id: string, scale: number) => {
@@ -679,6 +707,7 @@ export function VideoStation() {
   const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
   // Keyframes: only between a first and a last picture, on a model that ends on one.
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
+  const talking = family.talk && !!form.voice
   const keyed = family.lastFrame && (!!first || !!carried) && !!form.last
   const between = keyed ? form.between.filter(Boolean) : []
   const make = async () => {
@@ -687,7 +716,7 @@ export function VideoStation() {
       const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
         count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? form.last : '',
-        between, after: carried ? after : '', motion_from: family.motion ? form.motion : '',
+        between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
       })
       toJoin.current = between.length ? { sheet, films: form.count } : null
       watchJobs()
@@ -725,6 +754,12 @@ export function VideoStation() {
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />
         )}
+        {family.talk && (
+          <Field label={t('Voice')} hint={t('A sound of the Audio station or a film with its sound: the picture speaks or sings it.')}>
+            <Select label={t('Voice')} value={form.voice || NO_VOICE} options={[NO_VOICE, ...voices.map((one) => one.id)]} renderOption={voiceName}
+              onValueChange={(id) => setForm({ voice: id === NO_VOICE ? '' : id })} />
+          </Field>
+        )}
         {carried ? (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">{t('Start on')}</span>
@@ -738,7 +773,7 @@ export function VideoStation() {
             </div>
           </div>
         ) : family.firstFrame ? (
-          <FramePicker label={family.motion ? t('The picture to move') : t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
+          <FramePicker label={family.motion ? t('The picture to move') : talking ? t('The picture that speaks') : t('Start on')} value={first ?? ''} tray={tray} onChange={(id) => setVideoFirst(id || null)} />
         ) : (
           <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
         )}
@@ -770,8 +805,10 @@ export function VideoStation() {
           <Select label={t('Size')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
             renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
         </Field>
-        <SliderField label={between.length ? t('Length of each stretch') : t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
-          format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
+        {!talking && (
+          <SliderField label={between.length ? t('Length of each stretch') : t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
+            format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
+        )}
         <SliderField label={t('Films')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
           onChange={(count) => setForm({ count })} />
         <Field label={t('Seed')} hint={t('-1: a new one each time; each film takes the next')}>
@@ -788,7 +825,10 @@ export function VideoStation() {
         {family.motion && (
           <p className="text-xs text-muted-foreground">{t('The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.')}</p>
         )}
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried)))}>
+        {talking && (
+          <p className="text-xs text-muted-foreground">{t('The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.', video.seconds[1])}</p>
+        )}
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried)}>
           {t('Make {0} {0|film|films}', form.count)}
         </Button>
         <p className="text-xs text-muted-foreground">
