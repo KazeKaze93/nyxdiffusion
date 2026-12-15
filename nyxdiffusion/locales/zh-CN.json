@@ -4096,6 +4096,14 @@
   "The preview lights the shapes the picture has, read from its depth: no model. The edit model then makes the light believable, with its shadows and reflections.": "预览按图片深度读出的形体打光，不用模型。之后编辑模型会让光照可信，带上阴影和反射。",
   "The relief is 0 to 100.": "起伏为 0 到 100。",
   "Warm": "暖光",
-  "Where the light comes from": "光从哪里来"
+  "Where the light comes from": "光从哪里来",
+  "A picture to pass through is not in the library any more.": "要经过的图片已不在图库中。",
+  "Add a picture to pass through": "添加要经过的图片",
+  "Each film through keyframes is made as stretches from one picture to the next: join them into one film again": "经过关键帧的影片由从一张图片到下一张的片段组成：将它们重新合成一部影片",
+  "Join the stretches": "合并片段",
+  "Keyframes: the film passes through these pictures in order, made as one stretch from each to the next": "关键帧：影片按顺序经过这些图片，每两张之间生成一段",
+  "Length of each stretch": "每段时长",
+  "Pass through {0}": "经过 {0}",
+  "Take out picture {0} to pass through": "移除要经过的图片 {0}"
  }
 }
