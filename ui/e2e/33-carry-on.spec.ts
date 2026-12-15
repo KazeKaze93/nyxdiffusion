@@ -45,6 +45,9 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await expect(form.getByRole('group', { name: 'Start on' })).toHaveCount(0)
   await carries.getByRole('button', { name: 'Start on a picture instead' }).click()
   await expect(form.getByRole('group', { name: 'Start on' })).toBeVisible()
+  // No picture to start on: the film's end alone is the start.
+  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: 'None', exact: true }).click()
+  await expect(form.getByRole('button', { name: 'Add a picture to pass through' })).toHaveCount(0)
   await tile.click()
   await player.getByRole('button', { name: 'Carry on from its end' }).click()
   await expect(carries).toBeVisible()
