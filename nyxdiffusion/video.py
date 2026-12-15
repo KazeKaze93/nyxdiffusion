@@ -27,6 +27,7 @@ A family:
   defaults   the request's values for it: steps without and with the fast LoRA, the length
              and the size
 """
+import json
 import random
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -56,6 +57,15 @@ FAMILIES = {
                  "fast": None, "fps": 24, "grid": (4, 1), "first_frame": True, "last_frame": False,
                  "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 8.0, "negative": WAN_NEGATIVE,
                  "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 1344, "height": 768}},
+    # Wan Animate 2: a character (the picture to start on) moved as the people of another film
+    # move, its faces and hands too; a Wan 2.1 14B i2v file told apart by its metadata alone.
+    # As ComfyUI's blueprint "Motion Transfer (Wan Animate 2 Distilled)": LCM, 10 steps, CFG 1.
+    "wan_animate2": {"graph": "wan_animate2", "tell": [("patch_embedding.weight", "head.modulation", "img_emb.proj.0.weight")],
+                     "model_type": "animate2", "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan",
+                     "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"), "clip_vision": ("clip_vision_h",),
+                     "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False, "motion": True,
+                     "sampler": "lcm", "scheduler": "simple", "cfg": 1.0, "shift": 5.0, "negative": WAN_NEGATIVE,
+                     "defaults": {"steps": 10, "fast_steps": 10, "seconds": 5.0, "width": 480, "height": 864}},
     # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
     "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
              "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
@@ -91,12 +101,22 @@ def family_of_names(names, checkpoint=False):
     only the families whose models are checkpoints; else only the others."""
     shapes = names if isinstance(names, dict) else {}
     present = set(names)
+    # A file may say what it is in its metadata (ComfyUI reads {"config": {"transformer": {"model_type"}}}).
+    told = ""
+    try:
+        told = str(json.loads((shapes.get("__metadata__") or {}).get("config") or "{}").get("transformer", {}).get("model_type") or "")
+    except (ValueError, AttributeError, TypeError):
+        told = ""
 
     def found(one):
         return [name for name in present if name == one or name.endswith("." + one)]
 
     for family, parts in FAMILIES.items():
         if bool(parts.get("checkpoint")) != checkpoint or any(found(one) for one in parts.get("without", ())):
+            continue
+        # A family told by its metadata takes only files that say so; the others none that say so.
+        known = told if any(one.get("model_type") == told for one in FAMILIES.values()) else ""
+        if (parts.get("model_type") or "") != known:
             continue
         for needed in parts["tell"]:
             if not all(found(one) for one in needed):
@@ -168,6 +188,8 @@ def clean(body, family, seed=None):
         # A film carried on from the end of another (a film of the library, by id): its last
         # frame is the first picture, so a picture to start on is not taken beside it.
         "after": str(body.get("after") or "") if parts.get("first_frame") else "",
+        # The film whose motion the character takes (Wan Animate), a film of the library by id.
+        "motion_from": str(body.get("motion_from") or "") if parts.get("motion") else "",
     }
     if request["after"]:
         request["first"] = ""
@@ -177,6 +199,18 @@ def clean(body, family, seed=None):
     request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
                           if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] else [])
     return request
+
+
+def fit_to_motion(request, frames, fps):
+    # type: (Dict[str, Any], int, float) -> None
+    """A request whose motion comes from a film of `frames` at `fps`: made at the film's rate, as
+    long as asked but no longer than the film, on the family's grid (4k + 1), at least 5 frames."""
+    fps = float(fps) or float(request["fps"])
+    wanted = min(int(round(float(request["seconds"]) * fps)), int(frames))
+    count = max(5, ((max(1, wanted) - 1) // 4) * 4 + 1)
+    request["fps"] = int(round(fps)) if abs(fps - round(fps)) < 1e-6 else fps
+    request["frames"] = count
+    request["seconds"] = round(count / fps, 2)
 
 
 def is_upscaler(names):
@@ -265,7 +299,7 @@ def options(models, fast, upscalers=()):
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
         families[family] = {"fps": parts["fps"], "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
-                            "lastFrame": bool(parts.get("last_frame")),
+                            "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],

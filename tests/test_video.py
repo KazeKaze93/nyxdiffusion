@@ -89,6 +89,41 @@ class FamiliesTest(unittest.TestCase):
         self.assertEqual((shown["wan_t2v"]["firstFrame"], shown["ltxv"]["firstFrame"]), (False, True))
         self.assertEqual((shown["wan_t2v"]["fast"], shown["wan_t2v"]["defaults"]["steps"]), ("", 30))
 
+    def test_wan_animate_is_told_by_its_metadata(self):
+        animate = {"__metadata__": {"config": '{"transformer": {"model_type": "animate2"}}'},
+                   "patch_embedding.weight": {"shape": [5120, 36, 1, 2, 2]}, "head.modulation": {"shape": [1, 2, 5120]},
+                   "img_emb.proj.0.weight": {"shape": [1280]}}
+        self.assertEqual(video.family_of_names(animate), "wan_animate2")
+        # Without the metadata it is a Wan i2v file, which no family here takes; nor with another model type.
+        plain = dict((key, value) for key, value in animate.items() if key != "__metadata__")
+        self.assertIsNone(video.family_of_names(plain))
+        other = dict(animate, __metadata__={"config": '{"transformer": {"model_type": "s2v"}}'})
+        self.assertIsNone(video.family_of_names(other))
+        broken = dict(animate, __metadata__={"config": "not json"})
+        self.assertIsNone(video.family_of_names(broken))
+        # A Wan 2.1 text-to-video file is still that, metadata or not; one saying animate2 is not.
+        t2v = {"patch_embedding.weight": {"shape": [1536, 16, 1, 2, 2]}, "head.modulation": {"shape": [1]}}
+        self.assertEqual(video.family_of_names(t2v), "wan_t2v")
+        self.assertEqual(video.family_of_names(dict(t2v, __metadata__={"config": '{"transformer": {"model_type": "t2v"}}'})), "wan_t2v")
+        self.assertIsNone(video.family_of_names(dict(t2v, __metadata__={"config": '{"transformer": {"model_type": "animate2"}}'})))
+
+    def test_a_film_moved_as_another_takes_its_rate_and_length(self):
+        made = video.clean({"prompt": "x", "motion_from": "dance", "first": "a", "seconds": 5}, "wan_animate2")
+        self.assertEqual((made["motion_from"], made["steps"], made["width"], made["height"]), ("dance", 10, 480, 864))
+        self.assertEqual(video.clean({"prompt": "x", "motion_from": "dance"}, "minimax_h3")["motion_from"], "")
+        video.fit_to_motion(made, 73, 24.0)  # 5 s asked, the film is 73 frames at 24
+        self.assertEqual((made["frames"], made["fps"], made["seconds"]), (73, 24, 3.04))
+        made = video.clean({"prompt": "x", "motion_from": "dance", "seconds": 2}, "wan_animate2")
+        video.fit_to_motion(made, 500, 30)
+        self.assertEqual((made["frames"], made["fps"], made["seconds"]), (57, 30, 1.9))
+        video.fit_to_motion(made, 3, 24)  # shorter than one piece: at least 5
+        self.assertEqual(made["frames"], 5)
+        made = video.clean({"prompt": "x", "seconds": 1}, "wan_animate2")
+        video.fit_to_motion(made, 100, 23.976)
+        self.assertEqual((made["frames"], made["fps"]), (21, 23.976))
+        self.assertTrue(video.options({"a.safetensors": "wan_animate2"}, {})["families"]["wan_animate2"]["motion"])
+        self.assertFalse(video.options({"a.safetensors": "minimax_h3"}, {})["families"]["minimax_h3"]["motion"])
+
     def test_frames_on_the_grid_of_the_model(self):
         # 17k + 5 frames at 24 a second, rounded up, as ComfyUI's workflow does: 5 s is 124.
         self.assertEqual(video.frames_for("minimax_h3", 5), 124)
@@ -452,6 +487,47 @@ class RoutesTest(unittest.TestCase):
         job = self.wait(works, finish["job"]["id"])
         self.assertEqual(job.state, "done", job.error)
         self.assertEqual(works.library.get(job.pictures[0])["params"]["after"], "")
+
+    def test_a_picture_moved_as_the_people_of_a_film_move(self):
+        works = self.works(FakeHost())
+        red = works.library.add(Image.new("RGB", (64, 64), (220, 0, 0)), {"prompt": "red"}, "pictures")["id"]
+        status, answer = works.answer_video({"prompt": "circles", "model": "fake-video.safetensors", "count": 1, "seed": 1, "seconds": 1})
+        dance = self.wait(works, answer["job"]["id"]).pictures[0]
+        asked = {"prompt": "a red figure dances", "model": "fake-wan-animate.safetensors", "count": 2, "seed": 4, "seconds": 5}
+        # The film and the picture are needed, and must be there.
+        self.assertEqual(works.answer_video(dict(asked, first=red)), (400, {"error": "Choose the film whose motion the picture takes."}))
+        gone = (400, {"error": "The film to take the motion from is not in the library any more."})
+        self.assertEqual(works.answer_video(dict(asked, first=red, motion_from="nothing")), gone)
+        self.assertEqual(works.answer_video(dict(asked, first=red, motion_from=red)), gone)
+        self.assertEqual(works.answer_video(dict(asked, motion_from=dance)),
+                         (400, {"error": "Choose the picture to move: the character takes the motion of the film."}))
+        status, answer = works.answer_video(dict(asked, first=red, motion_from=dance))
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        films = [works.library.get(one) for one in job.pictures]
+        # At the motion film's rate, as long as it (its 39 frames make 37 on Wan's grid), seed by seed.
+        self.assertEqual([film["params"]["seed"] for film in films], [4, 5])
+        film = films[0]
+        self.assertEqual((film["params"]["motion_from"], film["params"]["first"], film["params"]["fps"]), (dance, red, 24))
+        self.assertEqual((job.request["frames"], job.request["seconds"]), (37, 1.54))
+        self.assertEqual((film["video"]["frames"], film["video"]["fps"]), (6, 24))  # the fake host makes 6
+        frame = video.frame_at(works.video_file(film["id"])[0], 0).getpixel((10, 10))
+        self.assertGreater(frame[0], 100)  # half the red picture over the motion film's frame
+        # Finished: the same motion again.
+        status, finish = works.answer_video_finish({"id": film["id"]})
+        self.assertEqual(status, 200)
+        final = works.library.get(self.wait(works, finish["job"]["id"]).pictures[0])
+        self.assertEqual((final["params"]["motion_from"], final["params"]["fps"]), (dance, 24))
+        # The motion film gone: finishing is refused, and a job already asked for fails.
+        works.host.delay = 0.3
+        works.answer_video({"prompt": "y", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        status, answer = works.answer_video(dict(asked, first=red, motion_from=dance, count=1))
+        os.remove(works.library.video_path(dance))
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "failed")
+        self.assertIn("motion from is not in the library", job.error)
+        self.assertEqual(works.answer_video_finish({"id": film["id"]}), gone)
 
     def test_a_film_enlarged(self):
         host = FakeHost()

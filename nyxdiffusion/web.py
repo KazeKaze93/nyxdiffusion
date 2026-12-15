@@ -3076,6 +3076,9 @@ class Works(object):
             return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The film to carry on is not in the library any more."}
+        wrong = self._fit_motion(request)
+        if wrong:
+            return 400, {"error": wrong}
         if request["fast"] and not self.host.video_fast(request["family"]):
             request["fast"] = False
             request["steps"] = video.FAMILIES[request["family"]]["defaults"]["steps"]
@@ -3084,6 +3087,23 @@ class Works(object):
         count = request.pop("count")
         # With keyframes, each film is made as one stretch from each picture to the next.
         return 200, {"job": self.queue.submit("video", request, count * (len(request["between"]) + 1)), "sheet": request["sheet"]}
+
+    def _fit_motion(self, request):
+        # type: (Dict[str, Any]) -> str
+        """For a family that takes its motion from a film (Wan Animate): the film checked and the
+        request made at its rate and no longer than it. The error, or "" when all is well."""
+        if not video.FAMILIES[request["family"]].get("motion"):
+            return ""
+        if not request["motion_from"]:
+            return "Choose the film whose motion the picture takes."
+        record = self.library.get(request["motion_from"])
+        if record is None or self.library.video_path(request["motion_from"]) is None:
+            return "The film to take the motion from is not in the library any more."
+        about = record.get("video") or {}
+        video.fit_to_motion(request, int(about.get("frames") or 1), float(about.get("fps") or request["fps"]))
+        if not request["first"] and not request["after"]:
+            return "Choose the picture to move: the character takes the motion of the film."
+        return ""
 
     def _run_video(self, job):
         # type: (Job) -> None
@@ -3098,6 +3118,10 @@ class Works(object):
         carried = self.library.video_path(request["after"]) if request.get("after") else None
         if carried:
             pictures[0] = self.host.video_frame(carried, 1e9).convert("RGB")
+        # Wan Animate: the film whose motion the picture takes, given to the host as a file.
+        motion = self.library.video_path(request["motion_from"]) if request.get("motion_from") else None
+        if request.get("motion_from") and motion is None:
+            raise RuntimeError("The film to take the motion from is not in the library any more.")
         stretches = len(ids) - 1
         for number in range(job.total):
             if job.stop:
@@ -3112,7 +3136,10 @@ class Works(object):
                     params["after"] = ""  # only the first stretch starts where the film carried on ends
             film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
             try:
-                made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
+                if motion:
+                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion)
+                else:
+                    made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
                 if made is None or job.stop:
                     return
                 params["frames"] = made["frames"]
@@ -3152,6 +3179,9 @@ class Works(object):
                 request[key] = ""
         if request["after"] and self.library.video_path(request["after"]) is None:
             request["after"] = ""
+        wrong = self._fit_motion(request)
+        if wrong:
+            return 400, {"error": wrong}
         request["parent"] = record["id"]
         request["sheet"] = record["sheet"]
         request["label"] = "Finishing a film"
