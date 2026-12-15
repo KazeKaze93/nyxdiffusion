@@ -136,7 +136,8 @@ export function AudioStation() {
     try {
       await api.makeAudio({
         model: model.name, prompt: form.prompt, seconds, count: form.count, seed: form.seed,
-        ...(family.lyrics ? { lyrics: form.lyrics, bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
+        ...(family.lyrics ? { lyrics: form.lyrics } : {}),
+        ...(family.tune ? { bpm: form.bpm, key: form.key, language: form.language, meter: form.meter } : {}),
       })
       watchJobs()
     } catch (failed) {
@@ -153,7 +154,9 @@ export function AudioStation() {
         )}
         <Field
           label={family.lyrics ? t('Style') : t('What it sounds like')}
-          hint={family.lyrics ? t('The kind of music, the instruments, the voice and the mood.') : t('The sound, where it is, what makes it.')}
+          hint={!family.lyrics ? t('The sound, where it is, what makes it.')
+            : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
+            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}
         >
           <Textarea
             aria-label={family.lyrics ? t('Style') : t('What it sounds like')}
@@ -176,7 +179,7 @@ export function AudioStation() {
         )}
         <SliderField label={t('Length')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
-        {family.lyrics && (
+        {family.tune && (
           <>
             <SliderField label={t('Beats a minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
               onChange={(bpm) => setForm({ bpm })} />

@@ -1690,13 +1690,13 @@ class ComfyHost(Host):
 
             encoders = [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
             if parts.get("checkpoint"):
-                model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
+                model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             else:
                 vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
                 model = nodes.UNETLoader().load_unet(name, "default")[0]
             if len(encoders) == 2:
                 clip = nodes.DualCLIPLoader().load_clip(encoders[0], encoders[1], parts["clip_type"], "default")[0]
-            else:
+            elif encoders:
                 clip = nodes.CLIPLoader().load_clip(encoders[0], parts["clip_type"], "default")[0]
             loaded = (name, model, clip, vae)
             with self._lock:
@@ -1731,6 +1731,20 @@ class ComfyHost(Host):
             # The length the model is told is the length asked, as Stable Audio was trained.
             positive, negative = out(nodes_audio.ConditioningStableAudio.execute(positive, negative, 0.0, seconds))[:2]
             latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
+        elif parts["graph"] == "ace_music_flash":
+            from comfy_extras import nodes_ace
+
+            # ComfyUI's template: Generate ABC writes a plan and a score, Generate Music is given
+            # both, and the length it gives back (the song may end before the ceiling asked) is
+            # the latent's. One seed for all three, as there.
+            seed = int(request["seed"])
+            score, plan = out(nodes_ace.AceMusicFlashGenerateABC.execute(
+                clip, request["prompt"], request["lyrics"], seconds, seed, plan_mode={"plan_mode": "generate"}))[:2]
+            positive, length = out(nodes_ace.TextEncodeAceMusicFlash.execute(
+                clip, request["prompt"], request["lyrics"], seconds, seed, use_abc=False,
+                plan_mode={"plan_mode": "use supplied plan", "plan": plan}, abc=score))[:2]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_ace.EmptyAceMusicFlashLatentAudio.execute(length, 1))[0]
         else:  # ace_step15
             from comfy_extras import nodes_ace, nodes_model_advanced
 

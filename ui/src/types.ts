@@ -828,6 +828,8 @@ export interface VideoOptions {
 
 export interface AudioFamily {
   lyrics: boolean
+  /** Told the beats a minute, key, language and meter; else the model plans them from the style. */
+  tune: boolean
   seconds: [number, number]
   defaults: { steps: number; seconds: number; bpm?: number; key?: string; language?: string; meter?: string }
 }
