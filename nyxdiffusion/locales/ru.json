@@ -4136,6 +4136,14 @@
   "The picture that speaks": "Картинка, которая говорит",
   "The voice is not in the library any more: choose a sound, or a film with its sound.": "Голоса больше нет в библиотеке: выберите звук или фильм со звуком.",
   "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "Здесь нет модели, чтобы фильм заговорил: положите InfiniteTalk (wan2.1_infiniteTalk_single) в папку model_patches и аудиоэнкодер wav2vec2 в audio_encoders.",
-  "Voice": "Голос"
+  "Voice": "Голос",
+  "A sound file": "Звуковой файл",
+  "A voice file": "Файл с голосом",
+  "A voice from a file…": "Голос из файла…",
+  "Add a sound file": "Добавить звуковой файл",
+  "Adding the sound…": "Добавляю звук…",
+  "File: {0}": "Файл: {0}",
+  "Sound {0}": "Звук {0}",
+  "That file has no sound that can be read.": "В этом файле нет звука, который можно прочитать."
  }
 }
