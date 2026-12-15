@@ -1815,6 +1815,67 @@ class ComfyHost(Host):
                     found[name] = family
         return found
 
+    def mesh_refines(self):
+        # type: () -> Dict[int, str]
+        """The stages of Direct3D-V3 there are, {stage: file} (mesh.refine_stages): the diffusion
+        models told as its stages by their header; none without DINOv3 among the image encoders."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        if part_named(_files("clip_vision"), mesh.REFINE["encoder"]) is None:
+            return {}
+        stages = []
+        for name in _files("diffusion_models"):
+            try:
+                header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            except Exception:
+                continue
+            if mesh.is_refiner(header):
+                stages.append(name)
+        return mesh.refine_stages(stages)
+
+    def _refined(self, shape, held, figure, request):
+        """A mesh made finer by Direct3D-V3 as the core's example workflow does it: DINOv3 sees
+        the picture and its figure, the stages from 512 up to the one asked each sample the shape
+        (KSampler lcm, simple, 15 steps, CFG 1 with CFGOverride 4 from 10 to 90 %), the last is
+        read out (Surface Nets) and remeshed at 1536."""
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_extras import nodes_custom_sampler, nodes_direct3d_v3 as d3d, nodes_mesh_postprocess as post
+
+        # Hunyuan 3D 2.1 and TRELLIS.2 both give the mesh facing as the picture does (+z), as
+        # Direct3D-V3 wants it: measured on a bust made by both, the front where the face is.
+        stages = self.mesh_refines()
+        last = int(request["refine"])
+        wanted = [stage for stage in mesh.REFINE_STAGES if stage <= last]
+        if any(stage not in stages for stage in wanted):
+            raise RuntimeError("Direct3D-V3 needs a file for each of its stages up to %d, in the diffusion_models folder." % last)
+        parts = held.setdefault("refine", {})
+        if "encoder" not in parts:
+            parts["encoder"] = nodes.CLIPVisionLoader().load_clip(part_named(_files("clip_vision"), mesh.REFINE["encoder"]))[0]
+        picture, mask = figure
+        pixels = torch.from_numpy(np.asarray(picture.convert("RGB")).astype(np.float32) / 255.0)[None]
+        seen = None
+        if mask is not None:
+            seen = torch.from_numpy(np.asarray(mask.convert("L").resize(picture.size)).astype(np.float32) / 255.0)[None]
+        cfg, start, end = mesh.REFINE["guidance"]
+        guided = {"cfg": mesh.REFINE["cfg"], "sampler": mesh.REFINE["sampler"], "scheduler": mesh.REFINE["scheduler"]}
+        positive = negative = latent = made = None
+        for stage in wanted:
+            if stage not in parts:
+                parts[stage] = nodes.UNETLoader().load_unet(stages[stage], "default")[0]
+            model = _v3(nodes_custom_sampler.CFGOverride, parts[stage], cfg, start, end)[0]
+            if made is None:
+                positive, negative, latent = _v3(d3d.Direct3DV3Conditioning, parts["encoder"], str(stage), shape, pixels, seen)[:3]
+            else:
+                positive, negative, latent = _v3(d3d.Direct3DV3UpsampleStage, positive, made, str(stage))[:3]
+            made = self._sampled(model, positive, negative, latent, guided, mesh.REFINE["steps"], int(request["seed"]))
+        finer = _v3(d3d.Direct3DV3Decode, made)[0]
+        return _v3(post.RemeshMesh, finer, mesh.REFINE["remesh"], {"sign_mode": "solid", "fill": 20.0, "qef": False},
+                   1.0, 0.0, False, 0, 0.0, 20000000)[0]
+
     def _mesh_models(self, name, family):
         """The parts of a 3D model, loaded as ComfyUI's own workflow for its family loads them:
         {"model", "encoder", "vae"} for a checkpoint (ImageOnlyCheckpointLoader), {"model",
@@ -1853,18 +1914,20 @@ class ComfyHost(Host):
                 self._mesh = loaded
         return loaded[1]
 
-    def make_mesh(self, request, image, path, stopped):
-        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+    def make_mesh(self, request, image, path, stopped, figure=None):
+        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool], Any) -> Optional[Dict[str, Any]]
         """One mesh of a request (nyxdiffusion.mesh.clean) from `image` (already as the model
         wants it: mesh.prepare), written to `path` as a .glb: what ComfyUI's own workflow for the
         family does, then the mesh brought down to the faces asked and smoothed. Gives {"cover":
-        a picture of it (PIL), "vertices", "faces"}; None when it was stopped."""
+        a picture of it (PIL), "vertices", "faces"}; None when it was stopped. With
+        request["refine"], the shape is made finer by Direct3D-V3 (_refined) looking at `figure`,
+        (the picture, the mask of its figure or None), before it is brought down."""
         def work():
-            return self._made_mesh(request, image, path)
+            return self._made_mesh(request, image, path, figure if figure is not None else (image, None))
 
         return self._on_queue(work, stopped)
 
-    def _made_mesh(self, request, image, path):
+    def _made_mesh(self, request, image, path, figure):
         import copy
 
         import numpy as np
@@ -1875,9 +1938,9 @@ class ComfyHost(Host):
         held = self._mesh_models(request["model"], request["family"])
         pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
         if mesh.FAMILIES[request["family"]]["graph"] == "trellis2":
-            shape = self._trellis2(request, held, pixels)
+            shape = self._trellis2(request, held, pixels, figure)
         else:
-            shape = self._hunyuan3d(request, held, pixels)
+            shape = self._hunyuan3d(request, held, pixels, figure)
         glb = nodes_save_3d.mesh_item_to_glb_bytes(shape, 0)
         if glb is None:
             raise RuntimeError("The model made no shape from this picture: try another seed, or a picture of one object on a plain background.")
@@ -1894,7 +1957,7 @@ class ComfyHost(Host):
         cover = Image.fromarray((seen_from[0].float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8), "RGB")
         return {"cover": cover, "vertices": int(shape.vertices.shape[1]), "faces": int(shape.faces.shape[1])}
 
-    def _hunyuan3d(self, request, held, pixels):
+    def _hunyuan3d(self, request, held, pixels, figure):
         """The mesh of ComfyUI's Hunyuan 3D 2.1 template, brought down to the faces asked and smoothed."""
         import nodes
         from comfy_extras import nodes_hunyuan3d, nodes_mesh_postprocess as post, nodes_model_advanced
@@ -1907,11 +1970,13 @@ class ComfyHost(Host):
         made = self._sampled(model, positive, negative, latent, parts, request["steps"], request["seed"])
         voxels = _v3(nodes_hunyuan3d.VAEDecodeHunyuan3D, held["vae"], made, 8000, int(request["detail"]))[0]
         shape = _v3(nodes_hunyuan3d.VoxelToMesh, voxels, "surface net", 0.6)[0]
+        if request.get("refine"):
+            shape = self._refined(shape, held, figure, request)
         if request.get("faces"):
             shape = _v3(post.DecimateMesh, shape, int(request["faces"]), {"placement_mode": "midpoint"})[0]
         return _v3(post.MeshSmoothNormals, shape, 180.0)[0]
 
-    def _trellis2(self, request, held, pixels):
+    def _trellis2(self, request, held, pixels, figure):
         """The textured mesh of ComfyUI's TRELLIS.2 template (3d_pixal3d_trellis2_image_to_model,
         its TRELLIS.2 branch): structure, shape, the shape upsampled and its colours, each with
         the template's sampler, steps and CFG; then remeshed, brought down to the faces asked,
@@ -1945,7 +2010,11 @@ class ComfyHost(Host):
             texture_positive, texture_negative, latent = _v3(trellis.Trellis2TextureStage, fine_positive, fine_negative, fine)[:3]
             painted = self._sampled(held["model"], texture_positive, texture_negative, latent, guided(1.0, "normal"), 12, seed)
             colours = _v3(trellis.VaeDecodeTextureTrellis, painted, held["texture_vae"], subdivides)[0]
-        whole = _v3(post.RemeshMesh, shape, 768, {"sign_mode": "solid", "fill": 20.0, "qef": False}, 1, 0, False, 20, 0.01, 20000000)[0]
+        if request.get("refine"):
+            # Made finer, then coloured from TRELLIS.2's own voxels: the shape keeps its place.
+            whole = self._refined(shape, held, figure, request)
+        else:
+            whole = _v3(post.RemeshMesh, shape, 768, {"sign_mode": "solid", "fill": 20.0, "qef": False}, 1, 0, False, 20, 0.01, 20000000)[0]
         made = whole
         if request.get("faces"):
             made = _v3(post.DecimateMesh, made, int(request["faces"]), {"placement_mode": "midpoint"})[0]
