@@ -243,6 +243,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/ui"), get(page))
         .route(&format!("{PREFIX}/static/{{*path}}"), get(static_file))
         .route(&format!("{PREFIX}/themes"), get(themes))
+        .route(&format!("{PREFIX}/themes/sound"), get(theme_sound))
         .route(&format!("{PREFIX}/locales"), get(locales))
         .route(&format!("{PREFIX}/locale"), get(locale))
         .route(&format!("{PREFIX}/library"), get(library_sheets))
@@ -473,6 +474,24 @@ async fn themes(State(shared): State<Shared>) -> Response {
     let listed = tokio::task::spawn_blocking(move || themes::found(&data)).await.unwrap_or_default();
     let folder = shared.config.data.join("themes");
     Json(json!({"themes": listed, "folder": folder.to_string_lossy()})).into_response()
+}
+
+/// A sound a theme brings (`themes::sound`): ?id=<the theme's id>&name=<done, failed, pick, keep>.
+async fn theme_sound(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    let data = shared.config.data.clone();
+    let id = query.get("id").cloned().unwrap_or_default();
+    let name = query.get("name").cloned().unwrap_or_default();
+    let found = tokio::task::spawn_blocking(move || {
+        let path = themes::sound(&data, &id, &name)?;
+        Some((std::fs::read(&path).ok()?, page::kind_of(&path)))
+    })
+    .await
+    .ok()
+    .flatten();
+    match found {
+        Some((bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], bytes).into_response(),
+        None => error(StatusCode::NOT_FOUND, "no such sound"),
+    }
 }
 
 async fn locales(State(shared): State<Shared>) -> Response {

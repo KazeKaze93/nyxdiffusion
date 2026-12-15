@@ -10,6 +10,8 @@ export interface Theme {
   tokens: Record<string, string>
   /** The add-on it comes from, or '' for one of the data folder. */
   from: string
+  /** The page's sounds it brings its own of (lib/sounds.ts). */
+  sounds?: string[]
 }
 
 /** 'system', 'dark', 'light' or 'own:<id>'. */
@@ -36,6 +38,13 @@ function storedOwn(): Theme | null {
   } catch {
     return null
   }
+}
+
+/** The theme made by others that is chosen, or null when a built-in one is. */
+export function chosenOwn(): Theme | null {
+  const choice = storedChoice()
+  const theme = choice.startsWith('own:') ? storedOwn() : null
+  return theme && `own:${theme.id}` === choice ? theme : null
 }
 
 /** The base, dark or light, the page is in now. */
