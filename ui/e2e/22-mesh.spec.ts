@@ -6,6 +6,42 @@ import { current, makeSheet, open, settled, sheets } from './helpers'
 // models made of it, and one turned in the viewer. The fake host's models are boxes.
 test.describe.configure({ mode: 'serial' })
 
+test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, request }) => {
+  // A stage kept from before, and a picture in work to make a model of.
+  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1024 })))
+  await makeSheet(request, 'a vase', 1)
+  const id = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    route.fulfill({ json: { ...answer, mesh: { ...answer.mesh, refines: [] } } })
+  })
+  let sent: Record<string, unknown> | null = null
+  await page.route('**/nyxdiffusion/mesh', (route) => {
+    sent = route.request().postDataJSON()
+    route.fulfill({ status: 400, json: { error: 'stopped here' } })
+  })
+  await open(page)
+  await page.locator('header').getByRole('button', { name: '3D', exact: true }).click()
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await expect(form.getByRole('combobox', { name: 'Faces' })).toBeVisible()
+  await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveCount(0)
+  // The stage kept from before is not sent once it is not there.
+  await form.getByRole('group', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator(`img[src*="${id}"]`) }).click()
+  await form.getByRole('button', { name: /^Make/ }).click()
+  await expect.poll(() => sent).not.toBeNull()
+  expect((sent as unknown as Record<string, unknown>).refine).toBe(0)
+})
+
+test('a finer shape kept from before that is not here any more reads as off', async ({ page }) => {
+  // The fake host has the stages 512 and 1024; 1536 was kept from a setup that had it.
+  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1536 })))
+  await open(page)
+  await page.locator('header').getByRole('button', { name: '3D', exact: true }).click()
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveText('Off')
+})
+
 test('a picture in work is made into 3D models and one is looked at', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.mesh.form'))
   await makeSheet(request, 'a teapot', 1)
@@ -22,6 +58,12 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await expect(pictures.filter({ has: page.locator(`img[src*="${id}"]`) })).toHaveAttribute('aria-pressed', 'true')
   await form.getByRole('combobox', { name: 'Faces' }).click()
   await page.getByRole('option', { name: 'All of them' }).click()
+  // Finer shape: off at first, the stages there are (the fake host has 512 and 1024) in words.
+  const finer = form.getByRole('combobox', { name: 'Finer shape' })
+  await expect(finer).toHaveText('Off')
+  await finer.click()
+  await expect(page.getByRole('option')).toHaveText(['Off', 'A little', 'More'])
+  await page.getByRole('option', { name: 'More' }).click()
   await form.getByRole('slider').focus()
   await page.keyboard.press('ArrowRight')
   await form.getByRole('button', { name: 'Make 2 3D models' }).click()
@@ -32,7 +74,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
 
   const { sheets: made } = await (await request.get('/nyxdiffusion/meshes')).json()
   const asked = made[0].pictures[0].params
-  expect([asked.image, asked.faces]).toEqual([id, 0])
+  expect([asked.image, asked.faces, asked.refine]).toEqual([id, 0, 1024])
 
   // Opened: the .glb loaded and shown, its faces counted; wires on and off.
   await tiles.first().click()

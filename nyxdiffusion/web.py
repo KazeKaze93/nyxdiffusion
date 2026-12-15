@@ -1682,7 +1682,7 @@ class Works(object):
                      "setup": self.setups.current(),
                      "video": self.video_options(),
                      "audio": audio.options(self.host.audio_models()),
-                     "mesh": mesh.options(self.host.mesh_models(), bool(self._background_model())),
+                     "mesh": mesh.options(self.host.mesh_models(), bool(self._background_model()), self.host.mesh_refines()),
                      "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
@@ -3298,7 +3298,7 @@ class Works(object):
             return 400, {"error": "There is no 3D model here: put one in the checkpoints or diffusion_models folder."}
         if name not in models:
             return 400, {"error": "There is no 3D model named %s here." % name}
-        request = mesh.clean(body, models[name])
+        request = mesh.clean(body, models[name], refines=self.host.mesh_refines())
         source = self.library.latest(request["image"]) if request["image"] else None
         if not source or self.library.path(source) is None:
             return 400, {"error": "The picture to make a 3D model of is not in the library any more."}
@@ -3323,7 +3323,7 @@ class Works(object):
             params["seed"] = int(request["seed"]) + number
             made = os.path.join(self.library.images, "%s.making.glb" % uuid.uuid4().hex)
             try:
-                shape = self.host.make_mesh(params, seen, made, lambda: job.stop)
+                shape = self.host.make_mesh(params, seen, made, lambda: job.stop, figure=(image, mask))
                 if shape is None or job.stop:
                     return
                 record = self.library.add_mesh(made, shape["cover"], params, request["sheet"], shape, mesh.describe(params))

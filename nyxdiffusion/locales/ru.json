@@ -4183,6 +4183,10 @@
   "Try": "Послушать",
   "Try: {0}": "Послушать: {0}",
   "Volume": "Громкость",
-  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.": "Жанр, инструменты, голос и настроение; заодно темп, тональность и язык. Песня может закончиться раньше заданной длины."
+  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.": "Жанр, инструменты, голос и настроение; заодно темп, тональность и язык. Песня может закончиться раньше заданной длины.",
+  "A little": "Немного",
+  "The most": "Сильнее всего",
+  "Finer shape": "Тоньше форма",
+  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 ещё раз проходит по форме, сверяясь с картинкой, и добавляет мелкие детали; каждая ступень дольше."
  }
 }

@@ -23,6 +23,7 @@ interface Form {
   faces: number
   cut: boolean
   texture: boolean
+  refine: number
   count: number
   seed: number
 }
@@ -30,7 +31,7 @@ interface Form {
 function startForm(shapes: MeshOptions): Form {
   const model = shapes.models[0]
   const defaults = shapes.families[model.family].defaults
-  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, texture: true, count: 1, seed: -1 }
+  const usual: Form = { model: model.name, detail: defaults.detail, faces: defaults.faces, cut: true, texture: true, refine: 0, count: 1, seed: -1 }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     const merged = { ...usual, ...(kept ?? {}) }
@@ -46,6 +47,10 @@ function detailWord(details: number[], usual: number, detail: number) {
   const step = details.indexOf(detail) - details.indexOf(usual)
   return step < 0 ? t('Rough') : step === 0 ? t('Normal') : step === 1 ? t('Fine') : t('Finest')
 }
+/** A stage of Direct3D-V3 in words: how much finer the shape is made. */
+const refineWord = (stage: number) =>
+  stage === 0 ? t('Off') : stage <= 512 ? t('A little') : stage <= 1024 ? t('More') : t('The most')
+
 const facesWord = (faces: number) => (faces ? t('Up to {0}', faces.toLocaleString()) : t('All of them'))
 
 /** A 3D model of a sheet: the picture of it; opened, the model itself. */
@@ -152,7 +157,8 @@ export function MeshStation() {
     setError('')
     try {
       await api.makeMesh({ model: model.name, image: picture.id, detail, faces: form.faces, cut: form.cut && shapes.cut,
-        texture: family.texture && form.texture, count: form.count, seed: form.seed })
+        texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
+        count: form.count, seed: form.seed })
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -201,6 +207,13 @@ export function MeshStation() {
             renderOption={(one) => detailWord(family.details, family.defaults.detail, Number(one))}
             onValueChange={(one) => setForm({ detail: Number(one) })} />
         </Field>
+        {shapes.refines.length > 0 && (
+          <Field label={t('Finer shape')} hint={t('Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.')}>
+            <Select label={t('Finer shape')} value={String(shapes.refines.includes(form.refine) ? form.refine : 0)}
+              options={[0, ...shapes.refines].map(String)} renderOption={(one) => refineWord(Number(one))}
+              onValueChange={(one) => setForm({ refine: Number(one) })} />
+          </Field>
+        )}
         <Field label={t('Faces')} hint={t('Fewer: a lighter file for games and the web; all: every detail read.')}>
           <Select label={t('Faces')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
             onValueChange={(one) => setForm({ faces: Number(one) })} />
