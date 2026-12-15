@@ -4170,6 +4170,18 @@
   "This build cannot update itself: it was made without the key that new versions are checked by.": "Эта сборка не умеет обновляться: она собрана без ключа, которым проверяются новые версии.",
   "This is NyxDiffusion {0}.": "Это NyxDiffusion {0}.",
   "This is the newest version.": "Это самая новая версия.",
-  "Updates": "Обновления"
+  "Updates": "Обновления",
+  "A job done": "Задание готово",
+  "A job failed": "Задание не удалось",
+  "A picture picked": "Картинка выбрана",
+  "A theme made by others may bring sounds of its own; the others stay the app’s.": "Сторонняя тема может принести свои звуки; остальные остаются звуками приложения.",
+  "from the theme": "из темы",
+  "Play sounds": "Включить звуки",
+  "Short, quiet sounds when a job is done or fails, a picture is picked or something is kept. Kept in this browser.": "Короткие тихие звуки, когда задание готово или не удалось, картинка выбрана или что-то сохранено. Хранится в этом браузере.",
+  "Something kept": "Что-то сохранено",
+  "The sounds": "Звуки",
+  "Try": "Послушать",
+  "Try: {0}": "Послушать: {0}",
+  "Volume": "Громкость"
  }
 }

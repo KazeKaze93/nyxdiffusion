@@ -10,7 +10,7 @@ An add-on is a folder with a manifest, nyxdiffusion-addon.json, and some of thes
     wildcards/ .txt, wildcard lists for __name__ in the words (nyxdiffusion.wildcards), one entry
               a line
     mockups/  templates for mock-ups (nyxdiffusion.mockups): <name>.json beside its picture
-    themes/   .json, themes of the page (nyxdiffusion.themes): colours only
+    themes/   .json, themes of the page (nyxdiffusion.themes): colours, and the sounds beside them
     setups/   .json, layouts of the page (nyxdiffusion.setups): stations and fields shown
     locales/  .json, translations of the page (nyxdiffusion.locales): texts only
     sampling/ .json, sampling options (see read_option); .py, their code, only in an add-on
@@ -54,7 +54,7 @@ KINDS = {
     "sampling": (".json", ".py"),
     "wildcards": (".txt",),
     "mockups": (".json", ".png", ".jpg", ".jpeg", ".webp"),
-    "themes": (".json",),
+    "themes": (".json", ".wav", ".ogg", ".mp3", ".flac"),  # a theme and the sounds it brings
     "locales": (".json",),
 }
 CODE = ".py"
@@ -403,13 +403,14 @@ def check(folder):
     for path in found["setups"]:
         if setups.read_file(path) is None:
             raise Refused("setups/%s is not a setup of the page." % os.path.basename(path))
-    for path in found["themes"]:
+    theme_files = [path for path in found["themes"] if path.lower().endswith(".json")]
+    for path in theme_files:
         if themes._read(path) is None:
             raise Refused("themes/%s is not a theme: it sets no colour the page has." % os.path.basename(path))
     for path in found["locales"]:
         if locales._read(path) is None:
             raise Refused("locales/%s is not a translation: it has no code or no text." % os.path.basename(path))
-    return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(found["themes"]), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
+    return dict(manifest, contents={"locales": len(found["locales"]), "themes": len(theme_files), "packs": len(found["cards"]), "cards": cards, "luts": len(found["luts"]),
                                     "fonts": len(found["fonts"]), "looks": looks, "recipes": len(found["recipes"]),
                                     "sampling": len(options), "mockups": templates, "setups": len(found["setups"])})
 
