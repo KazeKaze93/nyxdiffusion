@@ -762,6 +762,8 @@ export interface Picture {
     warp?: { from: string; warp: unknown }
     /** A film Warp made from poses of the pins (stations/warp). */
     warp_loop?: { seconds: number; fps: number; size: number; poses: number[][][] }
+    /** A stretch of a film through keyframes: which film of its sheet, which stretch of how many. */
+    keys?: { film: number; part: number; of: number }
   }
   picked: boolean
   rejected: boolean
@@ -809,6 +811,8 @@ export interface VideoOptions {
   sizes: { label: string; width: number; height: number }[]
   seconds: [number, number]
   most: number
+  /** Pictures a film may pass through between its first and its last. */
+  between: number
 }
 
 export interface AudioFamily {
@@ -870,6 +874,8 @@ export interface VideoAsked {
   fast: boolean
   first: string
   last: string
+  /** Keyframes: pictures passed through in order between the first and the last. */
+  between: string[]
 }
 
 export interface Sheet {

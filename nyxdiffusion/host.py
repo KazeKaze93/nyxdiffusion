@@ -521,7 +521,8 @@ class FakeHost(Host):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"}]
 
     # A video model of the fake host: its films are a few frames of the picture of their seed,
-    # the circles moving, without sound (nyxdiffusion.video.write_film).
+    # the circles moving, or of the first picture blended into the last, without sound
+    # (nyxdiffusion.video.write_film).
     films = True
 
     def video_models(self):
@@ -538,14 +539,20 @@ class FakeHost(Host):
         for step in range(6):
             if stopped():
                 return None
-            picture = (self.draw(int(request["seed"]), size[0], size[1], int(request["seed"]) + 1, step / 6.0) if first is None
-                       else first.resize(size))
+            if first is None:
+                picture = self.draw(int(request["seed"]), size[0], size[1], int(request["seed"]) + 1, step / 6.0)
+            elif last is None:
+                picture = first.resize(size)
+            else:
+                picture = Image.blend(first.convert("RGB").resize(size), last.convert("RGB").resize(size), step / 5.0)
             frames.append(picture)
         if self.delay:
             time.sleep(self.delay)
         video.write_film(frames, request["fps"], path)
         return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
-                "frames": int(request["frames"]), "sound": False}
+                # Its films say they are as long as asked, though they are 6 frames (the film editor's
+                # tests count on it); a film from a first to a last picture says what it is.
+                "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False}
 
     # A 3D model of the fake host: its meshes are a box as tall as the seed says.
     shapes = True

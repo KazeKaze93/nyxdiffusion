@@ -67,6 +67,7 @@ FAMILIES = {
 
 SECONDS = (1.0, 15.0)    # the length a request may ask for
 MAX_COUNT = 8            # films of one sheet
+MAX_BETWEEN = 4          # pictures a film passes through between its first and its last
 MAX_TEXT = 4000
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -162,6 +163,11 @@ def clean(body, family, seed=None):
         "first": str(body.get("first") or "") if parts.get("first_frame") else "",
         "last": str(body.get("last") or "") if parts.get("last_frame") else "",
     }
+    # Keyframes: pictures the film passes through, in order, between its first and its last; it
+    # is made as one stretch from each to the next, joined afterwards.
+    between = body.get("between")
+    request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
+                          if isinstance(between, list) and request["first"] and request["last"] else [])
     return request
 
 
@@ -174,6 +180,9 @@ def describe(request):
                 ("Frames", request.get("frames")), ("FPS", request.get("fps")), ("Seconds", request.get("seconds"))]
     if request.get("fast"):
         settings.append(("Fast LoRA", request.get("lora") or "yes"))
+    keys = request.get("keys")
+    if isinstance(keys, dict):
+        settings.append(("Stretch", "%s of %s" % (int(keys.get("part", 0)) + 1, keys.get("of"))))
     line = ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
     return "%s\n%s" % (str(request.get("prompt") or ""), line)
 
@@ -229,7 +238,7 @@ def options(models, fast):
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
-            "seconds": list(SECONDS), "most": MAX_COUNT}
+            "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN}
 
 
 def with_sound(film, sound, path):

@@ -3069,29 +3069,39 @@ class Works(object):
             if request[key] and self.library.path(request[key]) is None:
                 return 400, {"error": "The picture to start on is not in the library any more." if key == "first"
                              else "The picture to end on is not in the library any more."}
+        if any(self.library.path(one) is None for one in request["between"]):
+            return 400, {"error": "A picture to pass through is not in the library any more."}
         if request["fast"] and not self.host.video_fast(request["family"]):
             request["fast"] = False
             request["steps"] = video.FAMILIES[request["family"]]["defaults"]["steps"]
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "Video"
         count = request.pop("count")
-        return 200, {"job": self.queue.submit("video", request, count), "sheet": request["sheet"]}
+        # With keyframes, each film is made as one stretch from each picture to the next.
+        return 200, {"job": self.queue.submit("video", request, count * (len(request["between"]) + 1)), "sheet": request["sheet"]}
 
     def _run_video(self, job):
         # type: (Job) -> None
         request = job.request
+        # The pictures in order: first, those passed through, last; a stretch from each to the next.
+        ids = [request["first"]] + list(request.get("between") or []) + [request["last"]]
         pictures = []
-        for key in ("first", "last"):
-            path = self.library.path(request[key]) if request[key] else None
+        for one in ids:
+            path = self.library.path(one) if one else None
             pictures.append(Image.open(path).convert("RGB") if path else None)
+        stretches = len(ids) - 1
         for number in range(job.total):
             if job.stop:
                 return
-            params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label", "parent"))
-            params["seed"] = int(request["seed"]) + number
+            film_number, part = divmod(number, stretches)
+            params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label", "parent", "between"))
+            params["seed"] = int(request["seed"]) + film_number
+            if stretches > 1:
+                params["first"], params["last"] = ids[part], ids[part + 1]
+                params["keys"] = {"film": film_number, "part": part, "of": stretches}
             film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
             try:
-                made = self.host.make_video(params, pictures[0], pictures[1], film, lambda: job.stop)
+                made = self.host.make_video(params, pictures[part], pictures[part + 1], film, lambda: job.stop)
                 if made is None or job.stop:
                     return
                 params["frames"] = made["frames"]
@@ -3124,6 +3134,8 @@ class Works(object):
         asked = dict(params, fast=False, count=1, steps=None)
         asked.pop("lora", None)
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))
+        if isinstance(params.get("keys"), dict):
+            request["keys"] = params["keys"]  # a stretch of a film through keyframes stays one
         for key in ("first", "last"):
             if request[key] and self.library.path(request[key]) is None:
                 request[key] = ""

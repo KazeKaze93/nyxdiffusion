@@ -27,6 +27,7 @@ class FilmHost(FakeHost):
         FakeHost.__init__(self)
         self.fast = fast
         self.asked = []
+        self.pairs = []
 
     def video_models(self):
         return {"h3.safetensors": "minimax_h3"}
@@ -36,6 +37,7 @@ class FilmHost(FakeHost):
 
     def make_video(self, request, first, last, path, stopped):
         self.asked.append((dict(request), first is not None, last is not None))
+        self.pairs.append(tuple(picture.getpixel((0, 0)) if picture is not None else None for picture in (first, last)))
         with open(path, "wb") as handle:
             handle.write(b"film of seed %d" % request["seed"])
         return {"cover": Image.new("RGB", (request["width"], request["height"]), (40, 60, 80)), "lora": self.fast,
@@ -111,6 +113,21 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(made["last"], "x")
         self.assertEqual(made["fps"], 24)
 
+    def test_keyframes_are_kept_only_between_a_first_and_a_last(self):
+        both = {"prompt": "x", "first": "a", "last": "z"}
+        self.assertEqual(video.clean(dict(both, between=["b", "c"]), "minimax_h3")["between"], ["b", "c"])
+        # At most four; what is not a name left out; not a list, none.
+        self.assertEqual(video.clean(dict(both, between=["b", "", 3, None, "c", "d", "e", "f", "g"]), "minimax_h3")["between"], ["b", "c", "d", "e"])
+        self.assertEqual(video.MAX_BETWEEN, 4)
+        for given in ("b", {"b": 1}, None, 5):
+            self.assertEqual(video.clean(dict(both, between=given), "minimax_h3")["between"], [], given)
+        # Without a first or a last picture, or on a model that takes no last picture, none.
+        self.assertEqual(video.clean({"prompt": "x", "first": "a", "between": ["b"]}, "minimax_h3")["between"], [])
+        self.assertEqual(video.clean({"prompt": "x", "last": "z", "between": ["b"]}, "minimax_h3")["between"], [])
+        self.assertEqual(video.clean(dict(both, between=["b"]), "wan22_5b")["between"], [])
+        self.assertEqual(video.clean(both, "minimax_h3")["between"], [])
+        self.assertEqual(video.options({}, {})["between"], 4)
+
     def test_defaults_of_the_family_and_of_the_fast_lora(self):
         usual = video.clean({"prompt": "x"}, "minimax_h3", seed=1)
         self.assertEqual((usual["width"], usual["height"], usual["seconds"], usual["steps"]), (1344, 768, 5.0, 20))
@@ -133,6 +150,9 @@ class RequestTest(unittest.TestCase):
         self.assertTrue(text.startswith("a boat\nSteps: 8, Seed: 3, Size: 864x480, Model: h3"))
         self.assertIn("Frames: 56, FPS: 24", text)
         self.assertIn("Fast LoRA: turbo", text)
+        self.assertNotIn("Stretch", text)
+        text = video.describe({"prompt": "a boat", "steps": 8, "keys": {"film": 0, "part": 1, "of": 3}})
+        self.assertTrue(text.endswith(", Stretch: 2 of 3"), text)
 
 
 class LibraryTest(unittest.TestCase):
@@ -178,6 +198,26 @@ class LibraryTest(unittest.TestCase):
         self.assertIsNone(self.library.video_path(first["id"]))
         self.assertFalse(os.path.exists(path))
         self.assertEqual(len(self.library.sheets()), 12)
+
+
+class FakeHostTest(unittest.TestCase):
+    def test_a_film_from_a_first_to_a_last_picture_blends_one_into_the_other(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, "film.mp4")
+        request = video.clean({"prompt": "x", "seconds": 2, "width": 512, "height": 512}, "minimax_h3", seed=3)
+        red, blue = Image.new("RGB", (32, 32), (220, 0, 0)), Image.new("RGB", (32, 32), (0, 0, 220))
+        made = FakeHost().make_video(request, red, blue, path, lambda: False)
+        # As long as it is (6 frames), from the first picture to the last.
+        self.assertEqual(made["frames"], 6)
+        start, end = video.frame_at(path, 0).getpixel((32, 32)), video.frame_at(path, 10).getpixel((32, 32))
+        self.assertGreater(start[0], 180)
+        self.assertLess(start[2], 40)
+        self.assertGreater(end[2], 180)
+        self.assertLess(end[0], 40)
+        # A film from words, or from a first picture alone, says it is as long as asked.
+        self.assertEqual(FakeHost().make_video(request, red, None, path, lambda: False)["frames"], request["frames"])
+        self.assertEqual(FakeHost().make_video(request, None, None, path, lambda: False)["frames"], request["frames"])
 
 
 class RoutesTest(unittest.TestCase):
@@ -271,6 +311,65 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(picture["params"]["frame_of"], {"id": draft["id"], "at": 0.1})
         self.assertEqual([one["id"] for one in works.library.tray()], [picture["id"]])
         self.assertEqual(works.answer_video_frame({"id": picture["id"]})[0], 404)
+
+    def test_a_film_through_keyframes_is_made_stretch_by_stretch(self):
+        host = FilmHost()
+        works = self.works(host)
+        colours = [(200, 0, 0), (0, 200, 0), (200, 200, 0), (0, 0, 200)]
+        ids = [works.library.add(Image.new("RGB", (16, 16), colour), {"prompt": "a square"}, "pictures")["id"] for colour in colours]
+        asked = {"prompt": "the square changes colour", "model": "h3.safetensors", "count": 2, "seed": 10, "seconds": 2,
+                 "first": ids[0], "between": ids[1:3], "last": ids[3]}
+        status, answer = works.answer_video(asked)
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        # Two films of three stretches each: from each picture to the next, a film's stretches with its seed.
+        self.assertEqual(job.total, 6)
+        self.assertEqual(len(job.pictures), 6)
+        self.assertEqual([one[0]["seed"] for one in host.asked], [10, 10, 10, 11, 11, 11])
+        self.assertEqual(host.pairs, [(colours[0], colours[1]), (colours[1], colours[2]), (colours[2], colours[3])] * 2)
+        records = [works.library.get(one) for one in job.pictures]
+        self.assertEqual([record["params"]["keys"] for record in records],
+                         [{"film": film, "part": part, "of": 3} for film in (0, 1) for part in (0, 1, 2)])
+        self.assertEqual([(record["params"]["first"], record["params"]["last"]) for record in records[:3]],
+                         [(ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[3])])
+        self.assertTrue(all("between" not in record["params"] for record in records))
+        self.assertEqual({record["sheet"] for record in records}, {answer["sheet"]})
+        self.assertEqual({record["kind"] for record in records}, {"draft"})
+        # A stretch finished: still that stretch, from and to its own pictures.
+        status, finish = works.answer_video_finish({"id": records[1]["id"]})
+        self.assertEqual(status, 200)
+        job = self.wait(works, finish["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        final = works.library.get(job.pictures[0])
+        self.assertEqual(final["params"]["keys"], {"film": 0, "part": 1, "of": 3})
+        self.assertEqual((final["params"]["first"], final["params"]["last"]), (ids[1], ids[2]))
+        self.assertEqual(host.pairs[-1], (colours[1], colours[2]))
+        # A picture to pass through that is gone is refused; with no last picture they are not asked.
+        status, refused = works.answer_video(dict(asked, between=[ids[1], "gone"]))
+        self.assertEqual((status, refused), (400, {"error": "A picture to pass through is not in the library any more."}))
+        status, answer = works.answer_video(dict(asked, last="", count=1))
+        self.assertEqual(status, 200)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.total, 1)
+        record = works.library.get(job.pictures[0])
+        self.assertNotIn("keys", record["params"])
+        self.assertEqual((record["params"]["first"], record["params"]["last"]), (ids[0], ""))
+        # One picture between: two stretches; none between: one film from the first to the last.
+        for between, parts in (([ids[1]], 2), ([], 1)):
+            host.pairs.clear()
+            status, answer = works.answer_video(dict(asked, between=between, count=1))
+            self.assertEqual(status, 200)
+            job = self.wait(works, answer["job"]["id"])
+            self.assertEqual(job.total, parts)
+            records = [works.library.get(one) for one in job.pictures]
+            if parts == 2:
+                self.assertEqual([record["params"]["keys"] for record in records], [{"film": 0, "part": 0, "of": 2}, {"film": 0, "part": 1, "of": 2}])
+                self.assertEqual(host.pairs, [(colours[0], colours[1]), (colours[1], colours[3])])
+            else:
+                self.assertNotIn("keys", records[0]["params"])
+                self.assertEqual((records[0]["params"]["first"], records[0]["params"]["last"]), (ids[0], ids[3]))
+                self.assertEqual(host.pairs, [(colours[0], colours[3])])
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()
