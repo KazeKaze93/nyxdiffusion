@@ -150,6 +150,7 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(video.enlarged_size(2000, 1000, 2), (3840, 1920, 1.92))
         width, height, _ = video.enlarged_size(333, 201, 1.5)
         self.assertEqual((width % 2, height % 2), (0, 0))
+        self.assertEqual(video.enlarged_size(101, 99, 3), (304, 296, 3.0))
         self.assertEqual(video.ENLARGE_STEPS, (1.5, 2.0, 3.0, 4.0))
 
     def test_seedvr2_is_told_by_its_tensors(self):
@@ -484,13 +485,30 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(works.answer_video_upscale({})[0], 404)
         status, answer = works.answer_video_upscale({"id": film["id"], "scale": 99, "model": "other.safetensors"})
         job = self.wait(works, answer["job"]["id"])
-        self.assertEqual(job.request["model"], "fake-seedvr2.safetensors")
+        self.assertEqual((job.request["model"], job.request["seed"]), ("fake-seedvr2.safetensors", 9))
         self.assertEqual(works.library.get(job.pictures[0])["params"]["enlarged"]["scale"], 4.0)
         host.films = False
         status, refused = works.answer_video_upscale({"id": film["id"]})
         self.assertEqual(status, 400)
         self.assertIn("SeedVR2", refused["error"])
         self.assertEqual(works.video_options()["upscalers"], [])
+
+    def test_a_failed_enlarging_leaves_nothing_behind(self):
+        class Breaks(FakeHost):
+            def upscale_video(self, request, source, path, stopped):
+                with open(path, "wb") as handle:
+                    handle.write(b"half a film")
+                raise RuntimeError("out of memory")
+
+        works = self.works(Breaks())
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        status, answer = works.answer_video_upscale({"id": film})
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "failed")
+        self.assertIn("out of memory", job.error)
+        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
+        self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 1)
 
     def test_a_film_gone_before_it_is_enlarged_fails_the_job(self):
         works = self.works(FakeHost())
