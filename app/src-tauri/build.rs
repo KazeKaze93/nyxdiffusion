@@ -17,6 +17,10 @@ fn main() {
             "page_state",
             "set_language",
             "words",
+            "update_state",
+            "update_check",
+            "update_install",
+            "update_auto",
         ]),
     ))
     .expect("failed to run the Tauri build script");

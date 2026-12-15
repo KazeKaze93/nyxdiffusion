@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react'
+
+import { Button } from '@/components/ui/button'
+import { SwitchField } from '@/components/ui/controls'
+import { t } from '@/lib/i18n'
+import { useStore } from '@/store'
+
+/* The app updating itself (app/src-tauri/src/update.rs): only in the desktop app's window, whose
+ * shell looks for a signed new version on GitHub and installs it when asked. */
+
+export type UpdateView = {
+  current: string
+  can: boolean
+  auto: boolean
+  checking: boolean
+  checked: boolean
+  found: { version: string; notes: string; date: string } | null
+  error: string
+  installing: boolean
+  done: number
+  total: number | null
+}
+
+type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
+
+/** The shell's commands, when the page is in the desktop app's window. */
+export function desktopInvoke(): Invoke | undefined {
+  return (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
+}
+
+/** Downloaded so far, as "12.3 of 26.0 MB" or "12.3 MB". */
+export function downloaded(done: number, total: number | null) {
+  const mb = (bytes: number) => (bytes / 1048576).toFixed(1)
+  return total ? t('{0} of {1} MB', mb(done), mb(total)) : t('{0} MB', mb(done))
+}
+
+export function UpdatesSection() {
+  const invoke = desktopInvoke()
+  const [view, setView] = useState<UpdateView | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [problem, setProblem] = useState('')
+  // Work not kept in a tool cannot reach here: leaving the tool asks first. A running job can.
+  const busy = useStore((state) => state.jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused'))
+
+  const call = (command: string, args?: Record<string, unknown>) => {
+    if (!invoke) return Promise.resolve()
+    setProblem('')
+    return invoke(command, args)
+      .then((answer) => setView(answer as UpdateView))
+      .catch((error) => setProblem(String(error)))
+  }
+
+  useEffect(() => {
+    void call('update_state')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // While it looks or downloads, its state twice a second.
+  const moving = !!view && (view.checking || view.installing)
+  useEffect(() => {
+    if (!moving || !invoke) return
+    const timer = window.setInterval(() => void invoke('update_state').then((answer) => setView(answer as UpdateView)).catch(() => undefined), 500)
+    return () => window.clearInterval(timer)
+  }, [moving, invoke])
+
+  if (!invoke) {
+    return (
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-medium">{t('Updates')}</h3>
+        <p className="text-xs text-muted-foreground">{t('The app updates itself; in a browser tab there is nothing to update here.')}</p>
+      </section>
+    )
+  }
+  if (!view) return null
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex max-w-md flex-col gap-2">
+        <h3 className="text-sm font-medium">{t('Updates')}</h3>
+        <p className="text-xs">{t('This is NyxDiffusion {0}.', view.current)}</p>
+        {!view.can ? (
+          <p className="text-xs text-muted-foreground">{t('This build cannot update itself: it was made without the key that new versions are checked by.')}</p>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">
+              {t('New versions come from the project’s releases on GitHub; only one signed by its author is installed. Your settings, models, pictures and the engine’s Python stay as they are.')}</p>
+            <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void call('update_auto', { on })} />
+            <div className="flex items-center gap-3">
+              <Button variant="outline" className="h-8 w-fit" disabled={view.checking || view.installing} onClick={() => void call('update_check')}>
+                {t('Look now')}</Button>
+              <span role="status" className="text-xs text-muted-foreground">
+                {view.checking
+                  ? t('Looking…')
+                  : view.installing
+                    ? t('Downloading: {0}', downloaded(view.done, view.total))
+                    : view.found
+                      ? t('NyxDiffusion {0} is out.', view.found.version)
+                      : view.checked && !view.error
+                        ? t('This is the newest version.')
+                        : ''}
+              </span>
+            </div>
+            {view.error && <p className="text-xs text-destructive">{t('Could not update: {0}', view.error)}</p>}
+            {problem && <p className="text-xs text-destructive">{problem}</p>}
+          </>
+        )}
+      </section>
+      {view.can && view.found && (
+        <section className="flex max-w-md flex-col gap-2" aria-label={t('The new version')}>
+          <h3 className="text-sm font-medium">
+            {view.found.date ? t('NyxDiffusion {0}, {1}', view.found.version, view.found.date) : t('NyxDiffusion {0}', view.found.version)}
+          </h3>
+          {view.found.notes && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{view.found.notes}</p>}
+          {asking ? (
+            <div className="flex flex-col gap-2 rounded-md border p-3">
+              <p className="text-xs">{t('The app closes, the new version is installed and starts again.')}</p>
+              {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
+              <div className="flex gap-2">
+                <Button className="h-8 w-fit" onClick={() => { setAsking(false); void call('update_install') }}>
+                  {t('Install and restart')}</Button>
+                <Button variant="outline" className="h-8 w-fit" onClick={() => setAsking(false)}>
+                  {t('Later')}</Button>
+              </div>
+            </div>
+          ) : (
+            <Button className="h-8 w-fit" disabled={view.installing || view.checking} onClick={() => setAsking(true)}>
+              {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
