@@ -59,6 +59,12 @@ test('a picture moved as a film moves', async ({ page, request }) => {
   await choice.click()
   await expect(make).toBeDisabled()
   await choice.click()
+  // The film without the picture: nothing either.
+  const pictures = form.getByRole('group', { name: 'The picture to move' })
+  await pictures.getByRole('button', { name: 'None', exact: true }).click()
+  await expect(make).toBeDisabled()
+  await pictures.getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
+  await expect(make).toBeEnabled()
 
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
