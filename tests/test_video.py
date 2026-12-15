@@ -137,6 +137,28 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(video.clean({"prompt": "x", "first": "a"}, "minimax_h3")["after"], "")
         self.assertEqual(video.clean({"prompt": "x", "after": "film", "between": ["b"]}, "minimax_h3")["between"], [])
 
+    def test_enlarged_sizes(self):
+        self.assertEqual(video.enlarged_size(768, 768, 2), (1536, 1536, 2.0))
+        self.assertEqual(video.enlarged_size(864, 480, 1.5), (1296, 720, 1.5))
+        # Brought into 1.5 to 4; not a number is 2.
+        self.assertEqual(video.enlarged_size(100, 100, 9), (400, 400, 4.0))
+        self.assertEqual(video.enlarged_size(100, 100, 1), (150, 150, 1.5))
+        for wrong in (None, "3", True, float("nan")):
+            self.assertEqual(video.enlarged_size(100, 100, wrong), (200, 200, 2.0), wrong)
+        # The longest side at most 3840, each side even.
+        self.assertEqual(video.enlarged_size(1344, 768, 4), (3840, 2194, 2.857))
+        self.assertEqual(video.enlarged_size(2000, 1000, 2), (3840, 1920, 1.92))
+        width, height, _ = video.enlarged_size(333, 201, 1.5)
+        self.assertEqual((width % 2, height % 2), (0, 0))
+        self.assertEqual(video.ENLARGE_STEPS, (1.5, 2.0, 3.0, 4.0))
+
+    def test_seedvr2_is_told_by_its_tensors(self):
+        for end in ("blocks.31.mlp.all.proj_in_gate.weight", "blocks.35.mlp.all.proj_in_gate.weight", "blocks.35.mlp.vid.proj_out.weight"):
+            self.assertTrue(video.is_upscaler(["blocks.0.attn.weight", "model.diffusion_model." + end]), end)
+        self.assertFalse(video.is_upscaler(["blocks.30.mlp.all.proj_in_gate.weight", "blocks.35.mlp.vid.proj_out.bias"]))
+        self.assertFalse(video.is_upscaler(H3))
+        self.assertFalse(video.is_upscaler([]))
+
     def test_defaults_of_the_family_and_of_the_fast_lora(self):
         usual = video.clean({"prompt": "x"}, "minimax_h3", seed=1)
         self.assertEqual((usual["width"], usual["height"], usual["seconds"], usual["steps"]), (1344, 768, 5.0, 20))
@@ -152,6 +174,9 @@ class RequestTest(unittest.TestCase):
         self.assertTrue(made["families"]["minimax_h3"]["sound"])
         self.assertTrue(all(size["width"] % 32 == 0 and size["height"] % 32 == 0 for size in made["sizes"]))
         self.assertEqual(video.options({}, {})["models"], [])
+        self.assertEqual(video.options({}, {})["upscalers"], [])
+        made = video.options({}, {}, {"b.safetensors": "seedvr2", "A.safetensors": "seedvr2"})
+        self.assertEqual((made["upscalers"], made["enlarge"]), (["A.safetensors", "b.safetensors"], [1.5, 2.0, 3.0, 4.0]))
 
     def test_described_as_the_a1111_family_writes_it(self):
         text = video.describe({"prompt": "a boat", "steps": 8, "seed": 3, "width": 864, "height": 480, "model": "h3",
@@ -424,6 +449,59 @@ class RoutesTest(unittest.TestCase):
         job = self.wait(works, finish["job"]["id"])
         self.assertEqual(job.state, "done", job.error)
         self.assertEqual(works.library.get(job.pictures[0])["params"]["after"], "")
+
+    def test_a_film_enlarged(self):
+        host = FakeHost()
+        works = self.works(host)
+        self.assertEqual(works.video_options()["upscalers"], ["fake-seedvr2.safetensors"])
+        red = works.library.add(Image.new("RGB", (64, 64), (220, 0, 0)), {"prompt": "red"}, "pictures")["id"]
+        status, answer = works.answer_video({"prompt": "a red square", "model": "fake-video.safetensors", "count": 1, "seed": 9,
+                                             "seconds": 1, "width": 512, "height": 384, "first": red, "fast": True})
+        film = works.library.get(self.wait(works, answer["job"]["id"]).pictures[0])
+        status, answer = works.answer_video_upscale({"id": film["id"], "scale": 3})
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["sheet"], film["sheet"])
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        self.assertEqual((job.kind, job.total, job.request["label"]), ("video_upscale", 1, "Enlarging a film"))
+        big = works.library.get(job.pictures[0])
+        # Beside the film on its sheet, three times as large, with what it was made from.
+        self.assertEqual(big["sheet"], film["sheet"])
+        self.assertEqual((big["width"], big["height"]), (192, 192))
+        self.assertEqual((big["params"]["width"], big["params"]["height"]), (192, 192))
+        self.assertEqual(big["params"]["enlarged"], {"from": film["id"], "scale": 3.0, "model": "fake-seedvr2.safetensors"})
+        self.assertEqual((big["params"]["seed"], big["params"]["prompt"], big["kind"]), (9, "a red square", "draft"))
+        self.assertEqual((big["video"]["frames"], big["video"]["fps"], big["video"]["seconds"]), (6, 24, 0.25))
+        self.assertFalse(big["video"]["sound"])
+        frame = video.frame_at(works.video_file(big["id"])[0], 0)
+        self.assertEqual(frame.size, (192, 192))
+        self.assertGreater(frame.getpixel((96, 96))[0], 180)
+        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
+        # A picture or nothing is not a film; a host without an upscaler says so; a scale out of range is brought in.
+        self.assertEqual(works.answer_video_upscale({"id": red})[0], 404)
+        self.assertEqual(works.answer_video_upscale({})[0], 404)
+        status, answer = works.answer_video_upscale({"id": film["id"], "scale": 99, "model": "other.safetensors"})
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.request["model"], "fake-seedvr2.safetensors")
+        self.assertEqual(works.library.get(job.pictures[0])["params"]["enlarged"]["scale"], 4.0)
+        host.films = False
+        status, refused = works.answer_video_upscale({"id": film["id"]})
+        self.assertEqual(status, 400)
+        self.assertIn("SeedVR2", refused["error"])
+        self.assertEqual(works.video_options()["upscalers"], [])
+
+    def test_a_film_gone_before_it_is_enlarged_fails_the_job(self):
+        works = self.works(FakeHost())
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        host = works.host
+        host.delay = 0.3
+        works.answer_video({"prompt": "y", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        status, answer = works.answer_video_upscale({"id": film})
+        os.remove(works.library.video_path(film))
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "failed")
+        self.assertIn("not in the library", job.error)
 
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()

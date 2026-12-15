@@ -545,6 +545,7 @@ export const api = {
   finishVideo: (id: string) => post<{ job: Job }>('/video/finish', { id }),
   videoFrame: (id: string, at: number) => post<{ picture: Picture }>('/video/frame', { id, at }),
   videoSound: (id: string, sound: string) => post<{ film: Picture }>('/video/sound', { id, sound }),
+  enlargeVideo: (id: string, scale: number) => post<{ job: Job; sheet: string }>('/video/upscale', { id, scale }),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
   sounds: () => get<{ sheets: Sheet[]; keep: number }>('/sounds'),
   makeAudio: (body: AudioAsked) => post<{ job: Job; sheet: string }>('/audio', body),

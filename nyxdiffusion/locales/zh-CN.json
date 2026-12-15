@@ -4112,6 +4112,13 @@
   "Start on a picture instead": "改为从图片开始",
   "The film to carry on is not in the library any more.": "要接续的影片已不在图库中。",
   "The last frame of a film: the new one carries it on": "一部影片的最后一帧：新影片将接着它",
-  "This film and the {0} it carries on, joined one after another into one film": "这部影片与它接续的 {0} 部依次合成一部影片"
+  "This film and the {0} it carries on, joined one after another into one film": "这部影片与它接续的 {0} 部依次合成一部影片",
+  "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "在这部影片旁生成一部更大更清晰的新影片：{0} 逐帧补充细节，并保持帧与帧之间稳定",
+  "Enlarge the film": "放大影片",
+  "Enlarged film": "放大的影片",
+  "Films are enlarged only on ComfyUI and in NyxDiffusion's own app.": "影片只能在 ComfyUI 和 NyxDiffusion 自己的应用中放大。",
+  "How many times larger": "放大倍数",
+  "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "视频放大模型 {0} 需要其 VAE（名称含 seedvr2），放在 vae 文件夹中。",
+  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "这里没有用于放大影片的模型：请把 SeedVR2 放入扩散模型文件夹，并放好它的 VAE。"
  }
 }

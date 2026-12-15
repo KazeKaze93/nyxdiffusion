@@ -85,6 +85,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   merge_save: t('Saving the merge'),
   lora_extract: t('Taking a LoRA out'),
   video: t('Film'),
+  video_upscale: t('Enlarged film'),
   audio: t('Sound'),
   mesh: t('3D model'),
 }
