@@ -97,7 +97,7 @@
 
 ## 安装
 
-NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.48.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。
+NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.49.1），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。
 
 第一次启动时它会问几件事，并自动填入在这台电脑上找到的内容：
 
