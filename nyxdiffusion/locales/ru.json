@@ -4112,6 +4112,13 @@
   "Start on a picture instead": "Начать с картинки",
   "The film to carry on is not in the library any more.": "Фильма, который нужно продолжить, больше нет в библиотеке.",
   "The last frame of a film: the new one carries it on": "Последний кадр фильма: новый фильм его продолжит",
-  "This film and the {0} it carries on, joined one after another into one film": "Этот фильм и {0}, которые он продолжает, склеенные друг за другом в один"
+  "This film and the {0} it carries on, joined one after another into one film": "Этот фильм и {0}, которые он продолжает, склеенные друг за другом в один",
+  "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "Новый фильм рядом с этим, крупнее и чётче: {0} дорисовывает детали кадр за кадром и держит их ровными от кадра к кадру",
+  "Enlarge the film": "Увеличить фильм",
+  "Enlarged film": "Увеличенный фильм",
+  "Films are enlarged only on ComfyUI and in NyxDiffusion's own app.": "Фильмы увеличиваются только в ComfyUI и в собственном приложении NyxDiffusion.",
+  "How many times larger": "Во сколько раз больше",
+  "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "Апскейлеру видео {0} нужен его VAE с seedvr2 в имени, в папке vae.",
+  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения фильмов: положите SeedVR2 в папку диффузионных моделей, а его VAE рядом."
  }
 }
