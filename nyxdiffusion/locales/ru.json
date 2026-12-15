@@ -4096,6 +4096,14 @@
   "The preview lights the shapes the picture has, read from its depth: no model. The edit model then makes the light believable, with its shadows and reflections.": "Превью освещает формы картинки, прочитанные из её глубины: без модели. Затем модель правки делает свет правдоподобным, с тенями и отражениями.",
   "The relief is 0 to 100.": "Рельеф — от 0 до 100.",
   "Warm": "Тёплый",
-  "Where the light comes from": "Откуда падает свет"
+  "Where the light comes from": "Откуда падает свет",
+  "A picture to pass through is not in the library any more.": "Картинки, через которую проходит фильм, больше нет в библиотеке.",
+  "Add a picture to pass through": "Добавить картинку, через которую пройти",
+  "Each film through keyframes is made as stretches from one picture to the next: join them into one film again": "Фильм через ключевые кадры делается отрезками от одной картинки к следующей: склеить их снова в один фильм",
+  "Join the stretches": "Склеить отрезки",
+  "Keyframes: the film passes through these pictures in order, made as one stretch from each to the next": "Ключевые кадры: фильм проходит через эти картинки по порядку, отрезком от каждой к следующей",
+  "Length of each stretch": "Длина каждого отрезка",
+  "Pass through {0}": "Пройти через {0}",
+  "Take out picture {0} to pass through": "Убрать картинку {0} из ключевых"
  }
 }
