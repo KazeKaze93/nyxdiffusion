@@ -90,4 +90,4 @@ def parts(state, key_map):
         if module in dropped:
             continue
         split[moved.get(module, 0)][key] = value
-    return [part for part in split if part]
+    return split

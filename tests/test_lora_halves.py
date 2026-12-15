@@ -222,6 +222,45 @@ print("weight 0", len(ComfyHost._with_loras(patcher, None, [("doubled", 0.0)])[0
 found = made(ComfyHost._lora_on_blocks(patcher, None, "doubled.safetensors", 1.0, "1,0.5,1,1,1,1,0.25,1,1,1,1,1", "doubled")[0])
 print("blocks", near(found["in"], 0.5 * both), near(found["out"], 0.25 * out))
 
+# A file in a form ComfyUI renames first (Wan Fun's "lora_unet__"): renamed before it is split,
+# so it fits on blocks too.
+fun = {}
+for name in ("lora_unet__blocks_0_cross_attn_k", "lora_unet__input_blocks_4_1_proj_in"):
+    fun[name + ".lora_down.weight"], fun[name + ".lora_up.weight"] = torch.randn(2, 8), torch.randn(8, 2)
+save_file(fun, os.path.join(folder, "fun.safetensors"))
+folder_paths.filename_list_cache.clear()
+found = made(ComfyHost._lora_on_blocks(patcher, None, "fun.safetensors", 1.0, "1,1,1,1,1,1,1,1,1,1,1,1", "fun")[0])
+print("converted", near(found["in"], fun["lora_unet__input_blocks_4_1_proj_in.lora_up.weight"] @ fun["lora_unet__input_blocks_4_1_proj_in.lora_down.weight"]))
+
+# A text encoder layer under both of ComfyUI's names for CLIP-L (lora_te_ and lora_te1_): both
+# halves reach the text encoder.
+class Clip(object):
+    def __init__(self, model, patches=()):
+        self.cond_stage_model, self.patches = model, list(patches)
+
+    def clone(self):
+        return Clip(self.cond_stage_model, self.patches)
+
+    def add_patches(self, patches, strength_patch=1.0, strength_model=1.0):
+        self.patches.append(dict(patches))
+        return list(patches)
+
+text = torch.nn.Module()
+text.clip_l = torch.nn.Module()
+text.clip_l.transformer = torch.nn.Module()
+text.clip_l.transformer.text_model = torch.nn.Module()
+text.clip_l.transformer.text_model.encoder = torch.nn.Module()
+text.clip_l.transformer.text_model.encoder.layers = torch.nn.ModuleList([torch.nn.Module()])
+text.clip_l.transformer.text_model.encoder.layers[0].mlp = torch.nn.Module()
+text.clip_l.transformer.text_model.encoder.layers[0].mlp.fc1 = torch.nn.Linear(8, 8, bias=False)
+words = {}
+for name in ("lora_te_text_model_encoder_layers_0_mlp_fc1", "lora_te1_text_model_encoder_layers_0_mlp_fc1"):
+    words[name + ".lora_down.weight"], words[name + ".lora_up.weight"] = torch.randn(2, 8), torch.randn(8, 2)
+save_file(words, os.path.join(folder, "words.safetensors"))
+folder_paths.filename_list_cache.clear()
+clip = ComfyHost._with_loras(patcher, Clip(text), [("words", 1.0)])[1]
+print("text", sum(1 for one in clip.patches if "clip_l.transformer.text_model.encoder.layers.0.mlp.fc1.weight" in one))
+
 seen = []
 real = lora_steps.OverSteps
 lora_steps.OverSteps = lambda loras, share: seen.append(loras) or real(loras, share)
@@ -247,10 +286,12 @@ class HostTest(unittest.TestCase):
             self.skipTest(done.stderr.strip().splitlines()[-1])
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         said = dict(line.split(" ", 1) for line in done.stdout.strip().splitlines() if line.split(" ", 1)[0] in
-                    ("loras", "weight", "blocks", "steps", "regions"))
+                    ("loras", "weight", "blocks", "converted", "text", "steps", "regions"))
         self.assertEqual(said["loras"], "1 1")
         self.assertEqual(said["weight"], "0 0")  # a LoRA at 0 is not put on at all
         self.assertEqual(said["blocks"], "1 1")
+        self.assertEqual(said["converted"], "1")
+        self.assertEqual(said["text"], "2")
         self.assertEqual(said["steps"], "Several 2 Delta")
         self.assertEqual(said["regions"], "Several 2 0 0")
 
