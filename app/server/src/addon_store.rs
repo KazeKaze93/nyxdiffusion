@@ -26,7 +26,7 @@ const KINDS: [(&str, &[&str]); 11] = [
     ("sampling", &[".json", ".py"]),
     ("wildcards", &[".txt"]),
     ("mockups", &[".json", ".png", ".jpg", ".jpeg", ".webp"]),
-    ("themes", &[".json"]),
+    ("themes", &[".json", ".wav", ".ogg", ".mp3", ".flac"]), // a theme and the sounds it brings
     ("locales", &[".json"]),
 ];
 const CODE: &str = ".py";
@@ -487,7 +487,8 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
             return refused(format!("setups/{} is not a setup of the page.", base(path)));
         }
     }
-    for path in &found["themes"] {
+    let theme_files: Vec<_> = found["themes"].iter().filter(|path| base(path).to_lowercase().ends_with(".json")).collect();
+    for path in &theme_files {
         if crate::themes::read(path).is_none() {
             return refused(format!("themes/{} is not a theme: it sets no colour the page has.", base(path)));
         }
@@ -500,7 +501,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     let count = |kind: &str| found[kind].len();
     manifest.insert(
         "contents".into(),
-        json!({"locales": count("locales"), "themes": count("themes"), "packs": count("cards"), "cards": cards, "luts": count("luts"),
+        json!({"locales": count("locales"), "themes": theme_files.len(), "packs": count("cards"), "cards": cards, "luts": count("luts"),
                "fonts": count("fonts"), "looks": looks, "recipes": count("recipes"), "sampling": names.len(), "mockups": templates,
                "setups": count("setups")}),
     );

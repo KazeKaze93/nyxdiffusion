@@ -51,6 +51,7 @@ import type {
   Viewing,
 } from './types'
 import { t } from '@/lib/i18n'
+import { play } from '@/lib/sounds'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 
 interface State {
@@ -1643,6 +1644,7 @@ ${one.name}`, one])) } }))
     },
 
     mark: async (id, changes) => {
+      if (changes.picked) play('pick')
       // Shown at once; the answer brings what the library really holds.
       const apply = (picture: Picture): Picture => {
         if (picture.id !== id) return picture

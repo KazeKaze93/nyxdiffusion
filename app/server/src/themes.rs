@@ -7,6 +7,11 @@
 //! each as the page writes them (hue, saturation and lightness: "24 95% 53%") or as a hex colour,
 //! which is turned into that. A name the page does not have, or a value it cannot read, is left
 //! out: a theme only ever sets colours.
+//!
+//! A theme may bring sounds of its own for the page's sounds (SOUNDS): {"sounds": {"done":
+//! "chime.ogg"}}, each a plain file name beside the theme's file, of a kind a browser plays
+//! (SOUND_ENDINGS) and at most MOST_SOUND_BYTES; the page asks for them by `sound`. A sound it
+//! does not bring, or one that cannot be used, is the page's own.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -28,6 +33,10 @@ const CATEGORIES: u32 = 30; // cat-0 … cat-29
 const MOST_THEMES: usize = 100;
 const MOST_BYTES: u64 = 64 * 1024;
 const MAX_NAME: usize = 60;
+/// The page's sounds (ui/src/lib/sounds.ts).
+pub const SOUNDS: [&str; 4] = ["done", "failed", "pick", "keep"];
+const SOUND_ENDINGS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
+const MOST_SOUND_BYTES: u64 = 2 * 1024 * 1024;
 static HSL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d{1,3}(?:\.\d+)?)\s+(\d{1,3}(?:\.\d+)?)%\s+(\d{1,3}(?:\.\d+)?)%\s*$").unwrap());
 static HEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})\s*$").unwrap());
 
@@ -129,10 +138,31 @@ fn stem(path: &Path) -> String {
     path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("").to_string()
 }
 
-/// The themes of the data folder's themes/, then those of the add-ons that are on, each {"id",
-/// "name", "base", "tokens", "from"}: "from" is "" for one of the folder and the add-on's name
-/// for one of an add-on. The id is the file's for the first and "<add-on id>/<file>" for the others.
-pub fn found(data: &Path) -> Vec<Value> {
+/// A theme's sounds that can be used, by name: each a plain file name beside the theme's file
+/// (`folder`), of a kind in SOUND_ENDINGS, there, a file and not a link (so it cannot lead out of
+/// the folder), and small enough.
+pub fn sound_files(given: &Value, folder: &Path) -> Vec<(&'static str, PathBuf)> {
+    let Some(Value::Object(sounds)) = given.get("sounds") else { return Vec::new() };
+    let mut usable = Vec::new();
+    for name in SOUNDS {
+        let Some(file) = sounds.get(name).and_then(Value::as_str) else { continue };
+        // Its own last part: no folder, drive or "..".
+        let plain = Path::new(file).file_name().and_then(|one| one.to_str()) == Some(file);
+        let ending = Path::new(file).extension().and_then(|one| one.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        if !plain || !SOUND_ENDINGS.contains(&ending.as_str()) {
+            continue;
+        }
+        let path = folder.join(file);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if meta.is_file() && meta.len() <= MOST_SOUND_BYTES {
+            usable.push((name, path));
+        }
+    }
+    usable
+}
+
+/// Every theme file: (path, id, the add-on's name or "").
+fn places(data: &Path) -> Vec<(PathBuf, String, String)> {
     let mut places: Vec<(PathBuf, String, String)> = json_files(&data.join("themes"))
         .into_iter()
         .map(|path| {
@@ -144,11 +174,23 @@ pub fn found(data: &Path) -> Vec<Value> {
         let id = format!("{}/{}", file.id, stem(&file.path));
         places.push((file.path, id, file.label));
     }
+    places
+}
+
+/// The themes of the data folder's themes/, then those of the add-ons that are on, each {"id",
+/// "name", "base", "tokens", "from", "sounds"}: "from" is "" for one of the folder and the add-on's
+/// name for one of an add-on, "sounds" the names of the sounds it brings. The id is the file's for
+/// the first and "<add-on id>/<file>" for the others.
+pub fn found(data: &Path) -> Vec<Value> {
     let mut made = Vec::new();
-    for (path, id, from) in places {
-        if let Some(mut theme) = read_json(&path, MOST_BYTES).and_then(|given| clean(&given, &stem(&path))) {
+    for (path, id, from) in places(data) {
+        let Some(given) = read_json(&path, MOST_BYTES) else { continue };
+        if let Some(mut theme) = clean(&given, &stem(&path)) {
             theme.insert("id".into(), json!(id));
             theme.insert("from".into(), json!(from));
+            let folder = path.parent().unwrap_or(Path::new("."));
+            let sounds: Vec<&str> = sound_files(&given, folder).into_iter().map(|(name, _)| name).collect();
+            theme.insert("sounds".into(), json!(sounds));
             made.push(Value::Object(theme));
         }
         if made.len() >= MOST_THEMES {
@@ -156,6 +198,27 @@ pub fn found(data: &Path) -> Vec<Value> {
         }
     }
     made
+}
+
+/// The file of a sound a theme brings: the theme by its id as `found` gives it, a usable theme
+/// among the first MOST_THEMES; None when it has no such sound.
+pub fn sound(data: &Path, id: &str, name: &str) -> Option<PathBuf> {
+    let mut usable = 0;
+    for (path, theme, _) in places(data) {
+        let Some(given) = read_json(&path, MOST_BYTES) else { continue };
+        if clean(&given, &stem(&path)).is_none() {
+            continue;
+        }
+        usable += 1;
+        if usable > MOST_THEMES {
+            return None;
+        }
+        if theme == id {
+            let folder = path.parent()?;
+            return sound_files(&given, folder).into_iter().find(|(one, _)| *one == name).map(|(_, file)| file);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -196,12 +259,58 @@ mod tests {
         std::fs::write(folder.join("sea.json"), json!({"name": "Sea", "base": "light", "tokens": {"primary": "#0ea5e9"}}).to_string()).unwrap();
         std::fs::write(folder.join("broken.json"), "{not json").unwrap();
         std::fs::write(folder.join("notes.txt"), "not a theme").unwrap();
-        assert_eq!(found(&data), [json!({"name": "Sea", "base": "light", "tokens": {"primary": "199 89% 48%"}, "id": "sea", "from": ""})]);
+        assert_eq!(found(&data), [json!({"name": "Sea", "base": "light", "tokens": {"primary": "199 89% 48%"}, "id": "sea", "from": "", "sounds": []})]);
         let pack = crate::addons::tests::make(&data, "night-pack", "Night pack", true);
         std::fs::create_dir_all(pack.join("themes")).unwrap();
         std::fs::write(pack.join("themes").join("plum.json"), json!({"name": "Plum", "tokens": {"primary": "#7e22ce"}}).to_string()).unwrap();
         let listed: Vec<_> = found(&data).iter().map(|one| (one["id"].as_str().unwrap().to_string(), one["from"].as_str().unwrap().to_string())).collect();
         assert_eq!(listed, [("sea".to_string(), String::new()), ("night-pack/plum".to_string(), "Night pack".to_string())]);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn a_theme_brings_the_sounds_it_can() {
+        let data = crate::tests::scratch("theme-sounds");
+        let folder = data.join("themes");
+        std::fs::create_dir_all(folder.join("deeper")).unwrap();
+        for (name, size) in [("chime.ogg", 10), ("BUZZ.WAV", 10), ("note.txt", 10), ("big.mp3", MOST_SOUND_BYTES + 1), ("edge.flac", MOST_SOUND_BYTES)] {
+            std::fs::write(folder.join(name), vec![1u8; size as usize]).unwrap();
+        }
+        std::fs::write(folder.join("deeper").join("in.wav"), b"x").unwrap();
+        std::fs::create_dir_all(folder.join("dir.wav")).unwrap();
+        let theme = json!({"name": "Bells", "tokens": {"primary": "#123456"}, "sounds": {
+            "done": "chime.ogg", "failed": "BUZZ.WAV", "pick": "edge.flac", "keep": "big.mp3", "other": "chime.ogg"}});
+        std::fs::write(folder.join("bells.json"), theme.to_string()).unwrap();
+        let wrong = json!({"name": "Wrong", "tokens": {"primary": "#123456"}, "sounds": {
+            "done": "deeper/in.wav", "failed": "..\\bells.json", "pick": "note.txt", "keep": "dir.wav"}});
+        std::fs::write(folder.join("wrong.json"), wrong.to_string()).unwrap();
+        std::fs::write(folder.join("odd.json"), json!({"tokens": {"primary": "#000"}, "sounds": ["chime.ogg"]}).to_string()).unwrap();
+        std::fs::write(folder.join("plain.json"), json!({"tokens": {"primary": "#000"}, "sounds": {"done": 5, "pick": "", "keep": "missing.ogg"}}).to_string()).unwrap();
+        // A file that is no theme brings nothing either.
+        std::fs::write(folder.join("nocolour.json"), json!({"tokens": {}, "sounds": {"done": "chime.ogg"}}).to_string()).unwrap();
+        let sounds: Vec<(String, Value)> = found(&data).iter().map(|one| (one["id"].as_str().unwrap().to_string(), one["sounds"].clone())).collect();
+        assert_eq!(sounds, [
+            ("bells".to_string(), json!(["done", "failed", "pick"])),
+            ("odd".to_string(), json!([])),
+            ("plain".to_string(), json!([])),
+            ("wrong".to_string(), json!([])),
+        ]);
+        assert_eq!(sound(&data, "bells", "done"), Some(folder.join("chime.ogg")));
+        assert_eq!(sound(&data, "bells", "failed"), Some(folder.join("BUZZ.WAV")));
+        assert_eq!(sound(&data, "bells", "keep"), None, "too big");
+        assert_eq!(sound(&data, "bells", "other"), None);
+        assert_eq!(sound(&data, "nocolour", "done"), None);
+        assert_eq!(sound(&data, "missing", "done"), None);
+        for name in SOUNDS {
+            assert_eq!(sound(&data, "wrong", name), None, "{name}");
+        }
+        // An add-on's theme: its sounds beside it, asked for by its id.
+        let pack = crate::addons::tests::make(&data, "bell-pack", "Bell pack", true);
+        std::fs::create_dir_all(pack.join("themes")).unwrap();
+        std::fs::write(pack.join("themes").join("ring.wav"), b"RIFF").unwrap();
+        std::fs::write(pack.join("themes").join("tin.json"), json!({"tokens": {"primary": "#abc"}, "sounds": {"pick": "ring.wav"}}).to_string()).unwrap();
+        assert_eq!(sound(&data, "bell-pack/tin", "pick"), Some(pack.join("themes").join("ring.wav")));
+        assert_eq!(sound(&data, "tin", "pick"), None);
         let _ = std::fs::remove_dir_all(data);
     }
 }

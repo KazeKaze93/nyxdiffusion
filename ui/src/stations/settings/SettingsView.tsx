@@ -11,11 +11,12 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { SavedSetup } from '@/types'
 import { FontsSection } from './FontsSection'
+import { SoundsSection } from './SoundsSection'
 import { TagsSection } from './TagsSection'
 import { UpdatesSection, desktopInvoke } from './UpdatesSection'
 import { t } from '@/lib/i18n'
 
-type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'updates'
+type Section = 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'updates'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
@@ -342,6 +343,7 @@ export function SettingsView() {
     ['setups', t('Setups')],
     ['tags', t('Tag suggestions')],
     ['fonts', t('Fonts')],
+    ['sounds', t('Sounds')],
     // Only in the desktop app's window: a browser tab has nothing to update.
     ...(desktopInvoke() ? [['updates', t('Updates')] as [Section, string]] : []),
   ]
@@ -379,6 +381,8 @@ export function SettingsView() {
             <TagsSection />
           ) : section === 'fonts' ? (
             <FontsSection />
+          ) : section === 'sounds' ? (
+            <SoundsSection />
           ) : section === 'updates' ? (
             <UpdatesSection />
           ) : (

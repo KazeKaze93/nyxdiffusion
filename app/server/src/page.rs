@@ -23,7 +23,7 @@ pub fn html(code: &Path, base: &str) -> Option<String> {
 }
 
 /// The media type a file of the page is sent as, by its ending.
-fn kind_of(path: &Path) -> &'static str {
+pub fn kind_of(path: &Path) -> &'static str {
     let ending = path.extension().and_then(|one| one.to_str()).unwrap_or("").to_ascii_lowercase();
     match ending.as_str() {
         // Windows sometimes has .js as text/plain, and a module then will not load.
@@ -43,6 +43,10 @@ fn kind_of(path: &Path) -> &'static str {
         "otf" => "font/otf",
         "wasm" => "application/wasm",
         "txt" => "text/plain",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
         _ => "application/octet-stream",
     }
 }

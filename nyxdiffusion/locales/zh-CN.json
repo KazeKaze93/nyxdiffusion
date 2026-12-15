@@ -4170,6 +4170,18 @@
   "This build cannot update itself: it was made without the key that new versions are checked by.": "此版本无法自行更新：构建时没有用于校验新版本的密钥。",
   "This is NyxDiffusion {0}.": "当前为 NyxDiffusion {0}。",
   "This is the newest version.": "已是最新版本。",
-  "Updates": "更新"
+  "Updates": "更新",
+  "A job done": "任务完成",
+  "A job failed": "任务失败",
+  "A picture picked": "选中图片",
+  "A theme made by others may bring sounds of its own; the others stay the app’s.": "第三方主题可以带有自己的声音；其余仍使用应用的声音。",
+  "from the theme": "来自主题",
+  "Play sounds": "播放声音",
+  "Short, quiet sounds when a job is done or fails, a picture is picked or something is kept. Kept in this browser.": "任务完成或失败、选中图片或保存内容时播放简短轻柔的声音。保存在此浏览器中。",
+  "Something kept": "已保存",
+  "The sounds": "声音",
+  "Try": "试听",
+  "Try: {0}": "试听：{0}",
+  "Volume": "音量"
  }
 }
