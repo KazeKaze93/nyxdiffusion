@@ -232,7 +232,7 @@ def fit_to_voice(request, seconds):
     """A request that speaks a voice of `seconds`: at the family's talking rate, as long as the
     voice (no longer than a request may be), on the grid (4k + 1), at least 5 frames."""
     fps = FAMILIES[request["family"]].get("talk_fps") or request["fps"]
-    wanted = int(round(min(max(float(seconds), 0.0), SECONDS[1]) * fps))
+    wanted = int(round(min(float(seconds), SECONDS[1]) * fps))
     count = max(5, ((max(1, wanted) - 1) // 4) * 4 + 1)
     request["fps"] = fps
     request["frames"] = count

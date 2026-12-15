@@ -16,6 +16,11 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
     data: { prompt: 'a soft hum', model: 'fake-sounds.safetensors', count: 1, seed: 41, seconds: 2 },
   })
   expect(asked.ok()).toBe(true)
+  // A film without sound is no voice.
+  const quiet = await request.post('/nyxdiffusion/video', {
+    data: { prompt: 'quiet circles', model: 'fake-video.safetensors', count: 1, seed: 42, seconds: 1 },
+  })
+  expect(quiet.ok()).toBe(true)
   await settled(request)
   const { sheets: found } = await (await request.get('/nyxdiffusion/sounds')).json()
   const voice = found.flatMap((sheet: { pictures: { id: string; params: { prompt: string } }[] }) => sheet.pictures)
@@ -77,7 +82,12 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await expect(page.getByRole('option', { name: /^Film: she hums softly/ })).toHaveCount(1)
   await expect(page.getByRole('option', { name: 'Edited film', exact: true })).toHaveCount(1)
   await expect(page.getByRole('option', { name: 'Film:', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /quiet circles/ })).toHaveCount(0)
+  // A voice, then none again: none is sent.
+  await page.getByRole('option', { name: /^a soft hum · seed 41$/ }).click()
+  await voices.click()
   await page.getByRole('option', { name: 'None: the picture just moves' }).click()
+  await expect(voices).toHaveText('None: the picture just moves')
   const plain = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   await make.click()
   expect((await plain).postDataJSON().voice).toBe('')
