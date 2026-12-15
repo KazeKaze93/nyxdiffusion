@@ -32,6 +32,7 @@ import { WarpStation } from './stations/warp/WarpStation'
 import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
+import { followSounds } from './lib/soundEvents'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
 
@@ -46,6 +47,7 @@ export default function App() {
   useEffect(() => {
     void useStore.getState().start()
     reportToApp()
+    followSounds()
   }, [])
 
   // A file dropped anywhere on the page: a recipe, or pictures to read.
