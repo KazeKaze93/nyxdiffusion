@@ -46,6 +46,46 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(mesh.family_of_names(trellis + ["img2shape.blocks.0.cross_attn.proj_linear.weight"]))
 
 
+class RefineTest(unittest.TestCase):
+    def test_a_direct3d_stage_is_told_by_both_its_tensors_and_is_no_family(self):
+        stage = ["decoder.res_blocks.0.compact_proj.weight", "decoder.input_proj.weight", "blocks.0.attn.qkv.weight"]
+        self.assertTrue(mesh.is_refiner(stage))
+        self.assertTrue(mesh.is_refiner(["model.diffusion_model." + name for name in stage]))
+        self.assertFalse(mesh.is_refiner(stage[:1] + stage[2:]))
+        self.assertFalse(mesh.is_refiner(stage[1:]))
+        self.assertIsNone(mesh.family_of_names(stage))
+
+    def test_the_stages_are_found_by_their_number_and_reach_only_as_far_as_none_is_missing(self):
+        names = ["direct3d_v3_1536_int8.safetensors", "direct3d_v3_1.1_512_int8_convrot.safetensors", "direct3d_v3_512_fp16.safetensors",
+                 "direct3d_v3_1024_fp16.safetensors", "direct3d_v3_1_1_1024_bf16.safetensors"]
+        # 1.1 first, whether written 1.1 or 1_1; a stage with no 1.1 takes the first version.
+        self.assertEqual(mesh.refine_stages(names), {512: "direct3d_v3_1.1_512_int8_convrot.safetensors",
+                                                     1024: "direct3d_v3_1_1_1024_bf16.safetensors",
+                                                     1536: "direct3d_v3_1536_int8.safetensors"})
+        # Without 1024 the cascade stops at 512; without 512 it cannot start.
+        self.assertEqual(mesh.refine_stages([names[1], names[0]]), {512: names[1]})
+        self.assertEqual(mesh.refine_stages([names[0], names[3]]), {})
+        # A number inside another is not a stage: 15120 is neither 512 nor 1512.
+        self.assertEqual(mesh.refine_stages(["d3d_15120.safetensors"]), {})
+        self.assertEqual(mesh.refine_stages([]), {})
+
+    def test_a_finer_shape_is_asked_only_to_a_stage_there_is(self):
+        there = {512: "a", 1024: "b"}
+        self.assertEqual(mesh.clean({"refine": 1024}, "hunyuan3d21", refines=there)["refine"], 1024)
+        self.assertEqual(mesh.clean({"refine": 1536}, "hunyuan3d21", refines=there)["refine"], 0)
+        self.assertEqual(mesh.clean({"refine": "512"}, "hunyuan3d21", refines=there)["refine"], 0)
+        self.assertEqual(mesh.clean({"refine": True}, "hunyuan3d21", refines={1: "x"})["refine"], 0)
+        self.assertEqual(mesh.clean({"refine": 512}, "trellis2")["refine"], 0)
+        self.assertEqual(mesh.clean({}, "hunyuan3d21", refines=there)["refine"], 0)
+        made = mesh.clean({"refine": 512}, "hunyuan3d21", refines=there)
+        self.assertIn("Finer shape: 512", mesh.describe(made))
+        self.assertNotIn("Finer shape", mesh.describe(dict(made, refine=0)))
+
+    def test_options_say_the_stages(self):
+        self.assertEqual(mesh.options({}, False, {1536: "c", 512: "a", 1024: "b"})["refines"], [512, 1024, 1536])
+        self.assertEqual(mesh.options({}, False)["refines"], [])
+
+
 class RequestTest(unittest.TestCase):
     def test_a_request_is_brought_into_range(self):
         made = mesh.clean({"image": "a", "model": "m", "steps": 0, "count": 9, "detail": 300, "faces": -5, "cut": False}, "hunyuan3d21", seed=4)
@@ -131,7 +171,9 @@ class RoutesTest(unittest.TestCase):
         picture = works.library.add(Image.new("RGB", (64, 64), (200, 30, 30)), {"prompt": "a red teapot"}, "pictures")
         self.assertEqual(works.answer_mesh({"model": "nothing", "image": picture["id"]})[0], 400)
         self.assertEqual(works.answer_mesh({"model": "fake-3d.safetensors", "image": "nothing"})[0], 400)
-        status, answer = works.answer_mesh({"model": "fake-3d.safetensors", "image": picture["id"], "count": 2, "seed": 5, "cut": False})
+        self.assertEqual(shown["refines"], [512, 1024])
+        status, answer = works.answer_mesh({"model": "fake-3d.safetensors", "image": picture["id"], "count": 2, "seed": 5, "cut": False,
+                                            "refine": 1024})
         self.assertEqual(status, 200)
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual(job.state, "done", job.error)
@@ -139,6 +181,8 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual([sheet["id"] for sheet in sheets], [answer["sheet"]])
         shapes = sheets[0]["pictures"]
         self.assertEqual([shape["params"]["seed"] for shape in shapes], [5, 6])
+        # Made finer to the stage asked, looking at the picture itself (64 by 64), no mask as none was cut.
+        self.assertEqual((shapes[0]["params"]["refine"], works.host.refined), (1024, (1024, ((64, 64), False))))
         self.assertEqual(shapes[0]["params"]["image"], picture["id"])
         self.assertEqual(shapes[0]["mesh"]["faces"], 12)
         found = works.mesh_file(shapes[0]["id"])

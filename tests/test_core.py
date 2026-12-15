@@ -2398,6 +2398,15 @@ class ComfyPartsTest(Temp):
         self.assertEqual([comfy.part_named(vaes, words) for words in (("ae", "flux_vae"), ("flux2-vae",), ("qwen_image_vae",), ("nothing",))],
                          ["ae.safetensors", "flux2-vae.safetensors", "qwen_image_vae.safetensors", None])
         self.assertIsNone(comfy.part_named(["sdxl_vae.safetensors"], ("ae",)))   # "ae" is no part of "vae"
+        # TRELLIS.2's DINOv3 (ViT-L) and Direct3D-V3's (ViT-H) side by side: each finds its own,
+        # though H comes first by name; neither takes the other when its own is missing.
+        from nyxdiffusion import mesh as meshes
+
+        dinos = ["dino_v3_vit_h_bf16.safetensors", "dino_v3_vit_l.safetensors"]
+        self.assertEqual((comfy.part_named(dinos, meshes.FAMILIES["trellis2"]["encoder"]), comfy.part_named(dinos, meshes.REFINE["encoder"])),
+                         ("dino_v3_vit_l.safetensors", "dino_v3_vit_h_bf16.safetensors"))
+        self.assertIsNone(comfy.part_named(dinos[:1], meshes.FAMILIES["trellis2"]["encoder"]))
+        self.assertIsNone(comfy.part_named(dinos[1:], meshes.REFINE["encoder"]))
         del header
         # Outside ComfyUI there are no such models, and a host that has none says so to the page.
         host = comfy.ComfyHost()

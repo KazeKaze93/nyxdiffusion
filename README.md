@@ -468,12 +468,13 @@ The 3D station makes a model of an object from one picture in work, the way Comf
 | Family | The model | Beside it | Made |
 |---|---|---|---|
 | Hunyuan 3D 2.1 | `hunyuan_3d_v2.1` in `checkpoints`, its image encoder and VAE inside | | the shape alone; 30 steps; detail 192 to 512 |
-| TRELLIS.2 | `trellis_2_...` in `diffusion_models` | `dino_v3_L...` in `clip_vision`; `trellis_2_shape_vae...` and `trellis_2_texture_vae...` in `vae` | the shape with textures (colour, metal and roughness, normals, shading); detail 1024 to 2048 |
+| TRELLIS.2 | `trellis_2_...` in `diffusion_models` | `dino_v3_vit_l` in `clip_vision`; `trellis_2_shape_vae...` and `trellis_2_texture_vae...` in `vae` | the shape with textures (colour, metal and roughness, normals, shading); detail 1024 to 2048 |
+| Direct3D-V3 (1.1 or the first) | `direct3d_v3_..._512_...`, `..._1024_...` and `..._1536_...` in `diffusion_models`, a stage in each | `dino_v3_vit_h` in `clip_vision` | no model of its own: makes the shape of either one finer, looking at the picture again; `Finer shape` `A little` (512), `More` (1024), `The most` (1536) |
 
 - `Make 3D` on a picture in work opens 3D with that picture. The background is cut off first (BiRefNet, when it is on disk), and the object is put in the middle as the model wants it.
-- The form: the model, the cut, `Colours from the picture` (TRELLIS.2; off, the shape alone, sooner), the detail, the most faces (the model is brought down to them), how many, the seed.
+- The form: the model, the cut, `Colours from the picture` (TRELLIS.2; off, the shape alone, sooner), the detail, `Finer shape` (when Direct3D-V3 is on disk; off at first), the most faces (the model is brought down to them), how many, the seed.
 - Models come as tiles with a picture of each; the viewer turns the model with the pointer, zooms with the wheel, shows its wires, and `Save the file` saves the `.glb`, which Blender and most 3D programs open.
-- Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see).
+- Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see). Made finer by Direct3D-V3 1.1 (int8): Hunyuan 49 s to `A little`, 234 s to `The most`; TRELLIS.2 179 s to `More`. Detail painted on the picture (a pattern) does not become relief; a clay or normal-map picture gives it most.
 
 Each model has a licence of its own, and NyxDiffusion downloads none of them: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
 
