@@ -170,6 +170,12 @@ mod tests {
         assert_eq!(at(15, 2), &[24, 24, 28]);
         assert_eq!(at(0, 32 - 4), &[24, 24, 28]);
         assert_eq!(at(0, 32), &[214, 214, 224]);
+        // The loudest is measured either way from the middle: a sound below it only reaches the
+        // margin too, no higher.
+        let low = waveform(&[-20000; 64], 4, 64);
+        let at = |x: usize, y: usize| &low.data[(y * 4 + x) * 3..(y * 4 + x) * 3 + 3];
+        assert_eq!(at(0, 8), &[214, 214, 224]);
+        assert_eq!(at(0, 7), &[24, 24, 28]);
     }
 
     #[test]
@@ -207,6 +213,14 @@ mod tests {
         assert_eq!((picture.width, picture.height), (1024, 256));
         assert_eq!(&std::fs::read(&out).unwrap()[..4], b"fLaC");
         let _ = std::fs::remove_file(&out);
+        // The length to a hundredth of a second.
+        let short = made("sine=sample_rate=8000:duration=0.4567", &[], "wav");
+        assert_eq!(take_in(&ffmpeg(), &short, &out).unwrap().1["seconds"], json!(0.46));
+        let _ = std::fs::remove_file(&out);
+        // A sound of no length: written by ffmpeg, then refused, and its .flac taken away.
+        let empty = made("anullsrc=sample_rate=8000:channel_layout=mono", &["-t", "0"], "wav");
+        assert_eq!(take_in(&ffmpeg(), &empty, &out).unwrap_err(), NOT_SOUND);
+        assert!(!out.exists());
         // A film with sound: its sound, the pictures left out.
         let film = made("testsrc=size=64x64:rate=8:duration=1", &["-f", "lavfi", "-i", "sine=duration=1", "-shortest", "-c:v", "libopenh264", "-pix_fmt", "yuv420p", "-c:a", "aac"], "mp4");
         let (_, about) = take_in(&ffmpeg(), &film, &out).unwrap();

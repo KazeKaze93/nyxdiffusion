@@ -1936,9 +1936,6 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
 async fn sounds_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
     let query = card_answers::query_of(pairs);
     let name = query.get("name").cloned().unwrap_or_default();
-    if body.is_empty() {
-        return answered(400, json!({"error": sound_import::NOT_SOUND}));
-    }
     if body.len() > sound_import::MAX_SOUND {
         return answered(400, json!({"error": "That file is too large."}));
     }

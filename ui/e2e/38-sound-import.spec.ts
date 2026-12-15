@@ -59,6 +59,7 @@ test('the Audio station adds a sound file and says when a file has none', async 
   await expect(row).toContainText('my humming.wav')
   await expect(row).toContainText('1.0 s')
   await expect(row.getByRole('link', { name: 'Save the file' })).toHaveAttribute('download', 'my humming.flac')
+  await expect(input).toHaveValue('') // the same file may be chosen again
   await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no sound here') })
   await expect(page.getByRole('alert')).toHaveText(NOT_SOUND)
 })
@@ -84,6 +85,7 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'my song.wav', mimeType: 'audio/wav', buffer: wav(1) })
   const { sound } = await (await taking).json()
   await expect(form.getByRole('combobox', { name: 'Voice' })).toHaveText('File: my song')
+  await expect(form.locator('input[type=file][aria-label="A voice file"]')).toHaveValue('')
   await form.getByRole('group', { name: 'The picture that speaks' }).getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
   await form.getByRole('button', { name: 'Make 1 film' }).click()
