@@ -4104,6 +4104,14 @@
   "Keyframes: the film passes through these pictures in order, made as one stretch from each to the next": "Ключевые кадры: фильм проходит через эти картинки по порядку, отрезком от каждой к следующей",
   "Length of each stretch": "Длина каждого отрезка",
   "Pass through {0}": "Пройти через {0}",
-  "Take out picture {0} to pass through": "Убрать картинку {0} из ключевых"
+  "Take out picture {0} to pass through": "Убрать картинку {0} из ключевых",
+  "A new film that starts on the last frame of this one, so the two follow on as one": "Новый фильм, который начинается с последнего кадра этого, чтобы они шли друг за другом как один",
+  "Carries on a film": "Продолжает фильм",
+  "Carry on from its end": "Продолжить с конца",
+  "Join with the films it carries on": "Склеить с фильмами, которые он продолжает",
+  "Start on a picture instead": "Начать с картинки",
+  "The film to carry on is not in the library any more.": "Фильма, который нужно продолжить, больше нет в библиотеке.",
+  "The last frame of a film: the new one carries it on": "Последний кадр фильма: новый фильм его продолжит",
+  "This film and the {0} it carries on, joined one after another into one film": "Этот фильм и {0}, которые он продолжает, склеенные друг за другом в один"
  }
 }
