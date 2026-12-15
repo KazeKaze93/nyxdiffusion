@@ -14,6 +14,7 @@ mod places;
 mod python;
 mod report;
 mod settings;
+mod update;
 mod words;
 
 use std::path::PathBuf;
@@ -333,9 +334,7 @@ fn set_language(app: AppHandle, state: tauri::State<AppState>, code: String) {
         return;
     }
     state.places.note(&format!("language: {}", state.words.code()));
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app)) {
-        let _ = tray.set_menu(Some(menu));
-    }
+    renew_tray(&app);
 }
 
 #[derive(Serialize)]
@@ -361,7 +360,8 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let restart = MenuItem::with_id(app, "restart", words.tr("Restart the engine"), true, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", words.tr("Settings…"), true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", words.tr("Quit"), true, None::<&str>)?;
-    Menu::with_items(
+    let found = app.state::<update::Updates>().view().found;
+    let menu = Menu::with_items(
         app,
         &[
             &show,
@@ -375,7 +375,93 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::separator(app)?,
             &quit_item,
         ],
-    )
+    )?;
+    // A new version found: installing it is offered right under "Show".
+    if let Some(found) = found {
+        let label = words.tr("Install NyxDiffusion {0}…").replace("{0}", &found.version);
+        menu.insert(&MenuItem::with_id(app, "update", label, true, None::<&str>)?, 1)?;
+    }
+    Ok(menu)
+}
+
+/// The tray menu made again (a language chosen, a new version found).
+fn renew_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+// ---- updates ---------------------------------------------------------------------------------
+
+/// What the page's Settings show of updates.
+#[tauri::command]
+fn update_state(updates: tauri::State<update::Updates>) -> update::View {
+    updates.view()
+}
+
+/// Looks for a new version now.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> update::View {
+    let view = update::check(&app).await;
+    renew_tray(&app);
+    view
+}
+
+/// Installs the version found; the page has asked the user already. The app ends and the new
+/// version starts.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> update::View {
+    install_update(app).await
+}
+
+/// Whether to look for a new version after the start, kept in settings.toml.
+#[tauri::command]
+fn update_auto(state: tauri::State<AppState>, updates: tauri::State<update::Updates>, on: bool) -> Result<update::View, String> {
+    let mut saved = settings::load(&state.places.settings).unwrap_or_default();
+    saved.updates.look = on;
+    settings::save(&state.places.settings, &saved)?;
+    Ok(updates.set_auto(on))
+}
+
+async fn install_update(app: AppHandle) -> update::View {
+    let handle = app.clone();
+    update::install(&app, move || {
+        let state = handle.state::<AppState>();
+        state.places.note("update: installing, the engine stopped");
+        state.engine.stop();
+    })
+    .await
+}
+
+/// From the tray: the same question as quitting when a job runs or work is not kept, then the
+/// install.
+fn ask_to_update(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(found) = app.state::<update::Updates>().view().found else { return };
+    let page = *state.page.lock().unwrap();
+    let words = &state.words;
+    let mut text = words.tr("NyxDiffusion {0} is downloaded and installed, then it starts again.").replace("{0}", &found.version);
+    if state.engine.phase() == Phase::Ready && page.busy {
+        text = format!("{text}\n\n{}", words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."));
+    } else if state.engine.phase() == Phase::Ready && page.unkept {
+        text = format!("{text}\n\n{}", words.tr("A tool holds work that was not kept. Installing loses it."));
+    }
+    show_window(app);
+    let handle = app.clone();
+    let mut ask = app.dialog().message(text);
+    if let Some(window) = app.get_webview_window("main") {
+        ask = ask.parent(&window);
+    }
+    ask.title(words.tr("Install the new version?"))
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom(words.tr("Install"), words.tr("Later")))
+        .show(move |go| {
+            if go {
+                tauri::async_runtime::spawn(async move {
+                    install_update(handle).await;
+                });
+            }
+        });
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -403,6 +489,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 restart_engine(app, "setup");
             }
             "quit" => quit(app),
+            "update" => ask_to_update(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -424,6 +511,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let places = Places::find(app.path().resource_dir().ok());
             places.make();
@@ -435,7 +523,19 @@ fn main() {
             // The app's server: the page and what it asks, the engine behind it for the rest. It
             // stays up while the engine is restarted; the page's port is kept from start to
             // start, so the page keeps the settings it holds for its address.
-            let wanted = settings::load(&places.settings).unwrap_or_default().engine.port;
+            let saved = settings::load(&places.settings).unwrap_or_default();
+            let wanted = saved.engine.port;
+            let can = update::can_update(&update::pubkey_of(&serde_json::to_value(&app.config().plugins).unwrap_or_default()));
+            app.manage(update::Updates::new(&app.package_info().version.to_string(), can, saved.updates.look));
+            if can && saved.updates.look {
+                // A little after the start, so the engine and the page come first.
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(update::FIRST_LOOK);
+                    tauri::async_runtime::block_on(update::check(&handle));
+                    renew_tray(&handle);
+                });
+            }
             let listener = std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))?;
             let page_port = listener.local_addr()?.port();
             let worker = nyxd_server::Worker::default();
@@ -486,7 +586,11 @@ fn main() {
             copy_text,
             page_state,
             set_language,
-            words
+            words,
+            update_state,
+            update_check,
+            update_install,
+            update_auto
         ])
         .run(tauri::generate_context!())
         .expect("NyxDiffusion could not start");
