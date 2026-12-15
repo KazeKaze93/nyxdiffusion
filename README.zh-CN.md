@@ -470,12 +470,13 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | Hunyuan 3D 2.1 | `checkpoints` 中的 `hunyuan_3d_v2.1`，图像编码器和 VAE 在文件内 | | 只有形状；30 步；细节 192 到 512 |
-| TRELLIS.2 | `diffusion_models` 中的 `trellis_2_...` | `clip_vision` 中的 `dino_v3_L...`；`vae` 中的 `trellis_2_shape_vae...` 和 `trellis_2_texture_vae...` | 带贴图的形状（颜色、金属度与粗糙度、法线、阴影）；细节 1024 到 2048 |
+| TRELLIS.2 | `diffusion_models` 中的 `trellis_2_...` | `clip_vision` 中的 `dino_v3_vit_l`；`vae` 中的 `trellis_2_shape_vae...` 和 `trellis_2_texture_vae...` | 带贴图的形状（颜色、金属度与粗糙度、法线、阴影）；细节 1024 到 2048 |
+| Direct3D-V3（1.1 或初版） | `diffusion_models` 中的 `direct3d_v3_..._512_...`、`..._1024_...` 和 `..._1536_...`，每个文件一级 | `clip_vision` 中的 `dino_v3_vit_h` | 本身不生成模型：再对照图片，把上面两者任一的形状做得更精细；`Finer shape`：`A little`（512）、`More`（1024）、`The most`（1536） |
 
 - 在工作中的图片上点 `Make 3D`，会带着这张图打开 3D。先去掉背景（磁盘上有 BiRefNet 时），再按模型的要求把物体放在中间。
-- 表单：模型、去背景、`Colours from the picture`（TRELLIS.2；关闭时只有形状，更快）、细节、最多面数（模型会简化到这个数）、数量、种子。
+- 表单：模型、去背景、`Colours from the picture`（TRELLIS.2；关闭时只有形状，更快）、细节、`Finer shape`（磁盘上有 Direct3D-V3 时；默认关闭）、最多面数（模型会简化到这个数）、数量、种子。
 - 模型以带缩略图的方块列出；查看器可用指针旋转、滚轮缩放、显示网格，`Save the file` 保存 `.glb`，Blender 和大多数 3D 软件都能打开。
-- 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。
+- 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。Direct3D-V3 1.1（int8）细化：Hunyuan 到 `A little` 用时 49 秒，到 `The most` 用时 234 秒；TRELLIS.2 到 `More` 用时 179 秒。图片上画出的花纹不会变成浮雕；黏土渲染或法线贴图效果最好。
 
 每个模型都有自己的许可证，NyxDiffusion 不会下载其中任何一个：例如 Hunyuan 3D 的许可证不适用于欧盟、英国和韩国，Stable Audio 使用 Stability AI 的社区许可证。
 

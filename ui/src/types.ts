@@ -850,6 +850,8 @@ export interface MeshOptions {
   most: number
   /** The background of a picture can be cut away first (a background removal model is here). */
   cut: boolean
+  /** The stages Direct3D-V3 can make a mesh finer to (512, 1024, 1536); [] without it. */
+  refines: number[]
 }
 
 export interface MeshAsked {
@@ -858,6 +860,8 @@ export interface MeshAsked {
   detail: number
   faces: number
   cut: boolean
+  /** The Direct3D-V3 stage the shape is made finer to; 0: not. */
+  refine: number
   texture: boolean
   count: number
   seed: number

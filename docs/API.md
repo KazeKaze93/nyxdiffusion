@@ -129,7 +129,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 | Route | Body | What it does |
 |---|---|---|
-| `POST /mesh` | `model`, `image` (a picture in the library), and any of `detail`, `faces` (0: all), `cut`, `texture`, `count`, `seed` (-1: any), `steps` | A sheet of 3D models as a job of kind `mesh`: `job`, `sheet`. Each model is the next seed; its cover is the model seen from three quarters. 400 with no 3D model, an unknown one, or a picture that is not in the library any more |
+| `POST /mesh` | `model`, `image` (a picture in the library), and any of `detail`, `faces` (0: all), `cut`, `texture`, `refine` (a Direct3D-V3 stage of `/options` `mesh.refines`, 0: none), `count`, `seed` (-1: any), `steps` | A sheet of 3D models as a job of kind `mesh`: `job`, `sheet`. Each model is the next seed; its cover is the model seen from three quarters. 400 with no 3D model, an unknown one, or a picture that is not in the library any more |
 | `GET /meshes` *server* | | `sheets` of 3D models, newest first, each with `mesh` {`vertices`, `faces`} and `params.image`, the picture it was made from; `keep` |
 | `GET /library/{id}/mesh` *server* | | The `.glb` of a 3D model |
 

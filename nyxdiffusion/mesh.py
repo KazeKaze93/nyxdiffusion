@@ -42,13 +42,25 @@ FAMILIES = {
     # TRELLIS.2: the shape and its colours (a baked texture) from one picture.
     "trellis2": {"graph": "trellis2", "tell": [("img2shape.t_embedder.mlp.0.weight", "shape2txt.t_embedder.mlp.0.weight")],
                  "untell": ("img2shape.blocks.0.cross_attn.proj_linear.weight",),  # Pixal3D, a model of its own
-                 "encoder": ("dino_v3",), "shape_vae": ("trellis_2_shape_vae", "trellis2_shape_vae"),
+                 # DINOv3 ViT-L; Direct3D-V3's is ViT-H, of the same name but for one letter.
+                 "encoder": ("dino_v3_vit_l", "dinov3_vitl", "dino_v3_l"), "shape_vae": ("trellis_2_shape_vae", "trellis2_shape_vae"),
                  "texture_vae": ("trellis_2_texture_vae", "trellis2_texture_vae"),
                  "details": [1024, 1536, 2048], "texture": True, "background": (0, 0, 0), "margin": 0.0,
                  # 1024 by default: on a 16 GB card two minutes a model, against eight at the
                  # template's 1536, and hardly a difference to see.
                  "defaults": {"steps": 12, "detail": 1024, "faces": 200000}},
 }  # type: Dict[str, Dict[str, Any]]
+
+# Direct3D-V3 (1.1 or the first): not a model that makes a mesh, but one that makes a mesh
+# finer, given the picture it was made from. Three stages, each a model of its own (a file with
+# 512, 1024 or 1536 in its name); a cascade starts at 512 and stops at the stage asked. As the
+# core's example workflow (ComfyUI PR 18144): DINOv3 sees the picture, each stage is KSampler
+# lcm, simple, 15 steps, CFG 1 with CFGOverride 4 from 10 to 90 %; then remeshed at 1536.
+REFINE_STAGES = (512, 1024, 1536)
+REFINE = {"encoder": ("dino_v3_vit_h", "dinov3_vith", "dino_v3_h"), "steps": 15, "sampler": "lcm", "scheduler": "simple", "cfg": 1.0,
+          "guidance": (4.0, 0.1, 0.9), "remesh": 1536}
+# The tensors that tell a Direct3D-V3 stage (ComfyUI's model detection checks the same).
+REFINE_TELL = ("decoder.res_blocks.0.compact_proj.weight", "decoder.input_proj.weight")
 
 MAX_COUNT = 4
 TEXTURE = 2048  # the side of the textures baked (TRELLIS.2's template bakes 4096: four times the file)
@@ -74,9 +86,34 @@ def family_of_names(names, checkpoint=False):
     return None
 
 
-def clean(body, family, seed=None):
-    # type: (Any, str, Optional[int]) -> Dict[str, Any]
-    """The request of a sheet of meshes as it is made and kept, from what the page sent."""
+def is_refiner(names):
+    # type: (Any) -> bool
+    """Whether the tensors of a file (the names in its header) are those of a Direct3D-V3 stage."""
+    present = set(names)
+    return all(any(name == one or name.endswith("." + one) for name in present) for one in REFINE_TELL)
+
+
+def refine_stages(names):
+    # type: (Any) -> Dict[int, str]
+    """The file of each Direct3D-V3 stage among the names of the stage files there are: the
+    stage by the number in its name; 1.1 before the first version, then the first name. Only the
+    stages a cascade can reach: 512, then 1024, then 1536, none past a missing one."""
+    import re
+
+    found = {}  # type: Dict[int, str]
+    for stage in REFINE_STAGES:
+        named = [name for name in names if re.search(r"(?<!\d)%d(?!\d)" % stage, name)]
+        if not named:
+            break
+        named.sort(key=lambda name: (not re.search(r"(?<!\d)1[._]1(?!\d)", name), name.lower()))
+        found[stage] = named[0]
+    return found
+
+
+def clean(body, family, seed=None, refines=()):
+    # type: (Any, str, Optional[int], Any) -> Dict[str, Any]
+    """The request of a sheet of meshes as it is made and kept, from what the page sent;
+    `refines` the stages of Direct3D-V3 there are (refine_stages), its "refine" one of them or 0."""
     body = body if isinstance(body, dict) else {}
     parts = FAMILIES[family]
     defaults = parts["defaults"]
@@ -101,6 +138,7 @@ def clean(body, family, seed=None):
         "detail": detail if detail in parts["details"] else defaults["detail"],
         "faces": number("faces", 0, MOST_FACES, defaults["faces"]),
         "cut": body.get("cut", True) is not False,
+        "refine": body.get("refine") if body.get("refine") in list(refines) and not isinstance(body.get("refine"), bool) else 0,
     }
     if parts["texture"]:
         request["texture"] = body.get("texture", True) is not False
@@ -113,6 +151,7 @@ def describe(request):
     settings = [("Steps", request.get("steps")), ("Seed", request.get("seed")), ("Model", request.get("model")),
                 ("Detail", request.get("detail")), ("Faces", request.get("faces") or "all"),
                 ("Background cut", "yes" if request.get("cut") else "no"),
+                ("Finer shape", request.get("refine") or None),
                 ("Texture", None if "texture" not in request else "yes" if request["texture"] else "no"),
                 ("From picture", request.get("image"))]
     return ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
@@ -183,12 +222,13 @@ def write_glb(vertices, faces, path):
         out.write(struct.pack("<II", len(blob), 0x004E4942) + blob)
 
 
-def options(models, cuts):
-    # type: (Dict[str, str], bool) -> Dict[str, Any]
+def options(models, cuts, refines=()):
+    # type: (Dict[str, str], bool, Any) -> Dict[str, Any]
     """What the page needs for 3D: the 3D models there are ({name: family}), each family's
-    settings, and whether the background of a picture can be cut away first."""
+    settings, whether the background of a picture can be cut away first, and the stages
+    Direct3D-V3 can make a mesh finer to (none without it)."""
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": dict((family, {"defaults": dict(FAMILIES[family]["defaults"]), "details": list(FAMILIES[family]["details"]),
                                        "texture": bool(FAMILIES[family]["texture"])})
                              for family in sorted(set(models.values()))),
-            "mostFaces": MOST_FACES, "most": MAX_COUNT, "cut": bool(cuts)}
+            "mostFaces": MOST_FACES, "most": MAX_COUNT, "cut": bool(cuts), "refines": sorted(refines)}

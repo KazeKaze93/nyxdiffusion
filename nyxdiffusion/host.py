@@ -329,10 +329,17 @@ class Host(object):
         None on a host without ComfyUI's core."""
         return {}
 
-    def make_mesh(self, request, image, path, stopped):
-        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+    def mesh_refines(self):
+        # type: () -> Dict[int, str]
+        """The stages of Direct3D-V3 this host can make a mesh finer to, {stage: file}
+        (nyxdiffusion.mesh.refine_stages); empty without them or its image encoder."""
+        return {}
+
+    def make_mesh(self, request, image, path, stopped, figure=None):
+        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool], Any) -> Optional[Dict[str, Any]]
         """One mesh from a picture, written to `path` as a .glb: {"cover", "vertices", "faces"};
-        None when it was stopped."""
+        None when it was stopped. `figure`, (the picture, the mask of its figure or None), is what
+        a finer shape (request["refine"]) looks at."""
         raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
 
     def want_turbo(self, on):
@@ -643,9 +650,13 @@ class FakeHost(Host):
     def mesh_models(self):
         return {"fake-3d.safetensors": "hunyuan3d21"} if self.shapes else {}
 
-    def make_mesh(self, request, image, path, stopped):
+    def mesh_refines(self):
+        return {512: "d3d_512.safetensors", 1024: "d3d_1024.safetensors"} if self.shapes else {}
+
+    def make_mesh(self, request, image, path, stopped, figure=None):
         from . import mesh
 
+        self.refined = (request.get("refine"), None if figure is None else (figure[0].size, figure[1] is not None))
         if stopped():
             return None
         if self.delay:

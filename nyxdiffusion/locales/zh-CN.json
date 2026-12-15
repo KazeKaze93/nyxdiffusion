@@ -4183,6 +4183,10 @@
   "Try": "试听",
   "Try: {0}": "试听：{0}",
   "Volume": "音量",
-  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.": "音乐类型、乐器、嗓音和情绪；也可写上速度、调性和语言。歌曲可能在设定长度之前结束。"
+  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.": "音乐类型、乐器、嗓音和情绪；也可写上速度、调性和语言。歌曲可能在设定长度之前结束。",
+  "A little": "少许",
+  "The most": "最多",
+  "Finer shape": "更精细的形状",
+  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 对照图片再处理一遍形状，补上细小的细节；每一级耗时更长。"
  }
 }
