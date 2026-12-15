@@ -278,10 +278,10 @@ class Host(object):
         """The LoRA that makes a video model of this family in few steps, "" when there is none."""
         return ""
 
-    def make_video(self, request, first, last, path, stopped):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+    def make_video(self, request, first, last, path, stopped, motion=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str]) -> Optional[Dict[str, Any]]
         """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
-        when it was stopped."""
+        when it was stopped. `motion` is the .mp4 whose motion a Wan Animate film takes."""
         raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
 
     def video_upscalers(self):
@@ -539,16 +539,30 @@ class FakeHost(Host):
     films = True
 
     def video_models(self):
-        return {"fake-video.safetensors": "minimax_h3"} if self.films else {}
+        return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2"} if self.films else {}
 
     def video_fast(self, family):
         return "fake-video-turbo.safetensors" if self.films else ""
 
-    def make_video(self, request, first, last, path, stopped):
+    def make_video(self, request, first, last, path, stopped, motion=None):
         from . import video
 
         frames = []
         size = (max(64, int(request["width"]) // 8), max(64, int(request["height"]) // 8))
+        if motion:
+            # Wan Animate on the fake host: the motion film's frames, half the picture over them.
+            import av
+
+            with av.open(motion) as film:
+                for frame in film.decode(film.streams.video[0]):
+                    if stopped():
+                        return None
+                    if len(frames) >= int(request["frames"]):
+                        break
+                    picture = frame.to_image().convert("RGB").resize(size)
+                    frames.append(Image.blend(picture, first.convert("RGB").resize(size), 0.5) if first is not None else picture)
+            video.write_film(frames, request["fps"], path)
+            return {"cover": frames[0], "lora": "", "frames": len(frames), "sound": False}
         for step in range(6):
             if stopped():
                 return None

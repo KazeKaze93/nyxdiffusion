@@ -804,6 +804,8 @@ export interface VideoFamily {
   sound: boolean
   firstFrame: boolean
   lastFrame: boolean
+  /** The family moves a picture as the people of a film move (Wan Animate). */
+  motion: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
@@ -885,6 +887,8 @@ export interface VideoAsked {
   between: string[]
   /** A film carried on: the new one starts on its last frame. */
   after: string
+  /** The film whose motion the picture takes (Wan Animate). */
+  motion_from: string
 }
 
 export interface Sheet {
