@@ -72,6 +72,7 @@ pub mod py;
 pub mod recipes;
 pub mod references;
 pub mod setups;
+pub mod sound_import;
 pub mod tags;
 pub mod themes;
 
@@ -254,6 +255,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(
             &format!("{PREFIX}/import"),
             axum::routing::post(library_import).layer(axum::extract::DefaultBodyLimit::max(importing::MAX_IMPORT + 1024 * 1024)),
+        )
+        .route(
+            &format!("{PREFIX}/sounds/import"),
+            axum::routing::post(sounds_import).layer(axum::extract::DefaultBodyLimit::max(sound_import::MAX_SOUND + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
@@ -1921,6 +1926,49 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
     .await;
     match answer {
         Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /sounds/import?name=: a sound from outside (the file as the body) kept as a sound of the
+/// library on a sheet of its own, as the Audio station keeps the sounds it makes; a voice to
+/// speak with in the Video station.
+async fn sounds_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
+    let query = card_answers::query_of(pairs);
+    let name = query.get("name").cloned().unwrap_or_default();
+    if body.is_empty() {
+        return answered(400, json!({"error": sound_import::NOT_SOUND}));
+    }
+    if body.len() > sound_import::MAX_SOUND {
+        return answered(400, json!({"error": "That file is too large."}));
+    }
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let taken = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        let out = sound_import::making_path(&data);
+        sound_import::take_in(&ffmpeg, &body, &out).map(|(cover, about)| (cover, about, out))
+    })
+    .await;
+    let (cover, about, sound) = match taken {
+        Ok(done) => done,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = serde_json::Map::new();
+        params.insert("prompt".into(), json!(sound_import::words_of(&name)));
+        params.insert("imported".into(), json!(name.chars().take(200).collect::<String>()));
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "" };
+        let beside = library::Beside { key: "audio", about, file: sound.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
+        if kept.is_err() {
+            let _ = std::fs::remove_file(&sound);
+        }
+        Ok(json!({"sound": kept?}))
+    })
+    .await;
+    match answer {
+        Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
 }

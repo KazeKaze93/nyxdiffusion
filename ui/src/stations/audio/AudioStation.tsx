@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Music } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FileAudio, Music } from 'lucide-react'
 import { api } from '@/api'
 import { jobLine } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -41,21 +41,31 @@ function startForm(sound: AudioOptions): Form {
   }
 }
 
+/** The file types a sound is taken from: any sound, and films for their sound. */
+export const SOUND_FILES = 'audio/*,video/*,.flac,.ogg,.opus,.m4a,.wav,.mp3,.mkv,.webm'
+
+/** The name a sound goes by: the file it came from, or its seed. */
+export function soundName(sound: Picture) {
+  const imported = sound.params.imported
+  return imported ? String(imported) : `${t('seed')} ${sound.params.seed ?? ''}`
+}
+
 /** One sound of a sheet: its waveform, the browser's own player, and the file. */
 function SoundRow({ sound }: { sound: Picture }) {
   const about = sound.audio
+  const imported = sound.params.imported ? String(sound.params.imported) : ''
   return (
     <div data-sound={sound.id} className="flex flex-col gap-1.5 rounded-md border bg-card p-2">
       <img src={api.imageUrl(sound.id, 'thumb')} alt="" className="h-16 w-full rounded-[4px] object-fill" />
       <div className="flex items-center gap-2">
-        <audio controls preload="none" src={api.soundUrl(sound.id)} aria-label={t('Sound of seed {0}', String(sound.params.seed ?? ''))}
+        <audio controls preload="none" src={api.soundUrl(sound.id)} aria-label={imported ? t('Sound {0}', imported) : t('Sound of seed {0}', String(sound.params.seed ?? ''))}
           className="h-8 min-w-0 flex-1" />
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-          {t('seed')} {sound.params.seed} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+          <span className="inline-block max-w-40 truncate align-bottom">{soundName(sound)}</span> · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
         </span>
         <a
           href={api.soundUrl(sound.id)}
-          download={`sound-${sound.params.seed ?? ''}.flac`}
+          download={imported ? `${imported.replace(/\.[^.]*$/, '')}.flac` : `sound-${sound.params.seed ?? ''}.flac`}
           className="inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           {t('Save the file')}
@@ -72,6 +82,8 @@ export function AudioStation() {
   const [form, setFormState] = useState<Form | null>(() => (sound?.models.length ? startForm(sound) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [error, setError] = useState('')
+  const [taking, setTaking] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -103,6 +115,20 @@ export function AudioStation() {
   const family = sound.families[model.family]
   const [shortest, longest] = family.seconds
   const seconds = Math.min(longest, Math.max(shortest, form.seconds))
+  const takeIn = async (chosen: File | undefined) => {
+    if (!chosen) return
+    setError('')
+    setTaking(true)
+    try {
+      await api.addSound(chosen, chosen.name)
+      load()
+    } catch (failed) {
+      setError((failed as Error).message)
+    } finally {
+      setTaking(false)
+      if (file.current) file.current.value = ''
+    }
+  }
   const soundJobs = jobs.filter((job) => job.kind === 'audio' && (job.state === 'waiting' || job.state === 'running'))
   const now = soundJobs.find((job) => job.state === 'running') ?? soundJobs[0]
   const make = async () => {
@@ -178,6 +204,13 @@ export function AudioStation() {
         </Button>
       </aside>
       <main aria-label={t('Sounds')} className="scroll-thin min-w-0 flex-1 overflow-y-auto p-4">
+        <div className="mb-3 flex justify-end">
+          <input ref={file} type="file" accept={SOUND_FILES} hidden aria-label={t('A sound file')} onChange={(event) => void takeIn(event.target.files?.[0])} />
+          <Button variant="outline" size="sm" disabled={taking} onClick={() => file.current?.click()}>
+            <FileAudio aria-hidden />
+            {taking ? t('Adding the sound…') : t('Add a sound file')}
+          </Button>
+        </div>
         {now && (
           <div role="status" className="mb-3 flex items-center gap-2 text-xs tabular-nums">
             <span className="flex-1">{jobLine(now, jobs)}</span>
