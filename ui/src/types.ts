@@ -766,6 +766,8 @@ export interface Picture {
     keys?: { film: number; part: number; of: number }
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
+    /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
+    enlarged?: { from: string; scale: number; model: string }
   }
   picked: boolean
   rejected: boolean
@@ -815,6 +817,9 @@ export interface VideoOptions {
   most: number
   /** Pictures a film may pass through between its first and its last. */
   between: number
+  /** The models that enlarge films (SeedVR2), and the times larger one can ask for. */
+  upscalers: string[]
+  enlarge: number[]
 }
 
 export interface AudioFamily {
@@ -910,7 +915,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'audio' | 'mesh'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'audio' | 'mesh'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */

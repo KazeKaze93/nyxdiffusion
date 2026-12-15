@@ -284,6 +284,19 @@ class Host(object):
         when it was stopped."""
         raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
 
+    def video_upscalers(self):
+        # type: () -> Dict[str, str]
+        """The models that enlarge films keeping them steady from frame to frame (SeedVR2), as
+        {name: kind}; none on a host without ComfyUI's core."""
+        return {}
+
+    def upscale_video(self, request, source, path, stopped):
+        # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """The film at `source` enlarged to request's width and height by its model, written to
+        `path` as an .mp4 with the film's own sound: {"cover", "frames", "sound"}; None when it
+        was stopped."""
+        raise RuntimeError("Films are enlarged only on ComfyUI and in NyxDiffusion's own app.")
+
     def video_frame(self, path, seconds):
         # type: (str, float) -> Image.Image
         """The frame of a film at `seconds`, as a picture."""
@@ -553,6 +566,24 @@ class FakeHost(Host):
                 # Its films say they are as long as asked, though they are 6 frames (the film editor's
                 # tests count on it); a film from a first to a last picture says what it is.
                 "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False}
+
+    def video_upscalers(self):
+        return {"fake-seedvr2.safetensors": "seedvr2"} if self.films else {}
+
+    def upscale_video(self, request, source, path, stopped):
+        # The fake host's enlarging: each frame resized, the sound left out.
+        import av
+
+        from . import video
+
+        frames = []
+        with av.open(source) as film:
+            for frame in film.decode(film.streams.video[0]):
+                if stopped():
+                    return None
+                frames.append(frame.to_image().convert("RGB").resize((int(request["width"]), int(request["height"])), Image.LANCZOS))
+        video.write_film(frames, request["fps"], path)
+        return {"cover": frames[0], "frames": len(frames), "sound": False}
 
     # A 3D model of the fake host: its meshes are a box as tall as the seed says.
     shapes = True

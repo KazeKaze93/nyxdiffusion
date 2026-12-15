@@ -1202,6 +1202,8 @@ class Works(object):
             return None
         if job.kind == "video":
             return self._run_video(job)
+        if job.kind == "video_upscale":
+            return self._run_video_upscale(job)
         if job.kind == "audio":
             return self._run_audio(job)
         if job.kind == "mesh":
@@ -3050,7 +3052,8 @@ class Works(object):
     def video_options(self):
         # type: () -> Dict[str, Any]
         models = self.host.video_models()
-        return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())))
+        return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
+                             self.host.video_upscalers())
 
     def answer_video(self, body):
         """Ask for a sheet of films: the request of the Video station (video.clean), each film with
@@ -3302,6 +3305,53 @@ class Works(object):
             if os.path.exists(made):
                 os.remove(made)
         return 200, {"film": added}
+
+    def answer_video_upscale(self, body):
+        """A film enlarged by a video upscaler (SeedVR2), steady from frame to frame: body is
+        {"id", "scale", "model"}. Kept as a new film on the same sheet, with its sound."""
+        body = body or {}
+        film_id = str(body.get("id") or "")
+        record = self.library.get(film_id)
+        if record is None or self.library.video_path(film_id) is None:
+            return 404, {"error": "That film is not in the library."}
+        models = self.host.video_upscalers()
+        if not models:
+            return 400, {"error": "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE."}
+        name = str(body.get("model") or "")
+        if name not in models:
+            name = sorted(models, key=str.lower)[0]
+        about = record.get("video") or {}
+        width, height, scale = video.enlarged_size(int(record.get("width") or 0), int(record.get("height") or 0), body.get("scale"))
+        params = record.get("params") or {}
+        request = {"film": film_id, "model": name, "scale": scale, "width": width, "height": height,
+                   "fps": about.get("fps") or params.get("fps") or 24, "seed": int(params.get("seed") or 0),
+                   "sheet": record.get("sheet") or uuid.uuid4().hex, "label": "Enlarging a film"}
+        return 200, {"job": self.queue.submit("video_upscale", request, 1), "sheet": request["sheet"]}
+
+    def _run_video_upscale(self, job):
+        # type: (Job) -> None
+        request = job.request
+        source = self.library.video_path(request["film"])
+        record = self.library.get(request["film"])
+        if source is None or record is None:
+            raise RuntimeError("That film is not in the library.")
+        made = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
+        try:
+            done = self.host.upscale_video(request, source, made, lambda: job.stop)
+            if done is None or job.stop:
+                return
+            # The params stay those the film was made with (Finish makes it again at that size);
+            # the enlarged size is the record's own.
+            params = dict(record.get("params") or {},
+                          enlarged={"from": request["film"], "scale": request["scale"], "model": request["model"]})
+            about = dict(record.get("video") or {}, frames=done["frames"], sound=bool(done.get("sound")))
+            about["seconds"] = video.seconds_of(done["frames"], about.get("fps") or request["fps"])
+            added = self.library.add_video(made, done["cover"], params, request["sheet"], about, video.describe(params))
+        finally:
+            if os.path.exists(made):
+                os.remove(made)
+        job.pictures.append(added["id"])
+        job.done += 1
 
     def video_file(self, picture_id):
         """(file, type, caching) of a film of the library, for its player; None when there is none.
@@ -4309,6 +4359,7 @@ def routes(works, tools):
         ("POST", "/video/finish", "json", works.answer_video_finish),
         ("POST", "/video/frame", "json", works.answer_video_frame),
         ("POST", "/video/sound", "json", works.answer_video_sound),
+        ("POST", "/video/upscale", "json", works.answer_video_upscale),
         ("POST", "/audio", "json", works.answer_audio),
         ("POST", "/mesh", "json", works.answer_mesh),
     ]
