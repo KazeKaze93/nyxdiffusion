@@ -135,6 +135,7 @@ function FilmTile({ film, onOpen }: { film: Picture; onOpen: () => void }) {
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-[11px] text-foreground">
         <span className="flex-1 truncate">
           {film.params.edit ? t('edited') : `${t('seed')} ${film.params.seed}`} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+          {film.params.enlarged ? ` · ×${film.params.enlarged.scale}` : ''}
           {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
         </span>
         {about?.sound && <Volume2 className="size-3" aria-label={t('with sound')} />}
@@ -207,9 +208,11 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
   )
 }
 
-function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain }: {
+function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge }: {
   film: Picture
   onClose: () => void
+  /** Enlarge the film shown by a video upscaler, `scale` times. */
+  onEnlarge: (id: string, scale: number) => void
   /** Carry the film shown on from its end; undefined when the model cannot start on a picture. */
   onCarry?: (id: string) => void
   /** How many films the film shown and those it carries on make; joined into one by onChain. */
@@ -224,6 +227,9 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
   const [sounds, setSounds] = useState<Picture[]>([])
   const [sound, setSound] = useState('')
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
+  const upscalers = useStore((state) => state.options?.video?.upscalers ?? [])
+  const steps = useStore((state) => state.options?.video?.enlarge ?? [])
+  const [scale, setScale] = useState(2)
   useEffect(() => {
     if (!hasSounds) return
     api.sounds().then(({ sheets }) => {
@@ -300,6 +306,16 @@ function Player({ film, onClose, onFinish, onFrame, onSound, onLoop, onCarry, ch
                 title={t('A new film that starts on the last frame of this one, so the two follow on as one')}>
                 {t('Carry on from its end')}
               </Button>
+            )}
+            {upscalers.length > 0 && steps.length > 0 && (
+              <>
+                <Select label={t('How many times larger')} value={String(scale)} options={steps.map(String)}
+                  renderOption={(value) => `×${value}`} className="h-7 w-20 text-xs" onValueChange={(value) => setScale(Number(value))} />
+                <Button size="sm" variant="outline" onClick={() => onEnlarge(showing, scale)}
+                  title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscalers[0])}>
+                  {t('Enlarge the film')}
+                </Button>
+              </>
             )}
             {chain > 1 && (
               <Button size="sm" variant="outline" onClick={() => onChain(showing)}
@@ -460,7 +476,7 @@ export function VideoStation() {
     api.videos().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
   // The films are read again whenever a job of films makes one more or ends.
-  const filmsMade = jobs.filter((job) => job.kind === 'video').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
+  const filmsMade = jobs.filter((job) => job.kind === 'video' || job.kind === 'video_upscale').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
   }, [load, filmsMade])
@@ -487,7 +503,7 @@ export function VideoStation() {
     void join(groups)
   }, [sheets, join])
 
-  const filmJobs = jobs.filter((job) => job.kind === 'video' && (job.state === 'waiting' || job.state === 'running'))
+  const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale') && (job.state === 'waiting' || job.state === 'running'))
   const running = filmJobs.length > 0
   const now = filmJobs.find((job) => job.state === 'running') ?? filmJobs[0]
   const films = (
@@ -575,6 +591,15 @@ export function VideoStation() {
   const allFilms = sheets.flatMap((sheet) => sheet.pictures)
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
+  const enlarge = async (id: string, scale: number) => {
+    setOpen(null)
+    try {
+      await api.enlargeVideo(id, scale)
+      watchJobs()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
   const joinChain = async (id: string) => {
     if (!open) return
     setOpen(null)
@@ -589,7 +614,7 @@ export function VideoStation() {
     <Player key={open.id} film={open} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
       onCarry={canCarry ? (id) => { setOpen(null); setEditing(false); setAfter(id) } : undefined}
-      chain={chainOf(open.id, open, allFilms).length} onChain={(id) => void joinChain(id)} />
+      chain={chainOf(open.id, open, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)} />
   )
 
   if (!video || !form || video.models.length === 0) {

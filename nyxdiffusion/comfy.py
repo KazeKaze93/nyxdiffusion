@@ -1323,6 +1323,91 @@ class ComfyHost(Host):
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
 
+    def video_upscalers(self):
+        # type: () -> Dict[str, str]
+        """The diffusion models that are SeedVR2 (by their tensors), as {name: "seedvr2"}."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for name in _files("diffusion_models"):
+            try:
+                header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            except Exception:  # not a .safetensors file, or not one whose header can be read
+                continue
+            if video.is_upscaler(header):
+                found[name] = "seedvr2"
+        return found
+
+    def upscale_video(self, request, source, path, stopped):
+        # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """A film enlarged by SeedVR2 as ComfyUI's own blueprint "Upscale Video (SeedVR2)" does it:
+        the frames resized (Lanczos), padded, encoded in tiles, sampled one step in chunks of time
+        the free memory allows, decoded in tiles, cropped back; the film's sound kept."""
+        def work():
+            return self._upscaled_video(request, source, path)
+
+        return self._on_queue(work, stopped)
+
+    def _upscaled_video(self, request, source, path):
+        import comfy.model_management
+        import comfy.utils
+        import nodes
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_seedvr, nodes_video
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        name = request["model"]
+        with self._lock:
+            loaded = self._video
+        if loaded is None or loaded[0] != "upscale:" + name:
+            self._video = None
+            self._loaded = None
+            self._sound = None
+            self._mesh = None
+            found = part_named(_files("vae"), ("seedvr2",))
+            if found is None:
+                raise RuntimeError("The video upscaler %s needs its VAE, named seedvr2, in the vae folder." % name)
+            vae = nodes.VAELoader().load_vae(found)[0]
+            model = nodes.UNETLoader().load_unet(name, "default")[0]
+            loaded = ("upscale:" + name, model, None, vae, None)
+            with self._lock:
+                self._video = loaded
+        model, vae = loaded[1], loaded[3]
+        film = InputImpl.VideoFromFile(source).get_components()
+        frames, sound, fps = film.images, film.audio, float(film.frame_rate)
+        width, height = int(request["width"]), int(request["height"])
+        resized = comfy.utils.common_upscale(frames.movedim(-1, 1), width, height, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
+        padded = out(nodes_seedvr.SeedVR2Preprocess.execute(resized))[0]
+        latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
+        chunks, overlap = out(nodes_seedvr.SeedVR2TemporalChunk.execute(latent, 0, {"chunking_mode": "auto"}))[:2]
+        made = []
+        self._part = 0.0
+        try:
+            for number, chunk in enumerate(chunks):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                positive, negative = out(nodes_seedvr.SeedVR2Conditioning.execute(model, chunk))[:2]
+                made.append(nodes.common_ksampler(model, int(request["seed"]), 1, 1.0, "euler", "simple", positive, negative, chunk,
+                                                  denoise=1.0, disable_noise=False)[0])
+                self._part = (number + 1) / float(len(chunks))
+        finally:
+            self._part = 0.0
+        merged = out(nodes_seedvr.SeedVR2TemporalMerge.execute(made, [overlap]))[0]
+        decoded = nodes.VAEDecodeTiled().decode(vae, merged, 512, 128, 64, 8)[0]
+        images = out(nodes_seedvr.SeedVR2PostProcessing.execute(decoded, resized, "none"))[0]
+        if images.dim() == 5:
+            images = images.reshape(-1, *images.shape[-3:])
+        images = images[:frames.shape[0]]
+        made_film = nodes_video.CreateVideo.execute(images, fps, audio=sound)
+        out(made_film)[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((images[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "frames": int(images.shape[0]), "sound": sound is not None}
+
     # ------------------------------------------------------------ the Audio station
 
     def audio_models(self):

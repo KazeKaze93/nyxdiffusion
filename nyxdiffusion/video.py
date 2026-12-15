@@ -28,7 +28,7 @@ A family:
              and the size
 """
 import random
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
 # The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
@@ -68,6 +68,9 @@ FAMILIES = {
 SECONDS = (1.0, 15.0)    # the length a request may ask for
 MAX_COUNT = 8            # films of one sheet
 MAX_BETWEEN = 4          # pictures a film passes through between its first and its last
+ENLARGE = (1.5, 4.0)     # how many times larger a film is made by a video upscaler
+ENLARGE_STEPS = (1.5, 2.0, 3.0, 4.0)
+LONGEST_ENLARGED = 3840  # the longest side of an enlarged film, in pixels
 MAX_TEXT = 4000
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -176,6 +179,25 @@ def clean(body, family, seed=None):
     return request
 
 
+def is_upscaler(names):
+    # type: (Iterable[str]) -> bool
+    """Whether the tensors of a diffusion model are SeedVR2's (3B or 7B), by the blocks ComfyUI's
+    model detection tells it by."""
+    ends = ("blocks.31.mlp.all.proj_in_gate.weight", "blocks.35.mlp.all.proj_in_gate.weight", "blocks.35.mlp.vid.proj_out.weight")
+    return any(name.endswith(ends) for name in names)
+
+
+def enlarged_size(width, height, scale):
+    # type: (int, int, float) -> Tuple[int, int, float]
+    """(width, height, scale) of a film enlarged `scale` times: the scale brought into ENLARGE and
+    lowered so the longest side stays within LONGEST_ENLARGED, each side even (H.264 needs it)."""
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale != scale:
+        scale = 2.0
+    scale = max(ENLARGE[0], min(ENLARGE[1], float(scale)))
+    scale = min(scale, LONGEST_ENLARGED / float(max(1, width, height)))
+    return max(2, int(round(width * scale / 2.0)) * 2), max(2, int(round(height * scale / 2.0)) * 2), round(scale, 3)
+
+
 def describe(request):
     # type: (Dict[str, Any]) -> str
     """How a film was made, in the A1111 family's way of writing it: the prompt, then a line of
@@ -231,10 +253,11 @@ def write_film(pictures, fps, path):
             film.mux(packet)
 
 
-def options(models, fast):
-    # type: (Dict[str, str], Dict[str, str]) -> Dict[str, Any]
+def options(models, fast, upscalers=()):
+    # type: (Dict[str, str], Dict[str, str], Iterable[str]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
-    each family's settings and the LoRA that makes it fast where there is one ({family: name})."""
+    each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
+    the models that enlarge films."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -243,7 +266,8 @@ def options(models, fast):
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
-            "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN}
+            "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
+            "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS)}
 
 
 def with_sound(film, sound, path):
