@@ -13,6 +13,20 @@ pub const COMFYUI: &str = "comfyui";
 pub struct Settings {
     pub engine: EngineSettings,
     pub models: ModelSettings,
+    pub updates: UpdateSettings,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Whether to look for a new version a little after the start (src/update.rs).
+    pub look: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        UpdateSettings { look: true }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -109,5 +123,21 @@ root = 'D:/Models'
         assert_eq!((kept.models.layout.as_str(), kept.models.root.as_str()), (STABILITY_MATRIX, "D:/Models"));
         assert!(install.is_some());
         assert_eq!(Settings::default().migrated().1, None);
+    }
+
+    #[test]
+    fn the_look_for_updates_is_on_unless_switched_off() {
+        assert!(Settings::default().updates.look);
+        // A file from before updates: on.
+        let old: Settings = toml::from_str("[engine]\nport = 8190\n").unwrap();
+        assert!(old.updates.look);
+        let off: Settings = toml::from_str("[updates]\nlook = false\n").unwrap();
+        assert!(!off.updates.look);
+        let dir = std::env::temp_dir().join(format!("nyxd-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        save(&path, &off).unwrap();
+        assert!(!load(&path).unwrap().updates.look);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
