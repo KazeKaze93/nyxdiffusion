@@ -11,10 +11,14 @@ A family:
   tell       tensors whose presence tells the family, by the header of the file alone
              (ComfyUI's model detection looks at the same ones)
   checkpoint the model is a checkpoint (in the checkpoints folder, its VAE inside)
-  encoders   for each text encoder it loads, parts of the names of its file, the likeliest first
+  encoders   for each text encoder it loads, parts of the names of its file, the likeliest first;
+             none when they are inside the checkpoint
   clip_type  what ComfyUI's CLIP loader is told for them
   vae        parts of the names of its VAE file, when it is not inside the checkpoint
   lyrics     it sings words given apart from the description (a song)
+  tune       it is told the beats a minute, key, language and meter (else it plans them itself)
+  instrumental
+             the words that make a song of it without singing
   seconds    the shortest and longest sound it makes
   sampler, scheduler, cfg, shift
              of ComfyUI's workflow; shift is ModelSamplingAuraFlow's
@@ -32,8 +36,17 @@ FAMILIES = {
     # ACE-Step 1.5 (turbo, XL turbo): songs with their words, or instrumentals, up to minutes.
     "ace_step15": {"graph": "ace_step15", "tell": [("encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight")],
                    "encoders": [("qwen_0.6b_ace15",), ("qwen_1.7b_ace15", "qwen_4b_ace15")], "clip_type": "ace", "vae": ("ace_1.5_vae", "ace15_vae"),
-                   "lyrics": True, "seconds": (10.0, 240.0), "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 3.0,
+                   "lyrics": True, "tune": True, "instrumental": "[Instrumental]", "seconds": (10.0, 240.0),
+                   "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 3.0,
                    "defaults": {"steps": 8, "seconds": 60.0, "bpm": 120, "key": "C major", "language": "en", "meter": "4"}},
+    # ACE Music V1 Flash: a song up to ten minutes; its own language model writes a plan (tempo,
+    # key, meter, language) and a score from the description and the words first. One
+    # checkpoint, its text encoders and VAE inside. The length asked is a ceiling: the song may
+    # end sooner. Empty words make an instrumental.
+    "ace_music_flash": {"graph": "ace_music_flash", "tell": [("embeddings.hk_music_token_pair_proj.weight", "layers.23.refiner_key")],
+                        "checkpoint": True, "encoders": [], "lyrics": True, "tune": False, "instrumental": "",
+                        "seconds": (10.0, 600.0), "sampler": "ab3", "scheduler": "simple", "cfg": 1.0,
+                        "defaults": {"steps": 15, "seconds": 60.0}},
 }  # type: Dict[str, Dict[str, Any]]
 
 MAX_COUNT = 8            # sounds of one sheet
@@ -45,7 +58,6 @@ METERS = ["2", "3", "4", "6"]
 LANGUAGES = ["ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "he", "hi", "hr", "ht", "hu", "id", "is",
              "it", "ja", "ko", "la", "lt", "ms", "ne", "nl", "no", "pa", "pl", "pt", "ro", "ru", "sa", "sk", "sr", "sv", "sw", "ta", "te",
              "th", "tl", "tr", "uk", "ur", "vi", "yue", "zh", "unknown"]
-INSTRUMENTAL = "[Instrumental]"
 
 
 def family_of_names(names, checkpoint=False):
@@ -95,8 +107,9 @@ def clean(body, family, seed=None):
     }
     if parts["lyrics"]:
         lyrics = str(body.get("lyrics") or "")[:MAX_TEXT]
-        request.update({"lyrics": lyrics if lyrics.strip() else INSTRUMENTAL,
-                        "bpm": number("bpm", 40, 240, defaults["bpm"], int),
+        request["lyrics"] = lyrics if lyrics.strip() else parts["instrumental"]
+    if parts.get("tune"):
+        request.update({"bpm": number("bpm", 40, 240, defaults["bpm"], int),
                         "key": choice("key", KEYS, defaults["key"]),
                         "language": choice("language", LANGUAGES, defaults["language"]),
                         "meter": choice("meter", METERS, defaults["meter"])})
@@ -173,6 +186,6 @@ def options(models):
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
-        families[family] = {"lyrics": bool(parts["lyrics"]), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+        families[family] = {"lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT}

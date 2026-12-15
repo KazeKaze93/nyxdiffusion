@@ -69,7 +69,7 @@
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
 | **视频** | 由文字或图片生成短影片：带声音的 MiniMax H3、Wan 2.1、Wan 2.2 5B 和 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。 |
-| **音频** | 由文字生成声音和歌曲：Stable Audio Open 和 ACE-Step 1.5，带歌词或纯音乐；可把声音放到影片下。 |
+| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5 和 ACE Music V1 Flash，带歌词或纯音乐；可把声音放到影片下。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1（形状）和 TRELLIS.2（带贴图），在可旋转的查看器中显示，保存为 `.glb`。 |
 | **带坐标轴的草稿页** | 同一个种子，每次只改一样东西：三套服装乘三种光线，而不是九个随机种子。 |
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
@@ -456,11 +456,12 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 |---|---|---|---|
 | Stable Audio Open 1.0 | `checkpoints` 中的 `stable-audio-open-1.0`，VAE 在文件内 | `text_encoders` 中的 `t5-base` | 由文字生成声音和音乐，1 到 47 秒；50 步，CFG 5 |
 | ACE-Step 1.5 | `diffusion_models` 中的 `acestep_v1.5_...` | `text_encoders` 中的 `qwen_0.6b_ace15` 和 `qwen_1.7b_ace15`（或 `_4b_`）；`vae` 中的 `ace_1.5_vae` | 带歌词或纯音乐的歌曲，10 到 240 秒；速度、调性、拍号和语言；8 步 |
+| ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
 
 - 表单：声音应该是什么样、歌词（留空为纯音乐）、长度、数量、种子；ACE-Step 还有速度、调性、拍号和语言。
 - 声音按行列出，带播放器和波形图，最新的在上；`Save the file` 保存 `.flac`。保留最新的 12 页声音，与图片和影片分开。
 - 在 Video 工作站的播放器里，`Use this sound` 把声音放到影片下：旁边会出现一段新影片，声音在影片结束处截断。
-- 在 16 GB 显卡上实测：Stable Audio，10 秒雨声用时 10 秒；ACE-Step 1.5，40 秒的歌曲用时 13 秒。
+- 在 16 GB 显卡上实测：Stable Audio，10 秒雨声用时 10 秒；ACE-Step 1.5，40 秒的歌曲用时 13 秒；ACE Music V1 Flash，40 秒的歌曲用时 34 秒，30 秒的纯音乐用时 14 秒。
 
 ## 3D
 

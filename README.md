@@ -67,7 +67,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
 | **Video** | Short films from words or from a picture: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video. Fast drafts first, then the one you like finished; any frame taken out as a picture. |
-| **Audio** | Sounds and songs from words: Stable Audio Open and ACE-Step 1.5, with words or instrumental; a sound put under a film. |
+| **Audio** | Sounds and songs from words: Stable Audio Open, ACE-Step 1.5 and ACE Music V1 Flash, with words or instrumental; a sound put under a film. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1 (the shape) and TRELLIS.2 (with textures), shown in a viewer that turns, saved as `.glb`. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
@@ -454,11 +454,12 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 |---|---|---|---|
 | Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
 | ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae` | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
+| ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
 
 - The form: what it should sound like, the words of the song (empty: an instrumental), the length, how many, the seed; for ACE-Step also tempo, key, metre and language.
 - Sounds come as rows with a player and a picture of their wave, newest first; `Save the file` saves the `.flac`. The newest 12 sheets of sounds are kept, apart from pictures and films.
 - In the Video station's player, `Use this sound` puts a sound under a film: a new film beside it, with the sound cut where the film ends.
-- Tried live on a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s.
+- Tried live on a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s and an instrumental of 30 s in 14 s.
 
 ## 3D
 
