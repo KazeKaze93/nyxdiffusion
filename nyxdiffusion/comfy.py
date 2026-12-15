@@ -1496,6 +1496,15 @@ class ComfyHost(Host):
                 seen = nodes.CLIPVisionEncode().encode(vision, tensor(first), "none")[0] if vision is not None and first is not None else None
                 positive, negative, latent = out(nodes_wan.WanImageToVideo.execute(
                     positive, negative, vae, width, height, length, 1, start_image=tensor(first), clip_vision_output=seen))[:3]
+            elif graph == "wan_flf2v":
+                from comfy_extras import nodes_wan
+
+                vision = self._clip_vision_of(request["model"], parts)
+                seen_first = nodes.CLIPVisionEncode().encode(vision, tensor(first), "none")[0] if first is not None else None
+                seen_last = nodes.CLIPVisionEncode().encode(vision, tensor(last), "none")[0] if last is not None else None
+                positive, negative, latent = out(nodes_wan.WanFirstLastFrameToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, start_image=tensor(first), end_image=tensor(last),
+                    clip_vision_start_image=seen_first, clip_vision_end_image=seen_last))[:3]
             elif graph == "wan22":
                 from comfy_extras import nodes_wan
 
