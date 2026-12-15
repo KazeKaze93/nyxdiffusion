@@ -1201,8 +1201,35 @@ class ComfyHost(Host):
                 self._video = loaded
         return loaded[1:]
 
-    def make_video(self, request, first, last, path, stopped, motion=None):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str]) -> Optional[Dict[str, Any]]
+    def video_talk(self, family):
+        # type: (str) -> str
+        """The InfiniteTalk patch of a family that can speak, "" without it or a wav2vec2 audio
+        encoder beside it."""
+        parts = video.FAMILIES[family]
+        if not parts.get("talk"):
+            return ""
+        patch = part_named(_files("model_patches"), parts["talk"])
+        heard = part_named(_files("audio_encoders"), parts["audio_encoder"])
+        return patch if patch and heard else ""
+
+    def _clip_vision_of(self, name, parts, needed=True):
+        """The CLIP vision model of a family (kept loaded); None when there is none and it is not
+        needed, else an error that says what to put where."""
+        import nodes
+
+        seen = getattr(self, "_clip_vision", None)
+        found = part_named(_files("clip_vision"), parts["clip_vision"])
+        if found is None:
+            if not needed:
+                return None
+            raise RuntimeError("The video model %s needs a CLIP vision model named %s, in the clip_vision folder." % (name, " or ".join(parts["clip_vision"])))
+        if seen is None or seen[0] != found:
+            seen = (found, nodes.CLIPVisionLoader().load_clip(found)[0])
+            self._clip_vision = seen
+        return seen[1]
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
         """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
         sound: what ComfyUI's own workflow for the family does. `first` and `last` are pictures
         (PIL) to start and end on, or None. Gives {"cover": the first frame (PIL), "lora": the fast
@@ -1210,6 +1237,8 @@ class ComfyHost(Host):
         def work():
             if video.FAMILIES[request["family"]]["graph"] == "wan_animate2":
                 return self._animated_video(request, first, motion, path)
+            if voice:
+                return self._talking_video(request, first, voice, path)
             return self._made_video(request, first, last, path)
 
         return self._on_queue(work, stopped)
@@ -1237,14 +1266,7 @@ class ComfyHost(Host):
         family = request["family"]
         parts = video.FAMILIES[family]
         model, clip, vae, _audio = self._video_models(request["model"], family)
-        seen = getattr(self, "_clip_vision", None)
-        found = part_named(_files("clip_vision"), parts["clip_vision"])
-        if found is None:
-            raise RuntimeError("The video model %s needs a CLIP vision model named %s, in the clip_vision folder." % (request["model"], " or ".join(parts["clip_vision"])))
-        if seen is None or seen[0] != found:
-            seen = (found, nodes.CLIPVisionLoader().load_clip(found)[0])
-            self._clip_vision = seen
-        vision = seen[1]
+        vision = self._clip_vision_of(request["model"], parts)
         source = InputImpl.VideoFromFile(motion).get_components()
         poses, sound = source.images, source.audio
         width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
@@ -1315,6 +1337,101 @@ class ComfyHost(Host):
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "lora": "", "frames": int(frames.shape[0]), "sound": sound is not None}
 
+    def _talking_video(self, request, first, voice, path):
+        """A picture that speaks or sings a voice: ComfyUI's template "video_wan2_1_infinitetalk"
+        (single speaker), piece after piece of 81 frames, each going on from the last 9 frames of
+        the film so far, as the template's "Video Extend" groups do. The voice is the film's sound."""
+        import comfy.model_management
+        import comfy.samplers
+        import comfy.utils
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_audio_encoder, nodes_custom_sampler, nodes_model_patch, nodes_video, nodes_wan
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = video.FAMILIES[family]
+        if request.get("fast") and parts.get("fast_sampling"):
+            parts = dict(parts, **parts["fast_sampling"])
+        model, clip, vae, _audio = self._video_models(request["model"], family)
+        lora = ""
+        if request.get("fast"):
+            lora, kind = self._video_fast(family)
+            if kind == "loras":
+                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
+        patch_name = self.video_talk(family)
+        if not patch_name:
+            raise RuntimeError("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
+                               "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
+        cached = getattr(self, "_talk", None)
+        if cached is None or cached[0] != patch_name:
+            heard_name = part_named(_files("audio_encoders"), parts["audio_encoder"])
+            cached = (patch_name, nodes_model_patch.ModelPatchLoader().load_model_patch(patch_name)[0],
+                      out(nodes_audio_encoder.AudioEncoderLoader.execute(heard_name))[0])
+            self._talk = cached
+        patch, hearing = cached[1], cached[2]
+        if voice.lower().endswith(".mp4"):
+            sound = InputImpl.VideoFromFile(voice).get_components().audio
+        else:
+            from comfy_extras import nodes_audio
+
+            wave, rate = nodes_audio.load(voice)  # as ComfyUI's LoadAudio reads a file
+            sound = {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+        encoded = out(nodes_audio_encoder.AudioEncoderEncode.execute(hearing, sound))[0]
+        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        start = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...]
+        encode = nodes.CLIPTextEncode()
+        positive = encode.encode(clip, request["prompt"])[0]
+        negative = encode.encode(clip, parts["negative"])[0]
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        made = None
+        number = 0
+        pieces_count = max(1, -(-(total - 1) // (self.TALK_PIECE - self.TALK_CONTEXT - 1)))
+        self._part = 0.0
+        try:
+            while made is None or made.shape[0] < total:
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                talking, piece_positive, piece_negative, latent, trim = out(nodes_wan.WanInfiniteTalkToVideo.execute(
+                    {"mode": "single_speaker"}, model, patch, positive, negative, vae, width, height, self.TALK_PIECE, encoded,
+                    self.TALK_CONTEXT, start_image=start, previous_frames=made, audio_scale=1.0))[:5]
+                guider = comfy.samplers.CFGGuider(talking)
+                guider.set_conds(piece_positive, piece_negative)
+                guider.set_cfg(parts["cfg"])
+                sigmas = comfy.samplers.calculate_sigmas(talking.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+                samples = latent["samples"]
+                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                steps = max(1, sigmas.shape[-1] - 1)
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
+
+                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                frames = nodes.VAEDecode().decode(vae, {"samples": sampled.to(comfy.model_management.intermediate_device())})[0]
+                if frames.dim() == 5:
+                    frames = frames.reshape(-1, *frames.shape[-3:])
+                frames = frames[int(trim):]
+                made = frames if made is None else torch.cat([made, frames], dim=0)
+                number += 1
+        finally:
+            self._part = 0.0
+        frames = made[:total]
+        sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
+        out(nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound))[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": True}
+
+    # InfiniteTalk makes a film in pieces of this many frames, each going on from the last
+    # TALK_CONTEXT frames of the film so far (ComfyUI's template: 81 and 9).
+    TALK_PIECE = 81
+    TALK_CONTEXT = 9
+
     def _made_video(self, request, first, last, path):
         import comfy.model_management
         import comfy.sample
@@ -1325,6 +1442,8 @@ class ComfyHost(Host):
 
         family = request["family"]
         parts = video.FAMILIES[family]
+        if request.get("fast") and parts.get("fast_sampling"):
+            parts = dict(parts, **parts["fast_sampling"])  # as the fast LoRA's makers sample it
         model, clip, vae, audio_vae = self._video_models(request["model"], family)
         lora = ""
         if request.get("fast"):
@@ -1370,6 +1489,13 @@ class ComfyHost(Host):
                 from comfy_extras import nodes_hunyuan
 
                 latent = out(nodes_hunyuan.EmptyHunyuanLatentVideo.execute(width, height, length, 1))[0]
+            elif graph == "wan_i2v":
+                from comfy_extras import nodes_wan
+
+                vision = self._clip_vision_of(request["model"], parts, needed=first is not None)
+                seen = nodes.CLIPVisionEncode().encode(vision, tensor(first), "none")[0] if vision is not None and first is not None else None
+                positive, negative, latent = out(nodes_wan.WanImageToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, start_image=tensor(first), clip_vision_output=seen))[:3]
             elif graph == "wan22":
                 from comfy_extras import nodes_wan
 

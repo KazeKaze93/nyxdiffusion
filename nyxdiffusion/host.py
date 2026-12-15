@@ -278,10 +278,17 @@ class Host(object):
         """The LoRA that makes a video model of this family in few steps, "" when there is none."""
         return ""
 
-    def make_video(self, request, first, last, path, stopped, motion=None):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str]) -> Optional[Dict[str, Any]]
+    def video_talk(self, family):
+        # type: (str) -> str
+        """The model that makes a video model of this family speak a voice (InfiniteTalk), "" when
+        there is none here (or no audio encoder for it)."""
+        return ""
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
         """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
-        when it was stopped. `motion` is the .mp4 whose motion a Wan Animate film takes."""
+        when it was stopped. `motion` is the .mp4 whose motion a Wan Animate film takes; `voice`
+        the sound file (.flac, or a film's .mp4) a talking film speaks."""
         raise RuntimeError("Films are made only on ComfyUI and in NyxDiffusion's own app.")
 
     def video_upscalers(self):
@@ -539,12 +546,21 @@ class FakeHost(Host):
     films = True
 
     def video_models(self):
-        return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2"} if self.films else {}
+        return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
+                "fake-wan-i2v.safetensors": "wan_i2v"} if self.films else {}
 
     def video_fast(self, family):
         return "fake-video-turbo.safetensors" if self.films else ""
 
-    def make_video(self, request, first, last, path, stopped, motion=None):
+    def video_talk(self, family):
+        from . import video
+
+        return "fake-infinitetalk.safetensors" if self.films and self.talks and video.FAMILIES[family].get("talk") else ""
+
+    # Whether the fake host has a model to speak with (InfiniteTalk); a test may take it away.
+    talks = True
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
         from . import video
 
         frames = []
@@ -563,6 +579,28 @@ class FakeHost(Host):
                     frames.append(Image.blend(picture, first.convert("RGB").resize(size), 0.5) if first is not None else picture)
             video.write_film(frames, request["fps"], path)
             return {"cover": frames[0], "lora": "", "frames": len(frames), "sound": False}
+        if voice:
+            # Talking on the fake host: the picture, lighter where the voice is loud, with the voice.
+            import av
+
+            loud = []
+            with av.open(voice) as heard:
+                for frame in heard.decode(heard.streams.audio[0]):
+                    loud.append(float(abs(frame.to_ndarray()).mean()))
+            top = max(loud or [0.0]) or 1.0
+            for step in range(6):
+                if stopped():
+                    return None
+                level = loud[int(step * len(loud) / 6)] / top if loud else 0.0
+                frames.append(Image.blend(first.convert("RGB").resize(size), Image.new("RGB", size, (255, 255, 255)), 0.5 * level))
+            silent = path + ".silent.mp4"
+            video.write_film(frames, request["fps"], silent)
+            try:
+                video.with_sound(silent, voice, path)
+            finally:
+                os.remove(silent)
+            return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
+                    "frames": len(frames), "sound": True}
         for step in range(6):
             if stopped():
                 return None
