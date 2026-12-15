@@ -9,7 +9,7 @@ import { t } from '@/lib/i18n'
 import { jobLine } from '@/components/Shell'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
-import type { LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
+import type { FilmEdit, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
 
@@ -22,6 +22,8 @@ interface Form {
   seed: number
   fast: boolean
   last: string
+  /** Pictures to pass through between the first and the last, in order. */
+  between: string[]
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
@@ -38,17 +40,43 @@ function startForm(video: VideoOptions): Form {
     seed: -1,
     fast: !!family?.fast,
     last: '',
+    between: [],
   }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, last: '' }
+    const merged = { ...usual, ...kept, last: '', between: [] }
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
     return merged
   } catch {
     return usual
   }
+}
+
+/** The films through keyframes on a sheet: for each, its stretches in order, those of which all
+ * are there (the finished version of a stretch in its place). */
+export function stretchesOf(films: Picture[]): Picture[][] {
+  const groups = new Map<number, Picture[]>()
+  for (const film of films) {
+    const keys = film.params.keys
+    if (!keys || film.kind !== 'draft') continue
+    groups.set(keys.film, [...(groups.get(keys.film) ?? []), film])
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, group]) => [...group].sort((a, b) => a.params.keys!.part - b.params.keys!.part))
+    .filter((group) => group.length === group[0].params.keys!.of && group.every((film, part) => film.params.keys!.part === part))
+}
+
+/** The edit that joins the stretches of a film into one: each after the first starts a frame
+ * in, as that frame is the picture the one before ended on. */
+export function joinEdit(stretches: Picture[]): FilmEdit {
+  const clips = stretches.map((film, part) => {
+    const about = film.video ?? { frames: 1, fps: 24, seconds: 0, sound: false }
+    return { id: film.finished || film.id, from: part ? 1 / about.fps : 0, to: Math.floor((about.frames / about.fps) * 1000) / 1000, speed: 1, fade: 0 }
+  })
+  return { clips, music: null, sound: true, titles: [], shape: 'film', fit: 'crop' }
 }
 
 /** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
@@ -377,6 +405,9 @@ export function VideoStation() {
   const [open, setOpen] = useState<Picture | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
+  // A sheet of films through keyframes asked for here: its stretches are joined once all are made.
+  const toJoin = useRef<{ sheet: string; films: number } | null>(null)
+  const [joining, setJoining] = useState(false)
   const setForm = (changes: Partial<Form>) =>
     setFormState((was) => {
       if (!was) return was
@@ -392,6 +423,28 @@ export function VideoStation() {
   useEffect(() => {
     load()
   }, [load, filmsMade])
+
+  const join = useCallback(async (groups: Picture[][]) => {
+    setJoining(true)
+    try {
+      for (const group of groups) await api.editFilm(joinEdit(group))
+      load()
+    } catch (failed) {
+      setError((failed as Error).message)
+    } finally {
+      setJoining(false)
+    }
+  }, [load])
+  // The films through keyframes asked for here, joined as soon as every stretch of them is made.
+  useEffect(() => {
+    const waiting = toJoin.current
+    const sheet = waiting && sheets.find((one) => one.id === waiting.sheet)
+    if (!waiting || !sheet) return
+    const groups = stretchesOf(sheet.pictures)
+    if (groups.length < waiting.films) return
+    toJoin.current = null
+    void join(groups)
+  }, [sheets, join])
 
   const filmJobs = jobs.filter((job) => job.kind === 'video' && (job.state === 'waiting' || job.state === 'running'))
   const running = filmJobs.length > 0
@@ -420,10 +473,18 @@ export function VideoStation() {
         <div className="flex flex-col gap-6">
           {sheets.map((sheet) => (
             <section key={sheet.id} aria-label={t('Sheet of films')} className="flex flex-col gap-2">
-              <p className="line-clamp-1 text-xs text-muted-foreground">
-                {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
-                  : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
-                  : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
+              <div className="flex items-center gap-2">
+                <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
+                  {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
+                    : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Warp, a tool of Fix')
+                    : sheet.pictures[0]?.params.edit ? t('Made in the film editor') : sheet.pictures[0]?.params.prompt}</p>
+                {stretchesOf(sheet.pictures).length > 0 && (
+                  <Button size="sm" variant="outline" disabled={joining} onClick={() => void join(stretchesOf(sheet.pictures))}
+                    title={t('Each film through keyframes is made as stretches from one picture to the next: join them into one film again')}>
+                    {t('Join the stretches')}
+                  </Button>
+                )}
+              </div>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
                 {sheet.pictures.map((film) => (
                   <FilmTile key={film.id} film={film} onOpen={() => setOpen(film)} />
@@ -493,13 +554,18 @@ export function VideoStation() {
   const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
   const family = video.families[model.family]
   const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
+  // Keyframes: only between a first and a last picture, on a model that ends on one.
+  const keyed = family.lastFrame && !!first && !!form.last
+  const between = keyed ? form.between.filter(Boolean) : []
   const make = async () => {
     setError('')
     try {
-      await api.makeVideo({
+      const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
         count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame ? first ?? '' : '', last: family.lastFrame ? form.last : '',
+        between,
       })
+      toJoin.current = between.length ? { sheet, films: form.count } : null
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -534,11 +600,34 @@ export function VideoStation() {
           <p className="text-xs text-muted-foreground">{t('This model makes a film from words alone.')}</p>
         )}
         {family.lastFrame && <FramePicker label={t('End on')} value={form.last} tray={tray} onChange={(id) => setForm({ last: id })} />}
+        {keyed && (
+          <div className="flex flex-col gap-2">
+            {form.between.map((id, place) => (
+              <div key={place} className="flex items-start gap-1">
+                <div className="min-w-0 flex-1">
+                  <FramePicker label={t('Pass through {0}', place + 1)} value={id} tray={tray}
+                    onChange={(chosen) => setForm({ between: form.between.map((one, at) => (at === place ? chosen : one)) })} />
+                </div>
+                <button type="button" aria-label={t('Take out picture {0} to pass through', place + 1)}
+                  onClick={() => setForm({ between: form.between.filter((_, at) => at !== place) })}
+                  className="mt-5 rounded p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {form.between.length < video.between && (
+              <Button size="sm" variant="outline" onClick={() => setForm({ between: [...form.between, ''] })}
+                title={t('Keyframes: the film passes through these pictures in order, made as one stretch from each to the next')}>
+                {t('Add a picture to pass through')}
+              </Button>
+            )}
+          </div>
+        )}
         <Field label={t('Size')}>
           <Select label={t('Size')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
             renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
         </Field>
-        <SliderField label={t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
+        <SliderField label={between.length ? t('Length of each stretch') : t('Length')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
           format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
         <SliderField label={t('Films')} value={form.count} min={1} max={video.most} step={1} format={(value) => String(value)}
           onChange={(count) => setForm({ count })} />
