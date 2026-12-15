@@ -25,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import audio, batching, lora_blocks, merging, mesh, mixing, sampling, tiled, video
+from . import audio, batching, lora_blocks, lora_halves, merging, mesh, mixing, sampling, tiled, video
 from .host import PART_KINDS, Host
 from .shared import tensors_of
 
@@ -2253,7 +2253,7 @@ class ComfyHost(Host):
     def _with_loras(model, clip, tags, blocks=None):
         """The model and the text encoder with the LoRAs of the prompt's tags on them; one named
         in `blocks` ({name in small letters: value}, nyxdiffusion.lora_blocks) on those blocks."""
-        import nodes
+        import comfy.sd
 
         if not tags:
             return model, clip
@@ -2267,18 +2267,38 @@ class ComfyHost(Host):
             value = (blocks or {}).get(name.lower())
             if value:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
-            else:
-                model, clip = nodes.LoraLoader().load_lora(model, clip, file_name, weight, weight)
+            elif weight:
+                for part in ComfyHost._lora_parts(file_name, model, clip):
+                    model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
         return model, clip
+
+    @staticmethod
+    def _lora_parts(file_name, model, clip):
+        """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
+        the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
+        file that names a layer under two names, so both halves are put on. Read each time, not
+        kept: the file is mapped, not copied, so reading is quick, and a file kept open could
+        not be replaced on Windows."""
+        import comfy.lora
+        import comfy.lora_convert
+        import comfy.utils
+        import folder_paths
+
+        path = folder_paths.get_full_path_or_raise("loras", file_name)
+        state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+        key_map = comfy.lora.model_lora_keys_unet(model.model, {}) if model is not None else {}
+        if clip is not None:
+            key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
+        found = lora_halves.parts(state, key_map)
+        if len(found) > 1:
+            logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
+        return found
 
     @staticmethod
     def _lora_on_blocks(model, clip, file_name, weight, value, name):
         """A LoRA put on with a weight of its own for each block (<lora:NAME:W:lbw=VALUE>): its
         patches, as ComfyUI's LoraLoader reads them, grouped by the block each one changes."""
         import comfy.lora
-        import comfy.lora_convert
-        import comfy.utils
-        import folder_paths
 
         config = getattr(getattr(model.model, "model_config", None), "unet_config", None) or {}
         mult = config.get("channel_mult")
@@ -2289,26 +2309,28 @@ class ComfyHost(Host):
             weights = lora_blocks.factors(value, kind)
         except ValueError as error:
             raise RuntimeError("%s: %s" % (name, error))
-        lora = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("loras", file_name), safe_load=True)
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
-        loaded = comfy.lora.load_lora(comfy.lora_convert.convert_lora(lora), key_map)
-        on_model, on_clip = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[float, Dict[Any, Any]]
-        for key, patch in loaded.items():
-            target = key if isinstance(key, str) else key[0]
-            if target.startswith("diffusion_model."):
-                share = weights.get(merging.block_of(target[len("diffusion_model."):]), weights["BASE"])
-                on_model.setdefault(share, {})[key] = patch
-            else:
-                on_clip.setdefault(weights["BASE"], {})[key] = patch
+        on_model, on_clip = [], []  # type: List[Tuple[float, Dict[Any, Any]]], List[Tuple[float, Dict[Any, Any]]]
+        for part in ComfyHost._lora_parts(file_name, model, clip):
+            by_model, by_clip = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[float, Dict[Any, Any]]
+            for key, patch in comfy.lora.load_lora(part, key_map).items():
+                target = key if isinstance(key, str) else key[0]
+                if target.startswith("diffusion_model."):
+                    share = weights.get(merging.block_of(target[len("diffusion_model."):]), weights["BASE"])
+                    by_model.setdefault(share, {})[key] = patch
+                else:
+                    by_clip.setdefault(weights["BASE"], {})[key] = patch
+            on_model.extend(by_model.items())
+            on_clip.extend(by_clip.items())
         model = model.clone()
-        for share, patches in on_model.items():
+        for share, patches in on_model:
             if share:
                 model.add_patches(patches, weight * share)
         if clip is not None:
             clip = clip.clone()
-            for share, patches in on_clip.items():
+            for share, patches in on_clip:
                 if share:
                     clip.add_patches(patches, weight * share)
         return model, clip
@@ -2344,9 +2366,8 @@ class ComfyHost(Host):
         highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
         at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
         import comfy.lora
+        import comfy.sd
         import comfy.utils
-        import folder_paths
-        import nodes
 
         from . import lora_steps, masked_lora
 
@@ -2360,10 +2381,14 @@ class ComfyHost(Host):
             file_name = by_name.get(name.lower())
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            clip = nodes.LoraLoader().load_lora(patched, clip, file_name, 0.0, max(weight for _, weight in schedule))[1]
-            state = comfy.utils.load_torch_file(folder_paths.get_full_path("loras", file_name), safe_load=True)
-            found, _ = masked_lora.deltas(comfy.lora.load_lora(state, keys, log_missing=False), 1.0,
-                                          lambda key: comfy.utils.get_attr(patched.model, key))
+            highest = max(weight for _, weight in schedule)
+            parts = []
+            for part in ComfyHost._lora_parts(file_name, patched, clip):
+                if highest:
+                    clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
+                parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
+                                                lambda key: comfy.utils.get_attr(patched.model, key))[0])
+            found = masked_lora.merged(parts)
             if not found:
                 raise RuntimeError("The LoRA %s does not fit this checkpoint." % name)
             loras.append((found, schedule))
@@ -2433,8 +2458,10 @@ class ComfyHost(Host):
     @staticmethod
     def _region_loras(patched, clip, given):
         """For each region, the differences of its LoRA tags on the model and on the text
-        encoder (nyxdiffusion.masked_lora), loaded with ComfyUI's own LoRA loader."""
+        encoder (nyxdiffusion.masked_lora), loaded with ComfyUI's own LoRA loader; a file that
+        names a layer under two names gives both halves (nyxdiffusion.lora_halves)."""
         import comfy.lora
+        import comfy.lora_convert
         import comfy.utils
         import folder_paths
 
@@ -2456,15 +2483,18 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    loaded[path] = comfy.utils.load_torch_file(path, safe_load=True)
-                state = loaded[path]
-                found, _ = masked_lora.deltas(comfy.lora.load_lora(state, unet_keys, log_missing=False), weight,
-                                              lambda key: comfy.utils.get_attr(patched.model, key))
+                    state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+                    loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
+                unet_halves, clip_halves = loaded[path]
+                found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
+                                                               lambda key: comfy.utils.get_attr(patched.model, key))[0]
+                                            for part in unet_halves])
                 if not found:
                     raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
                 unet_parts.append(found)
-                clip_parts.append(masked_lora.deltas(comfy.lora.load_lora(state, clip_keys, log_missing=False), weight,
-                                                     lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0])
+                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight,
+                                                                         lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0]
+                                                      for part in clip_halves]))
             on_unet.append(masked_lora.merged(unet_parts))
             on_clip.append(masked_lora.merged(clip_parts))
         return on_unet, on_clip
