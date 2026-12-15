@@ -3340,7 +3340,9 @@ class Works(object):
             done = self.host.upscale_video(request, source, made, lambda: job.stop)
             if done is None or job.stop:
                 return
-            params = dict(record.get("params") or {}, width=request["width"], height=request["height"],
+            # The params stay those the film was made with (Finish makes it again at that size);
+            # the enlarged size is the record's own.
+            params = dict(record.get("params") or {},
                           enlarged={"from": request["film"], "scale": request["scale"], "model": request["model"]})
             about = dict(record.get("video") or {}, frames=done["frames"], sound=bool(done.get("sound")))
             about["seconds"] = video.seconds_of(done["frames"], about.get("fps") or request["fps"])
