@@ -18,6 +18,8 @@ from nyxdiffusion.web import Works  # noqa: E402
 
 # The tensors that tell each family, as ComfyUI's model detection reads them.
 ACE15 = ["encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight", "decoder.proj_in.1.weight"]
+FLASH = ["model.diffusion_model.embeddings.hk_music_token_pair_proj.weight", "model.diffusion_model.layers.23.refiner_key",
+         "text_encoders.lm.embed_tokens.weight", "vae.output_conv.weight"]
 STABLE_AUDIO = ["model.model.transformer.rotary_pos_emb.inv_freq", "model.model.to_global_embed.0.weight",
                 "pretransform.model.decoder.layers.0.weight"]
 
@@ -26,6 +28,11 @@ class FamiliesTest(unittest.TestCase):
     def test_each_family_is_told_by_its_tensors_and_where_it_is(self):
         self.assertEqual(audio.family_of_names(ACE15), "ace_step15")
         self.assertEqual(audio.family_of_names(STABLE_AUDIO, checkpoint=True), "stable_audio")
+        self.assertEqual(audio.family_of_names(FLASH, checkpoint=True), "ace_music_flash")
+        self.assertIsNone(audio.family_of_names(FLASH))
+        # Both of its tensors are needed: either alone is some other model.
+        self.assertIsNone(audio.family_of_names(FLASH[:1] + FLASH[2:], checkpoint=True))
+        self.assertIsNone(audio.family_of_names(FLASH[1:], checkpoint=True))
         # Stable Audio is a checkpoint, ACE-Step a diffusion model: each is looked for in its own folder.
         self.assertIsNone(audio.family_of_names(STABLE_AUDIO))
         self.assertIsNone(audio.family_of_names(ACE15, checkpoint=True))
@@ -38,7 +45,7 @@ class RequestTest(unittest.TestCase):
                             "language": "ru", "meter": "3", "lyrics": "  "}, "ace_step15", seed=5)
         self.assertEqual((made["seconds"], made["count"], made["bpm"], made["seed"]), (240.0, audio.MAX_COUNT, 40, 5))
         self.assertEqual((made["key"], made["language"], made["meter"]), ("C major", "ru", "3"))
-        self.assertEqual(made["lyrics"], audio.INSTRUMENTAL)
+        self.assertEqual(made["lyrics"], "[Instrumental]")
         self.assertEqual(made["steps"], 8)
 
     def test_a_sound_has_no_song_settings(self):
@@ -47,6 +54,16 @@ class RequestTest(unittest.TestCase):
         for key in ("lyrics", "bpm", "key", "language", "meter"):
             self.assertNotIn(key, made)
         self.assertEqual(audio.clean({"seconds": 60}, "stable_audio")["seconds"], 47.0)
+
+    def test_a_flash_song_plans_its_own_tune_and_is_instrumental_without_words(self):
+        made = audio.clean({"prompt": "j-rock, 172 bpm", "seconds": 9999, "lyrics": " \n ", "bpm": 90, "key": "E minor",
+                            "language": "ja", "meter": "3"}, "ace_music_flash", seed=7)
+        self.assertEqual((made["seconds"], made["steps"], made["lyrics"]), (600.0, 15, ""))
+        for key in ("bpm", "key", "language", "meter"):
+            self.assertNotIn(key, made)
+        self.assertEqual(audio.clean({"seconds": 1}, "ace_music_flash")["seconds"], 10.0)
+        self.assertEqual(audio.clean({"lyrics": "[verse]\nhi"}, "ace_music_flash")["lyrics"], "[verse]\nhi")
+        self.assertEqual(audio.clean({}, "ace_music_flash")["seconds"], 60.0)
 
     def test_describe_has_the_words_of_the_song(self):
         made = audio.clean({"prompt": "folk", "lyrics": "[verse]\nhello", "seed": 3}, "ace_step15")
@@ -76,6 +93,9 @@ class SoundFileTest(unittest.TestCase):
         shown = audio.options({"b.safetensors": "stable_audio", "a.safetensors": "ace_step15"})
         self.assertEqual([model["name"] for model in shown["models"]], ["a.safetensors", "b.safetensors"])
         self.assertEqual((shown["families"]["ace_step15"]["lyrics"], shown["families"]["stable_audio"]["seconds"]), (True, [1.0, 47.0]))
+        self.assertEqual((shown["families"]["ace_step15"]["tune"], shown["families"]["stable_audio"]["tune"]), (True, False))
+        flash = audio.options({"f.safetensors": "ace_music_flash"})["families"]["ace_music_flash"]
+        self.assertEqual((flash["lyrics"], flash["tune"], flash["seconds"], flash["defaults"]), (True, False, [10.0, 600.0], {"steps": 15, "seconds": 60.0}))
         self.assertIn("E minor", shown["keys"])
 
 
@@ -133,7 +153,7 @@ class RoutesTest(unittest.TestCase):
 
     def test_a_sheet_of_sounds_is_made_and_kept_apart(self):
         works = self.works(FakeHost())
-        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio"])
+        self.assertEqual([model["family"] for model in works.answer_options()[1]["audio"]["models"]], ["ace_step15", "stable_audio", "ace_music_flash"])
         self.assertEqual(works.answer_audio({"model": "nothing", "prompt": "x"})[0], 400)
         self.assertEqual(works.answer_audio({"model": "fake-song.safetensors", "prompt": " "})[0], 400)
         status, answer = works.answer_audio({"model": "fake-song.safetensors", "prompt": "a calm folk song", "lyrics": "[verse]\nla",

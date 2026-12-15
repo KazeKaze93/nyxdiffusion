@@ -40,6 +40,32 @@ test('a sheet of songs is made with their words and kept apart from pictures', a
   expect(pictures).not.toContain(sheets[0].pictures[0].id)
 })
 
+test('a Flash song plans its own tune: words and length are sent, no key, tempo, meter or language', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'flash-song.safetensors' }).click()
+  await expect(form.getByLabel('Words of the song')).toBeVisible()
+  await expect(form.getByText('Style', { exact: true })).toHaveAttribute('title', /the tempo, key and language too/)
+  for (const name of ['Key', 'Beats a bar', 'Language']) await expect(form.getByRole('combobox', { name })).toHaveCount(0)
+  await expect(form.getByText('Beats a minute')).toHaveCount(0)
+  // Its length reaches ten minutes; it starts at a minute.
+  await expect(form.getByText('60 s', { exact: true })).toBeVisible()
+  await form.getByLabel('Style', { exact: true }).fill('j-rock, 172 bpm, japanese vocals')
+  const asked = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/audio') && one.request().method() === 'POST')
+  await form.getByRole('button', { name: 'Make 2 sounds' }).click()
+  const answer = await asked
+  expect(Object.keys(answer.request().postDataJSON()).sort()).toEqual(['count', 'lyrics', 'model', 'prompt', 'seconds', 'seed'])
+  const { sheet } = await answer.json()
+  await settled(request)
+  const { sheets } = await (await request.get('/nyxdiffusion/sounds')).json()
+  const made = sheets.find((one: { id: string }) => one.id === sheet).pictures[0].params
+  // Empty words are an instrumental: nothing is sung, not a word "[Instrumental]".
+  expect([made.family, made.lyrics, made.seconds, made.steps, made.bpm]).toEqual(['ace_music_flash', '', 60, 15, undefined])
+})
+
 test('a sound is put on a film', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await open(page)
