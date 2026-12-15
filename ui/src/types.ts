@@ -806,6 +806,8 @@ export interface VideoFamily {
   lastFrame: boolean
   /** The family moves a picture as the people of a film move (Wan Animate). */
   motion: boolean
+  /** The family can make a picture speak a voice here (InfiniteTalk on disk). */
+  talk: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
@@ -889,6 +891,8 @@ export interface VideoAsked {
   after: string
   /** The film whose motion the picture takes (Wan Animate). */
   motion_from: string
+  /** The voice the picture speaks (InfiniteTalk): a sound, or a film with its sound. */
+  voice: string
 }
 
 export interface Sheet {
