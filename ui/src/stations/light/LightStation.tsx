@@ -12,9 +12,16 @@ import { useStore } from '@/store'
 
 /** One light, as the server's Light takes it: `from` the side in degrees (0 the right, 90
  * above), `height` how high it stands (90 straight in front), the rest 0..100. */
-export type Light = { from: number; height: number; colour: string; strength: number; ambient: number; relief: number }
+export type Light = { from: number; height: number; colour: string; strength: number; ambient: number; relief: number; more?: Other[] }
+/** A light beside the first: its own side, height, colour and strength; the light around and the
+ * relief are the first one's. */
+export type Other = Pick<Light, 'from' | 'height' | 'colour' | 'strength'>
 
 export const START: Light = { from: 135, height: 35, colour: '#ffd6a0', strength: 60, ambient: 50, relief: 50 }
+/** How many lights there may be beside the first (the server's relight::MORE). */
+export const MORE = 2
+/** Where a light added stands: across from the first, cool. */
+export const added = (first: Other): Other => ({ from: (first.from + 180) % 360, height: first.height, colour: '#9fc4ff', strength: 40 })
 const DIAL = 132
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
@@ -60,6 +67,8 @@ export function LightStation() {
   ]
 
   const [light, setLight] = useState<Light>(START)
+  // Which light the dial and the sliders move: 0 the first, 1 and 2 the others.
+  const [editing, setEditing] = useState(0)
   const [touched, setTouched] = useState(false)
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -123,16 +132,34 @@ export function LightStation() {
   }, [asking, source, touched])
   useEffect(() => () => setPreview((was) => (was && URL.revokeObjectURL(was), '')), [])
 
+  const others = light.more ?? []
+  const current: Other = editing > 0 && others[editing - 1] ? others[editing - 1] : light
   const change = (part: Partial<Light>) => {
     setLight((was) => ({ ...was, ...part }))
     setTouched(true)
     setShown(null)
   }
+  /** Moves the light being set: the first one, or one of the others. */
+  const changeCurrent = (part: Partial<Other>) => {
+    if (editing === 0 || !others[editing - 1]) return change(part)
+    change({ more: others.map((one, place) => (place === editing - 1 ? { ...one, ...part } : one)) })
+  }
+  const addLight = () => {
+    if (others.length >= MORE) return
+    change({ more: [...others, added(light)] })
+    setEditing(others.length + 1)
+  }
+  const removeLight = () => {
+    if (editing === 0) return
+    const more = others.filter((_, place) => place !== editing - 1)
+    change({ more: more.length ? more : undefined })
+    setEditing(0)
+  }
   const fromDial = (event: React.PointerEvent) => {
     const box = dial.current?.getBoundingClientRect()
     if (!box) return
     const half = box.width / 2
-    change(dialLight((event.clientX - box.left - half) / half, (event.clientY - box.top - half) / half))
+    changeCurrent(dialLight((event.clientX - box.left - half) / half, (event.clientY - box.top - half) / half))
   }
 
   // ---- keeping: the preview at full size, or the variant on show
@@ -209,7 +236,7 @@ export function LightStation() {
   }
   const onShow = original ? api.imageUrl(source, 'full') : shown ? api.imageUrl(shown, 'full') : touched && preview ? preview : api.imageUrl(source, 'full')
   const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
-  const [dotX, dotY] = dialPoint(light)
+  const lights: Other[] = [light, ...others]
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -249,6 +276,25 @@ export function LightStation() {
         )}
       </div>
       <aside aria-label={t('Relight')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3.5">
+        <div role="group" aria-label={t('Lights')} className="flex flex-wrap items-center gap-1.5">
+          {lights.map((one, place) => (
+            <button
+              key={place}
+              type="button"
+              aria-pressed={editing === place}
+              onClick={() => setEditing(place)}
+              className={cn(QUIET, 'flex items-center gap-1.5 px-2.5', editing === place && 'bg-accent ring-1 ring-foreground')}
+            >
+              <span className="size-3 rounded-full border border-input" style={{ background: one.colour }} />
+              {t('Light {0}', place + 1)}
+            </button>
+          ))}
+          {others.length < MORE && (
+            <button type="button" onClick={addLight} className={cn(QUIET, 'px-2.5')} title={t('Another light from its own side, with its own colour')}>
+              {t('Add a light')}
+            </button>
+          )}
+        </div>
         <Field label={t('Where the light comes from')} hint={t('Drag the dot: round the dial is the side, the middle is straight in front')}>
           <div className="flex justify-center py-1">
             <div
@@ -266,15 +312,25 @@ export function LightStation() {
               style={{ width: DIAL, height: DIAL }}
             >
               <span className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/60" />
-              <span
-                className="absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-foreground shadow"
-                style={{ left: `${50 + dotX * 50}%`, top: `${50 + dotY * 50}%`, background: light.colour }}
-              />
+              {lights.map((one, place) => {
+                const [dotX, dotY] = dialPoint(one)
+                return (
+                  <span
+                    key={place}
+                    data-testid={`light-dot-${place + 1}`}
+                    className={cn(
+                      'absolute -translate-x-1/2 -translate-y-1/2 rounded-full shadow',
+                      place === editing ? 'z-10 size-4 border-2 border-foreground' : 'size-3 border border-muted-foreground',
+                    )}
+                    style={{ left: `${50 + dotX * 50}%`, top: `${50 + dotY * 50}%`, background: one.colour }}
+                  />
+                )
+              })}
             </div>
           </div>
         </Field>
-        <SliderField label={t('Side')} value={light.from} min={0} max={360} step={1} format={(value) => `${value}°`} onChange={(from) => change({ from })} />
-        <SliderField label={t('Height')} hint={t('Low makes long shadows; 90 is straight in front')} value={light.height} min={5} max={90} step={1} format={(value) => `${value}°`} onChange={(height) => change({ height })} />
+        <SliderField label={t('Side')} value={current.from} min={0} max={360} step={1} format={(value) => `${value}°`} onChange={(from) => changeCurrent({ from })} />
+        <SliderField label={t('Height')} hint={t('Low makes long shadows; 90 is straight in front')} value={current.height} min={5} max={90} step={1} format={(value) => `${value}°`} onChange={(height) => changeCurrent({ height })} />
         <Field label={t('Colour')}>
           <div className="flex flex-wrap items-center gap-1.5">
             {swatches.map(([colour, name]) => (
@@ -283,9 +339,9 @@ export function LightStation() {
                 type="button"
                 title={name}
                 aria-label={name}
-                aria-pressed={light.colour === colour}
-                onClick={() => change({ colour })}
-                className={cn('size-7 rounded-full border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60', light.colour === colour && 'ring-2 ring-foreground')}
+                aria-pressed={current.colour === colour}
+                onClick={() => changeCurrent({ colour })}
+                className={cn('size-7 rounded-full border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/60', current.colour === colour && 'ring-2 ring-foreground')}
                 style={{ background: colour }}
               />
             ))}
@@ -293,17 +349,23 @@ export function LightStation() {
               type="color"
               aria-label={t('Another colour')}
               title={t('Another colour')}
-              value={light.colour}
-              onChange={(event) => change({ colour: event.target.value })}
+              value={current.colour}
+              onChange={(event) => changeCurrent({ colour: event.target.value })}
               className="h-7 w-9 cursor-pointer rounded border border-input bg-transparent"
             />
           </div>
         </Field>
-        <SliderField label={t('Strength')} value={light.strength} min={0} max={100} step={1} onChange={(strength) => change({ strength })} />
+        <SliderField label={t('Strength')} value={current.strength} min={0} max={100} step={1} onChange={(strength) => changeCurrent({ strength })} />
+        {editing > 0 && (
+          <button type="button" onClick={removeLight} className={cn(QUIET, 'px-3')}>
+            {t('Remove this light')}
+          </button>
+        )}
         <SliderField label={t('Light around')} hint={t('How much of the light the picture has stays; low leaves the side away from the light dark')} value={light.ambient} min={0} max={100} step={1} onChange={(ambient) => change({ ambient })} />
         <SliderField label={t('Relief')} hint={t('How deep the shapes are read from the picture')} value={light.relief} min={0} max={100} step={1} onChange={(relief) => change({ relief })} />
         <button type="button" disabled={!touched} onClick={() => {
             setLight(START)
+            setEditing(0)
             setTouched(false)
           }} className={cn(QUIET, 'px-3')}>
           {t('Start again')}</button>
