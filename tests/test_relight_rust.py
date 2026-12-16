@@ -187,6 +187,25 @@ class LightTest(unittest.TestCase):
         with Image.open(os.path.join(self.folder, "images", BASE["ids"]["alpha"] + ".png")) as image:
             self.assertEqual(np.asarray(kept)[..., 3].tolist(), np.asarray(image.convert("RGBA"))[..., 3].tolist())
 
+    def test_two_lights_kept_and_lit_from_both_sides(self):
+        smooth = BASE["arrays"]["smooth"].astype(int)
+        left = dict(WHITE, **{"from": 180, "relief": 100})
+        both = self.preview("smooth", dict(left, more=[{"from": 0, "height": 35, "colour": "#ffffff", "strength": 60}]))
+        alone = self.preview("smooth", left)
+        # What the light on the left leaves dark, the second light brightens.
+        darker = (alone - smooth).sum(axis=2) < -6
+        self.assertGreater(darker.sum(), 500)
+        self.assertGreater((both - alone).sum(axis=2)[darker].mean(), 6)
+        light = dict(left, more=[{"from": 10, "height": 20, "colour": "#9FC4FF", "strength": 40}])
+        status, _, body = self.light("/relight/keep", "smooth", light)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["picture"]["params"]["relight"]["light"]["more"],
+                         [{"from": 10.0, "height": 20.0, "colour": "#9fc4ff", "strength": 40.0}])
+        for more, why in [([{}, {}, {}], "Light takes at most three lights."), ([5], "Each other light is a set of numbers."),
+                          ([{"strength": 101}], "The light's strength is 0 to 100.")]:
+            status, _, body = self.light("/relight/preview", "smooth", dict(left, more=more))
+            self.assertEqual((status, json.loads(body)), (400, {"error": why}))
+
     # ------------------------------------------------------------ words
 
     def test_words(self):
@@ -200,6 +219,11 @@ class LightTest(unittest.TestCase):
         status, _, body = self.ask("/relight/words", {"light": {"from": 400}})
         self.assertEqual((status, json.loads(body)), (400, {"error": "The light comes from 0 to 360 degrees."}))
         self.assertEqual(self.ask("/relight/words", b"not json")[0], 200)  # nothing readable: the light it starts with
+        status, _, body = self.ask("/relight/words", {"light": {"from": 180, "ambient": 10, "more": [{"from": 0, "colour": "#9fc4ff"}]}})
+        self.assertEqual((status, json.loads(body)), (200, {
+            "words": "Make the lighting look natural and believable, as it is lit now: a pale orange light coming from the left and "
+                     "a pale blue light coming from the right. The rest of the picture is dark. Keep everything else as it is.",
+            "short": "pale orange light coming from the left, pale blue light coming from the right, dark shadows"}))
 
     # ------------------------------------------------------------ refusals
 

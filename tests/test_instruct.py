@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from nyxdiffusion import comfy  # noqa: E402
@@ -726,6 +727,22 @@ class IcLightTest(unittest.TestCase):
         start = comfy.light_map({"from": 135, "height": 35, "colour": "#ffffff", "strength": 60, "ambient": 100}, (8, 8))
         self.assertEqual(list(odd.getdata()), list(start.getdata()))
         self.assertEqual(comfy.light_map({}, (0, -3)).size, (1, 1))
+        # Other lights: lit from the left and from the right, both sides bright, the middle less.
+        white = {"from": 180, "height": 0, "colour": "#ffffff", "strength": 100, "ambient": 0}
+        both = np.asarray(comfy.light_map(dict(white, more=[{"from": 0, "height": 0, "colour": "#ffffff", "strength": 100}]), (64, 80))).astype(int)
+        alone = np.asarray(left).astype(int)
+        self.assertEqual(both[40, 0].tolist(), alone[40, 0].tolist())
+        self.assertEqual(both[40, 63].tolist(), alone[40, 0].tolist())
+        self.assertLess(both[40, 32, 0], both[40, 0, 0] - 50)
+        # A blue other light from the right: blue on the right, the left the first light's.
+        blue = np.asarray(comfy.light_map(dict(white, colour="#ff0000", more=[{"from": 0, "height": 0, "colour": "#0000ff", "strength": 100}]), (64, 80))).astype(int)
+        self.assertEqual((blue[40, 63, 2] > 200, blue[40, 63, 0], blue[40, 0, 0] > 200, blue[40, 0, 2]), (True, 0, True, 0))
+        # Only two others are read; what is not a light is passed over; none at all as before.
+        many = dict(white, more=[{"from": 90, "height": 0}, "x", {"from": 270, "height": 0}, {"from": 0, "height": 0}])
+        read = np.asarray(comfy.light_map(many, (64, 80))).astype(int)
+        self.assertEqual(read.tolist(), np.asarray(comfy.light_map(dict(white, more=[{"from": 90, "height": 0}]), (64, 80))).astype(int).tolist())
+        self.assertLess(read[40, 63, 0], read[40, 0, 0] - 50)
+        self.assertEqual(np.asarray(comfy.light_map(dict(white, more="x"), (64, 80))).tolist(), alone.tolist())
         self.assertEqual(comfy.light_map({"colour": "#zzzzzz"}, (4, 4)).getpixel((0, 0)), comfy.light_map({}, (4, 4)).getpixel((0, 0)))
 
     def test_its_size_is_about_its_demos(self):

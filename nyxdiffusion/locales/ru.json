@@ -4226,6 +4226,13 @@
   "Lay the views out as one sheet": "Разложить виды на одном листе",
   "Laying out…": "Раскладываю…",
   "The character sheet is a picture of its own, in the tray.": "Лист персонажа стал отдельной картинкой в трее.",
-  "The same character drawn from each side, one variant a side, then laid out side by side as one picture": "Тот же персонаж с каждой стороны, по варианту на сторону, затем всё рядом на одной картинке"
+  "The same character drawn from each side, one variant a side, then laid out side by side as one picture": "Тот же персонаж с каждой стороны, по варианту на сторону, затем всё рядом на одной картинке",
+  "Add a light": "Добавить свет",
+  "Another light from its own side, with its own colour": "Ещё один свет со своей стороны и своего цвета",
+  "Each other light is a set of numbers.": "Каждый другой свет задаётся набором чисел.",
+  "Light {0}": "Свет {0}",
+  "Light takes at most three lights.": "Light берёт не больше трёх источников света.",
+  "Lights": "Источники света",
+  "Remove this light": "Убрать этот свет"
  }
 }

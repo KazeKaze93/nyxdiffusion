@@ -359,34 +359,41 @@ def light_map(light, size):
     """The light Light was set to (the Rust server's relight::Light as its wire has it: from,
     height in degrees, colour "#rrggbb", strength, ambient 0-100) as IC-Light's demo gives its
     light: a smooth picture, bright where the light comes from, of its colour, dark away from
-    it as little light is around; flat as the light comes from the front. A PIL picture."""
+    it as little light is around; flat as the light comes from the front. Its other lights
+    ("more": from, height, colour, strength each, the light around the first one's) each so, the
+    brightest of them kept at each point: lights from two sides leave the middle darker. A PIL
+    picture."""
     import math
 
     import numpy as np
     from PIL import Image
 
-    def number(key, default, low, high):
-        value = light.get(key)
+    def number(one, key, default, low, high):
+        value = one.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
             value = default
         return max(low, min(high, float(value)))
 
-    across, up = math.radians(number("from", 135.0, -360.0, 360.0)), math.radians(number("height", 35.0, 0.0, 90.0))
-    towards = (math.cos(up) * math.cos(across), -math.cos(up) * math.sin(across), math.sin(up))
-    colour = str(light.get("colour") or "")
-    try:
-        tint = np.array([int(colour[1 + 2 * one:3 + 2 * one], 16) for one in range(3)], dtype=np.float32) if re.match(r"^#[0-9a-fA-F]{6}$", colour) else np.ones(3, np.float32) * 255
-    except ValueError:
-        tint = np.ones(3, np.float32) * 255
-    tint = tint / max(1.0, float(tint.max()))
     width, height = max(1, int(size[0])), max(1, int(size[1]))
     xs = np.linspace(-1.0, 1.0, width, dtype=np.float32)[None, :]
     ys = np.linspace(-1.0, 1.0, height, dtype=np.float32)[:, None]
-    level = np.clip(0.5 * (1.0 + xs * towards[0] + ys * towards[1]) + 0.5 * towards[2], 0.0, 1.0)
-    floor = 0.6 * number("ambient", 50.0, 0.0, 100.0) / 100.0
-    peak = 0.5 + 0.5 * number("strength", 60.0, 0.0, 100.0) / 100.0
-    shade = peak * (floor + (1.0 - floor) * level)
-    return Image.fromarray(np.clip(shade[..., None] * tint[None, None, :] * 255.0, 0, 255).astype(np.uint8), "RGB")
+    floor = 0.6 * number(light, "ambient", 50.0, 0.0, 100.0) / 100.0
+    more = light.get("more") if isinstance(light.get("more"), list) else []
+    made = None
+    for one in [light] + [other for other in more[:2] if isinstance(other, dict)]:
+        across, up = math.radians(number(one, "from", 135.0, -360.0, 360.0)), math.radians(number(one, "height", 35.0, 0.0, 90.0))
+        towards = (math.cos(up) * math.cos(across), -math.cos(up) * math.sin(across), math.sin(up))
+        colour = str(one.get("colour") or "")
+        try:
+            tint = np.array([int(colour[1 + 2 * part:3 + 2 * part], 16) for part in range(3)], dtype=np.float32) if re.match(r"^#[0-9a-fA-F]{6}$", colour) else np.ones(3, np.float32) * 255
+        except ValueError:
+            tint = np.ones(3, np.float32) * 255
+        tint = tint / max(1.0, float(tint.max()))
+        level = np.clip(0.5 * (1.0 + xs * towards[0] + ys * towards[1]) + 0.5 * towards[2], 0.0, 1.0)
+        peak = 0.5 + 0.5 * number(one, "strength", 60.0, 0.0, 100.0) / 100.0
+        shade = (peak * (floor + (1.0 - floor) * level))[..., None] * tint[None, None, :]
+        made = shade if made is None else np.maximum(made, shade)
+    return Image.fromarray(np.clip(made * 255.0, 0, 255).astype(np.uint8), "RGB")
 
 
 def relight_size(width, height, area=None):
