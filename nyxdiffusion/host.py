@@ -284,6 +284,12 @@ class Host(object):
         there is none here (or no audio encoder for it)."""
         return ""
 
+    def video_talk_two(self, family):
+        # type: (str) -> str
+        """The model that makes two people of this family's films speak, one voice each
+        (InfiniteTalk multi), "" when there is none here (or no audio encoder for it)."""
+        return ""
+
     def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
         # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
         """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
@@ -591,6 +597,14 @@ class FakeHost(Host):
 
         return "fake-infinitetalk.safetensors" if self.films and self.talks and video.FAMILIES[family].get("talk") else ""
 
+    def video_talk_two(self, family):
+        from . import video
+
+        return "fake-infinitetalk-multi.safetensors" if self.films and self.talks_two and video.FAMILIES[family].get("talk_two") else ""
+
+    # Whether the fake host has a model for two speakers; a test may take it away.
+    talks_two = True
+
     # Whether the fake host has a model to speak with (InfiniteTalk); a test may take it away.
     talks = True
 
@@ -617,6 +631,8 @@ class FakeHost(Host):
             # Talking on the fake host: the picture, lighter where the voice is loud, with the voice.
             import av
 
+            voices = voice if isinstance(voice, (list, tuple)) else [voice]
+            voice = voices[0]
             loud = []
             with av.open(voice) as heard:
                 for frame in heard.decode(heard.streams.audio[0]):
