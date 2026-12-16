@@ -380,6 +380,13 @@ export const api = {
     post<{ which: string; source: string }>('/motion/eyes', { id, source, variant, which }),
   /** Which eyes' frames the version has. */
   motionEyesMade: (id: string, source: string) => post<{ closed: boolean; aside: boolean }>('/motion/eyes/made', { id, source }),
+  /** Pixel art of the version `source`, a PNG at its small size (one pixel a block). */
+  pixelPreview: async (id: string, source: string, pixel: unknown, signal?: AbortSignal) => {
+    const response = await fetch(`${BASE}/pixel/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, pixel }), signal })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
+  pixelKeep: (id: string, source: string, pixel: unknown) => post<{ picture: Picture; tray: Picture[] }>('/pixel/keep', { id, source, pixel }),
   frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),
   /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
   frameFit: (source: string, frame: unknown, ratio: [number, number]) =>
