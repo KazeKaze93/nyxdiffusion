@@ -124,3 +124,37 @@ test('Change: other pictures of the tray read beside it', async ({ page, request
   expect((await again).postDataJSON().references).toBeUndefined()
   await settled(request)
 })
+
+// A character sheet (character_sheet.rs's views, answer_instruct's "each", then /character/layout
+// and /collage): a variant for each view, told its own words, laid side by side as a new picture.
+test('Change: a character sheet of four views laid out as one picture', async ({ page, request }) => {
+  const id = await picked(page, 'a knight in silver armour')
+  const side = panel(page)
+  const { views } = await (await request.get('/nyxdiffusion/character/views')).json()
+  const sheet = side.getByRole('button', { name: 'Character sheet · 4 views' })
+  await expect(sheet).toBeEnabled()
+  // Not before the views are made.
+  await expect(side.getByRole('button', { name: 'Lay the views out as one sheet' })).toHaveCount(0)
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await sheet.click()
+  const body = (await sent).postDataJSON()
+  expect([body.id, body.count, body.each]).toEqual([id, 4, views.map((one: { words: string }) => one.words)])
+  await settled(request)
+  await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(4)
+  const { tray: before } = await (await request.get('/nyxdiffusion/library')).json()
+  const lay = side.getByRole('button', { name: 'Lay the views out as one sheet' })
+  const laid = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/character/sheet'))
+  await lay.click()
+  const made = await (await laid).json()
+  await expect(notice(page)).toContainText('The character sheet is a picture of its own, in the tray.')
+  await expect(lay).toHaveCount(0)
+  expect([made.picture.params.collage, made.picture.params.character_sheet, made.picture.params.prompt]).toEqual([4, 4, 'a knight in silver armour'])
+  expect(made.picture.width).toBeGreaterThan(made.picture.height * 2)
+  const { tray: after } = await (await request.get('/nyxdiffusion/library')).json()
+  expect(after.length).toBe(before.length + 1)
+  // Change's own words afterwards: no sheet to lay out.
+  await side.getByLabel('What to change').fill('a red cape')
+  await side.getByRole('button', { name: /^Change · \d+ variants?$/ }).click()
+  await settled(request)
+  await expect(side.getByRole('button', { name: 'Lay the views out as one sheet' })).toHaveCount(0)
+})

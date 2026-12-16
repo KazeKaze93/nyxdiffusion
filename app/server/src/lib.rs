@@ -57,6 +57,7 @@ pub mod locales;
 pub mod page;
 pub mod importing;
 pub mod picture_read;
+pub mod character_sheet;
 pub mod collage;
 pub mod mockups;
 pub mod draw;
@@ -395,6 +396,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/relight/preview"), axum::routing::post(relight_preview))
         .route(&format!("{PREFIX}/relight/keep"), axum::routing::post(relight_keep))
         .route(&format!("{PREFIX}/relight/words"), axum::routing::post(relight_words))
+        .route(&format!("{PREFIX}/character/views"), get(character_views))
+        .route(&format!("{PREFIX}/character/sheet"), axum::routing::post(character_sheet_make))
         .route(&format!("{PREFIX}/warp/preview"), axum::routing::post(warp_preview))
         .route(&format!("{PREFIX}/warp/keep"), axum::routing::post(warp_keep))
         .route(&format!("{PREFIX}/warp/film"), axum::routing::post(warp_film))
@@ -2982,6 +2985,83 @@ async fn relight_words(body: axum::body::Bytes) -> Response {
     match relight::clean(object_of(&body).get("light")) {
         Ok(light) => answered(200, json!({"words": relight::words(&light), "short": relight::short_words(&light)})),
         Err(why) => answered(400, json!({"error": why})),
+    }
+}
+
+/// GET /character/views: the views of a character sheet, each with the words Change tells an
+/// edit model for it.
+async fn character_views() -> Response {
+    answered(200, json!({"views": character_sheet::views()}))
+}
+
+/// POST /character/sheet {ids}: the views of a character sheet (Change's variants, or pictures of
+/// sheets, the newest version of each) laid side by side on one light canvas
+/// (character_sheet::layout, collage::compose): a new sheet of one, picked, its words and settings
+/// those of the first view. Answers with the picture and the tray.
+async fn character_sheet_make(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let ids: Vec<String> = match object_of(&body).get("ids") {
+        Some(Value::Array(given)) => given.iter().filter_map(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string).collect(),
+        _ => Vec::new(),
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut sources = Vec::new();
+        let mut records = Vec::new();
+        for id in &ids {
+            // A variant is laid as it is; a picture of a sheet as its newest version.
+            let source = match library.latest(id)? {
+                Some(source) => Some(source),
+                None => library.record(id)?.filter(|record| record.get("kind") == Some(&json!("variant"))).map(|_| id.clone()),
+            };
+            let record = match &source {
+                Some(source) => library.record(source)?,
+                None => None,
+            };
+            let (Some(source), Some(record)) = (source, record) else {
+                return Ok((404, json!({"error": "A view of the sheet is not in the library any more."})));
+            };
+            sources.push(source);
+            records.push(record);
+        }
+        let side = |record: &serde_json::Map<String, Value>, key: &str| record.get(key).and_then(Value::as_u64).unwrap_or(1) as u32;
+        let sizes: Vec<(u32, u32)> = records.iter().map(|record| (side(record, "width"), side(record, "height"))).collect();
+        let laid = match character_sheet::layout(&sources, &sizes) {
+            Ok(laid) => laid,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let asked = match collage::clean(&laid) {
+            Ok(asked) => asked,
+            Err(why) => return Ok((400, json!({"error": why}))),
+        };
+        let mut troubles = Vec::new();
+        let mut open = |id: &str| match library.open(id) {
+            Ok(found) => found,
+            Err(trouble) => {
+                troubles.push(trouble);
+                None
+            }
+        };
+        let made = collage::compose(&asked, &mut open, &std::collections::HashMap::new());
+        if let Some(trouble) = troubles.pop() {
+            return Err(trouble);
+        }
+        let made = match made {
+            Ok(made) => made,
+            Err(_) => return Ok((404, json!({"error": "A view of the sheet is not in the library any more."}))),
+        };
+        let first = records[0].get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        let words = importing::text_or_empty(first.get("prompt"));
+        let mut params = collage::params_of(&first, &words, &asked);
+        params.insert("character_sheet".into(), json!(sources.len()));
+        let keep = library::Keep { sheet: &library::token(), infotext: "", kind: "draft", parent: "", made_from: "" };
+        let record = library.add(&library::Made { rgb: made, alpha: None }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        let id = importing::text_or_empty(record.get("id"));
+        library.answer_mark(json!({"id": id, "picked": true}).as_object().expect("an object"))?;
+        Ok((200, json!({"picture": library.record(&id)?, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
     }
 }
 

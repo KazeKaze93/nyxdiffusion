@@ -211,7 +211,12 @@ export const api = {
   /** The whole picture drawn again with new words, as variants. */
   redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[] }) => post<{ job: Job }>('/fix/instruct', body),
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[] }) =>
+    post<{ job: Job }>('/fix/instruct', body),
+  /** The views of a character sheet, each with the words Change tells an edit model for it. */
+  characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
+  /** These views (Change's variants) laid side by side as a character sheet, a picture of its own, picked; the tray as it is then. */
+  characterSheet: (ids: string[]) => post<{ picture: Picture; tray: Picture[] }>('/character/sheet', { ids }),
   /** Mark a card a favourite, or take the mark off. */
   favouriteCard: (source: string, name: string, favourite: boolean) =>
     post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),

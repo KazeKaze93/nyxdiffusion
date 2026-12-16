@@ -503,3 +503,51 @@ class WorkerFigureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CharacterSheetTest(Both):
+    """GET /character/views and POST /character/layout (character_sheet.rs): the views Change
+    draws for a character sheet, and the collage that lays them side by side."""
+
+    def call(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data, method="GET" if body is None else "POST")
+        request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return answer.status, json.loads(answer.read())
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def test_views_and_their_layout(self):
+        self.start()
+        ids = BASE["ids"]
+        status, answer = self.call("/character/views")
+        self.assertEqual(status, 200)
+        self.assertEqual([one["key"] for one in answer["views"]], ["front", "three_quarter", "side", "back"])
+        self.assertEqual(answer["views"][0]["label"], "Front")
+        self.assertIn("from behind", answer["views"][3]["words"])
+        # "wide" is laid as its newest version (310 x 100), "tall" as it is (90 x 260): as tall as 1024
+        # would make it too wide, so (2048 - 72) / (3.1 + 0.346) tall.
+        status, made = self.call("/character/sheet", {"ids": [ids["wide"], ids["tall"]]})
+        self.assertEqual(status, 200, made)
+        tall = int((2048 - 72) / (310 / 100.0 + 90 / 260.0))
+        picture = made["picture"]
+        self.assertEqual((picture["height"], picture["params"]["collage"], picture["params"]["character_sheet"]), (int(round((tall + 48) / 8.0)) * 8, 2, 2))
+        # The words and settings of the first view (its newest version), what was its own left out.
+        self.assertEqual(picture["params"]["prompt"], "1girl, finished")
+        self.assertNotIn("instruct", picture["params"])
+        self.assertIn(picture["id"], [one["id"] for one in made["tray"]])
+        pixels, _text, _mode, _thumb = self.files(self.server_folder, picture["id"])
+        # The light canvas around the views, the first view where it was laid.
+        self.assertEqual(tuple(pixels[2, 2]), (0xE6, 0xE6, 0xE6))
+        self.assertNotEqual(tuple(pixels[24 + tall // 2, 30]), (0xE6, 0xE6, 0xE6))
+        for body, wanted in [
+            ({"ids": [ids["wide"]]}, (400, {"error": "A character sheet lays out 2 to 6 views."})),
+            ({"ids": []}, (400, {"error": "A character sheet lays out 2 to 6 views."})),
+            ({}, (400, {"error": "A character sheet lays out 2 to 6 views."})),
+            ({"ids": [ids["wide"], "nothing"]}, (404, {"error": "A view of the sheet is not in the library any more."})),
+            ({"ids": [ids["wide"], ids["final"]]}, (404, {"error": "A view of the sheet is not in the library any more."})),
+            ({"ids": [ids["wide"], ids["gone"]]}, (404, {"error": "A view of the sheet is not in the library any more."})),
+        ]:
+            self.assertEqual(self.call("/character/sheet", body), wanted, body)

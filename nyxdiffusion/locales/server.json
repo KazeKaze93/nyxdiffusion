@@ -196,6 +196,7 @@
  "CFG Rescale: the guided prediction scaled back to the spread of the words' own, so a high CFG does not burn.",
  "CFG without the burn: a higher CFG keeps calm colours.",
  "Change it for another style or subject; the form then takes that model's own defaults.",
+ "Change makes at most {0} variants at once.",
  "Change reads at most {0} other pictures beside the picture.",
  "Change those settings in the host.",
  "Changed the hair colour against the words.",

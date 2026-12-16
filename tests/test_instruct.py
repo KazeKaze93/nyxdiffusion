@@ -192,6 +192,24 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(job["state"], "failed")
         self.assertIn("One of the other pictures is gone", job["error"])
 
+    def test_each_variant_with_words_of_its_own(self):
+        host = Asked()
+        works, picture = self.works(host)
+        views = ["Show the same character from the front.", "  Show the same character from behind.  ", "", 5]
+        job = self.done(works, works.answer_instruct({"id": picture["id"], "words": "ignored", "each": views, "count": 7, "seed": 10}))
+        # As many variants as words, blanks left out, each told its own, seed after seed.
+        self.assertEqual(len(job["pictures"]), 2)
+        self.assertEqual([(words, how["seed"]) for _, _, words, how in host.asked],
+                         [("Show the same character from the front.", 10), ("Show the same character from behind.", 11)])
+        self.assertEqual(works.library.get(job["pictures"][1])["params"]["instruct"]["words"], "Show the same character from behind.")
+        # No words at all, or too many: said.
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "each": ["", " "]}), (400, {"error": "Write what to change."}))
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "each": ["x"] * 9}), (400, {"error": "Change makes at most 8 variants at once."}))
+        # Not a list: the words and the count as before.
+        host.asked[:] = []
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "y", "each": "z", "count": 1, "seed": 1}))
+        self.assertEqual([words for _, _, words, _ in host.asked], ["y"])
+
     def test_options_say_which_models_there_are(self):
         works, _ = self.works(Asked())
         self.assertEqual(works.answer_options()[1]["instruct"],
