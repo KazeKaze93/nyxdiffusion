@@ -324,6 +324,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 图片如何精修，在 `Finish` 旁边用一行说明；点击这一行会打开面板，包含放大算法（`Enlarge with`）、`How much larger`、强度和细节。面板里的一切都会自动生效。
 
 - `Enlarge only` 只运行放大算法，不经过模型：几秒钟，图片内容完全不变。细节步骤照常运行。
+- 当 Kandinsky ImageSR 2.0 的文件放在扩散模型文件夹中（kandinskylab/Kandinsky-ImageSR-2.0 的 `transformer/diffusion_pytorch_model.safetensors`，7.9 GB，文件名任意），且 FLUX.1 的 VAE（`ae.safetensors`）放在 VAE 文件夹中时，它也会作为放大算法出现。它一步放大 2 倍或 4 倍，并找回细节（绳子、网、木纹）；在 16 GB 显卡上，768 × 512 放大 2 倍需 4 秒，4 倍需 18 秒。
 - `Go over it in tiles` 让模型以 1024 px 为一块逐块重绘图片，适合显存不够跑 2× 及以上的显卡。它不会让图变得更好，而且在两块不一致的地方，人物可能只画出半透明的一半。带分区、分区内有 LoRA、开了 HyperTile 或保留了姿势的图会按普通方式精修，页面会说明是哪几张以及原因。默认关闭。
 - `Keep the pose`（可以跟随姿势时）让精修再次跟随请求中的姿势参考图和姿势引导，各自带自己的设置和遮罩（行中显示 `· pose kept`）。其他类型的引导以及人物和风格参考图不再使用：它们已经体现在图里了。默认关闭；开启后精修更慢。
 - `Finish a folder…` 用这些设置精修引擎所在机器上某个文件夹中的每张图；这些图作为新的一页出现在 Pick 上。文件夹中的文件只读不写。
