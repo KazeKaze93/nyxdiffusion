@@ -170,11 +170,12 @@ export function LightStation() {
       const entry = tray.find((one) => one.id === fixing)
       carried.current = entry ? entry.final || entry.id : null
       useStore.setState({ tray, error: '', unkept: '' })
-      const { words } = await api.relightWords(light)
+      const { words, short } = await api.relightWords(light)
       setTouched(false)
       setShown(null)
       setAsked(count)
-      const started = await useStore.getState().instruct(words, chosen, count)
+      // IC-Light reads tags, not an ask: the light alone.
+      const started = await useStore.getState().instruct(!(limits?.models ?? []).includes(chosen) ? short : words, chosen, count)
       setJobId(started)
       if (started === null) setAsked(0) // it could not be asked for: the page says why
     } catch (failed) {

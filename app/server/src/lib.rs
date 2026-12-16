@@ -2977,10 +2977,10 @@ async fn relight_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 }
 
 /// POST /relight/words {light}: the words that tell an edit model this light (Change's words for
-/// the model pass of Light).
+/// the model pass of Light), and `short`, the light alone as IC-Light takes words.
 async fn relight_words(body: axum::body::Bytes) -> Response {
     match relight::clean(object_of(&body).get("light")) {
-        Ok(light) => answered(200, json!({"words": relight::words(&light)})),
+        Ok(light) => answered(200, json!({"words": relight::words(&light), "short": relight::short_words(&light)})),
         Err(why) => answered(400, json!({"error": why})),
     }
 }

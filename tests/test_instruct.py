@@ -182,24 +182,14 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(variants[0]["params"]["instruct"], {"words": "warm light from the left", "model": "iclight_sd15_fc.safetensors", "seed": 9})
         self.assertNotEqual(lit["id"], picture["id"])
 
-    def test_ic_light_is_told_the_light_not_the_ask(self):
-        from nyxdiffusion import web
-
-        ask = "Make the lighting look natural and believable, as it is lit now: %s Keep everything else as it is."
-        self.assertEqual(web.light_words(ask % "a strong, orange light coming from the left. The rest of the picture is dark."),
-                         "strong, orange light coming from the left, dark shadows")
-        self.assertEqual(web.light_words(ask % "an orange light coming from the upper left, from high up."), "orange light coming from the upper left, from high up")
-        self.assertEqual(web.light_words(ask % "a white light coming from straight in front."), "white light coming from straight in front")
-        for other in ("warm light from the left", "", "as it is lit now: a light. Keep it."):
-            self.assertEqual(web.light_words(other), other)
+    def test_ic_light_is_told_the_words_as_the_page_sent_them(self):
+        # The page sends IC-Light the light alone (the Rust server's relight::short_words).
         host = Asked(relights=["iclight_sd15_fc.safetensors"])
         works, picture = self.works(host)
         self.lit_version(works, picture)
-        self.done(works, works.answer_instruct({"id": picture["id"], "words": ask % "a soft, blue light coming from below.", "model": "iclight_sd15_fc.safetensors",
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "soft, blue light coming from below", "model": "iclight_sd15_fc.safetensors",
                                                 "count": 1, "seed": 1}))
         self.assertEqual(host.lit[0][2], "soft, blue light coming from below")
-        # The variant's mark keeps the words as they were asked.
-        self.assertTrue(host.lit[0][3]["words"].startswith("Make the lighting"))
 
     def test_ic_light_on_a_picture_light_did_not_make_reads_it_itself(self):
         host = Asked(models=[], relights=["iclight_sd15_fc.safetensors"])

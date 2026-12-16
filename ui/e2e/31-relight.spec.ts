@@ -129,7 +129,7 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
   await side.getByRole('button', { name: 'Finish by the edit model · 1 variant' }).click()
-  expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/blue/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
+  expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/^[a-z ,]*blue light coming from [a-z ,]+$/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
   const job = (await (await answered).json()).job.id as string
   await settled(request)
   const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
