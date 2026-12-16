@@ -338,11 +338,12 @@ def _shaped(tensors, end, check):
     return False
 
 
-def is_iclight(tensors):
-    # type: (Dict[str, Any]) -> bool
-    """An IC-Light file that reads the picture alone ("fc"): SD 1.5's UNet in diffusers' names,
-    its first layer taking 8 channels."""
-    return _shaped(tensors, "conv_in.weight", lambda shape: shape[:2] == [320, 8]) \
+def is_iclight(tensors, channels=8):
+    # type: (Dict[str, Any], int) -> bool
+    """An IC-Light file: SD 1.5's UNet in diffusers' names, its first layer taking `channels`:
+    8 for the one that reads the picture alone ("fc"), 12 for the one that reads a background
+    beside it ("fbc")."""
+    return _shaped(tensors, "conv_in.weight", lambda shape: shape[:2] == [320, channels]) \
         and _shaped(tensors, "down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight", lambda shape: shape == [320, 768])
 
 
@@ -1025,9 +1026,23 @@ class ComfyHost(Host):
         found = []
         for name in _files("diffusion_models"):
             header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
-            if isinstance(header, dict) and is_iclight(header):
+            if isinstance(header, dict) and (is_iclight(header) or is_iclight(header, 12)):
                 found.append(name)
         return sorted(found, key=str.lower) if found and self._sd15_checkpoints() else []
+
+    def relight_backgrounds(self):
+        # type: () -> List[str]
+        """The IC-Light files of relight_models() that read a background beside the picture."""
+        try:
+            import folder_paths
+        except Exception:
+            return []
+        found = []
+        for name in self.relight_models():
+            header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            if isinstance(header, dict) and is_iclight(header, 12):
+                found.append(name)
+        return found
 
     def _relight_parts(self, base, name):
         """(model, clip, vae) of the SD 1.5 checkpoint `base` with the IC-Light file `name` put
@@ -1056,7 +1071,7 @@ class ComfyHost(Host):
                 self._loaded = loaded
         return loaded[1:]
 
-    def relight(self, image, original, words, how):
+    def relight(self, image, original, words, how, background=None):
         """The lit picture `image` (Light's preview at full size) made believable by IC-Light
         how["model"]: `original`, the picture before the light, read beside the noise; the start
         the map of how["light"] (light_map), the brighter of it and how["painted"] (the light
@@ -1064,9 +1079,12 @@ class ComfyHost(Host):
         when there is no light; the
         picture's own words (how["prompt"], its LoRA tags left out) with the light's. On the
         picture's checkpoint when it is SD 1.5 (how["checkpoint"]), else on the first SD 1.5
-        one. At the picture's size."""
+        one. At the picture's size. With `background` (an "fbc" file), as its demo: the figure of
+        `original` (how["figure"], its mask; all of it without one) on grey and the background
+        both read beside the noise, the first pass drawn from noise alone (denoise 1), lit as
+        the background lights it; no light map."""
         import numpy as np
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         name = str(how.get("model") or "")
         if name not in self.relight_models():
@@ -1093,18 +1111,29 @@ class ComfyHost(Host):
                 seen = picture.convert("RGB").resize(size, Image.LANCZOS)
                 return torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
 
+            def figure_on_grey(size):
+                if how.get("figure") is None:
+                    return original
+                grey = Image.new("RGB", original.size, (127, 127, 127))
+                return Image.composite(original.convert("RGB"), grey, how["figure"].convert("L").resize(original.size, Image.BILINEAR))
+
             def made(size, start, denoise):
-                beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
+                if background is not None:
+                    cover = ImageOps.fit(background.convert("RGB"), size, Image.LANCZOS)
+                    beside = torch.cat([model.model.latent_format.process_in(vae.encode(pixels(figure_on_grey(size), size))),
+                                        model.model.latent_format.process_in(vae.encode(pixels(cover, size)))], dim=1)
+                else:
+                    beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
                 both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in (positive, negative)]
                 return self._sample(model, both[0], both[1], {"samples": vae.encode(pixels(start, size))}, settings,
                                     int(how["seed"]), denoise=denoise)
 
-            start = light_map(how["light"], first) if isinstance(how.get("light"), dict) else image
-            if how.get("painted") is not None and isinstance(how.get("light"), dict):
+            start = light_map(how["light"], first) if isinstance(how.get("light"), dict) and background is None else image
+            if how.get("painted") is not None and isinstance(how.get("light"), dict) and background is None:
                 # The light painted by hand beside the dial's: the brighter of the two.
                 painted = how["painted"].convert("RGB").resize(start.size, Image.BILINEAR)
                 start = Image.fromarray(np.maximum(np.asarray(start.convert("RGB")), np.asarray(painted)))
-            rough = self._picture(vae, made(first, start, ICLIGHT["denoise"]))
+            rough = self._picture(vae, made(first, start, 1.0 if background is not None else ICLIGHT["denoise"]))
             return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
 
         out = self._run(work)

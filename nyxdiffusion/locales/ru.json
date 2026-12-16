@@ -4244,6 +4244,9 @@
   "That is as many strokes as there can be: take one back to paint more.": "Мазков уже столько, сколько можно: уберите один, чтобы рисовать дальше.",
   "The map needs a width and a height of 1 to 2048.": "Карте нужны ширина и высота от 1 до 2048.",
   "The painted light has too many strokes.": "В нарисованном свете слишком много мазков.",
-  "The painted light is a list of strokes.": "Нарисованный свет — это список мазков."
+  "The painted light is a list of strokes.": "Нарисованный свет — это список мазков.",
+  "This IC-Light puts the person on a picture of the tray and lights them as that picture lights them: the dial and the painted light are not used.": "Этот IC-Light ставит человека на картинку из лотка и освещает так, как светит та картинка: круг и нарисованный свет не используются.",
+  "Put the background picture in the tray first.": "Сначала положите картинку фона в лоток.",
+  "This IC-Light lights the picture by a background: pick one other picture as the background.": "Этот IC-Light освещает картинку по фону: выберите одну другую картинку как фон."
  }
 }

@@ -233,7 +233,7 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   const id = await picked(page, 'a lamp')
   const side = panel(page)
   await side.getByRole('combobox', { name: 'Edit model' }).click()
-  await expect(page.getByRole('option')).toHaveText(['fake-edit', 'iclight_sd15_fc'])
+  await expect(page.getByRole('option')).toHaveText(['fake-edit', 'iclight_sd15_fbc', 'iclight_sd15_fc'])
   await page.getByRole('option', { name: 'iclight_sd15_fc' }).click()
   await side.getByRole('button', { name: 'Cool' }).click()
   const variants = side.getByRole('slider').last()
@@ -249,6 +249,53 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   const done = jobs.find((one: { id: string }) => one.id === job)
   expect([done.state, done.pictures.length]).toEqual(['done', 1])
   await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(1)
+})
+
+test('Relight: IC-Light lit by a background picked from the tray', async ({ page, request }) => {
+  // The background: another picture in the tray, made first.
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a beach', count: 1, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  const beach = (await sheets(request))[0].pictures[0].id as string
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: beach, picked: true } })).ok()).toBe(true)
+  const id = await picked(page, 'a lamp')
+  const side = panel(page)
+  await side.getByRole('button', { name: 'Cool' }).click()
+  // The edit model and the other IC-Light ask for no background.
+  await expect(side.getByRole('group', { name: 'Background' })).toHaveCount(0)
+  await side.getByRole('combobox', { name: 'Edit model' }).click()
+  await page.getByRole('option', { name: 'iclight_sd15_fbc' }).click()
+  const backgrounds = side.getByRole('group', { name: 'Background' })
+  const finish = side.getByRole('button', { name: /^Finish by the edit model/ })
+  await expect(finish).toBeDisabled()
+  const pictures = backgrounds.getByRole('button')
+  const count = await pictures.count()
+  expect(count).toBeGreaterThan(0)
+  // Picked, taken off, picked again: one at a time.
+  await pictures.last().click()
+  await expect(pictures.last()).toHaveAttribute('aria-pressed', 'true')
+  await pictures.last().click()
+  await expect(finish).toBeDisabled()
+  await pictures.last().click()
+  if (count > 1) {
+    await pictures.first().click()
+    await expect(backgrounds.locator('[aria-pressed="true"]')).toHaveCount(1)
+    await pictures.last().click()
+  }
+  const variants = side.getByRole('slider').last()
+  await variants.focus()
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowLeft')
+  const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await finish.click()
+  const body = (await asked).postDataJSON()
+  expect(body).toEqual({ id, words: expect.any(String), model: 'iclight_sd15_fbc.safetensors', count: 1, seed: -1, references: [expect.any(String)] })
+  const job = (await (await answered).json()).job.id as string
+  await settled(request)
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  const done = jobs.find((one: { id: string }) => one.id === job)
+  expect([done.state, done.pictures.length]).toEqual(['done', 1])
+  expect(body.references[0]).toBe((await (await request.get('/nyxdiffusion/library')).json()).tray.filter((one: { id: string }) => one.id !== id).at(-1).id)
 })
 
 test('Relight: an error of the server is shown, and Start again', async ({ page }) => {
