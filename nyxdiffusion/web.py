@@ -3747,7 +3747,7 @@ class Works(object):
             return 400, {"error": "Write what to change."}
         models = self.host.edit_models()
         if not models:
-            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models."}
+            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
         model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else models[0]
         if model not in models:
             return 400, {"error": "That edit model is not on disk: pick another."}

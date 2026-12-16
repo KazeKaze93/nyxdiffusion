@@ -24,7 +24,7 @@ function typing(target: EventTarget | null) {
 const plain = (name: string) => name.split(/[\\/]/).pop()!.replace(/\.(safetensors|gguf|ckpt|pt)$/i, '')
 
 /** The Change tool of the Fix station: the picture changed as words say, as to a person ("make
- * it night"), by an edit model (FLUX.2 Klein) that reads the picture and draws it anew. A few
+ * it night"), by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext) that reads the picture and draws it anew. A few
  * variants; the one kept takes the place of the picture in the tray, as Redraw's does. */
 export function InstructStation() {
   const fixing = useStore((state) => state.fixing)
@@ -185,7 +185,7 @@ export function InstructStation() {
           <p className="text-[11px] text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
         ) : (
           <p role="note" className="text-xs leading-snug text-muted-foreground">
-            {t('No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.')}
+            {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
           </p>
         )}
         <SliderField

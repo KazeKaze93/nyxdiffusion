@@ -90,7 +90,7 @@
 | 驱动 | NVIDIA 580 分支或更新的驱动 |
 | 内存 | 16 GB；较大的模型最好 32 GB |
 | 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
-| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image 和 FLUX.2 klein 4B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image 和 FLUX.2 klein 4B 与 9B，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于精修后细修局部。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
@@ -171,10 +171,18 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
   |---|---|---|---|
   | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 步，CFG 4.5，`euler`，`simple` |
   | Z-Image | `qwen_3_4b...` | `ae` | 25 步，CFG 4，`res_multistep`，`simple`；文件名含 `turbo` 时：8 步，CFG 1 |
-  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
+  | FLUX.2 klein 4B 与 9B | 4B 用 `qwen_3_4b...`，9B 用 `qwen_3_8b...`（按文件头区分） | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
 
   全部为 1024 × 1024。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
 - **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。GGUF 模型在磁盘和内存中更小，但不更快。
+- **只用于编辑的模型**，放在 `diffusion_models`：它们按文字修改图片（Fix › Change 和 Light 的收尾），不会出现在作画的模型列表中。每个都按 ComfyUI 自带的对应工作流组装。
+
+  | 模型 | 识别方式 | 旁边需要 | 运行参数 |
+  |---|---|---|---|
+  | Qwen-Image-Edit（2511、2509、初版） | 文件头；2509 和初版靠文件名中的 `edit` | `text_encoders` 中的 `qwen_2.5_vl_7b...`，`vae` 中的 `qwen_image_vae...` | 20 步，CFG 4，`euler`，`simple`；编码器也会看图 |
+  | FLUX.1 Kontext dev | FLUX.1 dev 的文件头加文件名中的 `kontext` | `text_encoders` 中的 `clip_l...` 和 `t5xxl...`，`vae` 中的 `ae` | 20 步，guidance 2.5（CFG 1），`euler`，`simple` |
+
+  FLUX.2 klein 9B 和 FLUX.1 Kontext dev 采用 Black Forest Labs 的非商业许可：在 Hugging Face 上接受许可后才能下载它们的文件。
 
 生成过程与 ComfyUI 自带节点不同的地方：
 
@@ -349,6 +357,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Repaint** | NyxDiffusion 自带：用画笔涂抹任意位置，写下那里应该是什么，模型只重绘这一处，生成多个变体。这一处之外什么都不变。 |
 | **Extend** | NyxDiffusion 自带：在任意一侧扩大图片，模型会按已有内容画出新的边缘。 |
 | **Redraw** | NyxDiffusion 自带：用新的词把整张图重画一遍，生成多个变体。 |
+| **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
 
 ![Repaint：涂抹的区域、那里应该画什么，以及四个可选变体](docs/images/fix-repaint.jpg)
@@ -600,11 +609,11 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 
 - Compose 不能编辑卡包。
 - 参考图：没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
-- 不组装以下模型：FLUX.2 klein 9B 和 FLUX.2 dev、FLUX.1、Lumina Image 2.0、Qwen Image。它们不会被列出。
+- 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（只有 Qwen-Image-Edit，用于编辑）。它们不会被列出。
 - 视频：仅支持 MiniMax H3、Wan 2.1 文生视频、Wan 2.2 5B 和 LTX-Video 0.9.x；不支持 Wan 14B 图生视频、Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、AnimateDiff 和 LivePortrait。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo 和 FLUX.2 klein 4B。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但还没有在真实机器上试过（[ROADMAP](docs/ROADMAP.md)，第 6 波）；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题
