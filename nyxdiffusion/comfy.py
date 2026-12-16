@@ -192,6 +192,36 @@ def _v3(node, *inputs):
     return getattr(made, "result", made)
 
 
+# The rates AAC (a film's sound) is written at; a sound at another is brought to 48 kHz.
+AAC_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000)
+
+
+def joined_sounds(sounds):
+    # type: (List[Dict[str, Any]]) -> Dict[str, Any]
+    """ComfyUI sounds ({"waveform": [1, channels, samples], "sample_rate"}) one after the
+    other, at the first one's rate (48 kHz when AAC is not written at it) and with as many
+    channels as the most of them (a mono one repeated). One sound at a rate AAC takes is given
+    back as it is."""
+    rate = int(sounds[0]["sample_rate"])
+    if rate not in AAC_RATES:
+        rate = 48000
+    if len(sounds) == 1 and int(sounds[0]["sample_rate"]) == rate:
+        return sounds[0]
+    import torch
+
+    channels = max(int(one["waveform"].shape[1]) for one in sounds)
+    parts = []
+    for one in sounds:
+        wave = one["waveform"].float()
+        if int(one["sample_rate"]) != rate:
+            length = max(1, int(round(wave.shape[-1] * rate / float(one["sample_rate"]))))
+            wave = torch.nn.functional.interpolate(wave, size=length, mode="linear", align_corners=False)
+        if wave.shape[1] != channels:
+            wave = wave.mean(dim=1, keepdim=True).expand(-1, channels, -1)
+        parts.append(wave)
+    return {"waveform": torch.cat(parts, dim=-1), "sample_rate": rate}
+
+
 def part_named(files, words):
     # type: (List[str], Tuple[str, ...]) -> Optional[str]
     """The file to load beside a model: the first whose name has one of the words, the words
@@ -1575,6 +1605,17 @@ class ComfyHost(Host):
         heard = part_named(_files("audio_encoders"), parts["audio_encoder"])
         return patch if patch and heard else ""
 
+    def video_talk_two(self, family):
+        # type: (str) -> str
+        """The InfiniteTalk multi patch of a family that can speak (two people, a voice each),
+        "" without it or a wav2vec2 audio encoder beside it."""
+        parts = video.FAMILIES[family]
+        if not parts.get("talk_two"):
+            return ""
+        patch = part_named(_files("model_patches"), parts["talk_two"])
+        heard = part_named(_files("audio_encoders"), parts["audio_encoder"])
+        return patch if patch and heard else ""
+
     def _clip_vision_of(self, name, parts, needed=True):
         """The CLIP vision model of a family (kept loaded); None when there is none and it is not
         needed, else an error that says what to put where."""
@@ -1703,7 +1744,10 @@ class ComfyHost(Host):
     def _talking_video(self, request, first, voice, path):
         """A picture that speaks or sings a voice: ComfyUI's template "video_wan2_1_infinitetalk"
         (single speaker), piece after piece of 81 frames, each going on from the last 9 frames of
-        the film so far, as the template's "Video Extend" groups do. The voice is the film's sound."""
+        the film so far, as the template's "Video Extend" groups do. The voice is the film's sound.
+        `voice` may be two files: two people speak, the first on request["first_side"] of the
+        picture and then the second on the other (InfiniteTalk multi's "two_speakers", a mask of
+        each half); the film's sound is the one voice after the other."""
         import comfy.model_management
         import comfy.samplers
         import comfy.utils
@@ -1726,7 +1770,11 @@ class ComfyHost(Host):
             lora, kind = self._video_fast(family)
             if kind == "loras":
                 model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
-        patch_name = self.video_talk(family)
+        voices = list(voice) if isinstance(voice, (list, tuple)) else [voice]
+        patch_name = self.video_talk_two(family) if len(voices) > 1 else self.video_talk(family)
+        if not patch_name and len(voices) > 1:
+            raise RuntimeError("There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the "
+                               "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
         if not patch_name:
             raise RuntimeError("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
                                "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
@@ -1737,15 +1785,25 @@ class ComfyHost(Host):
                       out(nodes_audio_encoder.AudioEncoderLoader.execute(heard_name))[0])
             self._talk = cached
         patch, hearing = cached[1], cached[2]
-        if voice.lower().endswith(".mp4"):
-            sound = InputImpl.VideoFromFile(voice).get_components().audio
-        else:
+        def heard(one):
+            if one.lower().endswith(".mp4"):
+                return InputImpl.VideoFromFile(one).get_components().audio
             from comfy_extras import nodes_audio
 
-            wave, rate = nodes_audio.load(voice)  # as ComfyUI's LoadAudio reads a file
-            sound = {"waveform": wave.unsqueeze(0), "sample_rate": rate}
-        encoded = out(nodes_audio_encoder.AudioEncoderEncode.execute(hearing, sound))[0]
+            wave, rate = nodes_audio.load(one)  # as ComfyUI's LoadAudio reads a file
+            return {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+
+        sounds = [heard(one) for one in voices]
+        encoded = [out(nodes_audio_encoder.AudioEncoderEncode.execute(hearing, one))[0] for one in sounds]
+        sound = joined_sounds(sounds)
         width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        mode = {"mode": "single_speaker"}
+        if len(encoded) > 1:
+            left = torch.zeros((1, height, width))
+            left[:, :, :width // 2] = 1.0
+            right = 1.0 - left
+            first_mask, second_mask = (right, left) if request.get("first_side") == "right" else (left, right)
+            mode = {"mode": "two_speakers", "audio_encoder_output_2": encoded[1], "mask_1": first_mask, "mask_2": second_mask}
         start = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...]
         encode = nodes.CLIPTextEncode()
         positive = encode.encode(clip, request["prompt"])[0]
@@ -1759,7 +1817,7 @@ class ComfyHost(Host):
             while made is None or made.shape[0] < total:
                 comfy.model_management.throw_exception_if_processing_interrupted()
                 talking, piece_positive, piece_negative, latent, trim = out(nodes_wan.WanInfiniteTalkToVideo.execute(
-                    {"mode": "single_speaker"}, model, patch, positive, negative, vae, width, height, self.TALK_PIECE, encoded,
+                    mode, model, patch, positive, negative, vae, width, height, self.TALK_PIECE, encoded[0],
                     self.TALK_CONTEXT, start_image=start, previous_frames=made, audio_scale=1.0))[:5]
                 guider = comfy.samplers.CFGGuider(talking)
                 guider.set_conds(piece_positive, piece_negative)

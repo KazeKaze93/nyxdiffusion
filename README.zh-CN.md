@@ -456,6 +456,7 @@ Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始�
 - 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 的结尾图片（从工作中的图片里选）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、影片数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。
 - 影片有自己的影片组，最新的在前；指针停在影片上时无声播放。Pick、托盘和 Library 中没有影片。保留最新的 12 组影片，与图片组分开计算。
 - 播放器带声音播放影片，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成影片，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`。
+- `Voice` 配合 Wan 2.1 图生视频（14B），让图片说出或唱出 Audio 中的声音或影片的声音：InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）带动嘴唇、脸和身体，每秒 25 帧，影片与声音一样长。`Second voice` 让图中两个人依次说话：第一个人在 `Who speaks first` 选定的那一半，第二个人在另一半；需要旁边有 `wan2.1_infiniteTalk_multi`，影片与两个声音加起来一样长。影片声音无法写入的采样率会转为 48 kHz。在 16 GB 显卡上，两人对话的八秒影片用了 8 分钟。
 - 播放器中的 `Make it smoother` 用 RIFE 或 FILM 在影片的帧之间补帧（×2、×3 或 ×4），做法与 ComfyUI 自带的 blueprint 相同：旁边生成一部新影片，时长不变，帧率提高同样倍数，保留声音。`Slow motion` 保持帧率，让影片变长同样倍数，没有声音。模型放在 `frame_interpolation`（Stability Matrix 中为 `FrameInterpolation`），例如 Hugging Face 上 Comfy-Org 的 `rife_v4.26` 和 `film_net_fp16`；输出最多 1500 帧。在 16 GB 显卡上，两秒影片用 RIFE 约 3 秒、用 FILM 约 6 秒；六秒影片补成四倍帧，用 FILM 需 19 秒。
 - 工作中图片上的 `Animate` 会打开 Video，并以这张图片作为开头。
 - 在 16 GB 显卡上以 864×480 实测：带声音的 MiniMax H3（两段 3 秒草稿约 70 秒，然后完成其中一段）；Wan 2.1 1.3B，2 秒用时 67 秒；Wan 2.2 5B，2 秒用时 37 秒；LTX-Video 2B，3 秒用时 21 秒；Wan 2.2 和 LTX-Video 以另一段影片的一帧为起点生成。

@@ -84,7 +84,7 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   const taking = page.waitForResponse((answer) => answer.url().includes('/nyxdiffusion/sounds/import'))
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'my song.wav', mimeType: 'audio/wav', buffer: wav(1) })
   const { sound } = await (await taking).json()
-  await expect(form.getByRole('combobox', { name: 'Voice' })).toHaveText('File: my song')
+  await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveText('File: my song')
   await expect(form.locator('input[type=file][aria-label="A voice file"]')).toHaveValue('')
   await form.getByRole('group', { name: 'The picture that speaks' }).getByRole('button', { name: `Seed ${seed}`, exact: true }).click()
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video') && call.method() === 'POST')
@@ -93,5 +93,5 @@ test('the Video station takes a voice from a file and sends it', async ({ page, 
   // A file with no sound leaves the voice as it was and says why.
   await form.locator('input[type=file][aria-label="A voice file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no sound') })
   await expect(form.getByRole('alert')).toHaveText(NOT_SOUND)
-  await expect(form.getByRole('combobox', { name: 'Voice' })).toHaveText('File: my song')
+  await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveText('File: my song')
 })

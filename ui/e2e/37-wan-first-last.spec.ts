@@ -24,7 +24,7 @@ test('a Wan film from one picture to another', async ({ page, request }) => {
   await pick('fake-wan-i2v.safetensors')
   await expect(form.getByRole('group', { name: 'End on' })).toHaveCount(0)
   await pick('fake-wan-flf2v.safetensors')
-  await expect(form.getByRole('combobox', { name: 'Voice' })).toHaveCount(0)
+  await expect(form.getByRole('combobox', { name: 'Voice', exact: true })).toHaveCount(0)
   await form.getByLabel('What happens').fill('one square turns into the other')
   await form.getByRole('slider').nth(1).focus() // Films: one
   await page.keyboard.press('Home')
