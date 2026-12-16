@@ -587,7 +587,8 @@ class FakeHost(Host):
 
     def video_models(self):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
-                "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v"} if self.films else {}
+                "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
+                "fake-wan-s2v.safetensors": "wan_s2v"} if self.films else {}
 
     def video_fast(self, family):
         return "fake-video-turbo.safetensors" if self.films else ""
@@ -595,7 +596,8 @@ class FakeHost(Host):
     def video_talk(self, family):
         from . import video
 
-        return "fake-infinitetalk.safetensors" if self.films and self.talks and video.FAMILIES[family].get("talk") else ""
+        parts = video.FAMILIES[family]
+        return "fake-infinitetalk.safetensors" if self.films and self.talks and (parts.get("talk") or parts.get("sound_driven")) else ""
 
     def video_talk_two(self, family):
         from . import video
