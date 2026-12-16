@@ -422,11 +422,19 @@ class Host(object):
         there); none here."""
         return []
 
-    def relight(self, image, original, words, how):
-        # type: (Image.Image, Image.Image, str, Dict[str, Any]) -> Tuple[Image.Image, str]
+    def relight_backgrounds(self):
+        # type: () -> List[str]
+        """Those of relight_models() that read a background beside the picture (IC-Light's
+        "fbc"): the picture lit as that background lights it."""
+        return []
+
+    def relight(self, image, original, words, how, background=None):
+        # type: (Image.Image, Image.Image, str, Dict[str, Any], Optional[Image.Image]) -> Tuple[Image.Image, str]
         """The lit picture made believable by the IC-Light file how["model"]: `original` is the
         picture before the light, the lit one the start; how["prompt"] and how["checkpoint"] the
-        picture's own. At the picture's size. Returns (image, infotext)."""
+        picture's own. With a file of relight_backgrounds(), `background` is the picture it is
+        lit by and how["figure"] the figure's mask (a grey picture, None for all of it). At the
+        picture's size. Returns (image, infotext)."""
         raise RuntimeError("IC-Light runs on NyxDiffusion's own engine.")
 
     def finish(self, image, params, how):
@@ -857,13 +865,20 @@ class FakeHost(Host):
         return ["fake-edit.safetensors"]
 
     def relight_models(self):
-        return ["iclight_sd15_fc.safetensors"]
+        return ["iclight_sd15_fbc.safetensors", "iclight_sd15_fc.safetensors"]
 
-    def relight(self, image, original, words, how):
-        """The lit picture half under the original, the words written on it."""
+    def relight_backgrounds(self):
+        return ["iclight_sd15_fbc.safetensors"]
+
+    def relight(self, image, original, words, how, background=None):
+        """The lit picture half under the original, the words written on it; with a background,
+        the figure (its mask, or all of it) on the background instead."""
         if self.delay:
             time.sleep(self.delay)
         out = Image.blend(image.convert("RGB"), original.convert("RGB").resize(image.size), 0.5)
+        if background is not None:
+            mask = how.get("figure").convert("L").resize(image.size) if how.get("figure") is not None else Image.new("L", image.size, 255)
+            out = Image.composite(original.convert("RGB").resize(image.size), background.convert("RGB").resize(image.size), mask)
         ImageDraw.Draw(out).text((8, 8), "IC-Light %s: %s" % (how.get("checkpoint") or "", words[:40]), fill=(255, 255, 255))
         return out, ""
 

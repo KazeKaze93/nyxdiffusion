@@ -30,8 +30,10 @@ def wait_for(condition, seconds=10.0):
 class Asked(FakeHost):
     """The fake host, telling what it was asked to edit; its answer at another size when `odd`."""
 
-    def __init__(self, models=None, odd=False, relights=()):
+    def __init__(self, models=None, odd=False, relights=(), backgrounds=()):
         FakeHost.__init__(self)
+        self.backgrounds = list(backgrounds)
+        self.figures = []
         self.asked = []
         self.lit = []
         self.editors = ["fake-edit.safetensors", "other-edit.safetensors"] if models is None else models
@@ -44,9 +46,23 @@ class Asked(FakeHost):
     def relight_models(self):
         return list(self.relights)
 
-    def relight(self, image, original, words, how):
-        self.lit.append((image.getpixel((0, 0)), original.getpixel((0, 0)), words, dict(how)))
-        return FakeHost.relight(self, image, original, words, how)
+    def relight_backgrounds(self):
+        return list(self.backgrounds)
+
+    def background_models(self):
+        return ["birefnet.safetensors"] if self.backgrounds else []
+
+    def figure_mask(self, image, model):
+        self.figures.append((image.getpixel((0, 0)), model))
+        return Image.new("L", image.size, 200)
+
+    def relight(self, image, original, words, how, background=None):
+        seen = dict(how)
+        if seen.get("figure") is not None:
+            seen["figure"] = seen["figure"].getpixel((0, 0))
+        self.lit.append((image.getpixel((0, 0)), original.getpixel((0, 0)), words, seen))
+        self.background = None if background is None else (background.size, background.getpixel((0, 0)))
+        return FakeHost.relight(self, image, original, words, how, background)
 
     def edit(self, image, words, how, references=None):
         self.asked.append((image.size, image.getpixel((0, 0)), words, dict(how)))
@@ -215,9 +231,45 @@ class InstructRouteTest(unittest.TestCase):
         works, _ = self.works(Asked())
         self.assertEqual(works.answer_options()[1]["instruct"],
                          {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": [],
-                          "references": 2})
-        works, _ = self.works(Asked(relights=["iclight_sd15_fc.safetensors"]))
-        self.assertEqual(works.answer_options()[1]["instruct"]["relights"], ["iclight_sd15_fc.safetensors"])
+                          "backgrounds": [], "references": 2})
+        works, _ = self.works(Asked(relights=["iclight_sd15_fc.safetensors", "iclight_sd15_fbc.safetensors"], backgrounds=["iclight_sd15_fbc.safetensors"]))
+        self.assertEqual(works.answer_options()[1]["instruct"]["relights"], ["iclight_sd15_fc.safetensors", "iclight_sd15_fbc.safetensors"])
+        self.assertEqual(works.answer_options()[1]["instruct"]["backgrounds"], ["iclight_sd15_fbc.safetensors"])
+
+    def test_ic_light_lit_by_a_background(self):
+        fbc = "iclight_sd15_fbc.safetensors"
+        host = Asked(relights=["iclight_sd15_fc.safetensors", fbc], backgrounds=[fbc])
+        works, picture = self.works(host)
+        before = works.library.open(picture["id"]).getpixel((0, 0))
+        record = works.library.get(picture["id"])
+        room = works.library.add(Image.new("RGB", (300, 200), (10, 80, 160)), {"prompt": "a room"}, record["sheet"], "")["id"]
+        newer = works.library.add(Image.new("RGB", (300, 200), (20, 90, 170)), {"prompt": "a room"}, record["sheet"], "", parent=room,
+                                  kind="final", made_from=room)["id"]
+        self.lit_version(works, picture)
+        job = self.done(works, works.answer_instruct({"id": picture["id"], "words": "lit by the room", "model": fbc, "count": 1, "seed": 3,
+                                                      "references": [room]}))
+        # The picture before the light, its figure cut out by the host's model, the room's newest version.
+        self.assertEqual(host.figures, [(before, "birefnet.safetensors")])
+        self.assertEqual(host.lit[0][1], before)
+        self.assertEqual((host.lit[0][3]["figure"], host.lit[0][3]["references"]), (200, [newer]))
+        self.assertEqual(host.background, ((300, 200), (20, 90, 170)))
+        self.assertEqual(host.asked, [])
+        self.assertEqual(works.library.get(job["pictures"][0])["params"]["instruct"],
+                         {"words": "lit by the room", "model": fbc, "seed": 3, "references": [newer]})
+        # Without a background, or with two: said; the IC-Light that reads the picture alone takes none.
+        for references in ([], [room, room + "x"]):
+            self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": fbc, "references": references})[1]["error"],
+                             "This IC-Light lights the picture by a background: pick one other picture as the background." if len(references) != 2
+                             else "One of the other pictures is not in the library any more.")
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": fbc}),
+                         (400, {"error": "This IC-Light lights the picture by a background: pick one other picture as the background."}))
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": "iclight_sd15_fc.safetensors", "references": [room]}),
+                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}))
+        # A host with no figure model: all of the picture is the figure (no mask).
+        host.backgrounds_off = True
+        host.background_models = lambda: []
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "model": fbc, "count": 1, "seed": 1, "references": [room]}))
+        self.assertIsNone(host.lit[-1][3]["figure"])
 
     def lit_version(self, works, picture, light=True):
         """A version as Light keeps it (the Rust server's /relight/keep): lit, its light made from
@@ -290,7 +342,14 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(str(raised.exception), "IC-Light runs on NyxDiffusion's own engine.")
         out, info = FakeHost().relight(Image.new("RGB", (40, 30), (200, 0, 0)), Image.new("RGB", (20, 15), (0, 0, 200)), "warm", {"model": "m", "seed": 1})
         self.assertEqual((out.size, info, out.getpixel((39, 29))), ((40, 30), "", (100, 0, 100)))
-        self.assertEqual(FakeHost().relight_models(), ["iclight_sd15_fc.safetensors"])
+        self.assertEqual(FakeHost().relight_models(), ["iclight_sd15_fbc.safetensors", "iclight_sd15_fc.safetensors"])
+        self.assertEqual((Host().relight_backgrounds(), FakeHost().relight_backgrounds()), ([], ["iclight_sd15_fbc.safetensors"]))
+        # The fake's background: the figure (its mask) on it.
+        out, _ = FakeHost().relight(Image.new("RGB", (40, 30)), Image.new("RGB", (20, 15), (0, 0, 200)), "x", {"figure": Image.new("L", (4, 3), 0)},
+                                    background=Image.new("RGB", (10, 10), (0, 200, 0)))
+        self.assertEqual(out.getpixel((39, 29)), (0, 200, 0))
+        out, _ = FakeHost().relight(Image.new("RGB", (40, 30)), Image.new("RGB", (20, 15), (0, 0, 200)), "x", {}, background=Image.new("RGB", (10, 10)))
+        self.assertEqual(out.getpixel((39, 29)), (0, 0, 200))
         self.assertEqual(Host().edit_models(), [])
         with self.assertRaises(RuntimeError) as raised:
             Host().edit(Image.new("RGB", (8, 8)), "x", {"model": "m", "seed": 1})
@@ -694,6 +753,8 @@ class IcLightTest(unittest.TestCase):
         sdxl_unet = dict(FC, **{"down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight": {"shape": [320, 2048]}})
         for other in (fbc, sdxl_unet, {"conv_in.weight": FC["conv_in.weight"]}, {"x.conv_in.weight.y": {"shape": [320, 8, 3, 3]}}, {}, {"conv_in.weight": "odd"}):
             self.assertFalse(comfy.is_iclight(other), other)
+        # The one that reads a background: 12 channels in, told apart from the one that does not.
+        self.assertEqual((comfy.is_iclight(fbc, 12), comfy.is_iclight(FC, 12), comfy.is_iclight(sdxl_unet, 12)), (True, False, False))
         self.assertTrue(comfy.is_sd15(SD15))
         sdxl = {"model.diffusion_model.input_blocks.0.0.weight": {"shape": [320, 4, 3, 3]}, "conditioner.embedders.0.transformer.x": {"shape": [1]},
                 "cond_stage_model.transformer.x": {"shape": [1]}}
