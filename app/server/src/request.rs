@@ -274,9 +274,10 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     if given.get("transparent") == Some(&Value::Bool(true)) && truthy(facts.get("transparent")) {
         request.insert("transparent".into(), Value::Bool(true));
     }
-    // A picture that tiles: its edges wrap round (the engine checks the checkpoint).
-    if given.get("seamless") == Some(&Value::Bool(true)) {
-        request.insert("seamless".into(), Value::Bool(true));
+    // A picture that tiles: its edges wrap round, or its left and right only for a 360°
+    // panorama ("across"). The engine checks the checkpoint.
+    if let Some(seamless) = given.get("seamless").filter(|seamless| **seamless == Value::Bool(true) || seamless.as_str() == Some("across")) {
+        request.insert("seamless".into(), seamless.clone());
     }
     request.insert("cards".into(), Value::Array(clean_cards(given.get("cards"), has_card)));
     let model = match request.get("model") {

@@ -383,7 +383,7 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
-同一表单里的 `Seamless tile` 生成可以无缝拼接的图片，用于纹理和图案：左边接右边，上边接下边。绘制时，模型和 VAE 把图片的边缘当作彼此相邻（卷积首尾相接）；精修也保持这一点。仅限 SD 1.5 和 SDXL 检查点，不能与 Turbo 同用；不下载任何东西。在文字里要求纹理或图案：场景仍会是场景，只是被裁成可拼接的样子。
+同一表单里的 `Seamless tile` 生成可以无缝拼接的图片，用于纹理和图案：左边接右边，上边接下边。绘制时，模型和 VAE 把图片的边缘当作彼此相邻（卷积首尾相接）；精修也保持这一点。仅限 SD 1.5 和 SDXL 检查点，不能与 Turbo 同用；不下载任何东西。在文字里要求纹理或图案：场景仍会是场景，只是被裁成可拼接的样子。另一个选项 `360° panorama` 只把左右两边接起来：一张可以环视的图片，宽是高的两倍（SD 1.5 用 1024 × 512，SDXL 用 2048 × 1024）。
 
 - 第二支画笔 `Colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
 - `Fit what is around` 在磁盘上有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。

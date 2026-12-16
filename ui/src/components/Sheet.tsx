@@ -13,7 +13,7 @@ import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
-import { Select, Switch } from '@/components/ui/controls'
+import { Select, Switch, ToggleGroup } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
@@ -95,16 +95,25 @@ function TransparentField() {
 /** A picture that tiles (a texture, a pattern): the model draws the edges as each other's
  * neighbours. SD 1.5 and SDXL checkpoints; the engine says so for others. */
 function SeamlessField() {
-  const on = useStore((state) => !!state.request?.seamless)
+  const seamless = useStore((state) => state.request?.seamless)
   const setRequest = useStore((state) => state.setRequest)
+  const value = seamless === 'across' ? 'across' : seamless ? 'tile' : 'off'
   return (
     <Labeled
       label={t('Seamless tile')}
-      hint={t('The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.')}
+      hint={t('Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.')}
     >
-      {(id) => (
+      {() => (
         <span className="flex min-h-[26px] items-center gap-2">
-          <Switch id={id} checked={on} onCheckedChange={(value) => setRequest({ seamless: value || undefined })} />
+          <ToggleGroup
+            value={value}
+            onValueChange={(next) => setRequest({ seamless: next === 'tile' ? true : next === 'across' ? 'across' : undefined })}
+            items={[
+              { value: 'off', label: t('Off') },
+              { value: 'tile', label: t('Tile') },
+              { value: 'across', label: t('360° panorama') },
+            ]}
+          />
         </span>
       )}
     </Labeled>
@@ -643,7 +652,7 @@ export function RequestStrip() {
     request.clipSkip ? t('clip skip {0}', request.clipSkip) : '',
     request.vae ? `VAE ${shortModel(request.vae)}` : '',
     request.transparent && options.transparent ? 'transparent' : '',
-    request.seamless ? t('seamless') : '',
+    request.seamless === 'across' ? t('360° panorama') : request.seamless ? t('seamless') : '',
     request.sampler,
     request.scheduler,
     request.seed < 0 ? t('new seed') : t('seed {0}', request.seed),
