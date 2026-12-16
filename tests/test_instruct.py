@@ -47,9 +47,10 @@ class Asked(FakeHost):
         self.lit.append((image.getpixel((0, 0)), original.getpixel((0, 0)), words, dict(how)))
         return FakeHost.relight(self, image, original, words, how)
 
-    def edit(self, image, words, how):
+    def edit(self, image, words, how, references=None):
         self.asked.append((image.size, image.getpixel((0, 0)), words, dict(how)))
-        out, info = FakeHost.edit(self, image, words, how)
+        self.others = [(one.size, one.getpixel((0, 0))) for one in references or []]
+        out, info = FakeHost.edit(self, image, words, how, references)
         return (out.resize((50, 70)) if self.odd else out), info
 
 
@@ -148,10 +149,54 @@ class InstructRouteTest(unittest.TestCase):
                          (400, {"error": "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}))
         self.assertEqual(bare.answer_jobs()[1]["jobs"][-1]["kind"], "sheet")  # nothing was asked for
 
+    def test_other_pictures_are_read_beside_the_picture(self):
+        host = Asked(relights=["iclight_sd15_fc.safetensors"])
+        works, picture = self.works(host)
+        record = works.library.get(picture["id"])
+        room = works.library.add(Image.new("RGB", (300, 200), (10, 200, 10)), {"prompt": "a room"}, record["sheet"], "")["id"]
+        coat = works.library.add(Image.new("RGB", (100, 100), (10, 10, 200)), {"prompt": "a coat"}, record["sheet"], "")["id"]
+        asked = {"id": picture["id"], "words": "put her in the room of picture 2", "count": 1, "seed": 9}
+        job = self.done(works, works.answer_instruct(dict(asked, references=[room, coat, room, 5, ""])))
+        # Each once, in order, as they are; the ids kept with the variant.
+        self.assertEqual(host.others, [((300, 200), (10, 200, 10)), ((100, 100), (10, 10, 200))])
+        self.assertEqual(host.asked[-1][3], {"words": "put her in the room of picture 2", "model": "fake-edit.safetensors", "seed": 9,
+                                             "references": [room, coat]})
+        self.assertEqual(works.library.get(job["pictures"][0])["params"]["instruct"]["references"], [room, coat])
+        # The fake host shows them small along the bottom of its answer.
+        made = works.library.open(job["pictures"][0])
+        self.assertEqual((made.getpixel((2, made.height - 2)), made.getpixel((64 + 2, made.height - 2))), ((10, 200, 10), (10, 10, 200)))
+        # Without them: none given, nothing kept.
+        self.done(works, works.answer_instruct(dict(asked, references="nope")))
+        self.assertEqual((host.others, "references" in host.asked[-1][3]), ([], False))
+        # The newest version of another picture is read.
+        newer = works.library.add(Image.new("RGB", (300, 200), (200, 200, 10)), {"prompt": "a room"}, record["sheet"], "", parent=room,
+                                  kind="final", made_from=room)["id"]
+        self.done(works, works.answer_instruct(dict(asked, references=[room])))
+        self.assertEqual((host.others, host.asked[-1][3]["references"]), ([((300, 200), (200, 200, 10))], [newer]))
+        for references, answer in [
+            ([room, coat, "third"], (400, {"error": "Change reads at most 2 other pictures beside the picture."})),
+            (["gone"], (404, {"error": "One of the other pictures is not in the library any more."})),
+            ([picture["id"]], (400, {"error": "The picture itself cannot be one of the other pictures."})),
+        ]:
+            self.assertEqual(works.answer_instruct(dict(asked, references=references)), answer, references)
+        self.assertEqual(works.answer_instruct(dict(asked, references=[room], model="iclight_sd15_fc.safetensors")),
+                         (400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}))
+        # Gone after it was asked for: the job fails.
+        host.delay = 0.3
+        works.answer_sheet({"request": {"prompt": "busy", "count": 1, "seed": 1, "width": 64, "height": 64}})
+        status, answer = works.answer_instruct(dict(asked, references=[coat]))
+        self.assertEqual(status, 200)
+        os.remove(works.library.path(coat))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = works.answer_jobs()[1]["jobs"][-1]
+        self.assertEqual(job["state"], "failed")
+        self.assertIn("One of the other pictures is gone", job["error"])
+
     def test_options_say_which_models_there_are(self):
         works, _ = self.works(Asked())
         self.assertEqual(works.answer_options()[1]["instruct"],
-                         {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": []})
+                         {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": [],
+                          "references": 2})
         works, _ = self.works(Asked(relights=["iclight_sd15_fc.safetensors"]))
         self.assertEqual(works.answer_options()[1]["instruct"]["relights"], ["iclight_sd15_fc.safetensors"])
 
@@ -272,14 +317,17 @@ class ComfyEditTest(unittest.TestCase):
 
         class Vae(object):
             def encode(self, pixels):
-                seen["encoded"] = tuple(pixels.shape)
-                return "reference"
+                seen.setdefault("all", []).append(tuple(pixels.shape))
+                if len(seen["all"]) == 1:
+                    seen["encoded"] = tuple(pixels.shape)
+                    return "reference"
+                return "reference%d" % len(seen["all"])
 
         host = object.__new__(comfy.ComfyHost)
         host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein", "z.safetensors": "zimage", "klein-base.safetensors": "flux2klein"}
         host._edit_only = lambda: {}
         host.family = lambda name: host._in_parts().get(name)
-        host._for_pass = lambda params: seen.__setitem__("pass", params)
+        host._for_pass = lambda params: seen.__setitem__("pass", params) or seen.__setitem__("all", [])
         host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
         host._conditioning = lambda name, words, negative, steps: (seen.__setitem__("words", (name, words, negative, steps)) or "model", Vae(), "positive", "negative")
 
@@ -320,6 +368,16 @@ class ComfyEditTest(unittest.TestCase):
         # The base model, by its name: its own steps and CFG.
         self.host.edit(Image.new("RGB", (64, 64)), "x", {"model": "klein-base.safetensors", "seed": 1})
         self.assertEqual(self.seen["sample"][4], {"steps": 20, "cfg": 5.0, "sampler": "euler", "scheduler": "simple"})
+
+    def test_other_pictures_are_more_references_after_it(self):
+        others = [Image.new("RGB", (300, 300)), Image.new("RGB", (2000, 1000))]
+        out, _ = self.host.edit(Image.new("RGB", (512, 640)), "put her in the room of picture 2", {"model": "flux-2-klein-4b.safetensors", "seed": 1}, others)
+        self.assertEqual(out.size, (512, 640))
+        # Each at about a million pixels of its own shape; the result at the picture's size.
+        self.assertEqual(self.seen["all"], [(1, 1152, 912, 3), (1, 1024, 1024, 3), (1, 720, 1456, 3)])
+        wanted = {"reference_latents": ["reference", "reference2", "reference3"]}
+        self.assertEqual(self.seen["set"], [("positive", wanted, True), ("negative", wanted, True)])
+        self.assertEqual(self.seen["sample"][3], (1, 4, 144, 114))
 
     def test_a_picture_at_the_working_size_is_not_resized(self):
         out, _ = self.host.edit(Image.new("RGB", (1024, 1024)), "x", {"model": "flux-2-klein-4b.safetensors", "seed": 1})
@@ -455,7 +513,7 @@ class ComfyEditOnlyTest(unittest.TestCase):
             return Node
 
         qwen = types.ModuleType("comfy_extras.nodes_qwen")
-        qwen.TextEncodeQwenImageEditPlus = node("encode", lambda clip, words, vae, pixels: "cond:" + words)
+        qwen.TextEncodeQwenImageEditPlus = node("encode", lambda clip, words, vae, *pictures: "cond:" + words)
         cfg = types.ModuleType("comfy_extras.nodes_cfg")
         cfg.CFGNorm = node("norm", lambda model, strength: model + "+norm")
         advanced = types.ModuleType("comfy_extras.nodes_model_advanced")
@@ -524,6 +582,24 @@ class ComfyEditOnlyTest(unittest.TestCase):
         self.assertEqual(settings, {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple"})
         self.assertEqual(self.seen["encoded"], (1, 1152, 912, 3))
 
+    def test_qwen_reads_other_pictures_as_image2_and_image3(self):
+        picture = Image.new("RGB", (512, 640), (200, 10, 10))
+        self.host.edit(picture, "x", {"model": "qwen_image_edit_2511.safetensors", "seed": 1}, [Image.new("RGB", (300, 300), (1, 2, 3))])
+        for call in self.seen["calls"][:2]:
+            self.assertEqual(len(call), 7)
+            self.assertEqual((tuple(call[4].shape), tuple(call[5].shape), call[6]), ((1, 1152, 912, 3), (1, 1024, 1024, 3), None))
+            self.assertAlmostEqual(float(call[5][0, 0, 0, 2]), 3 / 255.0, places=3)
+        self.seen["calls"][:] = []
+        self.host.edit(picture, "x", {"model": "qwen_image_edit_2511.safetensors", "seed": 1},
+                       [Image.new("RGB", (300, 300)), Image.new("RGB", (100, 400))])
+        self.assertEqual(tuple(self.seen["calls"][0][6].shape), (1, 2048, 512, 3))
+        # None: the picture alone, the other two empty.
+        self.seen["calls"][:] = []
+        self.host.edit(picture, "x", {"model": "qwen_image_edit_2511.safetensors", "seed": 1})
+        self.assertEqual(self.seen["calls"][0][5:], (None, None))
+        # The start is the picture itself.
+        self.assertEqual(self.seen["encoded"], (1, 1152, 912, 3))
+
     def test_the_sampling_does_not_follow_the_drawing_model_meanwhile(self):
         self.host._checkpoint = "flux-2-klein-4b.safetensors"
         for loaded, family in [(None, "flux2klein"), (("flux-2-klein-4b.safetensors", 1, 2, 3), "flux2klein"),
@@ -565,6 +641,13 @@ class ComfyEditOnlyTest(unittest.TestCase):
         wanted = [("clip", "make it night"), ({"reference_latents": ["start"]}, True), ({"guidance": 2.5}, False)]
         self.assertEqual((model, positive, negative, latent, seed, rest), ("model", wanted, ["zero"] + wanted, {"samples": "start"}, 5, {}))
         self.assertEqual(settings, {"steps": 20, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"})
+        # Other pictures: more references after the picture, each encoded at its own shape.
+        out, _ = self.host.edit(Image.new("RGB", (2048, 1152)), "x", {"model": "flux1-dev-kontext.safetensors", "seed": 5},
+                                [Image.new("RGB", (300, 300))])
+        self.assertEqual(out.size, (2048, 1152))
+        self.assertEqual(self.seen["sample"][1][1], ({"reference_latents": ["start", "start"]}, True))
+        self.assertEqual(self.seen["encoded"], (1, 1024, 1024, 3))
+        self.assertEqual(self.seen["sample"][3], {"samples": "start"})
 
     def test_a_drawing_edit_model_still_goes_its_own_way(self):
         self.host._conditioning = lambda *rest: (_ for _ in ()).throw(RuntimeError("drawing way"))

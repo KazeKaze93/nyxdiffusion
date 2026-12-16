@@ -31,6 +31,7 @@ export function InstructStation() {
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.instruct)
   const jobs = useStore((state) => state.jobs)
+  const tray = useStore((state) => state.tray)
   const source = picture ? picture.final || picture.id : null
   const models = limits?.models ?? []
   // What one may ask for, as examples under the field.
@@ -43,6 +44,11 @@ export function InstructStation() {
   const [asked, setAsked] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
   const [original, setOriginal] = useState(false)
+  // Other pictures of the tray read beside the picture: picture 2 and 3 of the words.
+  const [others, setOthers] = useState<string[]>([])
+  const most = limits?.references ?? 0
+  const besides = tray.filter((entry) => entry.id !== fixing)
+  const chosenOthers = others.filter((id) => besides.some((entry) => entry.id === id))
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -69,7 +75,7 @@ export function InstructStation() {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)
-    const started = await useStore.getState().instruct(words.trim(), chosen, count)
+    const started = await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
@@ -102,7 +108,7 @@ export function InstructStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, words, chosen, count])
+  }, [ready, words, chosen, count, chosenOthers.join()])
 
   if (!fixing || !source) {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
@@ -177,6 +183,33 @@ export function InstructStation() {
               {example}</button>
           ))}
         </div>
+        {most > 0 && besides.length > 0 && models.length > 0 && (
+          <Field
+            label={t('Other pictures')}
+            hint={t('The picture itself is picture 1. Pick up to {0} more from the tray and say in the words what to take from them: "put her in the room of picture 2".', most)}
+          >
+            <div role="group" aria-label={t('Other pictures')} className="flex flex-wrap gap-1.5">
+              {besides.map((entry, index) => {
+                const place = chosenOthers.indexOf(entry.id)
+                const full = place < 0 && chosenOthers.length >= most
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-label={t('Tray picture {0}', index + 1)}
+                    aria-pressed={place >= 0}
+                    disabled={full}
+                    onClick={() => setOthers(place >= 0 ? chosenOthers.filter((id) => id !== entry.id) : [...chosenOthers, entry.id])}
+                    className={cn(THUMB, 'h-14 w-11 disabled:opacity-40', place >= 0 && 'ring-2 ring-foreground')}
+                  >
+                    <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
+                    {place >= 0 && <span className={LABEL}>{place + 2}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </Field>
+        )}
         {models.length > 1 ? (
           <Field label={t('Edit model')}>
             <Select label={t('Edit model')} value={chosen} onValueChange={setModel} options={models} renderOption={plain} />

@@ -227,6 +227,9 @@ REDRAW = {"strength": 0.5, "count": 4}
 REDRAW_LIMITS = {"strength": (0.1, 1.0), "count": (1, 8)}
 # Editing with words (an edit model, FLUX.2 Klein): how many tries.
 INSTRUCT = {"count": 4}
+# Other pictures Change may read beside the picture ("put her in the room of picture 2"):
+# Qwen-Image-Edit's encoder reads three pictures in all.
+EDIT_REFERENCES = 2
 INSTRUCT_LIMITS = {"count": (1, 8)}
 # Extending the canvas: how much of the new margins' start (the picture's stretched edge) is
 # drawn over, and how many tries.
@@ -1741,7 +1744,7 @@ class Works(object):
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "instruct": dict(INSTRUCT, limits=dict((key, list(value)) for key, value in INSTRUCT_LIMITS.items()),
-                                      models=self.host.edit_models(), relights=self.host.relight_models()),
+                                      models=self.host.edit_models(), relights=self.host.relight_models(), references=EDIT_REFERENCES),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS, "emotions": [name for name, _words in axes.EMOTIONS]}}
@@ -3804,9 +3807,10 @@ class Works(object):
     def answer_instruct(self, body):
         """Change a picked picture as words say, with an edit model: body["id"], body["words"]
         ("make it night"), body["model"] (one of host.edit_models(); the first when not given),
-        body["count"] variants from body["seed"] on. The whole picture is drawn anew by the model
-        with the picture as its reference; the variants stand as Repaint's do until one is
-        chosen (answer_promote)."""
+        body["count"] variants from body["seed"] on, body["references"] up to EDIT_REFERENCES other
+        pictures of the library the model reads beside it (picture 2 and 3 of the words). The
+        whole picture is drawn anew by the model with the picture as its reference; the variants
+        stand as Repaint's do until one is chosen (answer_promote)."""
         body = body or {}
         picture_id = str(body.get("id") or "")
         source = self.library.latest(picture_id)
@@ -3830,8 +3834,23 @@ class Works(object):
             return int(round(max(low, min(high, value))))
 
         seed = whole("seed", -1, -1, 2 ** 32 - 1)
+        given = body.get("references") if isinstance(body.get("references"), list) else []
+        references = []
+        for one in given:
+            if isinstance(one, str) and one and one not in references:
+                references.append(one)
+        if len(references) > EDIT_REFERENCES:
+            return 400, {"error": "Change reads at most %d other pictures beside the picture." % EDIT_REFERENCES}
+        found = [self.library.latest(one) for one in references]
+        if any(one is None or self.library.get(one) is None for one in found):
+            return 404, {"error": "One of the other pictures is not in the library any more."}
+        if source in found:
+            return 400, {"error": "The picture itself cannot be one of the other pictures."}
+        if found and model not in models:
+            return 400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}
         request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
-                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models}
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models,
+                   "references": found}
         self.library.drop_variants(picture_id)
         count = whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
@@ -3855,14 +3874,22 @@ class Works(object):
             asked = {"prompt": str(record["params"].get("prompt") or ""), "checkpoint": str(record["params"].get("model") or "")}
             if isinstance(made.get("light"), dict):
                 asked["light"] = made["light"]
+        others = []
+        for one in request.get("references") or []:
+            other = self.library.open(one)
+            if other is None:
+                raise RuntimeError("One of the other pictures is gone from the library.")
+            others.append(other)
         for index in range(job.total):
             if job.stop:
                 return
             how = {"words": request["words"], "model": request["model"], "seed": request["seed"] + index}
+            if others:
+                how["references"] = list(request["references"])
             if request.get("relight"):
                 out, infotext = self.host.relight(image, before, request["words"], dict(how, **asked))
             else:
-                out, infotext = self.host.edit(image, request["words"], how)
+                out, infotext = self.host.edit(image, request["words"], how, others)
             if job.stop:
                 return  # given up half-way: not kept
             if out.size != image.size:

@@ -426,6 +426,16 @@ def edit_size(width, height):
     return max(256, int(round(width * scale / 16.0)) * 16), max(256, int(round(height * scale / 16.0)) * 16)
 
 
+def edit_pixels(picture, width, height):
+    """A picture at (width, height) as ComfyUI's IMAGE: a batch of one, 0..1, channels last."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    seen = picture.convert("RGB").resize((int(width), int(height)), Image.LANCZOS)
+    return torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
+
+
 def finish_size(width, height, scale):
     # type: (int, int, float) -> Tuple[int, int]
     """The size a picture is finished at: enlarged, each side a multiple of 8."""
@@ -948,19 +958,21 @@ class ComfyHost(Host):
                 self._loaded = loaded
         return loaded[1:]
 
-    def edit(self, image, words, how):
+    def edit(self, image, words, how, references=None):
         """The picture changed as the words say: the edit model reads it as its reference
         (ComfyUI's ReferenceLatent) and draws it anew at about a million pixels, with the steps
-        and CFG the model is made for; the result is put back at the picture's size."""
-        import numpy as np
+        and CFG the model is made for; the result is put back at the picture's size. Each of
+        `references` (other pictures) is read as one more reference after it, at about a
+        million pixels of its own shape, as ComfyUI's templates chain ReferenceLatent."""
         from PIL import Image
 
         name = str(how.get("model") or "")
         if name not in self.edit_models():
             raise RuntimeError("That edit model is not on disk any more: pick another.")
+        others = list(references or [])
         only = self._edit_only().get(name)
         if only:
-            return self._edited_only(image, words, how, name, EDIT_ONLY[only])
+            return self._edited_only(image, words, how, name, EDIT_ONLY[only], others)
         values = made_for(name, self.family(name))
         width, height = edit_size(image.width, image.height)
         self._for_pass({})
@@ -971,9 +983,9 @@ class ComfyHost(Host):
             import torch
 
             model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
-            seen = image.convert("RGB").resize((width, height), Image.LANCZOS)
-            reference = vae.encode(torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None])
-            positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": [reference]}, append=True)
+            read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height) if place else (width, height)))
+                    for place, one in enumerate([image] + others)]
+            positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True)
                                   for one in (positive, negative)]
             latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
             return self._picture(vae, self._sample(model, positive, negative, latent, settings, int(how["seed"])))
@@ -1092,14 +1104,14 @@ class ComfyHost(Host):
         loaded = self._loaded
         return self.family(self._checkpoint) if loaded is None or loaded[0] == self._checkpoint else None
 
-    def _edited_only(self, image, words, how, name, parts):
+    def _edited_only(self, image, words, how, name, parts, others=()):
         """The picture changed by a model that only edits (EDIT_ONLY), as the core's workflow
         does it, the picture at about a million pixels encoded as the reference and the start.
         Qwen-Image-Edit: the picture read by the text encoder for the words and for an empty
         negative; the model's flow shifted, CFG normed. Kontext: the words alone encoded, with
         the reference and the guidance; the negative that zeroed out. The words' LoRA tags are
-        not read: such a model has none here."""
-        import numpy as np
+        not read: such a model has none here. `others`: more pictures read after it, Kontext's
+        as more references, Qwen-Image-Edit's as its encoder's image2 and image3."""
         from PIL import Image
 
         values = parts["defaults"]
@@ -1111,22 +1123,24 @@ class ComfyHost(Host):
             import torch
 
             model, clip, vae = self._edit_parts(name, parts)
-            seen = image.convert("RGB").resize((width, height), Image.LANCZOS)
-            pixels = torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
+            pixels = edit_pixels(image, width, height)
+            more = [edit_pixels(one, *edit_size(one.width, one.height)) for one in others]
             if parts.get("guidance") is not None:
                 import node_helpers
                 import nodes
 
                 start = vae.encode(pixels)
                 positive = nodes.CLIPTextEncode().encode(clip, words)[0]
-                positive = node_helpers.conditioning_set_values(positive, {"reference_latents": [start]}, append=True)
+                positive = node_helpers.conditioning_set_values(positive, {"reference_latents": [start] + [vae.encode(one) for one in more]},
+                                                                append=True)
                 positive = node_helpers.conditioning_set_values(positive, {"guidance": parts["guidance"]})
                 negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
                 return self._picture(vae, self._sample(model, positive, negative, {"samples": start}, settings, int(how["seed"])))
             from comfy_extras import nodes_cfg, nodes_model_advanced, nodes_qwen
 
-            positive = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, words, vae, pixels)[0]
-            negative = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, "", vae, pixels)[0]
+            seen = ([pixels] + more + [None, None])[:3]
+            positive = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, words, vae, *seen)[0]
+            negative = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, "", vae, *seen)[0]
             model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, parts["shift"])[0]
             model = _v3(nodes_cfg.CFGNorm, model, 1.0)[0]
             latent = {"samples": vae.encode(pixels)}
