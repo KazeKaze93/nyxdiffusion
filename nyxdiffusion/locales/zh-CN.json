@@ -4285,6 +4285,14 @@
   "seamless": "无缝",
   "360° panorama": "360° 全景",
   "Tile": "贴图",
-  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "贴图：图片无缝拼接，左边接右边、上边接下边，用于纹理和图案。360° 全景：只有左右两边相接，用于可以环视的图片（宽度设为高度的两倍）。适用于 SD 1.5 和 SDXL 检查点。不能与 Turbo 同用。"
+  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "贴图：图片无缝拼接，左边接右边、上边接下边，用于纹理和图案。360° 全景：只有左右两边相接，用于可以环视的图片（宽度设为高度的两倍）。适用于 SD 1.5 和 SDXL 检查点。不能与 Turbo 同用。",
+  "A QR code": "二维码",
+  "A QR code as a card: with a QR guide, the picture is drawn round it and can still be scanned": "把二维码做成卡片：配合二维码引导，画面围绕它绘制，仍然可以扫描",
+  "a QR code or a black and white shape drawn into the scene; at a weight of 1.1 the code scans, lower draws more scene but may not, so try it with a phone": "把二维码或黑白图形画进场景；权重 1.1 时可以扫描，再低会画出更多场景但可能扫不出，请用手机试一下",
+  "Make the card": "生成卡片",
+  "QR code": "二维码",
+  "That is too long for a QR code a picture can hide: keep it under 1000 characters, a link best.": "这对能藏进图片的二维码来说太长了：请少于 1000 个字符，最好是一个链接。",
+  "What the code says: a link or a few words": "二维码的内容：一个链接或几个词",
+  "Write what the QR code should say.": "请写下二维码要包含的内容。"
  }
 }

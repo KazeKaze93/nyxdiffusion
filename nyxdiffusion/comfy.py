@@ -47,6 +47,7 @@ CONTROL_NODES = {
     "tile": ["TilePreprocessor", "TTPlanet_TileSimple_Preprocessor", "TTPlanet_TileGF_Preprocessor"],
     "recolor": ["ImageLuminanceDetector", "ImageIntensityDetector"],
     "inpaint": [],
+    "qr": [],  # the card is the hint as it is
 }
 # What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
 # the detector files it is set to when first put into a workflow.

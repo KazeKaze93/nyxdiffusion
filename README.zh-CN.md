@@ -223,6 +223,8 @@ Compose 请求面板中的 `Add a guide`（`Guides N of 4`）把一张参考卡�
 
 Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transformer 模型（Anima、Z-Image、FLUX.2）不接受引导。
 
+参考卡片中的 `A QR code` 可以把一个链接或几个词做成二维码卡片。把它作为 `QR code` 引导，并在模型的 `controlnet` 文件夹中放入二维码 ControlNet（QR Code Monster，SD 1.5 用 `control_v1p_sd15_qrcode_monster_v2.safetensors`，OpenRAIL++；或 Illusion Diffusion 模型），画面会围绕二维码绘制，并且可以扫描。权重 1.1 时试过的每张图都能扫出；0.9 时场景更多，但有些扫不出；0.8 时都扫不出。请用手机试一下。二维码使用最高纠错等级，周围有一圈白边：扫描器靠这圈白边找到二维码，所以请让它保持明亮。
+
 ### 分区
 
 引导下方的 `Split the frame` 让两到四个角色各有自己的词，以及各自不应出现的词。你自己的词和卡片仍作用于整个画面。分区会在卡片网格上方打开，画面形状与请求一致。`How the frame is split`：
