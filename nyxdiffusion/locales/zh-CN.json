@@ -4189,6 +4189,17 @@
   "The edit model {0} needs {1} named {2}, in the {3} folder.": "编辑模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
   "No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.": "磁盘上没有编辑模型。请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 及其文本编码器和 VAE 放进模型文件夹：所需文件见 README。",
   "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 放进扩散模型文件夹。",
-  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "这个 IC-Light 文件已不在磁盘上，或者没有可以加载它的 SD 1.5 大模型。"
+  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "这个 IC-Light 文件已不在磁盘上，或者没有可以加载它的 SD 1.5 大模型。",
+  "A new film beside this one, as long and smoother: {0} draws the frames between its frames": "在这部影片旁边生成一部新影片，时长不变、更流畅：由 {0} 在它的帧之间补画帧",
+  "A new film beside this one, as many times slower and still smooth, without its sound: {0} draws the frames between its frames": "在这部影片旁边生成一部新影片，慢同样的倍数且依然流畅，没有声音：由 {0} 在它的帧之间补画帧",
+  "Frames are put between frames only on ComfyUI and in NyxDiffusion's own app.": "只有在 ComfyUI 和 NyxDiffusion 自己的应用中才能在帧之间补帧。",
+  "How many times as many frames": "帧数变为几倍",
+  "Make it smoother": "让它更流畅",
+  "Slow motion": "慢动作",
+  "slowed ×{0}": "慢放 ×{0}",
+  "smoother ×{0}": "更流畅 ×{0}",
+  "Smoother film": "更流畅的影片",
+  "That film is too long to put frames between its frames: {0} frames at most.": "这部影片太长，无法在帧之间补帧：最多 {0} 帧。",
+  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "这里没有在帧之间补帧的模型：请把 RIFE 或 FILM 放进 frame interpolation 文件夹。"
  }
 }

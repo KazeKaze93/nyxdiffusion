@@ -228,6 +228,26 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(video.enlarged_size(101, 99, 3), (304, 296, 3.0))
         self.assertEqual(video.ENLARGE_STEPS, (1.5, 2.0, 3.0, 4.0))
 
+    def test_times_as_many_frames(self):
+        self.assertEqual(video.SMOOTH_STEPS, (2, 3, 4))
+        self.assertEqual([video.smoothed_times(times, 121) for times in (2, 3, 4)], [2, 3, 4])
+        # Brought into 2 to 4; not a number is 2.
+        self.assertEqual((video.smoothed_times(9, 10), video.smoothed_times(1, 10), video.smoothed_times(2.6, 10)), (4, 2, 3))
+        for wrong in (None, "3", True, float("nan")):
+            self.assertEqual(video.smoothed_times(wrong, 10), 2, wrong)
+        # Lowered while the film would pass 1500 frames: (frames - 1) * times + 1.
+        self.assertEqual(video.MOST_SMOOTHED, 1500)
+        self.assertEqual(video.smoothed_times(4, 375), 4)
+        self.assertEqual(video.smoothed_times(4, 376), 3)
+        self.assertEqual(video.smoothed_times(4, 750), 2)
+        self.assertEqual(video.smoothed_times(4, 751), 0)
+        self.assertEqual((video.smoothed_times(4, 1), video.smoothed_times(4, 0)), (4, 4))
+        text = video.describe({"prompt": "a boat", "smoothed": {"from": "a", "times": 3, "slow": False, "model": "rife.safetensors"}})
+        self.assertTrue(text.endswith("Smoothed: x3 frames by rife.safetensors"), text)
+        text = video.describe({"prompt": "a boat", "smoothed": {"from": "a", "times": 2, "slow": True, "model": "film.safetensors"}})
+        self.assertTrue(text.endswith("Slow motion: x2 frames by film.safetensors"), text)
+        self.assertNotIn("Smoothed", video.describe({"prompt": "a boat", "smoothed": "x"}))
+
     def test_seedvr2_is_told_by_its_tensors(self):
         for end in ("blocks.31.mlp.all.proj_in_gate.weight", "blocks.35.mlp.all.proj_in_gate.weight", "blocks.35.mlp.vid.proj_out.weight"):
             self.assertTrue(video.is_upscaler(["blocks.0.attn.weight", "model.diffusion_model." + end]), end)
@@ -253,6 +273,9 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(video.options({}, {})["upscalers"], [])
         made = video.options({}, {}, {"b.safetensors": "seedvr2", "A.safetensors": "seedvr2"})
         self.assertEqual((made["upscalers"], made["enlarge"]), (["A.safetensors", "b.safetensors"], [1.5, 2.0, 3.0, 4.0]))
+        self.assertEqual((made["smoothers"], made["smooth"]), ([], [2, 3, 4]))
+        made = video.options({}, {}, (), (), ["rife.safetensors", "Film.safetensors"])
+        self.assertEqual(made["smoothers"], ["Film.safetensors", "rife.safetensors"])
 
     def test_described_as_the_a1111_family_writes_it(self):
         text = video.describe({"prompt": "a boat", "steps": 8, "seed": 3, "width": 864, "height": 480, "model": "h3",
@@ -705,6 +728,79 @@ class RoutesTest(unittest.TestCase):
         self.assertIn("SeedVR2", refused["error"])
         self.assertEqual(works.video_options()["upscalers"], [])
 
+    def test_a_film_made_smoother_or_slowed(self):
+        host = FakeHost()
+        works = self.works(host)
+        self.assertEqual(works.video_options()["smoothers"], ["fake-rife.safetensors"])
+        status, answer = works.answer_video({"prompt": "a red square", "model": "fake-video.safetensors", "count": 1, "seed": 9,
+                                             "seconds": 1, "width": 64, "height": 64})
+        film = works.library.get(self.wait(works, answer["job"]["id"]).pictures[0])
+        status, answer = works.answer_video_smooth({"id": film["id"], "times": 3})
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["sheet"], film["sheet"])
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        self.assertEqual((job.kind, job.total, job.request["label"], job.request["slow"]), ("video_smooth", 1, "Putting frames between frames", False))
+        smooth = works.library.get(job.pictures[0])
+        # Six frames, two more between each two: 16, three times the rate, as long.
+        self.assertEqual(smooth["sheet"], film["sheet"])
+        self.assertEqual((smooth["width"], smooth["height"]), (64, 64))
+        self.assertEqual(smooth["params"]["smoothed"], {"from": film["id"], "times": 3, "slow": False, "model": "fake-rife.safetensors"})
+        self.assertEqual((smooth["params"]["seed"], smooth["params"]["prompt"]), (9, "a red square"))
+        self.assertEqual((smooth["video"]["frames"], smooth["video"]["fps"], smooth["video"]["seconds"]), (16, 72, 0.22))
+        self.assertIn("Smoothed: x3 frames by fake-rife.safetensors", smooth["about"] if "about" in smooth else video.describe(smooth["params"]))
+        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
+        # Slowed: at the film's own rate, as many times longer.
+        status, answer = works.answer_video_smooth({"id": film["id"], "times": 2, "slow": True, "model": "other.safetensors"})
+        job = self.wait(works, answer["job"]["id"])
+        slow = works.library.get(job.pictures[0])
+        self.assertEqual((job.request["model"], job.request["slow"]), ("fake-rife.safetensors", True))
+        self.assertEqual((slow["video"]["frames"], slow["video"]["fps"], slow["video"]["seconds"]), (11, 24, 0.46))
+        self.assertTrue(slow["params"]["smoothed"]["slow"])
+        # "slow" only when it is true; a picture or nothing is not a film; no model, it says so.
+        status, answer = works.answer_video_smooth({"id": film["id"], "slow": "yes"})
+        self.assertFalse(self.wait(works, answer["job"]["id"]).request["slow"])
+        red = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "red"}, "pictures")["id"]
+        self.assertEqual(works.answer_video_smooth({"id": red})[0], 404)
+        self.assertEqual(works.answer_video_smooth(None)[0], 404)
+        host.films = False
+        status, refused = works.answer_video_smooth({"id": film["id"]})
+        self.assertEqual(status, 400)
+        self.assertIn("RIFE or FILM", refused["error"])
+        self.assertEqual(works.video_options()["smoothers"], [])
+
+    def test_a_film_too_long_to_smooth_is_refused(self):
+        works = self.works(FakeHost())
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        record = works.library.get(film)
+        works.library.get = lambda one: dict(record, video=dict(record["video"], frames=900)) if one == film else None
+        status, refused = works.answer_video_smooth({"id": film, "times": 4})
+        self.assertEqual(status, 400)
+        self.assertIn("1500 frames at most", refused["error"])
+
+    def test_a_failed_smoothing_leaves_nothing_behind(self):
+        class Breaks(FakeHost):
+            def smooth_video(self, request, source, path, stopped):
+                with open(path, "wb") as handle:
+                    handle.write(b"half a film")
+                raise RuntimeError("out of memory")
+
+        works = self.works(Breaks())
+        status, answer = works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        status, answer = works.answer_video_smooth({"id": film})
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual((job.state, job.error), ("failed", "RuntimeError: out of memory"))
+        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith(".making.mp4")])
+        self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 1)
+        # A film gone before it is smoothed fails the job.
+        works.host.smooth_video = FakeHost.smooth_video.__get__(works.host)
+        status, answer = works.answer_video_smooth({"id": film})
+        os.remove(works.library.video_path(film))
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "failed")
+
     def test_a_failed_enlarging_leaves_nothing_behind(self):
         class Breaks(FakeHost):
             def upscale_video(self, request, source, path, stopped):
@@ -745,6 +841,101 @@ class RoutesTest(unittest.TestCase):
         self.assertFalse(record["params"]["fast"])
         self.assertEqual(record["params"]["steps"], 20)
         self.assertNotIn("lora", record["params"])
+
+
+class ComfySmoothTest(unittest.TestCase):
+    """ComfyHost.smooth_video() with ComfyUI's parts stubbed: its blueprint, the model kept."""
+
+    def setUp(self):
+        import threading
+        import types
+
+        import torch
+
+        seen = self.seen = {"loaded": [], "run": [], "made": []}
+
+        class Loader(object):
+            @staticmethod
+            def execute(name):
+                seen["loaded"].append(name)
+                return types.SimpleNamespace(result=("model:" + name,))
+
+        class Interpolate(object):
+            @staticmethod
+            def execute(model, images, times):
+                seen["run"].append((model, int(images.shape[0]), times))
+                return types.SimpleNamespace(result=(torch.full(((int(images.shape[0]) - 1) * times + 1, 8, 8, 3), 0.5),))
+
+        class Made(object):
+            def __init__(self, images, rate, audio):
+                seen["made"].append((int(images.shape[0]), rate, audio))
+
+            def save_to(self, path):
+                seen["path"] = path
+
+        interp = types.ModuleType("comfy_extras.nodes_frame_interpolation")
+        interp.FrameInterpolationModelLoader, interp.FrameInterpolate = Loader, Interpolate
+        films = types.ModuleType("comfy_extras.nodes_video")
+        films.CreateVideo = types.SimpleNamespace(execute=lambda images, rate, audio=None: types.SimpleNamespace(result=(Made(images, rate, audio),)))
+        extras = types.ModuleType("comfy_extras")
+        extras.nodes_frame_interpolation, extras.nodes_video = interp, films
+        latest = types.ModuleType("comfy_api.latest")
+        latest.InputImpl = types.SimpleNamespace(VideoFromFile=lambda path: types.SimpleNamespace(
+            get_components=lambda: types.SimpleNamespace(images=torch.zeros(6, 8, 8, 3), audio="sound", frame_rate=24)))
+        api = types.ModuleType("comfy_api")
+        api.latest = latest
+        stubs = {"comfy_extras": extras, "comfy_extras.nodes_frame_interpolation": interp, "comfy_extras.nodes_video": films,
+                 "comfy_api": api, "comfy_api.latest": latest}
+        saved = dict((name, sys.modules.get(name)) for name in stubs)
+        sys.modules.update(stubs)
+
+        def back():
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        self.addCleanup(back)
+        from nyxdiffusion import comfy
+
+        host = object.__new__(comfy.ComfyHost)
+        host._lock, host._video, host._loaded, host._sound, host._mesh = threading.Lock(), None, "drawing", "s", "m"
+        host._on_queue = lambda work, stopped: work()
+        self.host = host
+
+    def test_as_its_blueprint_does_it(self):
+        done = self.host.smooth_video({"model": "film.safetensors", "times": 3}, "in.mp4", "out.mp4", lambda: False)
+        self.assertEqual(self.seen["loaded"], ["film.safetensors"])
+        self.assertEqual(self.seen["run"], [("model:film.safetensors", 6, 3)])
+        # As long as it was: three times the rate, its sound kept.
+        self.assertEqual(self.seen["made"], [(16, 72.0, "sound")])
+        self.assertEqual((done["frames"], done["fps"], done["sound"], done["cover"].size), (16, 72.0, True, (8, 8)))
+        self.assertEqual(done["cover"].getpixel((0, 0)), (128, 128, 128))
+        self.assertEqual(self.seen["path"], "out.mp4")
+        self.assertEqual((self.host._loaded, self.host._sound, self.host._mesh), (None, None, None))
+        # Slowed: its own rate, no sound; the model kept loaded while the same is asked for.
+        done = self.host.smooth_video({"model": "film.safetensors", "times": 2, "slow": True}, "in.mp4", "out.mp4", lambda: False)
+        self.assertEqual(self.seen["made"][1], (11, 24.0, None))
+        self.assertEqual((done["fps"], done["sound"]), (24.0, False))
+        self.assertEqual(self.seen["loaded"], ["film.safetensors"])
+        self.host.smooth_video({"model": "rife.safetensors", "times": 2}, "in.mp4", "out.mp4", lambda: False)
+        self.assertEqual(self.seen["loaded"], ["film.safetensors", "rife.safetensors"])
+
+    def test_its_models_are_the_folder_s_files(self):
+        from nyxdiffusion import comfy
+
+        real = comfy._files
+        comfy._files = lambda kind: ["rife.safetensors", "Film.safetensors"] if kind == "frame_interpolation" else ["no"]
+        self.addCleanup(setattr, comfy, "_files", real)
+        self.assertEqual(self.host.video_smoothers(), ["Film.safetensors", "rife.safetensors"])
+
+    def test_a_host_without_comfyui_s_core_has_none(self):
+        from nyxdiffusion.host import Host
+
+        host = object.__new__(Host)
+        self.assertEqual(host.video_smoothers(), [])
+        with self.assertRaises(RuntimeError):
+            host.smooth_video({}, "in.mp4", "out.mp4", lambda: False)
 
 
 if __name__ == "__main__":

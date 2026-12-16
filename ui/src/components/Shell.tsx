@@ -86,6 +86,7 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   lora_extract: t('Taking a LoRA out'),
   video: t('Film'),
   video_upscale: t('Enlarged film'),
+  video_smooth: t('Smoother film'),
   audio: t('Sound'),
   mesh: t('3D model'),
 }
