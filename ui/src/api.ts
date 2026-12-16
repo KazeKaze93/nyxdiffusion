@@ -211,7 +211,7 @@ export const api = {
   /** The whole picture drawn again with new words, as variants. */
   redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: number }) => post<{ job: Job }>('/fix/instruct', body),
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[] }) => post<{ job: Job }>('/fix/instruct', body),
   /** Mark a card a favourite, or take the mark off. */
   favouriteCard: (source: string, name: string, favourite: boolean) =>
     post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),

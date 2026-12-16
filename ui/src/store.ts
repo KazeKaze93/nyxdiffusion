@@ -180,7 +180,7 @@ interface State {
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
-  instruct: (words: string, model: string, count: number) => Promise<string | null>
+  instruct: (words: string, model: string, count: number, references?: string[]) => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -873,12 +873,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    instruct: async (words, model, count) => {
+    instruct: async (words, model, count, references) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.instruct({ id, words, model, count, seed: -1 })
+        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}) })
         started(job)
         return job.id
       } catch (error) {
