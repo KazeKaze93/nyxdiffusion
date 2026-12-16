@@ -304,6 +304,20 @@ class Host(object):
         was stopped."""
         raise RuntimeError("Films are enlarged only on ComfyUI and in NyxDiffusion's own app.")
 
+    def video_smoothers(self):
+        # type: () -> List[str]
+        """The models that put frames between a film's frames (RIFE, FILM); none on a host
+        without ComfyUI's core."""
+        return []
+
+    def smooth_video(self, request, source, path, stopped):
+        # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """The film at `source` with request["times"] as many frames, made by request["model"]
+        between each two, written to `path` as an .mp4: as long as it was (its rate as many
+        times faster, its sound kept) or, with request["slow"], as many times slower at its own
+        rate, with no sound. {"cover", "frames", "fps", "sound"}; None when it was stopped."""
+        raise RuntimeError("Frames are put between frames only on ComfyUI and in NyxDiffusion's own app.")
+
     def video_frame(self, path, seconds):
         # type: (str, float) -> Image.Image
         """The frame of a film at `seconds`, as a picture."""
@@ -656,6 +670,30 @@ class FakeHost(Host):
                 frames.append(frame.to_image().convert("RGB").resize((int(request["width"]), int(request["height"])), Image.LANCZOS))
         video.write_film(frames, request["fps"], path)
         return {"cover": frames[0], "frames": len(frames), "sound": False}
+
+    def video_smoothers(self):
+        return ["fake-rife.safetensors"] if self.films else []
+
+    def smooth_video(self, request, source, path, stopped):
+        # The fake host's frames between frames: each two blended; the sound left out.
+        import av
+
+        from . import video
+
+        frames = []
+        with av.open(source) as film:
+            for frame in film.decode(film.streams.video[0]):
+                if stopped():
+                    return None
+                frames.append(frame.to_image().convert("RGB"))
+        times = int(request["times"])
+        made = [frames[0]]
+        for before, after in zip(frames, frames[1:]):
+            made.extend(Image.blend(before, after, step / float(times)) for step in range(1, times))
+            made.append(after)
+        fps = request["fps"] if request.get("slow") else request["fps"] * times
+        video.write_film(made, fps, path)
+        return {"cover": made[0], "frames": len(made), "fps": fps, "sound": False}
 
     # A 3D model of the fake host: its meshes are a box as tall as the seed says.
     shapes = True

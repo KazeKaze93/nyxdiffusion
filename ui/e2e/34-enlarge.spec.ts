@@ -61,3 +61,72 @@ test('no upscaler, no enlarging', async ({ page }) => {
   await expect(player.getByRole('button', { name: 'Enlarge the film' })).toHaveCount(0)
   await expect(player.getByRole('combobox', { name: 'How many times larger' })).toHaveCount(0)
 })
+
+// Frames put between frames (web.py answer_video_smooth) on the fake host, which blends each two:
+// smoother and as long, or slowed at the film's own rate.
+test('a film made smoother, then slowed, each beside the film on its sheet', async ({ page, request }) => {
+  const { video } = await (await request.get('/nyxdiffusion/options')).json()
+  expect(video.smoothers).toEqual(['fake-rife.safetensors'])
+  expect(video.smooth).toEqual([2, 3, 4])
+  const made = await request.post('/nyxdiffusion/video', {
+    data: { prompt: 'circles drift slowly', model: 'fake-video.safetensors', count: 1, seed: 22, seconds: 1, width: 512, height: 384 },
+  })
+  const { sheet } = await made.json()
+  await settled(request)
+  const films = async () => (await (await request.get('/nyxdiffusion/videos')).json()).sheets.find((one: { id: string }) => one.id === sheet).pictures
+  const [film] = await films()
+
+  await open(page)
+  await goTo(page, 'Video')
+  await page.locator(`[data-film="${film.id}"]`).click()
+  let player = page.getByRole('dialog')
+  const times = player.getByRole('combobox', { name: 'How many times as many frames' })
+  await expect(times).toHaveText('×2')
+  await times.click()
+  await expect(page.getByRole('option')).toHaveText(['×2', '×3', '×4'])
+  await page.getByRole('option', { name: '×3', exact: true }).click()
+  let asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video/smooth'))
+  let answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video/smooth'))
+  await player.getByRole('button', { name: 'Make it smoother' }).click()
+  expect((await asking).postDataJSON()).toEqual({ id: film.id, times: 3, slow: false })
+  expect((await answered).ok()).toBe(true)
+  await expect(player).toHaveCount(0)
+  await settled(request)
+  let after = await films()
+  expect(after).toHaveLength(2)
+  const smooth = after.find((one: { id: string }) => one.id !== film.id)
+  expect(smooth.params.smoothed).toEqual({ from: film.id, times: 3, slow: false, model: 'fake-rife.safetensors' })
+  expect(smooth.video.fps).toBe(film.video.fps * 3)
+  await expect(page.locator(`[data-film="${smooth.id}"]`)).toContainText('smoother ×3')
+
+  await page.locator(`[data-film="${film.id}"]`).click()
+  player = page.getByRole('dialog')
+  asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video/smooth'))
+  answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video/smooth'))
+  await player.getByRole('button', { name: 'Slow motion' }).click()
+  expect((await asking).postDataJSON()).toEqual({ id: film.id, times: 2, slow: true })
+  expect((await answered).ok()).toBe(true)
+  await settled(request)
+  after = await films()
+  const slow = after.find((one: { id: string; params: { smoothed?: { slow: boolean } } }) => one.params.smoothed?.slow)
+  expect(slow.video.fps).toBe(film.video.fps)
+  // The fake film says 39 frames but has 6: slowed, it plays longer than made smoother.
+  expect(slow.video.seconds).toBeGreaterThan(smooth.video.seconds * 1.5)
+  await expect(page.locator(`[data-film="${slow.id}"]`)).toContainText('slowed ×2')
+})
+
+test('no model to put frames between frames, no such buttons', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    await route.fulfill({ response: answer, json: { ...options, video: { ...options.video, smoothers: [] } } })
+  })
+  await open(page)
+  await goTo(page, 'Video')
+  await page.locator('[data-film]').first().click()
+  const player = page.getByRole('dialog')
+  await expect(player.getByRole('button', { name: 'Take this frame to Fix' })).toBeVisible()
+  await expect(player.getByRole('button', { name: 'Make it smoother' })).toHaveCount(0)
+  await expect(player.getByRole('button', { name: 'Slow motion' })).toHaveCount(0)
+  await expect(player.getByRole('combobox', { name: 'How many times as many frames' })).toHaveCount(0)
+})

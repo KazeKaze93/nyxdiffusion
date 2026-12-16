@@ -2009,6 +2009,54 @@ class ComfyHost(Host):
         cover = Image.fromarray((images[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "frames": int(images.shape[0]), "sound": sound is not None}
 
+    def video_smoothers(self):
+        # type: () -> List[str]
+        """The files of the frame interpolation folder (RIFE, FILM): ComfyUI's loader tells
+        them by their tensors when one is loaded."""
+        return sorted(_files("frame_interpolation"), key=str.lower)
+
+    def smooth_video(self, request, source, path, stopped):
+        # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
+        """Frames put between frames as ComfyUI's own blueprint "Frame Interpolation" does it:
+        the model loaded by FrameInterpolationModelLoader, FrameInterpolate with the times, the
+        film made again at its rate times as many (as long as it was, its sound kept) or, slowed,
+        at its own rate with no sound."""
+        def work():
+            return self._smoothed_video(request, source, path)
+
+        return self._on_queue(work, stopped)
+
+    def _smoothed_video(self, request, source, path):
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_frame_interpolation, nodes_video
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        name = request["model"]
+        with self._lock:
+            loaded = self._video
+        if loaded is None or loaded[0] != "smooth:" + name:
+            self._video = None
+            self._loaded = None
+            self._sound = None
+            self._mesh = None
+            model = out(nodes_frame_interpolation.FrameInterpolationModelLoader.execute(name))[0]
+            loaded = ("smooth:" + name, model, None, None, None)
+            with self._lock:
+                self._video = loaded
+        film = InputImpl.VideoFromFile(source).get_components()
+        frames, sound, fps = film.images, film.audio, float(film.frame_rate)
+        times, slow = int(request["times"]), bool(request.get("slow"))
+        images = out(nodes_frame_interpolation.FrameInterpolate.execute(loaded[1], frames, times))[0]
+        rate = fps if slow else fps * times
+        kept = None if slow else sound
+        out(nodes_video.CreateVideo.execute(images, rate, audio=kept))[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((images[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "frames": int(images.shape[0]), "fps": rate, "sound": kept is not None}
+
     # ------------------------------------------------------------ the Audio station
 
     def audio_models(self):

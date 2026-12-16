@@ -769,6 +769,8 @@ export interface Picture {
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
     enlarged?: { from: string; scale: number; model: string }
+    /** A film with frames put between its frames: from which film, how many times, slowed or not, with which model. */
+    smoothed?: { from: string; times: number; slow: boolean; model: string }
   }
   picked: boolean
   rejected: boolean
@@ -825,6 +827,9 @@ export interface VideoOptions {
   /** The models that enlarge films (SeedVR2), and the times larger one can ask for. */
   upscalers: string[]
   enlarge: number[]
+  /** The models that put frames between frames (RIFE, FILM), and the times as many one can ask for. */
+  smoothers?: string[]
+  smooth?: number[]
 }
 
 export interface AudioFamily {
@@ -930,7 +935,7 @@ export interface Disk {
 
 export interface Job {
   id: string
-  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'audio' | 'mesh'
+  kind: 'sheet' | 'like' | 'finish' | 'repaint' | 'extend' | 'redraw' | 'instruct' | 'matrix' | 'adjust' | 'card_pictures' | 'go_on' | 'prepare' | 'turbo' | 'turbo_install' | 'gguf_install' | 'merge_save' | 'lora_extract' | 'video' | 'video_upscale' | 'video_smooth' | 'audio' | 'mesh'
   /** What the job does, in words, when it says so itself. */
   label?: string
   /** paused: a run of card pictures letting a sheet asked meanwhile go first. */
