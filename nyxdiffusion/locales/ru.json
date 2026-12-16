@@ -4278,6 +4278,11 @@
   "The picture as pixel art": "Картинка в пиксель-арте",
   "The sixteen colours of the PICO-8 fantasy console": "Шестнадцать цветов фэнтези-консоли PICO-8",
   "The small picture itself, for a game or a sprite editor": "Сама маленькая картинка — для игры или редактора спрайтов",
-  "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "Это не файл Kandinsky ImageSR 2.0, который NyxDiffusion может прочитать."
+  "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "Это не файл Kandinsky ImageSR 2.0, который NyxDiffusion может прочитать.",
+  "A seamless tile is made with SD 1.5 and SDXL checkpoints only.": "Бесшовная плитка делается только чекпоинтами SD 1.5 и SDXL.",
+  "Seamless tile": "Бесшовная плитка",
+  "The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.": "Картинка стыкуется сама с собой без шва: левый край сходится с правым, верхний — с нижним. Для текстур и узоров; чекпоинты SD 1.5 и SDXL. Без Turbo.",
+  "Textures and patterns; SD 1.5 and SDXL checkpoints": "Текстуры и узоры; чекпоинты SD 1.5 и SDXL",
+  "seamless": "бесшовно"
  }
 }

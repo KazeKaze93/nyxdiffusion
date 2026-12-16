@@ -30,7 +30,7 @@ export const PARTS: Record<PlaceName, readonly string[]> = {
   fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'adjust', 'frame', 'motion', 'warp', 'pixel'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'likeness', 'sampling'],
+  request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling'],
 }
 /** The fields of the request form that stand in its grid of numbers and lists: those next to each
  * other in the order are drawn together, in one or two columns. */
