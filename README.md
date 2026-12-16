@@ -88,7 +88,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | Driver | NVIDIA's 580 driver branch or newer |
 | Memory | 16 GB; 32 GB is better for the larger models |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image and FLUX.2 klein 4B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image and FLUX.2 klein 4B and 9B, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for going over details after finishing. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -169,10 +169,18 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   |---|---|---|---|
   | Anima | `qwen_3_06b...` | `qwen_image_vae...` | 30 steps, CFG 4.5, `euler`, `simple` |
   | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
-  | FLUX.2 klein 4B | `qwen_3_4b...` | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+  | FLUX.2 klein 4B and 9B | `qwen_3_4b...` for 4B, `qwen_3_8b...` for 9B (told by the header) | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
 
   All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
 - **GGUF models.** A model of these families may also be a quantized `.gguf` file in `diffusion_models` (Q8_0, Q4_K and the like), told by its header the same way, with the same text encoder and VAE. It is loaded by city96's ComfyUI-GGUF: the form offers to install that loader (about 1 MB, into `Engine/gguf`), and the GGUF models join the list once it is there. A GGUF model is smaller on disk and in memory, not faster.
+- **Models that only edit**, of `diffusion_models`: they change a picture as words say (Fix › Change, and Light's finish) and are not offered for drawing. Each is put together as ComfyUI's own workflow for it does.
+
+  | Model | Told by | Beside it | Runs with |
+  |---|---|---|---|
+  | Qwen-Image-Edit (2511, 2509, the first) | its header; 2509 and the first by `edit` in the name | `qwen_2.5_vl_7b...` in `text_encoders`, `qwen_image_vae...` in `vae` | 20 steps, CFG 4, `euler`, `simple`; the encoder sees the picture too |
+  | FLUX.1 Kontext dev | FLUX.1 dev's header and `kontext` in the name | `clip_l...` and `t5xxl...` in `text_encoders`, `ae` in `vae` | 20 steps, guidance 2.5 (CFG 1), `euler`, `simple` |
+
+  FLUX.2 klein 9B and FLUX.1 Kontext dev are under Black Forest Labs' non-commercial licence: their files on Hugging Face open after it is accepted there.
 
 Where a pass differs from ComfyUI's own nodes:
 
@@ -347,6 +355,7 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 | **Repaint** | NyxDiffusion's own: paint over any spot with the brush, write what should be there, and the model repaints only that spot as several variants. Nothing outside the spot changes. |
 | **Extend** | NyxDiffusion's own: grow the picture on any side, and the model draws the new margins to fit what is there. |
 | **Redraw** | NyxDiffusion's own: the whole picture gone over again with new words, as several variants. |
+| **Change** | The picture changed as the words say (`make it night`, `a denim jacket instead of the sweater`) by an edit model that reads it: FLUX.2 klein, Qwen-Image-Edit or FLUX.1 Kontext, as several variants. On a 16 GB card one variant takes 7–9 s with klein 4B, 11–13 s with klein 9B, about 35 s with Kontext (fp8) and 60–85 s with Qwen-Image-Edit 2511 (int8), which keeps the rest of the picture best. |
 | **Adjust** | NyxDiffusion's own: colour and tone with no model. See [Adjust](#adjust). |
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
@@ -598,11 +607,11 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 
 - Compose has no editing of packs.
 - Reference pictures: no style; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- Not put together: FLUX.2 klein 9B and FLUX.2 dev, FLUX.1, Lumina Image 2.0, Qwen Image. They are not listed.
+- Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image-Edit only, for editing). They are not listed.
 - Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo and FLUX.2 klein 4B. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B; for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev. The app is tried on Windows with an NVIDIA card only.
 - The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting
