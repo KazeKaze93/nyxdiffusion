@@ -60,6 +60,7 @@ pub mod picture_read;
 pub mod character_sheet;
 pub mod collage;
 pub mod mockups;
+pub mod pixel;
 pub mod draw;
 pub mod pose;
 pub mod nprandom;
@@ -389,6 +390,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/export/run/{{id}}/show"), axum::routing::post(export_show))
         .route(&format!("{PREFIX}/frame/keep"), axum::routing::post(frame_keep))
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
+        .route(&format!("{PREFIX}/pixel/preview"), axum::routing::post(pixel_preview))
+        .route(&format!("{PREFIX}/pixel/keep"), axum::routing::post(pixel_keep))
         .route(&format!("{PREFIX}/motion/preview"), axum::routing::post(motion_preview))
         .route(&format!("{PREFIX}/motion/keep"), axum::routing::post(motion_keep))
         .route(&format!("{PREFIX}/motion/eyes"), axum::routing::post(motion_eyes))
@@ -2657,6 +2660,77 @@ async fn frame_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
         params.insert("fixed".into(), json!("frame"));
         params.insert("frame".into(), json!({"from": source, "frame": wanted.wire()}));
+        let sheet = importing::text_or_empty(record.get("sheet"));
+        let parent = importing::text_or_empty(record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
+        let made = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok((200, json!({"picture": made, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// The version `source` (a version of the tray picture `id`) opened, with the pixel art settings
+/// checked against it: the tray picture's record, the version, the picture and the settings.
+type PixelSource = (serde_json::Map<String, Value>, String, pictures::Opened, pixel::Pixel);
+
+fn pixel_source(library: &library::Library, given: &serde_json::Map<String, Value>) -> Result<Result<PixelSource, (u16, Value)>, library::Trouble> {
+    let (record, source) = match adjust_target(library, given)? {
+        Ok(found) => found,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let wanted = match pixel::clean(given.get("pixel")) {
+        Ok(wanted) => wanted,
+        Err(why) => return Ok(Err((400, json!({"error": why})))),
+    };
+    let gone = || Ok(Err((404, json!({"error": "That picture is not in the library."}))));
+    let Ok(data) = std::fs::read(library::picture_file(library.folder(), &source, false)) else { return gone() };
+    let Some(opened) = pictures::open(&data) else { return gone() };
+    if let Some(why) = pixel::refused(opened.rgb.width, opened.rgb.height, &wanted) {
+        return Ok(Err((400, json!({"error": why}))));
+    }
+    Ok(Ok((record, source, opened, wanted)))
+}
+
+/// POST /pixel/preview {id, source, pixel}: the version `source` as pixel art, a PNG at its small
+/// size (one pixel a block): the page draws it large without smoothing.
+async fn pixel_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        Ok(match pixel_source(library, &given)? {
+            Err(refused) => Err(refused),
+            Ok((_, _, opened, wanted)) => {
+                let (rgb, alpha) = pixel::apply(&opened.rgb, opened.alpha.as_deref(), &pixel::Pixel { large: false, ..wanted });
+                Ok(pictures::png(&pixel::joined(rgb, alpha), &[]))
+            }
+        })
+    })
+    .await;
+    match answer {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Ok(Err((status, answer))) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /pixel/keep {id, source, pixel}: the version `source` as pixel art, kept as a new version
+/// of the tray picture `id`.
+async fn pixel_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, packs| {
+        let (record, source, opened, wanted) = match pixel_source(library, &given)? {
+            Ok(found) => found,
+            Err(refused) => return Ok(refused),
+        };
+        let Some(version) = library.record(&source)? else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        let (rgb, alpha) = pixel::apply(&opened.rgb, opened.alpha.as_deref(), &wanted);
+        let text = opened.texts.get("parameters").unwrap_or("").to_string();
+        let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+        params.insert("fixed".into(), json!("pixel"));
+        params.insert("pixel".into(), json!({"from": source, "pixel": wanted.wire()}));
         let sheet = importing::text_or_empty(record.get("sheet"));
         let parent = importing::text_or_empty(record.get("id"));
         let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
