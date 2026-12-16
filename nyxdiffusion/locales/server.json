@@ -89,6 +89,7 @@
  "A reverse-time SDE solver with the fresh noise kept small: one model call per step, detailed.",
  "A run is already going on for this image.",
  "A screen tone painted over the area: dots, hatching, cross-hatching or a fade.",
+ "A seamless tile is made with SD 1.5 and SDXL checkpoints only.",
  "A second-order exponential solver without fresh noise: two model calls per step, settles early.",
  "A sky, the ground.",
  "A small add-on that teaches the model a character, a style or a concept: <lora:name:weight> in the words.",

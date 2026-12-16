@@ -64,6 +64,7 @@ const names = (): Record<string, [string, string]> => ({
   early: [t('Show the sheet half-way'), t('Only where the host can')],
   turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
+  seamless: [t('Seamless tile'), t('Textures and patterns; SD 1.5 and SDXL checkpoints')],
   likeness: [t('More like this: how different'), ''],
   sampling: [t('Sampling options'), t('FreeU, PAG, DeepCache and the rest')],
   cards: [t('Chosen cards, in prompt order'), t('With the cards of each part of the frame')],

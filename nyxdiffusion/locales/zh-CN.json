@@ -4278,6 +4278,11 @@
   "The picture as pixel art": "像素画效果的图片",
   "The sixteen colours of the PICO-8 fantasy console": "PICO-8 幻想主机的十六种颜色",
   "The small picture itself, for a game or a sprite editor": "小图本身，用于游戏或精灵编辑器",
-  "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "这不是 NyxDiffusion 能读取的 Kandinsky ImageSR 2.0 文件。"
+  "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "这不是 NyxDiffusion 能读取的 Kandinsky ImageSR 2.0 文件。",
+  "A seamless tile is made with SD 1.5 and SDXL checkpoints only.": "无缝贴图只能用 SD 1.5 和 SDXL 检查点生成。",
+  "Seamless tile": "无缝贴图",
+  "The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.": "图片可以无缝拼接：左边接右边，上边接下边。用于纹理和图案；适用于 SD 1.5 和 SDXL 检查点。不能与 Turbo 同用。",
+  "Textures and patterns; SD 1.5 and SDXL checkpoints": "纹理和图案；SD 1.5 和 SDXL 检查点",
+  "seamless": "无缝"
  }
 }
