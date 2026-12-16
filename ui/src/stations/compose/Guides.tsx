@@ -25,6 +25,7 @@ export const KINDS: Record<string, { name: string; line: string }> = {
   tile: { name: t('Detail'), line: t('the picture itself, drawn again with more detail') },
   recolor: { name: t('Light and dark'), line: t('the light and dark of the picture, coloured anew') },
   inpaint: { name: t('Fill'), line: t('a spot filled so that it fits what is around it') },
+  qr: { name: t('QR code'), line: t('a QR code or a black and white shape drawn into the scene; at a weight of 1.1 the code scans, lower draws more scene but may not, so try it with a phone') },
 }
 const kindName = (type: string) => KINDS[type]?.name ?? type
 

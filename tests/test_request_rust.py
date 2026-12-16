@@ -64,6 +64,7 @@ CONTROL_TYPES = {
                                      {"name": "low", "label": "Again", "min": 0, "max": 10, "default": 1, "integer": 0}]}},
     "depth": {"preprocessors": [], "models": ["control_depth.safetensors"]},
     "tile": {},
+    "qr": {"preprocessors": [], "models": ["control_v1p_sd15_qrcode_monster_v2.safetensors"], "modes": ["balanced"]},
 }
 
 MODELS = ["a.safetensors", "sub\\b [abcd1234]", u"ё модель.safetensors", "c.safetensors"]

@@ -56,6 +56,14 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(controls.models_for("inpaint", names), ["diffusion_pytorch_model_promax.safetensors"])   # repaint is ProMax's
         self.assertEqual(controls.models_for("recolor", names), [])                                                # no union kind
         self.assertIn("depth_xl.safetensors", controls.models_for("depth", names))
+        # QR ControlNets by their names; never a union model (none has the kind), never another type's.
+        qr = names + ["control_v1p_sd15_qrcode_monster_v2.safetensors", "illusion_diffusion_xl.safetensors", "QR_Code-pattern.safetensors",
+                      "control_v11p_sd15_openpose_fp16.safetensors"]
+        self.assertEqual(controls.models_for("qr", qr), ["control_v1p_sd15_qrcode_monster_v2.safetensors", "illusion_diffusion_xl.safetensors",
+                                                         "QR_Code-pattern.safetensors"])
+        self.assertNotIn("control_v1p_sd15_qrcode_monster_v2.safetensors", controls.models_for("pose", qr))
+        self.assertIn("qr", controls.TYPES)
+        self.assertIsNone(controls.UNION_OF["qr"])
 
     def test_one_kind_for_the_union_models_of_a_pass_where_only_one_can_be_told(self):
         unit = lambda kind, model: {"type": kind, "model": model}

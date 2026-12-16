@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, Search } from 'lucide-react'
+import { ArrowLeft, QrCode, Search } from 'lucide-react'
 
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
@@ -37,6 +37,18 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
   const file = useRef<HTMLInputElement>(null)
   const [sure, setSure] = useState<string | null>(null)
   const [finding, setFinding] = useState(false)
+  // A QR code made into a card: the text it says, while the tile asks for it.
+  const [qr, setQr] = useState<string | null>(null)
+  const makeQr = async () => {
+    if (qr === null || !qr.trim()) return
+    try {
+      const { cards } = await api.referenceQr(qr)
+      useStore.setState({ refCards: cards, error: '' })
+      setQr(null)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
   const full = chosen.length >= 3
   const noWay = goingOn || (regions ? !ways.some((way) => way.kind === 'pose') : ways.length === 0)
   return (
@@ -86,6 +98,41 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
           >
             <Search className="size-5" aria-hidden />
             {t('Find on Openverse')}</button>
+        )}
+        {qr === null ? (
+          <button
+            type="button"
+            onClick={() => setQr('')}
+            title={t('A QR code as a card: with a QR guide, the picture is drawn round it and can still be scanned')}
+            className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-md border border-dashed px-2 text-center text-sm text-muted-foreground outline-none hover:border-input hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <QrCode className="size-5" aria-hidden />
+            {t('A QR code')}</button>
+        ) : (
+          <form
+            className="flex aspect-[3/4] flex-col justify-center gap-2 rounded-md border border-input p-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void makeQr()
+            }}
+          >
+            <label className="text-xs text-muted-foreground" htmlFor="qr-text">{t('What the code says: a link or a few words')}</label>
+            <textarea
+              id="qr-text"
+              autoFocus
+              rows={3}
+              value={qr}
+              maxLength={1000}
+              onChange={(event) => setQr(event.target.value)}
+              className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            />
+            <div className="flex gap-1.5">
+              <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50">
+                {t('Make the card')}</button>
+              <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
+                {t('Cancel')}</button>
+            </div>
+          </form>
         )}
         {cards.map((card) => {
           const on = !picking && chosen.some((pick) => pick.id === card.id)

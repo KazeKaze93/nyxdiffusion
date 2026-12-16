@@ -221,6 +221,8 @@ The guides run as the core's ControlNet nodes, every guide balanced. The readers
 
 A union model (ProMax and the like) is offered for every type it knows. Diffusion transformers (Anima, Z-Image, FLUX.2) take no guides.
 
+`A QR code`, among the reference cards, makes a card of a QR code from a link or a few words. Guided by it as a `QR code` guide, with a QR ControlNet in the models' `controlnet` folder (QR Code Monster, `control_v1p_sd15_qrcode_monster_v2.safetensors` for SD 1.5, OpenRAIL++; the Illusion Diffusion models), the picture is drawn round the code and can be scanned. At a weight of 1.1 every picture tried scanned; at 0.9 the scene shows more and some did not; at 0.8 none. Try the picture with a phone. The code has the highest error correction and a white border round it: a scanner finds a code by that border, so leave it light.
+
 ### Regions
 
 `Split the frame`, under the guides, gives two to four characters words of their own, and words they must not have. Your own words and the cards still speak for the whole frame. The parts open over the card grid, with the frame in the request's shape. `How the frame is split`:

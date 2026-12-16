@@ -19,7 +19,7 @@ control_types, which reForge has too (comfy.cldm, ldm_patched.controlnet before)
 """
 from typing import Any, Callable, Dict, List, Optional
 
-TYPES = ("pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint")
+TYPES = ("pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint", "qr")
 MODES = ("balanced", "prompt", "picture")
 MAX_IN_REQUEST = 4
 LIMITS = {"weight": (0.0, 2.0), "start": (0.0, 1.0), "end": (0.0, 1.0), "resolution": (0, 2048)}
@@ -31,7 +31,7 @@ UNION_OF = {
     "pose": "openpose", "depth": "depth", "lines": "canny/lineart/anime_lineart/mlsd",
     "edges": "canny/lineart/anime_lineart/mlsd", "softedge": "hed/pidi/scribble/ted",
     "scribble": "hed/pidi/scribble/ted", "normal": "normal", "segmentation": "segment", "tile": "tile",
-    "inpaint": "repaint", "recolor": None,
+    "inpaint": "repaint", "recolor": None, "qr": None,
 }
 # Words in a ControlNet file's name that say it is made for a type; a union model is for all.
 MODEL_WORDS = {
@@ -39,6 +39,8 @@ MODEL_WORDS = {
     "softedge": ("softedge", "hed", "pidi"), "scribble": ("scribble", "sketch"), "depth": ("depth",),
     "normal": ("normal",), "segmentation": ("seg",), "tile": ("tile", "blur"), "recolor": ("recolor", "color"),
     "inpaint": ("inpaint",),
+    # A QR ControlNet (QR Code Monster, the Illusion Diffusion models): its card is the code itself.
+    "qr": ("qrcode", "qr_code", "qr-code", "illusion"),
 }
 UNION_WORDS = ("union", "promax")
 

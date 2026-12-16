@@ -444,6 +444,8 @@ export const api = {
     fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ card: ReferenceCard; cards: ReferenceCard[] }>(response),
     ),
+  /** A QR code of the text kept as a reference card, for a QR guide. */
+  referenceQr: (text: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/qr', { text }),
   /** A picture of the library kept as a reference card. */
   referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
   deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),

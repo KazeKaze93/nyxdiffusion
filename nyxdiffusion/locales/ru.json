@@ -4285,6 +4285,14 @@
   "seamless": "бесшовно",
   "360° panorama": "Панорама 360°",
   "Tile": "Плитка",
-  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "Плитка: картинка стыкуется сама с собой без шва, левый край с правым, верхний с нижним, — для текстур и узоров. Панорама 360°: сходятся только левый и правый края — картинка, в которой можно осмотреться (делайте её вдвое шире, чем выше). Чекпоинты SD 1.5 и SDXL. Без Turbo."
+  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "Плитка: картинка стыкуется сама с собой без шва, левый край с правым, верхний с нижним, — для текстур и узоров. Панорама 360°: сходятся только левый и правый края — картинка, в которой можно осмотреться (делайте её вдвое шире, чем выше). Чекпоинты SD 1.5 и SDXL. Без Turbo.",
+  "A QR code": "QR-код",
+  "A QR code as a card: with a QR guide, the picture is drawn round it and can still be scanned": "QR-код как карточка: с направляющей QR картинка рисуется вокруг него, и код по-прежнему сканируется",
+  "a QR code or a black and white shape drawn into the scene; at a weight of 1.1 the code scans, lower draws more scene but may not, so try it with a phone": "QR-код или чёрно-белая фигура, вписанная в сцену; при весе 1,1 код сканируется, ниже — больше сцены, но может не читаться, так что проверьте телефоном",
+  "Make the card": "Сделать карточку",
+  "QR code": "QR-код",
+  "That is too long for a QR code a picture can hide: keep it under 1000 characters, a link best.": "Это слишком длинно для QR-кода, который можно спрятать в картинке: не больше 1000 символов, лучше всего ссылка.",
+  "What the code says: a link or a few words": "Что содержит код: ссылку или несколько слов",
+  "Write what the QR code should say.": "Напишите, что должен содержать QR-код."
  }
 }
