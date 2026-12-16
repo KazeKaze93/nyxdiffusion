@@ -357,7 +357,7 @@ export const api = {
   /** The version lit at full size, kept as a new version of the tray picture. */
   relightKeep: (id: string, source: string, light: unknown) => post<{ picture: Picture; tray: Picture[] }>('/relight/keep', { id, source, light }),
   /** The words that tell an edit model to finish a light. */
-  relightWords: (light: unknown) => post<{ words: string }>('/relight/words', { light }),
+  relightWords: (light: unknown) => post<{ words: string; short: string }>('/relight/words', { light }),
   /** Warp at full size, kept as a new version of the tray picture. */
   warpKeep: (id: string, source: string, warp: unknown) => post<{ picture: Picture; tray: Picture[] }>('/warp/keep', { id, source, warp }),
   /** A small looping film through Warp's poses and back (video/mp4), as an object URL the caller revokes. */

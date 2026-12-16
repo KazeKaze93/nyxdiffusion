@@ -169,17 +169,31 @@ fn widest(values: &[f32], w: usize, h: usize, step: usize, reach: usize) -> Vec<
 /// The words that tell an edit model to finish this light: the version lit by `lit` is its
 /// reference, so the model is asked to make that light believable, not to invent one.
 pub fn words(light: &Light) -> String {
+    let (what, coming, height) = told(light);
+    let around = if light.ambient <= 25.0 { " The rest of the picture is dark." } else { "" };
+    // Said to a model, in English, never translated: the page's strings script does not take it.
+    const ASK: &str = "Make the lighting look natural and believable, as it is lit now:";
+    let article = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    format!("{ASK} {article} {what} light coming {coming}{height}.{around} Keep everything else as it is.")
+}
+
+/// The light alone, as IC-Light reads words (CLIP's tags, not an ask): "strong, orange light
+/// coming from the left, dark shadows".
+pub fn short_words(light: &Light) -> String {
+    let (what, coming, height) = told(light);
+    let around = if light.ambient <= 25.0 { ", dark shadows" } else { "" };
+    format!("{what} light coming {coming}{height}{around}")
+}
+
+/// What `words` and `short_words` say of a light: how strong and its colour, where it comes
+/// from, how high.
+fn told(light: &Light) -> (String, String, &'static str) {
     const SIDES: [&str; 8] = ["the right", "the upper right", "above", "the upper left", "the left", "the lower left", "below", "the lower right"];
     let side = SIDES[((light.from / 45.0).round() as usize) % 8];
     let coming = if light.height >= 75.0 { "from straight in front".to_string() } else { format!("from {side}") };
     let height = if light.height < 20.0 { ", low, with long shadows" } else if (55.0..75.0).contains(&light.height) { ", from high up" } else { "" };
     let how = if light.strength >= 70.0 { "strong, " } else if light.strength <= 30.0 { "soft, " } else { "" };
-    let around = if light.ambient <= 25.0 { " The rest of the picture is dark." } else { "" };
-    // Said to a model, in English, never translated: the page's strings script does not take it.
-    const ASK: &str = "Make the lighting look natural and believable, as it is lit now:";
-    let what = format!("{how}{}", colour_words(light.colour));
-    let article = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
-    format!("{ASK} {article} {what} light coming {coming}{height}.{around} Keep everything else as it is.")
+    (format!("{how}{}", colour_words(light.colour)), coming, height)
 }
 
 /// A light's colour in words: white when it is near grey, "pale" when it is little coloured (a
@@ -380,6 +394,17 @@ mod tests {
         let rgba = Pixels::new(4, 4, 4, vec![200; 64]);
         let out = lit(&rgba, &Mat { w: 4, h: 4, c: 1, data: vec![0.0; 16] }, &Light { colour: [255, 255, 255], ..START }, (4, 4));
         assert_eq!(out.data, vec![200; 48]);
+    }
+
+    #[test]
+    fn the_short_words_say_the_light_alone() {
+        assert_eq!(short_words(&START), "pale orange light coming from the upper left");
+        assert_eq!(short_words(&Light { from: 180.0, height: 30.0, colour: [255, 154, 90], strength: 80.0, ambient: 25.0, ..START }),
+                   "strong, orange light coming from the left, dark shadows");
+        assert_eq!(short_words(&Light { from: 270.0, height: 60.0, colour: [40, 90, 255], strength: 20.0, ambient: 26.0, ..START }),
+                   "soft, blue light coming from below, from high up");
+        assert_eq!(short_words(&Light { height: 10.0, colour: [255, 255, 255], ..START }), "white light coming from the upper left, low, with long shadows");
+        assert_eq!(short_words(&Light { height: 75.0, ..START }), "pale orange light coming from straight in front");
     }
 
     #[test]

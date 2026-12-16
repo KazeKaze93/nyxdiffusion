@@ -247,21 +247,6 @@ CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name],
 CLIENT = "\u0000client"
 
 
-# Light's words to an edit model (the Rust server's relight::words): an ask around the light. IC-Light
-# reads CLIP's words, not an ask: the light alone is said to it.
-LIGHT_ASKED = re.compile(r"as it is lit now: (?:an? )?(.+?)\.(\s*The rest of the picture is dark\.)?\s*Keep everything else as it is\.?\s*$")
-
-
-def light_words(words):
-    # type: (str) -> str
-    """The light Light's words to an edit model tell, as IC-Light takes words ("strong, orange
-    light coming from the left, dark shadows"); other words as they are."""
-    found = LIGHT_ASKED.search(words)
-    if not found:
-        return words
-    return found.group(1) + (", dark shadows" if found.group(2) else "")
-
-
 def model_folders_of(host):
     # type: (Any) -> Dict[str, List[str]]
     """The folders each kind of model is kept in, as the host says them, for the server's index
@@ -3857,7 +3842,7 @@ class Works(object):
                 return
             how = {"words": request["words"], "model": request["model"], "seed": request["seed"] + index}
             if request.get("relight"):
-                out, infotext = self.host.relight(image, before, light_words(request["words"]), dict(how, **asked))
+                out, infotext = self.host.relight(image, before, request["words"], dict(how, **asked))
             else:
                 out, infotext = self.host.edit(image, request["words"], how)
             if job.stop:
