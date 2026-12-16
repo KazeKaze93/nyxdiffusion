@@ -381,6 +381,8 @@ For Repaint, describe the spot, not the whole picture: `red balloon`, not `a gir
 
 `Transparent background`, in the sheet's form, makes the pictures with no background from the start: LayerDiffuse, with SDXL checkpoints only. It needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` from LayerDiffusion/layerdiffusion-v1 (900 MB together) in a `layer_model` folder of the models; nothing is downloaded. The pictures are PNGs with alpha, and finishing keeps it; a fix gives an opaque version. Leave the background out of the words: with `simple background` one of two pictures came with a pink haze around the figure.
 
+`Seamless tile`, in the same form, makes pictures that tile with no seam, for textures and patterns: the left edge meets the right and the top the bottom. While the picture is drawn, the model and the VAE see its edges as each other's neighbours (their convolutions wrap round); finishing keeps it so. SD 1.5 and SDXL checkpoints only, not with Turbo; nothing is downloaded. Ask for a texture or a pattern in the words: a scene comes out as a scene, cut to tile.
+
 - `Colour`, the second brush, lays a colour on the picture before the pass: a red stroke with `a bush of red roses` turns into roses at a high strength and stays a flat blob at a low one. Six recent colours are kept, and an eyedropper takes one from the picture.
 - `Fit what is around` follows an inpainting ControlNet, where one is on disk, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.
 

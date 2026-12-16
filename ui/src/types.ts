@@ -58,6 +58,8 @@ export interface SheetRequest {
   vae?: string
   /** The pictures with a transparent background (LayerDiffuse, SDXL): only where options.transparent. */
   transparent?: boolean
+  /** A picture that tiles: its edges wrap round (SD 1.5 and SDXL checkpoints). */
+  seamless?: boolean
   /** '': the checkpoint the host has loaded. */
   model: string
   /** The cards the request is put together from, beside the text; in their order. */

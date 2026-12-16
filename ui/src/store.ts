@@ -345,6 +345,7 @@ export const hiddenInUse = (state: State): string => {
     batch: !!options.batch?.can && (request.batch ?? 1) > 1,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
+    seamless: !!request.seamless,
     likeness: state.likeness !== options.variation.default,
   }
   return arranged('request', options.setup)

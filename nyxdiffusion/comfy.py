@@ -657,6 +657,47 @@ class _NoisePerPicture(object):
         return made
 
 
+SEAMLESS_ONLY = "A seamless tile is made with SD 1.5 and SDXL checkpoints only."
+
+
+def _convolutions(owner):
+    """The 2D convolutions of a model or a VAE as ComfyUI holds them (ModelPatcher's model, the
+    VAE's first_stage_model), or of a torch module itself."""
+    import torch
+
+    module = getattr(getattr(owner, "model", None), "diffusion_model", None)
+    if module is None:
+        module = getattr(owner, "first_stage_model", None)
+    if module is None:
+        module = owner
+    if not isinstance(module, torch.nn.Module):
+        return []
+    return [one for one in module.modules() if isinstance(one, torch.nn.Conv2d) and any(int(side) > 0 for side in one.padding)]
+
+
+class Seamless(object):
+    """A picture that tiles: while inside, every padded 2D convolution of the given models and
+    VAEs wraps round the picture's edges (circular padding) instead of padding with zeros, so the
+    left edge is drawn as the right edge's neighbour and the top as the bottom's. Put back after."""
+
+    def __init__(self, owners):
+        self.owners = owners
+        self.was = []  # type: List[Any]
+
+    def __enter__(self):
+        for owner in self.owners:
+            for conv in _convolutions(owner):
+                self.was.append((conv, conv.padding_mode))
+                conv.padding_mode = "circular"
+        return self
+
+    def __exit__(self, *_):
+        for conv, mode in self.was:
+            conv.padding_mode = mode
+        self.was = []
+        return False
+
+
 class _Nothing(object):
     """A `with` that does nothing."""
 
@@ -4240,14 +4281,17 @@ class ComfyHost(Host):
         elif looks:
             model, latent = self._like(model, vae, looks, latent, width, height)
         transparent = bool(request.get("transparent"))
+        seamless = bool(request.get("seamless"))
+        if seamless and self.family(self._checkpoint_for(request.get("model"))) is not None:
+            raise RuntimeError(SEAMLESS_ONLY)
         if transparent:
             model = self._layered(model)  # no turbo: its engine is built without the patches
-        else:
+        elif not seamless:  # nor for seamless: its engine pads with zeros
             model = self._turbo_on(model, request, width, height)
         seeds = [int(one["seed"]) for one in batch] if batch else None
         subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
         try:
-            with _NoisePerPicture(seeds) if seeds else _Nothing():
+            with _NoisePerPicture(seeds) if seeds else _Nothing(), Seamless([model, vae] if seamless else []):
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0),
                                        switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
@@ -4255,15 +4299,16 @@ class ComfyHost(Host):
         finally:
             if looks and family == "anima":
                 self._unlike_anima(model)
-        if batch:
-            # Each picture decoded on its own: the memory of one, the same pixels. A batch that
-            # stopped half-way keeps the state of the whole pass; generate() cuts it (state_of).
-            pictures = [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))]
-            return pictures, self._checkpoint, self._kept if early is not None else None
-        # The last of the batch: references stand before it.
-        if transparent:
-            return [self._with_alpha(vae, samples)], self._checkpoint, self._kept if early is not None else None
-        return [self._picture(vae, samples[-1:])], self._checkpoint, self._kept if early is not None else None
+        with Seamless([vae] if seamless else []):
+            if batch:
+                # Each picture decoded on its own: the memory of one, the same pixels. A batch that
+                # stopped half-way keeps the state of the whole pass; generate() cuts it (state_of).
+                pictures = [self._picture(vae, samples[number:number + 1]) for number in range(len(batch))]
+                return pictures, self._checkpoint, self._kept if early is not None else None
+            # The last of the batch: references stand before it.
+            if transparent:
+                return [self._with_alpha(vae, samples)], self._checkpoint, self._kept if early is not None else None
+            return [self._picture(vae, samples[-1:])], self._checkpoint, self._kept if early is not None else None
 
     def enlarge(self, image, scale, upscaler):
         """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""
@@ -4523,16 +4568,19 @@ class ComfyHost(Host):
                 model = tiles.apply(model.clone())
             # Turbo, when asked for and built: the engine of the picture's sheet takes its finish
             # too (never in tiles).
-            if tiles is None:
+            # A seamless tile is finished seamless (its edges wrap round), never in tiles nor by Turbo.
+            seamless = bool(params.get("seamless")) and tiles is None
+            if tiles is None and not seamless:
                 model = self._turbo_on(model, params, params.get("width") or image.width, params.get("height") or image.height)
-            # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
-            latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
-            samples = self._sample(model, positive, negative, latent, request,
-                                   seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
-                                   denoise=float(how["denoise"]), last_text=True)
-            if tiles is not None and not tiles.seen:
-                raise RuntimeError("The tiled finish did not take part in the pass.")
-            return self._picture(vae, samples)
+            with Seamless([model, vae] if seamless else []):
+                # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
+                latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
+                samples = self._sample(model, positive, negative, latent, request,
+                                       seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
+                                       denoise=float(how["denoise"]), last_text=True)
+                if tiles is not None and not tiles.seen:
+                    raise RuntimeError("The tiled finish did not take part in the pass.")
+                return self._picture(vae, samples)
 
         return self._run(work), ""
 
