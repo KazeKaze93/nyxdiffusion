@@ -350,7 +350,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、调色
 
-选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有六个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
+选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有十二个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
 
 | 工具 | 作用 |
 |---|---|
@@ -362,6 +362,10 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 `Other pictures` 可从托盘再加最多两张图片，模型会在旁读取，即文字中的图片 2 和 3（`put her in the room of picture 2`）：klein 和 Kontext 把它们作为更多参考，Qwen-Image-Edit 作为它的第二、第三张图片。每多一张图片都会增加时间：两张时 klein 4B 用了 11 秒，Kontext 65 秒，Qwen-Image-Edit 128 秒。 `Character sheet` 从正面、四分之三侧、侧面和背面画出角色，再用 `Lay the views out as one sheet` 把四个视图并排排成一张新图片：klein 9B 约 35 秒，Qwen-Image-Edit 约 190 秒。 |
 | **Relight** | NyxDiffusion 自带：在转盘上设光源（方向、高度、颜色、强度、环境光），不经过模型立即显示在图上，并保存为一个版本。随后 `Finish` 把这道光做得真实可信，给出多个变体：用编辑模型，保留图片只加上光；或用 IC-Light，在这道光下重新画出图片（有自己的阴影和光斑，SD 1.5 的画风）。在 16 GB 显卡上 IC-Light 一个变体约 7 秒。 `Add a light` 可再加最多两个光源，各有自己的方向、颜色和强度（暖色主光加冷色轮廓光）：编辑模型会收到全部光源的描述，klein 9B 用 9–21 秒把人物左侧照成橙色、右侧照成蓝色；IC-Light 只跟随第一个光源，其余几乎看不出。 `Paint light` 可用当前所设光源的颜色在图上手绘光：预览在那里发光，编辑模型会收到手绘光晕的描述（klein 9B，15 秒），IC-Light 以它为起点（可能围绕光重画整个场景）。 使用 IC-Light 的 `fbc` 文件时，则在 `Background` 中从托盘选一张图片：人物被抠出放到那张图上，并按它的光照被照亮（6–9 秒）。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
+| **Frame** | 裁切、拉直、旋转和翻转，不用模型；`Fit the subject` 把网站需要的比例的裁切框放到人物或脸上。 |
+| **Motion** | 从静图做循环短片：镜头按深度在图上移动，不用模型。 |
+| **Warp** | 在抠出的部分上放图钉：拖动它们手动改姿势，或用多个姿势做循环短片。不用模型。 |
+| **Pixel art** | 大像素和少量颜色，像老游戏那样，不用模型：像素大小（1 到 32）、图片自身的颜色（2 到 64 种）、PICO-8 的十六色、Game Boy 的四种绿色或灰度，以及让渐变平滑的抖动。可按图片原大保留，或每块一个像素，用于游戏或精灵编辑器。 |
 
 ![Repaint：涂抹的区域、那里应该画什么，以及四个可选变体](docs/images/fix-repaint.jpg)
 
