@@ -71,6 +71,11 @@ export function LightStation() {
     ['#c58cff', t('Neon')],
   ]
 
+  // IC-Light's file that lights the picture by a background: the tray picture it is lit by.
+  const tray = useStore((state) => state.tray)
+  const [background, setBackground] = useState<string | null>(null)
+  const besides = tray.filter((entry) => entry.id !== fixing)
+
   const [light, setLight] = useState<Light>(START)
   // Which light the dial and the sliders move: 0 the first, 1 and 2 the others.
   const [editing, setEditing] = useState(0)
@@ -226,7 +231,9 @@ export function LightStation() {
   }
 
   // ---- finishing by the edit model: the light kept as a version, then the model makes it believable
-  const ready = !!source && touched && !!chosen && !running && !busy
+  const byBackground = (limits?.backgrounds ?? []).includes(chosen) && !(limits?.models ?? []).includes(chosen)
+  const backdrop = besides.some((entry) => entry.id === background) ? background : null
+  const ready = !!source && touched && !!chosen && !running && !busy && (!byBackground || !!backdrop)
   const finish = async () => {
     if (!ready || !fixing) return
     setBusy(t('Lighting the picture at its size…'))
@@ -241,7 +248,8 @@ export function LightStation() {
       setShown(null)
       setAsked(count)
       // IC-Light reads tags, not an ask: the light alone.
-      const started = await useStore.getState().instruct(!(limits?.models ?? []).includes(chosen) ? short : words, chosen, count)
+      const started = await useStore.getState().instruct(!(limits?.models ?? []).includes(chosen) ? short : words, chosen, count,
+        byBackground && backdrop ? [backdrop] : undefined)
       setJobId(started)
       if (started === null) setAsked(0) // it could not be asked for: the page says why
     } catch (failed) {
@@ -481,6 +489,25 @@ export function LightStation() {
             <p role="note" className="text-xs leading-snug text-muted-foreground">
               {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
             </p>
+          )}
+          {byBackground && (
+            <Field label={t('Background')} hint={t('This IC-Light puts the person on a picture of the tray and lights them as that picture lights them: the dial and the painted light are not used.')}>
+              <div role="group" aria-label={t('Background')} className="flex flex-wrap gap-1.5">
+                {besides.map((entry, index) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-label={t('Tray picture {0}', index + 1)}
+                    aria-pressed={backdrop === entry.id}
+                    onClick={() => setBackground(backdrop === entry.id ? null : entry.id)}
+                    className={cn(THUMB, 'h-14 w-11', backdrop === entry.id && 'ring-2 ring-foreground')}
+                  >
+                    <img src={api.imageUrl(entry.final || entry.id, 'thumb')} alt="" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+                {besides.length === 0 && <p className="text-[11px] text-muted-foreground">{t('Put the background picture in the tray first.')}</p>}
+              </div>
+            </Field>
           )}
           {models.length > 0 && (
             <SliderField label={t('Variants')} value={count} min={limits?.limits.count[0] ?? 1} max={limits?.limits.count[1] ?? 8} step={1} onChange={setCount} />
