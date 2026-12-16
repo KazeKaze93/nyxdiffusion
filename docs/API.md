@@ -182,6 +182,8 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /locale` | `code` | `{code, strings, server}`: the texts of one language, keyed by the English, the data folder's and the add-ons' files over the built-in one; `server` the sentences of the server (`nyxdiffusion/locales/server.json`) it has, which the page translates in every answer, exactly or with their `{0}` values found. 404 when there is no file of that code |
 | `GET /mockups` *server* | | `{templates: [{id, name, width, height, from}]}`: the templates of mock-ups, the app's own (`poster`, `framed`, `phone`, `book`) and those of the add-ons that are on (`<add-on>/<name>`, `from` the add-on) |
 | `GET /mockups/thumb` *server* | `id` | A small JPEG of a template |
+| `POST /pixel/preview` *server* | `id`, `source`, `pixel` {`block` 1–64, `colours` 2–64, `palette` `own`/`pico8`/`gameboy`/`grey`, `dither`, `large`} | The version as pixel art, a PNG at its small size (one pixel a block) |
+| `POST /pixel/keep` *server* | `id`, `source`, `pixel` | The version as pixel art kept as a new version: `picture`, `tray`; `params.pixel` {`from`, `pixel`} |
 | `POST /mockup` *server* | `id`, `template` | The newest version of a picture put on a template: a PNG as large as the template, the middle of the picture cut to its place, in its perspective and under its light |
 | `POST /fix/redraw` | `id`, `prompt`, `negative`, `strength`, `count`, `seed` | Redraw the whole picture with new words (image to image), as variants |
 | `POST /fix/extend` | `id`, `sides` {`left`, `right`, `top`, `bottom`}, `prompt`, `strength`, `count`, `seed`, `inpaint` | Grow the canvas; the model draws the new margins. Variants larger than the picture |
