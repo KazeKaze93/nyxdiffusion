@@ -78,3 +78,49 @@ test('Change: Ctrl+Enter asks, and an error of the server is shown', async ({ pa
   await page.unroute('**/nyxdiffusion/fix/instruct')
   expect((await (await request.get('/nyxdiffusion/jobs')).json()).jobs.some((job: { kind: string; state: string }) => job.kind === 'instruct' && job.state === 'running')).toBe(false)
 })
+
+// Other pictures (answer_instruct's "references"): up to two pictures of the tray read beside
+// the picture, numbered 2 and 3 in the order chosen; none sent when none is chosen.
+test('Change: other pictures of the tray read beside it', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  for (const prompt of ['a quiet room', 'a red coat', 'a garden']) {
+    expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count: 1, cards: [], refs: [] } } })).ok()).toBe(true)
+    await settled(request)
+    const other = (await sheets(request))[0].pictures[0].id as string
+    expect((await request.post('/nyxdiffusion/mark', { data: { id: other, picked: true } })).ok()).toBe(true)
+  }
+  const id = await picked(page, 'a woman standing')
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  const besides = (tray as { id: string }[]).map((entry) => entry.id).filter((one) => one !== id)
+  const side = panel(page)
+  const group = side.getByRole('group', { name: 'Other pictures' })
+  await expect(group.getByRole('button')).toHaveCount(besides.length)
+  const first = group.getByRole('button', { name: 'Tray picture 1', exact: true })
+  const second = group.getByRole('button', { name: 'Tray picture 2', exact: true })
+  const third = group.getByRole('button', { name: 'Tray picture 3', exact: true })
+  await second.click()
+  await first.click()
+  await expect(second).toHaveAttribute('aria-pressed', 'true')
+  await expect(second).toContainText('2')
+  await expect(first).toContainText('3')
+  // Two at most: the rest wait.
+  await expect(third).toBeDisabled()
+  await side.getByLabel('What to change').fill('put her in the room of picture 2')
+  const main = side.getByRole('button', { name: /^Change · \d+ variants?$/ })
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await main.click()
+  const body = (await sent).postDataJSON()
+  expect(body.references).toEqual([besides[1], besides[0]])
+  await settled(request)
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  const made = jobs.filter((job: { kind: string }) => job.kind === 'instruct').at(-1)
+  expect(made.state).toBe('done')
+  // Taken out again: none sent.
+  await second.click()
+  await first.click()
+  await expect(third).toBeEnabled()
+  const again = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await main.click()
+  expect((await again).postDataJSON().references).toBeUndefined()
+  await settled(request)
+})

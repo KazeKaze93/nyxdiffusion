@@ -409,10 +409,11 @@ class Host(object):
         reference (FLUX.2 Klein); none here."""
         return []
 
-    def edit(self, image, words, how):
-        # type: (Image.Image, str, Dict[str, Any]) -> Tuple[Image.Image, str]
-        """The picture changed as `words` say by the edit model how["model"], from how["seed"];
-        at the picture's size. Returns (image, infotext)."""
+    def edit(self, image, words, how, references=None):
+        # type: (Image.Image, str, Dict[str, Any], Optional[List[Image.Image]]) -> Tuple[Image.Image, str]
+        """The picture changed as `words` say by the edit model how["model"], from how["seed"],
+        reading `references` (other pictures, picture 2 and on) beside it; at the picture's
+        size. Returns (image, infotext)."""
         raise RuntimeError("Editing with words runs on NyxDiffusion's own engine.")
 
     def relight_models(self):
@@ -866,12 +867,16 @@ class FakeHost(Host):
         ImageDraw.Draw(out).text((8, 8), "IC-Light %s: %s" % (how.get("checkpoint") or "", words[:40]), fill=(255, 255, 255))
         return out, ""
 
-    def edit(self, image, words, how):
-        """The picture under a tint of the seed, the model and the words written on it."""
+    def edit(self, image, words, how, references=None):
+        """The picture under a tint of the seed, the model and the words written on it; each
+        other picture read beside it shown small along its bottom."""
         if self.delay:
             time.sleep(self.delay)
         tint = Image.new("RGB", image.size, _color(random.Random(int(how["seed"])), 0.7, 0.9))
         out = Image.blend(image.convert("RGB"), tint, 0.35)
+        side = max(8, min(image.size) // 4)
+        for place, other in enumerate(references or []):
+            out.paste(other.convert("RGB").resize((side, side)), (place * side, image.height - side))
         ImageDraw.Draw(out).text((8, 8), "%s: %s" % (how["model"], words[:40]), fill=(255, 255, 255))
         return out, ""
 

@@ -4210,6 +4210,14 @@
   "The picture speaks or sings the voice: lips, face and body move with it, {1} frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "图片说出或唱出这段声音：嘴唇、脸和身体随之而动，每秒 {1} 帧。影片与声音等长，最长 {0} 秒，并以它作为影片的声音。",
   "Choose a voice": "请选择一个声音",
   "Wan S2V moves the picture to a voice: choose a voice.": "Wan S2V 让图片随声音而动：请选择一个声音。",
-  "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.": "Wan S2V 需要在 audio_encoders 文件夹中放入音频编码器 wav2vec2_large_english。"
+  "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.": "Wan S2V 需要在 audio_encoders 文件夹中放入音频编码器 wav2vec2_large_english。",
+  "Change reads at most {0} other pictures beside the picture.": "Change 最多在图片旁读取 {0} 张其他图片。",
+  "One of the other pictures is gone from the library.": "其他图片中有一张已不在库中。",
+  "One of the other pictures is not in the library any more.": "其他图片中有一张已不在库中。",
+  "Other pictures": "其他图片",
+  "The picture itself cannot be one of the other pictures.": "图片本身不能作为其他图片之一。",
+  "The picture itself is picture 1. Pick up to {0} more from the tray and say in the words what to take from them: \"put her in the room of picture 2\".": "图片本身是图片 1。从托盘中再选最多 {0} 张，并在文字中说明要从中取什么：“put her in the room of picture 2”。",
+  "Tray picture {0}": "托盘图片 {0}",
+  "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model.": "只有编辑模型会读取其他图片：IC-Light 只为这张图片打光，请移除它们或选择一个编辑模型。"
  }
 }
