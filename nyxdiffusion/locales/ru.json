@@ -4061,8 +4061,6 @@
   "give him a red coat": "надень на него красное пальто",
   "make it a watercolour painting": "сделай акварелью",
   "make it night, with the street lamps on": "сделай ночь, с горящими фонарями",
-  "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models.": "На диске нет модели правки: положите FLUX.2 Klein в папку диффузионных моделей.",
-  "No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.": "На диске нет модели правки. Положите FLUX.2 Klein (4B) с текстовым энкодером Qwen3 4B и VAE FLUX.2 в папки моделей.",
   "Say it as you would to a person: what should be different, not the whole picture": "Скажите, как сказали бы человеку: что должно стать иначе, а не всю картинку",
   "Say what to change, as to a person: \"make it night\", \"turn her head\", \"a red coat\". An edit model draws it": "Скажите, что изменить, как человеку: «сделай ночь», «поверни ей голову», «красное пальто». Рисует модель правки",
   "That edit model is not on disk any more: pick another.": "Этой модели правки больше нет на диске: выберите другую.",
@@ -4187,6 +4185,9 @@
   "A little": "Немного",
   "The most": "Сильнее всего",
   "Finer shape": "Тоньше форма",
-  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 ещё раз проходит по форме, сверяясь с картинкой, и добавляет мелкие детали; каждая ступень дольше."
+  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 ещё раз проходит по форме, сверяясь с картинкой, и добавляет мелкие детали; каждая ступень дольше.",
+  "The edit model {0} needs {1} named {2}, in the {3} folder.": "Модели для правки {0} нужен {1} с именем {2} в папке {3}.",
+  "No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.": "Модели для правки на диске нет. Положите в папки моделей FLUX.2 Klein, Qwen-Image-Edit или FLUX.1 Kontext с её текстовым кодировщиком и VAE: файлы перечислены в README.",
+  "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "На диске нет модели правки: положите FLUX.2 Klein, Qwen-Image-Edit или FLUX.1 Kontext в папку диффузионных моделей."
  }
 }

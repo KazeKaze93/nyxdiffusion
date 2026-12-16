@@ -54,7 +54,8 @@ POSE_NODE = "DWPreprocessor"
 POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_384_bs5.torchscript.pt"}
 # The models ComfyUI loads in parts that NyxDiffusion knows how to put together, by family.
 #   tell       how a file of the family is told from its header alone: tensors it must have,
-#              each as (end of the name, None) or (end of the name, (which side, how long)).
+#              each as (end of the name, None) or (end of the name, (which side, how long)),
+#              how long being one length or a tuple of those allowed.
 #              ComfyUI's own model detection looks at the same tensors.
 #   encoder, vae   parts of the name of the text encoder and of the VAE file to load beside
 #              it, the likeliest first; a word of three letters or fewer is the whole name
@@ -63,6 +64,8 @@ POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_38
 #   named      values that differ for the files with a word in their name (a distilled model,
 #              a base one): the two cannot be told apart by what is in the file
 #   sigmas     a schedule of the family's own in place of the request's scheduler (_sample)
+#   by_width   (end of a tensor's name, {its second side: parts}): parts that differ for a file
+#              whose tensor is that wide (another size of the model, another text encoder)
 # All the numbers are those of ComfyUI's own workflows for these models.
 FAMILIES = {
     "anima": {"tell": [("llm_adapter.blocks.0.cross_attn.q_proj.weight", None)],
@@ -73,12 +76,14 @@ FAMILIES = {
                "encoder": ("qwen_3_4b",), "clip_type": "lumina2", "vae": ("ae", "flux_vae", "flux-vae"),
                "defaults": {"steps": 25, "cfg": 4.0, "sampler": "res_multistep", "scheduler": "simple", "width": 1024, "height": 1024},
                "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
-    # FLUX.2 klein 4B: a FLUX.2 model that reads the Qwen3 4B encoder (3 layers of 2560). The
-    # 9B one and FLUX.2 dev read other encoders and are not put together here.
-    "flux2klein": {"tell": [("double_stream_modulation_img.lin.weight", None), ("txt_in.weight", (1, 7680))],
+    # FLUX.2 klein 4B: a FLUX.2 model that reads the Qwen3 4B encoder (3 layers of 2560); klein
+    # 9B the same, reading Qwen3 8B (3 layers of 4096). FLUX.2 dev reads another encoder and is
+    # not put together here.
+    "flux2klein": {"tell": [("double_stream_modulation_img.lin.weight", None), ("txt_in.weight", (1, (7680, 12288)))],
                    "encoder": ("qwen_3_4b",), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
                    "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
-                   "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2"},
+                   "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2",
+                   "by_width": ("txt_in.weight", {12288: {"encoder": ("qwen_3_8b",)}})},
 }  # type: Dict[str, Dict[str, Any]]
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
@@ -143,7 +148,8 @@ def told_by(tensors):
         for name, about in tensors.items():
             if name.endswith(end) and isinstance(about, dict):
                 shape = about.get("shape") or []
-                if side is None or (len(shape) > side[0] and shape[side[0]] == side[1]):
+                lengths = side[1] if side is not None and isinstance(side[1], tuple) else (side[1],) if side else ()
+                if side is None or (len(shape) > side[0] and shape[side[0]] in lengths):
                     return True
         return False
 
@@ -151,6 +157,21 @@ def told_by(tensors):
         if all(has(end, side) for end, side in parts["tell"]):
             return name
     return None
+
+
+def parts_of(family, tensors):
+    # type: (str, Dict[str, Any]) -> Dict[str, Any]
+    """The parts a model of a family is put together with, by the header of its file: the
+    family's, or those of its by_width for a file whose tensor is that wide."""
+    parts = FAMILIES[family]
+    by = parts.get("by_width")
+    if by:
+        for name, about in tensors.items():
+            if (name == by[0] or name.endswith("." + by[0])) and isinstance(about, dict):
+                shape = about.get("shape") or []
+                if len(shape) > 1 and shape[1] in by[1]:
+                    return dict(parts, **by[1][shape[1]])
+    return parts
 
 
 def made_for(name, family):
@@ -239,6 +260,40 @@ def split_loras(prompt):
 EDIT_FAMILIES = ("flux2klein",)
 # The area such a model works at: about a million pixels, as it was taught, whatever the picture's.
 EDIT_AREA = 1024 * 1024
+# The models that do nothing but change a picture, so they are not offered for drawing, each put
+# together as the core's own workflow puts it. The encoded picture is the reference and the start
+# of the sampling.
+#   Qwen-Image-Edit (the first, 2509, 2511; "Image Edit (Qwen 2511)"): the picture goes to the text
+#   encoder too, which sees it; the model's flow shifted 3.1, CFG normed, an empty negative.
+#   FLUX.1 Kontext dev (ComfyUI's Kontext example): two text encoders, a guidance of 2.5 in place
+#   of CFG, the negative the positive zeroed out.
+EDIT_ONLY = {
+    "qwen_image_edit": {"encoder": ("qwen_2.5_vl_7b", "qwen_25_vl_7b", "qwen2.5_vl_7b"), "clip_type": "qwen_image",
+                        "vae": ("qwen_image_vae",), "shift": 3.1,
+                        "defaults": {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple"}},
+    "flux_kontext": {"encoders": (("clip_l",), ("t5xxl", "t5_xxl")), "clip_type": "flux", "vae": ("ae", "flux_vae", "flux-vae"),
+                     "guidance": 2.5, "defaults": {"steps": 20, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}},
+}  # type: Dict[str, Dict[str, Any]]
+
+
+def edit_only_of(name, tensors):
+    # type: (str, Dict[str, Any]) -> Optional[str]
+    """The family of EDIT_ONLY a diffusion model is of, by its header and its name, or None.
+    Qwen-Image-Edit has Qwen-Image's tensors: 2511 says it edits by one of its own, the earlier
+    ones only by "edit" in their name. Qwen-Image-Layered (a tensor of its own) is not one.
+    FLUX.1 Kontext has FLUX.1 dev's tensors and says it by "kontext" in its name."""
+    def has(end):
+        return any(one == end or one.endswith("." + end) for one in tensors)
+
+    named = os.path.basename(name.replace("\\", "/")).lower()
+    if has("double_blocks.0.img_attn.qkv.weight") and has("guidance_in.in_layer.weight") \
+            and not has("double_stream_modulation_img.lin.weight") and "kontext" in named:
+        return "flux_kontext"
+    if not (has("txt_norm.weight") and has("img_in.weight")) or has("time_text_embed.addition_t_embedding.weight"):
+        return None
+    if has("__index_timestep_zero__") or "edit" in named:
+        return "qwen_image_edit"
+    return None
 
 
 def edit_size(width, height):
@@ -689,6 +744,24 @@ class ComfyHost(Host):
                 found[name] = family
         return found
 
+    def _header_of(self, name):
+        # type: (str) -> Dict[str, Any]
+        """The header of a diffusion model of the folder, or of a .gguf one; empty when there is
+        none to read."""
+        path = None
+        try:
+            import folder_paths
+
+            path = folder_paths.get_full_path("diffusion_models", name)
+        except Exception:
+            path = None
+        if not path and name.lower().endswith(".gguf"):
+            from . import gguf_models
+
+            path = gguf_models.path_of(name)
+        found = tensors_of(path or "")
+        return found if isinstance(found, dict) else {}
+
     def family(self, name):
         # type: (Any) -> Optional[str]
         """The family of a model that is loaded in parts; None for a checkpoint."""
@@ -698,7 +771,60 @@ class ComfyHost(Host):
         return dict((name, dict(made_for(name, family), family=family)) for name, family in self._in_parts().items())
 
     def edit_models(self):
-        return sorted((name for name, family in self._in_parts().items() if family in EDIT_FAMILIES), key=str.lower)
+        drawing = [name for name, family in self._in_parts().items() if family in EDIT_FAMILIES]
+        return sorted(set(drawing) | set(self._edit_only()), key=str.lower)
+
+    def _edit_only(self):
+        # type: () -> Dict[str, str]
+        """The diffusion models that only edit (EDIT_ONLY), as {name: family}."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for name in _files("diffusion_models"):
+            try:
+                header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            except Exception:  # not a .safetensors file, or not one whose header can be read
+                continue
+            family = edit_only_of(name, header) if isinstance(header, dict) else None
+            if family:
+                found[name] = family
+        return found
+
+    def _edit_parts(self, name, parts):
+        """(model, clip, vae) of a model that only edits, loaded as the core's workflow loads it.
+        It stays loaded as a drawing model does, in its place: the two seldom fit together."""
+        import nodes
+
+        with self._lock:
+            loaded = self._loaded
+        if loaded is None or loaded[0] != name:
+            self._loaded = None
+            self._video = None
+            self._sound = None
+            self._mesh = None
+
+            def beside(kind, words, what):
+                found = part_named(_files(kind), words)
+                if found is None:
+                    raise RuntimeError("The edit model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+                return found
+
+            if parts.get("encoders"):
+                first, second = [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
+            else:
+                first, second = beside("text_encoders", parts["encoder"], "a text encoder"), None
+            vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+            model = nodes.UNETLoader().load_unet(name, "default")[0]
+            if second:
+                clip = nodes.DualCLIPLoader().load_clip(first, second, parts["clip_type"], "default")[0]
+            else:
+                clip = nodes.CLIPLoader().load_clip(first, parts["clip_type"], "default")[0]
+            loaded = (name, model, clip, vae)
+            with self._lock:
+                self._loaded = loaded
+        return loaded[1:]
 
     def edit(self, image, words, how):
         """The picture changed as the words say: the edit model reads it as its reference
@@ -710,6 +836,9 @@ class ComfyHost(Host):
         name = str(how.get("model") or "")
         if name not in self.edit_models():
             raise RuntimeError("That edit model is not on disk any more: pick another.")
+        only = self._edit_only().get(name)
+        if only:
+            return self._edited_only(image, words, how, name, EDIT_ONLY[only])
         values = made_for(name, self.family(name))
         width, height = edit_size(image.width, image.height)
         self._for_pass({})
@@ -725,6 +854,56 @@ class ComfyHost(Host):
             positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": [reference]}, append=True)
                                   for one in (positive, negative)]
             latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
+            return self._picture(vae, self._sample(model, positive, negative, latent, settings, int(how["seed"])))
+
+        out = self._run(work)
+        return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
+
+    def _drawing_family(self):
+        # type: () -> Optional[str]
+        """The family of the drawing model used last, which the sampling follows (its own
+        schedule); none while a model that only edits is loaded in its place (_edit_parts)."""
+        loaded = self._loaded
+        return self.family(self._checkpoint) if loaded is None or loaded[0] == self._checkpoint else None
+
+    def _edited_only(self, image, words, how, name, parts):
+        """The picture changed by a model that only edits (EDIT_ONLY), as the core's workflow
+        does it, the picture at about a million pixels encoded as the reference and the start.
+        Qwen-Image-Edit: the picture read by the text encoder for the words and for an empty
+        negative; the model's flow shifted, CFG normed. Kontext: the words alone encoded, with
+        the reference and the guidance; the negative that zeroed out. The words' LoRA tags are
+        not read: such a model has none here."""
+        import numpy as np
+        from PIL import Image
+
+        values = parts["defaults"]
+        width, height = edit_size(image.width, image.height)
+        self._for_pass({})
+        settings = self._settings(values["sampler"], values["scheduler"], values["steps"], values["cfg"])
+
+        def work():
+            import torch
+
+            model, clip, vae = self._edit_parts(name, parts)
+            seen = image.convert("RGB").resize((width, height), Image.LANCZOS)
+            pixels = torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
+            if parts.get("guidance") is not None:
+                import node_helpers
+                import nodes
+
+                start = vae.encode(pixels)
+                positive = nodes.CLIPTextEncode().encode(clip, words)[0]
+                positive = node_helpers.conditioning_set_values(positive, {"reference_latents": [start]}, append=True)
+                positive = node_helpers.conditioning_set_values(positive, {"guidance": parts["guidance"]})
+                negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+                return self._picture(vae, self._sample(model, positive, negative, {"samples": start}, settings, int(how["seed"])))
+            from comfy_extras import nodes_cfg, nodes_model_advanced, nodes_qwen
+
+            positive = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, words, vae, pixels)[0]
+            negative = _v3(nodes_qwen.TextEncodeQwenImageEditPlus, clip, "", vae, pixels)[0]
+            model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, parts["shift"])[0]
+            model = _v3(nodes_cfg.CFGNorm, model, 1.0)[0]
+            latent = {"samples": vae.encode(pixels)}
             return self._picture(vae, self._sample(model, positive, negative, latent, settings, int(how["seed"])))
 
         out = self._run(work)
@@ -1114,7 +1293,7 @@ class ComfyHost(Host):
             self._mesh = None
             family = self.family(name)
             if family:
-                model, clip, vae = self._assembled(name, FAMILIES[family], self.gguf())
+                model, clip, vae = self._assembled(name, parts_of(family, self._header_of(name)), self.gguf())
             else:
                 model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             loaded = (name, model, clip, vae)
@@ -2716,7 +2895,7 @@ class ComfyHost(Host):
         self._part = 0.0
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
-        family = self.family(self._checkpoint)
+        family = self._drawing_family()
         # DeepCache keeps what the previous step worked out: a picture carried on would start
         # without it, so a sheet with DeepCache is made whole at once.
         parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \

@@ -2389,7 +2389,36 @@ class ComfyPartsTest(Temp):
         lumina = {"cap_embedder.1.weight": {"shape": [2304, 2304]}, "noise_refiner.0.attention.k_norm.weight": {"shape": [96]}}
         klein4 = {"double_stream_modulation_img.lin.weight": {"shape": [18432, 3072]}, "txt_in.weight": {"shape": [3072, 7680]}}
         klein9 = {"double_stream_modulation_img.lin.weight": {"shape": [24576, 4096]}, "txt_in.weight": {"shape": [4096, 12288]}}
-        self.assertEqual([comfy.told_by(one) for one in (zimage, lumina, klein4, klein9, {})], ["zimage", None, "flux2klein", None, None])
+        klein_other = {"double_stream_modulation_img.lin.weight": {"shape": [24576, 4096]}, "txt_in.weight": {"shape": [4096, 15360]}}
+        self.assertEqual([comfy.told_by(one) for one in (zimage, lumina, klein4, klein9, klein_other, {})], ["zimage", None, "flux2klein", "flux2klein", None, None])
+        # Klein 9B reads Qwen3 8B, 4B Qwen3 4B; a header with no such tensor is taken for 4B.
+        self.assertEqual([comfy.parts_of("flux2klein", one)["encoder"] for one in (klein4, klein9, {}, {"model.diffusion_model.txt_in.weight": {"shape": [4096, 12288]}},
+                                                                                     {"txt_in.weight": {"shape": [12288]}}, {"txt_in.weight": "odd"}, {"not_txt_in.weight": {"shape": [1, 12288]}})],
+                         [("qwen_3_4b",), ("qwen_3_8b",), ("qwen_3_4b",), ("qwen_3_8b",), ("qwen_3_4b",), ("qwen_3_4b",), ("qwen_3_4b",)])
+        nine = comfy.parts_of("flux2klein", klein9)
+        self.assertEqual(dict(nine, encoder=None), dict(comfy.FAMILIES["flux2klein"], encoder=None))
+        self.assertEqual(comfy.FAMILIES["flux2klein"]["encoder"], ("qwen_3_4b",))   # the family's own is left as it is
+        self.assertIs(comfy.parts_of("zimage", klein9), comfy.FAMILIES["zimage"])
+        self.assertEqual(comfy.part_named(["qwen_3_4b.safetensors", "qwen_3_8b_fp8mixed.safetensors"], nine["encoder"]), "qwen_3_8b_fp8mixed.safetensors")
+        # The host puts a model together with the parts its own header asks for.
+        import threading
+
+        host = object.__new__(comfy.ComfyHost)
+        host._lock, host._loaded, host._merge, host._checkpoint = threading.Lock(), None, None, ""
+        host.family = lambda name: "flux2klein"
+        host._header_of = lambda name: {"k9.safetensors": klein9}.get(name, klein4)
+        host.gguf = lambda: "gguf"
+        asked = []
+        host._assembled = lambda name, parts, gguf: asked.append((name, parts["encoder"], gguf)) or ("model", "clip", "vae")
+        host._skipped = lambda clip: clip
+        host._chosen_vae = lambda name, model, vae: vae
+        saved = sys.modules.get("nodes")
+        import types
+        sys.modules["nodes"] = types.ModuleType("nodes")
+        self.addCleanup(lambda: sys.modules.pop("nodes", None) if saved is None else sys.modules.__setitem__("nodes", saved))
+        self.assertEqual(host._models("k9.safetensors"), ("model", "clip", "vae"))
+        host._models("k4.safetensors")
+        self.assertEqual(asked, [("k9.safetensors", ("qwen_3_8b",), "gguf"), ("k4.safetensors", ("qwen_3_4b",), "gguf")])
         # What a name says of a model: a distilled one and a base one are made for other values.
         self.assertEqual((comfy.made_for("z_image_turbo_bf16.safetensors", "zimage")["steps"], comfy.made_for("z_image_bf16.safetensors", "zimage")["steps"]), (8, 25))
         self.assertEqual((comfy.made_for("flux-2-klein-4b.safetensors", "flux2klein")["cfg"], comfy.made_for("sub\flux-2-klein-base-4b.safetensors", "flux2klein")["cfg"]), (1.0, 5.0))
