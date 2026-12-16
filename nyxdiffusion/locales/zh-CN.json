@@ -4200,6 +4200,13 @@
   "smoother ×{0}": "更流畅 ×{0}",
   "Smoother film": "更流畅的影片",
   "That film is too long to put frames between its frames: {0} frames at most.": "这部影片太长，无法在帧之间补帧：最多 {0} 帧。",
-  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "这里没有在帧之间补帧的模型：请把 RIFE 或 FILM 放进 frame interpolation 文件夹。"
+  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "这里没有在帧之间补帧的模型：请把 RIFE 或 FILM 放进 frame interpolation 文件夹。",
+  "Second voice": "第二个声音",
+  "The person on the left speaks first": "左边的人先说",
+  "The person on the right speaks first": "右边的人先说",
+  "The second voice is not in the library any more: choose a sound, or a film with its sound.": "第二个声音已不在库中：请选择一个声音，或一部带声音的影片。",
+  "There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "这里没有能让两个人说话的模型：请把 InfiniteTalk multi（wan2.1_infiniteTalk_multi）放进 model_patches 文件夹，并把 wav2vec2 音频编码器放进 audio_encoders。",
+  "Two people in the picture: the second speaks after the first, from the other half of the picture.": "图中有两个人：第二个人在第一个人之后说话，位于图片的另一半。",
+  "Who speaks first": "谁先说"
  }
 }

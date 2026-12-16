@@ -29,6 +29,10 @@ interface Form {
   motion: string
   /** The voice the picture speaks (InfiniteTalk), '' for none. */
   voice: string
+  /** A second voice, spoken after the first by the person on the other half, '' for none. */
+  voice2: string
+  /** The half of the picture the first speaker is on. */
+  firstSide: 'left' | 'right'
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
@@ -48,11 +52,14 @@ function startForm(video: VideoOptions): Form {
     between: [],
     motion: '',
     voice: '',
+    voice2: '',
+    firstSide: 'left',
   }
   try {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
-    const merged = { ...usual, ...kept, last: '', between: [], motion: '', voice: '' }
+    const merged = { ...usual, ...kept, last: '', between: [], motion: '', voice: '', voice2: '' }
+    if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
     return merged
@@ -758,6 +765,7 @@ export function VideoStation() {
   // Keyframes: only between a first and a last picture, on a model that ends on one.
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
   const talking = family.talk && !!form.voice
+  const twoTalking = talking && !!family.talkTwo && !!form.voice2
   const keyed = family.lastFrame && (!!first || !!carried) && !!form.last
   const between = keyed ? form.between.filter(Boolean) : []
   const make = async () => {
@@ -767,6 +775,7 @@ export function VideoStation() {
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
         count: form.count, seed: form.seed, fast: form.fast && !!family.fast, first: family.firstFrame && !carried ? first ?? '' : '', last: family.lastFrame ? form.last : '',
         between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
+        ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
       toJoin.current = between.length ? { sheet, films: form.count } : null
       watchJobs()
@@ -812,6 +821,17 @@ export function VideoStation() {
             <Button variant="outline" size="sm" className="mt-1.5 w-full" disabled={takingVoice} onClick={() => voiceFile.current?.click()}>
               {takingVoice ? t('Adding the sound…') : t('A voice from a file…')}
             </Button>
+          </Field>
+        )}
+        {talking && family.talkTwo && (
+          <Field label={t('Second voice')} hint={t('Two people in the picture: the second speaks after the first, from the other half of the picture.')}>
+            <Select label={t('Second voice')} value={form.voice2 || NO_VOICE} options={[NO_VOICE, ...voices.map((one) => one.id)]} renderOption={voiceName}
+              onValueChange={(id) => setForm({ voice2: id === NO_VOICE ? '' : id })} />
+            {form.voice2 && (
+              <Select label={t('Who speaks first')} value={form.firstSide} options={['left', 'right']} className="mt-1.5"
+                renderOption={(side) => (side === 'left' ? t('The person on the left speaks first') : t('The person on the right speaks first'))}
+                onValueChange={(side) => setForm({ firstSide: side === 'right' ? 'right' : 'left' })} />
+            )}
           </Field>
         )}
         {carried ? (

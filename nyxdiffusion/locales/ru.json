@@ -4200,6 +4200,13 @@
   "smoother ×{0}": "плавнее ×{0}",
   "Smoother film": "Плавный фильм",
   "That film is too long to put frames between its frames: {0} frames at most.": "Этот фильм слишком длинный, чтобы дорисовать кадры между его кадрами: не больше {0} кадров.",
-  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "Здесь нет модели, которая дорисовывает кадры между кадрами: положите RIFE или FILM в папку frame interpolation."
+  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "Здесь нет модели, которая дорисовывает кадры между кадрами: положите RIFE или FILM в папку frame interpolation.",
+  "Second voice": "Второй голос",
+  "The person on the left speaks first": "Первым говорит человек слева",
+  "The person on the right speaks first": "Первым говорит человек справа",
+  "The second voice is not in the library any more: choose a sound, or a film with its sound.": "Второго голоса больше нет в библиотеке: выберите звук или фильм со звуком.",
+  "There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "Здесь нет модели, чтобы заговорили двое: положите InfiniteTalk multi (wan2.1_infiniteTalk_multi) в папку model_patches и аудиокодировщик wav2vec2 в audio_encoders.",
+  "Two people in the picture: the second speaks after the first, from the other half of the picture.": "Двое на картинке: второй говорит после первого, с другой половины картинки.",
+  "Who speaks first": "Кто говорит первым"
  }
 }

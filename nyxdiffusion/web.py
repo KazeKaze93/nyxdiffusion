@@ -3056,7 +3056,7 @@ class Works(object):
         models = self.host.video_models()
         return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
                              self.host.video_upscalers(), [family for family in set(models.values()) if self.host.video_talk(family)],
-                             self.host.video_smoothers())
+                             self.host.video_smoothers(), [family for family in set(models.values()) if self.host.video_talk_two(family)])
 
     def answer_video(self, body):
         """Ask for a sheet of films: the request of the Video station (video.clean), each film with
@@ -3138,6 +3138,14 @@ class Works(object):
             return "The voice is not in the library any more: choose a sound, or a film with its sound."
         if not request["first"] and not request["after"]:
             return "Choose the picture that speaks."
+        if request.get("voice2"):
+            if not self.host.video_talk_two(request["family"]):
+                return ("There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the "
+                        "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
+            second, more = self._voice_of(request["voice2"])
+            if second is None:
+                return "The second voice is not in the library any more: choose a sound, or a film with its sound."
+            seconds += more
         video.fit_to_voice(request, seconds)
         return ""
 
@@ -3161,6 +3169,11 @@ class Works(object):
         voice = self._voice_of(request["voice"])[0] if request.get("voice") else None
         if request.get("voice") and voice is None:
             raise RuntimeError("The voice is not in the library any more: choose a sound, or a film with its sound.")
+        if voice and request.get("voice2"):
+            second = self._voice_of(request["voice2"])[0]
+            if second is None:
+                raise RuntimeError("The second voice is not in the library any more: choose a sound, or a film with its sound.")
+            voice = [voice, second]
         stretches = len(ids) - 1
         for number in range(job.total):
             if job.stop:

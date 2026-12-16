@@ -811,6 +811,8 @@ export interface VideoFamily {
   motion: boolean
   /** The family can make a picture speak a voice here (InfiniteTalk on disk). */
   talk: boolean
+  /** Two people can speak, a voice each (InfiniteTalk multi). */
+  talkTwo?: boolean
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
@@ -905,6 +907,10 @@ export interface VideoAsked {
   motion_from: string
   /** The voice the picture speaks (InfiniteTalk): a sound, or a film with its sound. */
   voice: string
+  /** A second voice, spoken after the first by the person on the other half (InfiniteTalk multi). */
+  voice2?: string
+  /** The half the first speaker is on. */
+  first_side?: 'left' | 'right'
 }
 
 export interface Sheet {
