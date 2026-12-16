@@ -49,6 +49,14 @@ export function InstructStation() {
   const most = limits?.references ?? 0
   const besides = tray.filter((entry) => entry.id !== fixing)
   const chosenOthers = others.filter((id) => besides.some((entry) => entry.id === id))
+  // A character sheet: one variant for each view (the words the app's server gives), then the
+  // views laid side by side as a picture of its own.
+  const [views, setViews] = useState<{ key: string; label: string; words: string }[]>([])
+  const [sheetJob, setSheetJob] = useState<string | null>(null)
+  const [laying, setLaying] = useState(false)
+  useEffect(() => {
+    api.characterViews().then((answer) => setViews(answer.views)).catch(() => setViews([]))
+  }, [])
 
   const job = jobs.find((entry) => entry.id === jobId)
   const running = job?.state === 'waiting' || job?.state === 'running'
@@ -69,6 +77,30 @@ export function InstructStation() {
   }, [variants.length])
 
   const ready = !!source && words.trim().length > 0 && !!chosen && !running
+  const sheetDone = !!sheetJob && sheetJob === jobId && job?.state === 'done' && variants.length >= 2
+
+  const makeSheet = async () => {
+    if (!source || !chosen || running || !views.length) return
+    setShown(null)
+    setAsked(views.length)
+    const started = await useStore.getState().instruct(views[0].words, chosen, views.length, chosenOthers, views.map((one) => one.words))
+    setJobId(started)
+    setSheetJob(started)
+    if (started === null) setAsked(0)
+  }
+
+  const laySheet = async () => {
+    setLaying(true)
+    try {
+      const made = await api.characterSheet(variants)
+      useStore.setState({ tray: made.tray, notice: t('The character sheet is a picture of its own, in the tray.') })
+      setSheetJob(null)
+    } catch (error) {
+      useStore.setState({ error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setLaying(false)
+    }
+  }
 
   const run = async () => {
     if (!ready) return
@@ -77,6 +109,7 @@ export function InstructStation() {
     setAsked(count)
     const started = await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
     setJobId(started)
+    setSheetJob(null)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
 
@@ -249,6 +282,17 @@ export function InstructStation() {
             {t('Change · {0} {0|variant|variants}', count)}
           </Button>
           {!words.trim() && models.length > 0 && <p className="text-[11px] text-muted-foreground">{t('Write what to change.')}</p>}
+          {views.length > 0 && models.length > 0 && (
+            <Button variant="outline" className="h-9 w-full shrink-0" onClick={() => void makeSheet()} disabled={!source || !chosen || running}
+              title={t('The same character drawn from each side, one variant a side, then laid out side by side as one picture')}>
+              {t('Character sheet · {0} views', views.length)}
+            </Button>
+          )}
+          {sheetDone && (
+            <Button className="h-9 w-full shrink-0" onClick={() => void laySheet()} disabled={laying}>
+              {laying ? t('Laying out…') : t('Lay the views out as one sheet')}
+            </Button>
+          )}
         </div>
       </aside>
     </div>

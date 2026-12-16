@@ -3808,7 +3808,9 @@ class Works(object):
         """Change a picked picture as words say, with an edit model: body["id"], body["words"]
         ("make it night"), body["model"] (one of host.edit_models(); the first when not given),
         body["count"] variants from body["seed"] on, body["references"] up to EDIT_REFERENCES other
-        pictures of the library the model reads beside it (picture 2 and 3 of the words). The
+        pictures of the library the model reads beside it (picture 2 and 3 of the words);
+        body["each"] words of their own for each variant, as many variants as there are (the
+        views of a character sheet, whose words the app's server gives). The
         whole picture is drawn anew by the model with the picture as its reference; the variants
         stand as Repaint's do until one is chosen (answer_promote)."""
         body = body or {}
@@ -3817,6 +3819,12 @@ class Works(object):
         if source is None or self.library.get(source) is None:
             return 404, {"error": "That picture is not in the library."}
         words = body.get("words") if isinstance(body.get("words"), str) else ""
+        each = body.get("each") if isinstance(body.get("each"), list) else []
+        each = [one.strip()[:MAX_TEXT] for one in each if isinstance(one, str) and one.strip()]
+        if len(each) > INSTRUCT_LIMITS["count"][1]:
+            return 400, {"error": "Change makes at most %d variants at once." % INSTRUCT_LIMITS["count"][1]}
+        if each:
+            words = each[0]
         if not words.strip():
             return 400, {"error": "Write what to change."}
         models = self.host.edit_models()
@@ -3851,8 +3859,10 @@ class Works(object):
         request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models,
                    "references": found}
+        if each:
+            request["each"] = each
         self.library.drop_variants(picture_id)
-        count = whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
+        count = len(each) if each else whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
 
     def _run_instruct(self, job):
@@ -3883,13 +3893,14 @@ class Works(object):
         for index in range(job.total):
             if job.stop:
                 return
-            how = {"words": request["words"], "model": request["model"], "seed": request["seed"] + index}
+            said = request["each"][index] if request.get("each") else request["words"]
+            how = {"words": said, "model": request["model"], "seed": request["seed"] + index}
             if others:
                 how["references"] = list(request["references"])
             if request.get("relight"):
-                out, infotext = self.host.relight(image, before, request["words"], dict(how, **asked))
+                out, infotext = self.host.relight(image, before, said, dict(how, **asked))
             else:
-                out, infotext = self.host.edit(image, request["words"], how, others)
+                out, infotext = self.host.edit(image, said, how, others)
             if job.stop:
                 return  # given up half-way: not kept
             if out.size != image.size:
