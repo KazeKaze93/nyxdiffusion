@@ -179,6 +179,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   |---|---|---|---|
   | Qwen-Image-Edit (2511, 2509, the first) | its header; 2509 and the first by `edit` in the name | `qwen_2.5_vl_7b...` in `text_encoders`, `qwen_image_vae...` in `vae` | 20 steps, CFG 4, `euler`, `simple`; the encoder sees the picture too |
   | FLUX.1 Kontext dev | FLUX.1 dev's header and `kontext` in the name | `clip_l...` and `t5xxl...` in `text_encoders`, `ae` in `vae` | 20 steps, guidance 2.5 (CFG 1), `euler`, `simple` |
+  | IC-Light (`iclight_sd15_fc`), Light's finish only | its header | an SD 1.5 checkpoint in `checkpoints`: the picture's own when it is SD 1.5, else the first | 25 steps, CFG 2, `dpmpp_2m_sde`, `karras`; at about 512 by 640, then 1.5 times larger |
 
   FLUX.2 klein 9B and FLUX.1 Kontext dev are under Black Forest Labs' non-commercial licence: their files on Hugging Face open after it is accepted there.
 
@@ -356,6 +357,7 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 | **Extend** | NyxDiffusion's own: grow the picture on any side, and the model draws the new margins to fit what is there. |
 | **Redraw** | NyxDiffusion's own: the whole picture gone over again with new words, as several variants. |
 | **Change** | The picture changed as the words say (`make it night`, `a denim jacket instead of the sweater`) by an edit model that reads it: FLUX.2 klein, Qwen-Image-Edit or FLUX.1 Kontext, as several variants. On a 16 GB card one variant takes 7–9 s with klein 4B, 11–13 s with klein 9B, about 35 s with Kontext (fp8) and 60–85 s with Qwen-Image-Edit 2511 (int8), which keeps the rest of the picture best. |
+| **Relight** | NyxDiffusion's own: one light set on a dial (side, height, colour, strength, light around) shown at once on the picture, with no model, and kept as a version. `Finish` then makes that light believable as several variants: by an edit model, which keeps the picture and lays the light on it, or by IC-Light, which draws the picture anew in that light (its own shadows and sunlit patches, an SD 1.5 look). On a 16 GB card one IC-Light variant takes about 7 s. |
 | **Adjust** | NyxDiffusion's own: colour and tone with no model. See [Adjust](#adjust). |
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
@@ -611,7 +613,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B; for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B; for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
 - The desktop app for Linux is built from this repository and was not tried on a real machine yet ([ROADMAP](docs/ROADMAP.md), wave 6); there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting

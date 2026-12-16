@@ -4188,6 +4188,7 @@
   "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 对照图片再处理一遍形状，补上细小的细节；每一级耗时更长。",
   "The edit model {0} needs {1} named {2}, in the {3} folder.": "编辑模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
   "No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.": "磁盘上没有编辑模型。请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 及其文本编码器和 VAE 放进模型文件夹：所需文件见 README。",
-  "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 放进扩散模型文件夹。"
+  "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 放进扩散模型文件夹。",
+  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "这个 IC-Light 文件已不在磁盘上，或者没有可以加载它的 SD 1.5 大模型。"
  }
 }

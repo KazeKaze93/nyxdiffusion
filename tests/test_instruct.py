@@ -29,14 +29,23 @@ def wait_for(condition, seconds=10.0):
 class Asked(FakeHost):
     """The fake host, telling what it was asked to edit; its answer at another size when `odd`."""
 
-    def __init__(self, models=None, odd=False):
+    def __init__(self, models=None, odd=False, relights=()):
         FakeHost.__init__(self)
         self.asked = []
+        self.lit = []
         self.editors = ["fake-edit.safetensors", "other-edit.safetensors"] if models is None else models
+        self.relights = list(relights)
         self.odd = odd
 
     def edit_models(self):
         return list(self.editors)
+
+    def relight_models(self):
+        return list(self.relights)
+
+    def relight(self, image, original, words, how):
+        self.lit.append((image.getpixel((0, 0)), original.getpixel((0, 0)), words, dict(how)))
+        return FakeHost.relight(self, image, original, words, how)
 
     def edit(self, image, words, how):
         self.asked.append((image.size, image.getpixel((0, 0)), words, dict(how)))
@@ -142,9 +151,92 @@ class InstructRouteTest(unittest.TestCase):
     def test_options_say_which_models_there_are(self):
         works, _ = self.works(Asked())
         self.assertEqual(works.answer_options()[1]["instruct"],
-                         {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"]})
+                         {"count": 4, "limits": {"count": [1, 8]}, "models": ["fake-edit.safetensors", "other-edit.safetensors"], "relights": []})
+        works, _ = self.works(Asked(relights=["iclight_sd15_fc.safetensors"]))
+        self.assertEqual(works.answer_options()[1]["instruct"]["relights"], ["iclight_sd15_fc.safetensors"])
+
+    def lit_version(self, works, picture, light=True):
+        """A version as Light keeps it (the Rust server's /relight/keep): lit, its light made from
+        the picture."""
+        record = works.library.get(picture["id"])
+        params = dict(record["params"], model="dream-sd15.safetensors", prompt="a cat <lora:style:0.8>, sitting")
+        if light:
+            params["relight"] = {"from": picture["id"], "light": {"angle": 90}}
+        return works.library.add(Image.new("RGB", (256, 320), (250, 200, 0)), params, record["sheet"], "", parent=picture["id"], kind="final",
+                                 made_from=picture["id"])
+
+    def test_ic_light_reads_the_picture_before_the_light(self):
+        host = Asked(relights=["iclight_sd15_fc.safetensors"])
+        works, picture = self.works(host)
+        before = works.library.open(picture["id"]).getpixel((0, 0))
+        lit = self.lit_version(works, picture)
+        job = self.done(works, works.answer_instruct({"id": picture["id"], "words": "warm light from the left", "model": "iclight_sd15_fc.safetensors",
+                                                      "count": 2, "seed": 9}))
+        self.assertEqual(host.asked, [])   # not the edit models' way
+        self.assertEqual(host.lit, [((250, 200, 0), before, "warm light from the left",
+                                     {"words": "warm light from the left", "model": "iclight_sd15_fc.safetensors", "seed": seed,
+                                      "prompt": "a cat <lora:style:0.8>, sitting", "checkpoint": "dream-sd15.safetensors", "light": {"angle": 90}})
+                                    for seed in (9, 10)])
+        variants = [works.library.get(one) for one in job["pictures"]]
+        self.assertEqual([(one["kind"], one["parent"]) for one in variants], [("variant", picture["id"])] * 2)
+        self.assertEqual(variants[0]["params"]["instruct"], {"words": "warm light from the left", "model": "iclight_sd15_fc.safetensors", "seed": 9})
+        self.assertNotEqual(lit["id"], picture["id"])
+
+    def test_ic_light_is_told_the_light_not_the_ask(self):
+        from nyxdiffusion import web
+
+        ask = "Make the lighting look natural and believable, as it is lit now: %s Keep everything else as it is."
+        self.assertEqual(web.light_words(ask % "a strong, orange light coming from the left. The rest of the picture is dark."),
+                         "strong, orange light coming from the left, dark shadows")
+        self.assertEqual(web.light_words(ask % "an orange light coming from the upper left, from high up."), "orange light coming from the upper left, from high up")
+        self.assertEqual(web.light_words(ask % "a white light coming from straight in front."), "white light coming from straight in front")
+        for other in ("warm light from the left", "", "as it is lit now: a light. Keep it."):
+            self.assertEqual(web.light_words(other), other)
+        host = Asked(relights=["iclight_sd15_fc.safetensors"])
+        works, picture = self.works(host)
+        self.lit_version(works, picture)
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": ask % "a soft, blue light coming from below.", "model": "iclight_sd15_fc.safetensors",
+                                                "count": 1, "seed": 1}))
+        self.assertEqual(host.lit[0][2], "soft, blue light coming from below")
+        # The variant's mark keeps the words as they were asked.
+        self.assertTrue(host.lit[0][3]["words"].startswith("Make the lighting"))
+
+    def test_ic_light_on_a_picture_light_did_not_make_reads_it_itself(self):
+        host = Asked(models=[], relights=["iclight_sd15_fc.safetensors"])
+        works, picture = self.works(host)
+        self.lit_version(works, picture, light=False)
+        # With no edit model, IC-Light is the one asked for when none is named.
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 1}))
+        self.assertEqual(host.lit[0][:2], ((250, 200, 0), (250, 200, 0)))
+        # A light made from a version gone from the library: the picture itself too.
+        record = works.library.get(works.library.latest(picture["id"]))
+        record["params"]["relight"] = {"from": "gone"}
+        host.lit[:] = []
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 1}))
+        self.assertEqual(host.lit[0][:2], ((250, 200, 0), (250, 200, 0)))
+        for odd in ("not a light", {"from": 5}, {"from": ""}):
+            record["params"]["relight"] = odd
+            host.lit[:] = []
+            self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 1}))
+            self.assertEqual(host.lit[0][:2], ((250, 200, 0), (250, 200, 0)), odd)
+
+    def test_an_edit_model_named_like_nothing_known_is_refused_with_ic_light_there(self):
+        works, picture = self.works(Asked(models=["fake-edit.safetensors"], relights=["iclight_sd15_fc.safetensors"]))
+        self.assertEqual(works.answer_instruct({"id": picture["id"], "words": "x", "model": "gone.safetensors"}),
+                         (400, {"error": "That edit model is not on disk: pick another."}))
+        # The edit model is the first when none is named, IC-Light after it.
+        host = works.host
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 1}))
+        self.assertEqual((len(host.asked), host.lit), (1, []))
 
     def test_the_hosts_own_answers(self):
+        self.assertEqual(Host().relight_models(), [])
+        with self.assertRaises(RuntimeError) as raised:
+            Host().relight(Image.new("RGB", (8, 8)), Image.new("RGB", (8, 8)), "x", {"model": "m", "seed": 1})
+        self.assertEqual(str(raised.exception), "IC-Light runs on NyxDiffusion's own engine.")
+        out, info = FakeHost().relight(Image.new("RGB", (40, 30), (200, 0, 0)), Image.new("RGB", (20, 15), (0, 0, 200)), "warm", {"model": "m", "seed": 1})
+        self.assertEqual((out.size, info, out.getpixel((39, 29))), ((40, 30), "", (100, 0, 100)))
+        self.assertEqual(FakeHost().relight_models(), ["iclight_sd15_fc.safetensors"])
         self.assertEqual(Host().edit_models(), [])
         with self.assertRaises(RuntimeError) as raised:
             Host().edit(Image.new("RGB", (8, 8)), "x", {"model": "m", "seed": 1})
@@ -492,6 +584,249 @@ class ComfyEditOnlyTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.host.edit(Image.new("RGB", (64, 64)), "x", {"model": "flux-2-klein-4b.safetensors", "seed": 1})
         self.assertEqual(str(raised.exception), "drawing way")
+        self.assertNotIn("parts", self.seen)
+
+
+def shaped(**shapes):
+    return dict((name.replace("__", "."), {"dtype": "F16", "shape": shape}) for name, shape in shapes.items())
+
+
+FC = {"conv_in.weight": {"shape": [320, 8, 3, 3]}, "down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight": {"shape": [320, 768]}}
+SD15 = {"model.diffusion_model.input_blocks.0.0.weight": {"shape": [320, 4, 3, 3]}, "cond_stage_model.transformer.text_model.final_layer_norm.weight": {"shape": [768]}}
+
+
+class IcLightTest(unittest.TestCase):
+    def test_its_file_and_an_sd15_checkpoint_are_told_by_their_headers(self):
+        self.assertTrue(comfy.is_iclight(FC))
+        fbc = dict(FC, **{"conv_in.weight": {"shape": [320, 12, 3, 3]}})
+        sdxl_unet = dict(FC, **{"down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight": {"shape": [320, 2048]}})
+        for other in (fbc, sdxl_unet, {"conv_in.weight": FC["conv_in.weight"]}, {"x.conv_in.weight.y": {"shape": [320, 8, 3, 3]}}, {}, {"conv_in.weight": "odd"}):
+            self.assertFalse(comfy.is_iclight(other), other)
+        self.assertTrue(comfy.is_sd15(SD15))
+        sdxl = {"model.diffusion_model.input_blocks.0.0.weight": {"shape": [320, 4, 3, 3]}, "conditioner.embedders.0.transformer.x": {"shape": [1]},
+                "cond_stage_model.transformer.x": {"shape": [1]}}
+        sd2 = {"model.diffusion_model.input_blocks.0.0.weight": {"shape": [320, 4, 3, 3]}, "cond_stage_model.model.transformer.x": {"shape": [1]}}
+        inpaint = dict(SD15, **{"model.diffusion_model.input_blocks.0.0.weight": {"shape": [320, 9, 3, 3]}})
+        for other in (sdxl, sd2, inpaint, {}, {"cond_stage_model.transformer.x": {"shape": [1]}}):
+            self.assertFalse(comfy.is_sd15(other), other)
+
+    def test_its_start_is_a_smooth_map_of_the_light(self):
+        def at(picture, x, y):
+            return picture.getpixel((int(x * (picture.width - 1)), int(y * (picture.height - 1))))
+
+        left = comfy.light_map({"from": 180, "height": 0, "colour": "#ffffff", "strength": 100, "ambient": 0}, (64, 80))
+        self.assertEqual(left.size, (64, 80))
+        self.assertEqual(left.mode, "RGB")
+        self.assertEqual((at(left, 0, 0.5), at(left, 1, 0.5)), ((255, 255, 255), (0, 0, 0)))
+        self.assertEqual(at(left, 0.5, 0.0), at(left, 0.5, 1.0))   # the same from top to bottom
+        above = comfy.light_map({"from": 90, "height": 0, "colour": "#ffffff", "strength": 100, "ambient": 0}, (64, 80))
+        self.assertGreater(at(above, 0.5, 0)[0], 250)
+        self.assertLess(at(above, 0.5, 1)[0], 5)
+        # Straight in front: flat; little light around: the far side dark, more: lighter.
+        front = comfy.light_map({"from": 180, "height": 90, "colour": "#ffffff", "strength": 100, "ambient": 0}, (64, 80))
+        self.assertEqual(at(front, 0, 0.5), at(front, 1, 0.5))
+        lit = comfy.light_map({"from": 180, "height": 0, "colour": "#ffffff", "strength": 100, "ambient": 100}, (64, 80))
+        self.assertEqual(at(lit, 1, 0.5), (153, 153, 153))
+        # Its colour, its strength.
+        warm = comfy.light_map({"from": 180, "height": 0, "colour": "#ff8000", "strength": 0, "ambient": 0}, (64, 80))
+        self.assertEqual(at(warm, 0, 0.5), (127, 64, 0))
+        # Odd values: those it starts with (Light's START), or kept in bounds.
+        odd = comfy.light_map({"from": "left", "height": True, "colour": "orange", "strength": float("nan"), "ambient": 500}, (8, 8))
+        start = comfy.light_map({"from": 135, "height": 35, "colour": "#ffffff", "strength": 60, "ambient": 100}, (8, 8))
+        self.assertEqual(list(odd.getdata()), list(start.getdata()))
+        self.assertEqual(comfy.light_map({}, (0, -3)).size, (1, 1))
+        self.assertEqual(comfy.light_map({"colour": "#zzzzzz"}, (4, 4)).getpixel((0, 0)), comfy.light_map({}, (4, 4)).getpixel((0, 0)))
+
+    def test_its_size_is_about_its_demos(self):
+        self.assertEqual(comfy.relight_size(512, 640), (512, 640))
+        self.assertEqual(comfy.relight_size(1024, 1280), (512, 640))
+        self.assertEqual(comfy.relight_size(1344, 768), (768, 448))
+        self.assertEqual(comfy.relight_size(1024, 1280, int(512 * 640 * 1.5 ** 2)), (768, 960))
+        self.assertEqual(comfy.relight_size(4000, 100), (3648, 256))
+        for width, height in [(333, 777), (1, 1), (5000, 3000)]:
+            made = comfy.relight_size(width, height)
+            self.assertEqual((made[0] % 64, made[1] % 64), (0, 0))
+        self.assertEqual(comfy.ICLIGHT["steps"], 25)
+        self.assertEqual((comfy.ICLIGHT["cfg"], comfy.ICLIGHT["sampler"], comfy.ICLIGHT["scheduler"], comfy.ICLIGHT["denoise"], comfy.ICLIGHT["finer_denoise"]),
+                         (2.0, "dpmpp_2m_sde", "karras", 0.9, 0.5))
+
+    def folders(self, files, headers):
+        """ComfyUI's folders stubbed: `files` by kind, `headers` by file name."""
+        paths = types.ModuleType("folder_paths")
+        paths.get_full_path = lambda kind, name: "%s/%s" % (kind, name)
+        saved = sys.modules.get("folder_paths")
+        sys.modules["folder_paths"] = paths
+        self.addCleanup(lambda: sys.modules.pop("folder_paths", None) if saved is None else sys.modules.__setitem__("folder_paths", saved))
+        real_files, real_tensors = comfy._files, comfy.tensors_of
+        comfy._files = lambda kind: list(files.get(kind, []))
+        comfy.tensors_of = lambda path: headers.get(path.split("/", 1)[-1], {})
+        self.addCleanup(lambda: (setattr(comfy, "_files", real_files), setattr(comfy, "tensors_of", real_tensors)))
+
+    def test_its_files_are_listed_with_an_sd15_checkpoint_only(self):
+        files = {"diffusion_models": ["iclight_sd15_fc.safetensors", "B-ic.safetensors", "flux.safetensors"],
+                 "checkpoints": ["xl.safetensors", "dream.safetensors", "Anything.safetensors"]}
+        headers = {"iclight_sd15_fc.safetensors": FC, "B-ic.safetensors": FC, "flux.safetensors": {"double_blocks.0.x": {"shape": [1]}},
+                   "dream.safetensors": SD15, "Anything.safetensors": SD15, "xl.safetensors": {"conditioner.x": {"shape": [1]}}}
+        self.folders(files, headers)
+        host = object.__new__(comfy.ComfyHost)
+        self.assertEqual(host._sd15_checkpoints(), ["Anything.safetensors", "dream.safetensors"])
+        self.assertEqual(host.relight_models(), ["B-ic.safetensors", "iclight_sd15_fc.safetensors"])
+        files["checkpoints"] = ["xl.safetensors"]
+        self.assertEqual(host.relight_models(), [])
+
+    def test_its_file_is_put_on_the_checkpoint_as_differences(self):
+        import threading
+
+        files = {}
+        self.folders(files, {})
+        made = []
+
+        class Patcher(object):
+            def __init__(self, patches=None):
+                self.patches = patches or {}
+                self.model = types.SimpleNamespace(model_config=types.SimpleNamespace(unet_config={"cfg": 1}))
+
+            def clone(self):
+                made.append("clone")
+                return Patcher(dict(self.patches))
+
+            def add_patches(self, patches, strength):
+                made.append(("patches", strength))
+                self.patches.update(patches)
+
+        loader = types.SimpleNamespace(load_checkpoint=lambda name: made.append(("checkpoint", name)) or (Patcher(), "clip", "vae", "extra"))
+        nodes = types.ModuleType("nodes")
+        nodes.CheckpointLoaderSimple = lambda: loader
+        utils = types.ModuleType("comfy.utils")
+        utils.unet_to_diffusers = lambda config: {"conv_in.weight": "input_blocks.0.0.weight", "conv_in.bias": "input_blocks.0.0.bias"}
+        utils.load_torch_file = lambda path: made.append(("file", path)) or {"conv_in.weight": "w", "conv_in.bias": "b", "unknown.weight": "u"}
+        package = types.ModuleType("comfy")
+        package.utils = utils
+        saved = dict((name, sys.modules.get(name)) for name in ("nodes", "comfy", "comfy.utils"))
+        sys.modules.update({"nodes": nodes, "comfy": package, "comfy.utils": utils})
+
+        def back():
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        self.addCleanup(back)
+        host = object.__new__(comfy.ComfyHost)
+        host._lock, host._loaded, host._video, host._sound, host._mesh = threading.Lock(), ("old", 1, 2, 3), "v", "s", "m"
+        model, clip, vae = host._relight_parts("dream.safetensors", "ic.safetensors")
+        self.assertEqual((clip, vae), ("clip", "vae"))
+        self.assertEqual(model.patches, {"diffusion_model.input_blocks.0.0.weight": ("diff", ["w", {"pad_weight": True}]),
+                                         "diffusion_model.input_blocks.0.0.bias": ("diff", ["b", {"pad_weight": False}])})
+        self.assertEqual(made, [("checkpoint", "dream.safetensors"), ("file", "diffusion_models/ic.safetensors"), "clone", ("patches", 1.0)])
+        self.assertEqual((host._loaded[0], host._video, host._sound, host._mesh), ("dream.safetensors + ic.safetensors", None, None, None))
+        # Kept while the same pair is asked for; another checkpoint loads again.
+        del made[:]
+        host._relight_parts("dream.safetensors", "ic.safetensors")
+        self.assertEqual(made, [])
+        host._relight_parts("other.safetensors", "ic.safetensors")
+        self.assertEqual(made[0], ("checkpoint", "other.safetensors"))
+        # The sampling follows no drawing family meanwhile.
+        host._checkpoint = "dream.safetensors"
+        host.family = lambda name: "flux2klein"
+        self.assertIsNone(host._drawing_family())
+
+
+class ComfyRelightTest(unittest.TestCase):
+    """ComfyHost.relight() with ComfyUI's parts stubbed: two passes, the picture beside the noise."""
+
+    def setUp(self):
+        import torch
+
+        seen = self.seen = {"encoded": [], "passes": []}
+        helpers = types.ModuleType("node_helpers")
+        helpers.conditioning_set_values = lambda conditioning, values, append=False: [conditioning, values]
+        self.saved = sys.modules.get("node_helpers")
+        sys.modules["node_helpers"] = helpers
+
+        class Vae(object):
+            def encode(self, pixels):
+                seen["encoded"].append((tuple(pixels.shape), round(float(pixels[0, 0, 0, 0]), 3)))
+                return "latent%d" % len(seen["encoded"])
+
+        class Model(object):
+            model = types.SimpleNamespace(latent_format=types.SimpleNamespace(process_in=lambda latent: "in:" + latent))
+
+        host = object.__new__(comfy.ComfyHost)
+        host.relight_models = lambda: ["ic.safetensors"]
+        host._sd15_checkpoints = lambda: ["a15.safetensors", "dream.safetensors"]
+        host._relight_parts = lambda base, name: seen.__setitem__("parts", (base, name)) or (Model(), "clip", Vae())
+        host._for_pass = lambda params: seen.__setitem__("pass", params)
+        host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
+
+        def sample(model, positive, negative, latent, settings, seed, **rest):
+            seen["passes"].append((positive, negative, latent, settings, seed, rest))
+            return "samples"
+
+        host._sample = sample
+        sizes = iter([(512, 640), (768, 960)])
+        host._picture = lambda vae, samples: Image.new("RGB", next(sizes), (90, 90, 90))
+        host._run = lambda work: work()
+        self.host = host
+        from nyxdiffusion import prompt_syntax
+
+        self.real_encode = prompt_syntax.encode
+        prompt_syntax.encode = lambda clip, text, steps, cutoff=None: ("enc", text, steps)
+
+    def tearDown(self):
+        from nyxdiffusion import prompt_syntax
+
+        prompt_syntax.encode = self.real_encode
+        if self.saved is None:
+            sys.modules.pop("node_helpers", None)
+        else:
+            sys.modules["node_helpers"] = self.saved
+
+    def test_as_its_demo_does_it(self):
+        lit = Image.new("RGB", (1024, 1280), (255, 0, 0))
+        before = Image.new("RGB", (1024, 1280), (0, 0, 255))
+        out, info = self.host.relight(lit, before, "warm light from the left",
+                                      {"model": "ic.safetensors", "seed": 7, "prompt": "a cat <lora:xl:0.8>, sitting", "checkpoint": "dream.safetensors"})
+        self.assertEqual((out.size, info), ((1024, 1280), ""))
+        self.assertEqual(self.seen["parts"], ("dream.safetensors", "ic.safetensors"))
+        self.assertEqual(self.seen["pass"], {})
+        positive = ("enc", "a cat , sitting, warm light from the left, best quality", 25)
+        negative = ("enc", "lowres, bad anatomy, bad hands, cropped, worst quality", 25)
+        settings = {"steps": 25, "cfg": 2.0, "sampler": "dpmpp_2m_sde", "scheduler": "karras"}
+        # The picture before the light beside the noise, the lit one (then the first pass) the start.
+        self.assertEqual(self.seen["encoded"], [((1, 640, 512, 3), 0.0), ((1, 640, 512, 3), 1.0), ((1, 960, 768, 3), 0.0), ((1, 960, 768, 3), 0.353)])
+        self.assertEqual(self.seen["passes"], [
+            ([positive, {"noise_concat": "in:latent1"}], [negative, {"noise_concat": "in:latent1"}], {"samples": "latent2"}, settings, 7, {"denoise": 0.9}),
+            ([positive, {"noise_concat": "in:latent3"}], [negative, {"noise_concat": "in:latent3"}], {"samples": "latent4"}, settings, 7, {"denoise": 0.5}),
+        ])
+
+    def test_the_light_map_is_the_start_when_light_set_it(self):
+        lit = Image.new("RGB", (1024, 1280), (255, 0, 0))
+        before = Image.new("RGB", (1024, 1280), (0, 0, 255))
+        light = {"from": 180, "height": 0, "colour": "#00ff00", "strength": 100, "ambient": 0}
+        self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "light": light})
+        # The picture before the light beside the noise; the start the map: green, bright at the left.
+        self.assertEqual(self.seen["encoded"][:2], [((1, 640, 512, 3), 0.0), ((1, 640, 512, 3), 0.0)])
+        self.assertEqual(len(self.seen["encoded"]), 4)
+        self.host._picture = lambda vae, samples: Image.new("RGB", (512, 640))
+        self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "light": "not a light"})
+        self.assertEqual(self.seen["encoded"][5], ((1, 640, 512, 3), 1.0))
+
+    def test_another_checkpoint_than_sd15_gives_way_to_the_first_sd15(self):
+        for checkpoint in ("xl.safetensors", "", None):
+            self.seen["passes"][:] = []
+            sizes = iter([(512, 640), (768, 960)])
+            self.host._picture = lambda vae, samples: Image.new("RGB", next(sizes))
+            self.host.relight(Image.new("RGB", (64, 64)), Image.new("RGB", (64, 64)), "x", {"model": "ic.safetensors", "seed": 1, "checkpoint": checkpoint})
+            self.assertEqual(self.seen["parts"][0], "a15.safetensors")
+        # No words of the picture: the light's and IC-Light's own.
+        self.assertEqual(self.seen["passes"][0][0][0][1], "x, best quality")
+
+    def test_refused_without_its_file(self):
+        self.host.relight_models = lambda: []
+        with self.assertRaises(RuntimeError) as raised:
+            self.host.relight(Image.new("RGB", (64, 64)), Image.new("RGB", (64, 64)), "x", {"model": "ic.safetensors", "seed": 1})
+        self.assertEqual(str(raised.exception), "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.")
         self.assertNotIn("parts", self.seen)
 
 

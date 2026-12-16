@@ -395,6 +395,19 @@ class Host(object):
         at the picture's size. Returns (image, infotext)."""
         raise RuntimeError("Editing with words runs on NyxDiffusion's own engine.")
 
+    def relight_models(self):
+        # type: () -> List[str]
+        """The IC-Light files Light can finish with (an SD 1.5 checkpoint to put them on
+        there); none here."""
+        return []
+
+    def relight(self, image, original, words, how):
+        # type: (Image.Image, Image.Image, str, Dict[str, Any]) -> Tuple[Image.Image, str]
+        """The lit picture made believable by the IC-Light file how["model"]: `original` is the
+        picture before the light, the lit one the start; how["prompt"] and how["checkpoint"] the
+        picture's own. At the picture's size. Returns (image, infotext)."""
+        raise RuntimeError("IC-Light runs on NyxDiffusion's own engine.")
+
     def finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> Tuple[Image.Image, str]
         """Finish a picture from the picture itself: enlarge it how["scale"] times with
@@ -785,6 +798,17 @@ class FakeHost(Host):
 
     def edit_models(self):
         return ["fake-edit.safetensors"]
+
+    def relight_models(self):
+        return ["iclight_sd15_fc.safetensors"]
+
+    def relight(self, image, original, words, how):
+        """The lit picture half under the original, the words written on it."""
+        if self.delay:
+            time.sleep(self.delay)
+        out = Image.blend(image.convert("RGB"), original.convert("RGB").resize(image.size), 0.5)
+        ImageDraw.Draw(out).text((8, 8), "IC-Light %s: %s" % (how.get("checkpoint") or "", words[:40]), fill=(255, 255, 255))
+        return out, ""
 
     def edit(self, image, words, how):
         """The picture under a tint of the seed, the model and the words written on it."""
