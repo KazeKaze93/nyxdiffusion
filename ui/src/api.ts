@@ -546,6 +546,7 @@ export const api = {
   videoFrame: (id: string, at: number) => post<{ picture: Picture }>('/video/frame', { id, at }),
   videoSound: (id: string, sound: string) => post<{ film: Picture }>('/video/sound', { id, sound }),
   enlargeVideo: (id: string, scale: number) => post<{ job: Job; sheet: string }>('/video/upscale', { id, scale }),
+  smoothVideo: (id: string, times: number, slow: boolean) => post<{ job: Job; sheet: string }>('/video/smooth', { id, times, slow }),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
   /** A sound file of one's own (or a film's sound) kept as a sound of the library, on a sheet of its own. */
   addSound: (file: Blob, name: string) =>

@@ -102,6 +102,10 @@ MAX_BETWEEN = 4          # pictures a film passes through between its first and 
 ENLARGE = (1.5, 4.0)     # how many times larger a film is made by a video upscaler
 ENLARGE_STEPS = (1.5, 2.0, 3.0, 4.0)
 LONGEST_ENLARGED = 3840  # the longest side of an enlarged film, in pixels
+# Frames put between frames (RIFE or FILM, ComfyUI's FrameInterpolate): the times as many frames
+# offered, and the most frames a film so made may have (they are held in memory at once).
+SMOOTH_STEPS = (2, 3, 4)
+MOST_SMOOTHED = 1500
 MAX_TEXT = 4000
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -267,6 +271,20 @@ def enlarged_size(width, height, scale):
     return max(2, int(round(width * scale / 2.0)) * 2), max(2, int(round(height * scale / 2.0)) * 2), round(scale, 3)
 
 
+def smoothed_times(times, frames):
+    # type: (Any, int) -> int
+    """How many times as many frames a film of `frames` frames is made: `times` brought into
+    SMOOTH_STEPS (2 when it is not a number) and lowered while the film would pass
+    MOST_SMOOTHED frames; 0 when even twice as many would."""
+    if isinstance(times, bool) or not isinstance(times, (int, float)) or times != times:
+        times = SMOOTH_STEPS[0]
+    times = max(SMOOTH_STEPS[0], min(SMOOTH_STEPS[-1], int(round(times))))
+    frames = max(1, int(frames))
+    while times >= SMOOTH_STEPS[0] and (frames - 1) * times + 1 > MOST_SMOOTHED:
+        times -= 1
+    return times if times >= SMOOTH_STEPS[0] else 0
+
+
 def describe(request):
     # type: (Dict[str, Any]) -> str
     """How a film was made, in the A1111 family's way of writing it: the prompt, then a line of
@@ -279,6 +297,9 @@ def describe(request):
     enlarged = request.get("enlarged")
     if isinstance(enlarged, dict):
         settings.append(("Enlarged", "x%s by %s" % (enlarged.get("scale"), enlarged.get("model"))))
+    smoothed = request.get("smoothed")
+    if isinstance(smoothed, dict):
+        settings.append(("Slow motion" if smoothed.get("slow") else "Smoothed", "x%s frames by %s" % (smoothed.get("times"), smoothed.get("model"))))
     if request.get("voice"):
         settings.append(("Voice", request.get("voice")))
     keys = request.get("keys")
@@ -327,11 +348,12 @@ def write_film(pictures, fps, path):
             film.mux(packet)
 
 
-def options(models, fast, upscalers=(), talking=()):
-    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str]) -> Dict[str, Any]
+def options(models, fast, upscalers=(), talking=(), smoothers=()):
+    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
     each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
-    the models that enlarge films; `talking`: the families that can speak a voice here."""
+    the models that enlarge films; `talking`: the families that can speak a voice here;
+    `smoothers`: the models that put frames between frames."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -342,7 +364,8 @@ def options(models, fast, upscalers=(), talking=()):
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
-            "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS)}
+            "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),
+            "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS)}
 
 
 def with_sound(film, sound, path):
