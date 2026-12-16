@@ -154,3 +154,39 @@ test('two people speak, one after the other', async ({ page, request }) => {
   expect([plain.voice, plain.voice2, plain.first_side]).toEqual([one, undefined, undefined])
   await settled(request)
 })
+
+// Wan S2V (web.py answer_video, the family "wan_s2v"): nothing is made without a voice; with one,
+// the film is as long as it at 16 frames a second.
+test('Wan S2V moves a picture to a voice', async ({ page, request }) => {
+  await makeSheet(request, 'a singer', 1)
+  const picture = (await sheets(request))[0].pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture, picked: true } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/audio', { data: { prompt: 'a song', model: 'fake-sounds.safetensors', count: 1, seed: 61, seconds: 1 } })).ok()).toBe(true)
+  await settled(request)
+
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'The film to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-wan-s2v.safetensors', exact: true }).click()
+  await form.getByLabel('What happens').fill('she sings')
+  const voice = form.getByRole('combobox', { name: 'Voice', exact: true })
+  await expect(voice).toHaveText('Choose a voice')
+  await form.getByRole('group', { name: 'Start on' }).getByRole('button', { name: /^Seed / }).first().click()
+  const make = form.getByRole('button', { name: /^Make \d+ films?$/ })
+  await expect(make).toBeDisabled()
+  await voice.click()
+  await page.getByRole('option', { name: /^a song · seed 61$/ }).click()
+  await expect(form.getByText(/lips, face and body move with it, 16 frames a second/)).toBeVisible()
+  await expect(form.getByRole('combobox', { name: 'Second voice' })).toHaveCount(0)
+  await expect(make).toBeEnabled()
+  const making = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/video') && answer.request().method() === 'POST')
+  await make.click()
+  const { sheet } = await (await making).json()
+  await settled(request)
+  const { sheets: after } = await (await request.get('/nyxdiffusion/videos')).json()
+  const made = after.find((found: { id: string }) => found.id === sheet).pictures[0]
+  // One second of voice at 16 frames a second: 13 on the grid, 0.81 s (the fake film itself has 6 frames).
+  expect([made.params.model, made.params.fps, made.params.seconds]).toEqual(['fake-wan-s2v.safetensors', 16, 0.81])
+})

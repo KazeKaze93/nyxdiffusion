@@ -677,8 +677,9 @@ export function VideoStation() {
     api.sounds().then(({ sheets: found }) => setHeard(found.flatMap((sheet) => sheet.pictures)), () => setHeard([]))
   }, [talks])
   const voices = [...heard, ...allFilms.filter((one) => one.video?.sound)]
+  const voiceNeeded = !!(chosenModelOf(video, form?.model) && video?.families[chosenModelOf(video, form?.model)!.family]?.voiceNeeded)
   const voiceName = (id: string) => {
-    if (id === NO_VOICE) return t('None: the picture just moves')
+    if (id === NO_VOICE) return voiceNeeded ? t('Choose a voice') : t('None: the picture just moves')
     const found = voices.find((one) => one.id === id)
     if (!found) return id
     const words = String(found.params.prompt ?? '')
@@ -900,9 +901,9 @@ export function VideoStation() {
           <p className="text-xs text-muted-foreground">{t('The character of the picture moves as the people of the film move, its face and hands too; the film keeps its sound. No longer than the film.')}</p>
         )}
         {talking && (
-          <p className="text-xs text-muted-foreground">{t('The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.', video.seconds[1])}</p>
+          <p className="text-xs text-muted-foreground">{t('The picture speaks or sings the voice: lips, face and body move with it, {1} frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.', video.seconds[1], family.talkFps ?? 25)}</p>
         )}
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried)}>
+        <Button onClick={() => void make()} disabled={!form.prompt.trim() || running || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
           {t('Make {0} {0|film|films}', form.count)}
         </Button>
         <p className="text-xs text-muted-foreground">

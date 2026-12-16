@@ -888,6 +888,8 @@
  "UniPC with another update rule: close to UniPC, sometimes better at very few steps.",
  "Up to {0} parts.",
  "Uses up to four past steps, one model call each: as fast as Euler, settles in 20 to 30 steps.",
+ "Wan S2V moves the picture to a voice: choose a voice.",
+ "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.",
  "Warm, golden light.",
  "Weighs the model's inner layers anew: stronger colour and contrast, bolder shapes.",
  "Weight 0.6 to 1.0 is usual; above 1 it overcooks the picture, below 0.5 it is only a hint.",

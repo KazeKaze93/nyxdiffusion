@@ -4130,7 +4130,6 @@
   "Choose the picture that speaks.": "请选择要说话的图片。",
   "Film: {0}": "影片：{0}",
   "None: the picture just moves": "无：图片只是动起来",
-  "The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "图片说出或唱出这段声音：嘴唇、脸和身体随之而动，每秒 25 帧。影片与声音等长，最长 {0} 秒，并以它作为影片的声音。",
   "The picture that speaks": "说话的图片",
   "The voice is not in the library any more: choose a sound, or a film with its sound.": "这段声音已不在库中：请选择一个声音，或带声音的影片。",
   "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "这里没有让影片说话的模型：请把 InfiniteTalk（wan2.1_infiniteTalk_single）放进 model_patches 文件夹，并把 wav2vec2 音频编码器放进 audio_encoders。",
@@ -4207,6 +4206,10 @@
   "The second voice is not in the library any more: choose a sound, or a film with its sound.": "第二个声音已不在库中：请选择一个声音，或一部带声音的影片。",
   "There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "这里没有能让两个人说话的模型：请把 InfiniteTalk multi（wan2.1_infiniteTalk_multi）放进 model_patches 文件夹，并把 wav2vec2 音频编码器放进 audio_encoders。",
   "Two people in the picture: the second speaks after the first, from the other half of the picture.": "图中有两个人：第二个人在第一个人之后说话，位于图片的另一半。",
-  "Who speaks first": "谁先说"
+  "Who speaks first": "谁先说",
+  "The picture speaks or sings the voice: lips, face and body move with it, {1} frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "图片说出或唱出这段声音：嘴唇、脸和身体随之而动，每秒 {1} 帧。影片与声音等长，最长 {0} 秒，并以它作为影片的声音。",
+  "Choose a voice": "请选择一个声音",
+  "Wan S2V moves the picture to a voice: choose a voice.": "Wan S2V 让图片随声音而动：请选择一个声音。",
+  "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.": "Wan S2V 需要在 audio_encoders 文件夹中放入音频编码器 wav2vec2_large_english。"
  }
 }
