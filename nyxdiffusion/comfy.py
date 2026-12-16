@@ -276,6 +276,86 @@ EDIT_ONLY = {
 }  # type: Dict[str, Dict[str, Any]]
 
 
+# IC-Light (lllyasviel/ic-light, "fc"): an SD 1.5 UNet taught to light the picture beside its
+# noise (four more channels in) as its start shows. Its file is the difference from SD 1.5 in
+# diffusers' names, put on an SD 1.5 checkpoint. As its demo: the start, a smooth map of the
+# light (light_map; Light's preview, with the picture's own shapes in it, is not followed: tried),
+# drawn over at 0.9 at about 512 x 640, then at 1.5 times that size at 0.5; 25 steps, CFG 2,
+# DPM++ 2M SDE Karras, its own words added and its negative.
+ICLIGHT = {"steps": 25, "cfg": 2.0, "sampler": "dpmpp_2m_sde", "scheduler": "karras", "denoise": 0.9, "area": 512 * 640,
+           "finer": 1.5, "finer_denoise": 0.5, "positive": "best quality",
+           "negative": "lowres, bad anatomy, bad hands, cropped, worst quality"}
+
+
+def _shaped(tensors, end, check):
+    # type: (Dict[str, Any], str, Any) -> bool
+    for name, about in tensors.items():
+        if (name == end or name.endswith("." + end)) and isinstance(about, dict):
+            if check(list(about.get("shape") or [])):
+                return True
+    return False
+
+
+def is_iclight(tensors):
+    # type: (Dict[str, Any]) -> bool
+    """An IC-Light file that reads the picture alone ("fc"): SD 1.5's UNet in diffusers' names,
+    its first layer taking 8 channels."""
+    return _shaped(tensors, "conv_in.weight", lambda shape: shape[:2] == [320, 8]) \
+        and _shaped(tensors, "down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight", lambda shape: shape == [320, 768])
+
+
+def is_sd15(tensors):
+    # type: (Dict[str, Any]) -> bool
+    """An SD 1.5 checkpoint: its UNet takes 4 channels at 320, its text encoder is CLIP ViT-L's."""
+    return _shaped(tensors, "model.diffusion_model.input_blocks.0.0.weight", lambda shape: shape[:2] == [320, 4]) \
+        and any(name.startswith("cond_stage_model.transformer.") for name in tensors) \
+        and not any(name.startswith("conditioner.") for name in tensors)
+
+
+def light_map(light, size):
+    # type: (Dict[str, Any], Tuple[int, int]) -> Any
+    """The light Light was set to (the Rust server's relight::Light as its wire has it: from,
+    height in degrees, colour "#rrggbb", strength, ambient 0-100) as IC-Light's demo gives its
+    light: a smooth picture, bright where the light comes from, of its colour, dark away from
+    it as little light is around; flat as the light comes from the front. A PIL picture."""
+    import math
+
+    import numpy as np
+    from PIL import Image
+
+    def number(key, default, low, high):
+        value = light.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            value = default
+        return max(low, min(high, float(value)))
+
+    across, up = math.radians(number("from", 135.0, -360.0, 360.0)), math.radians(number("height", 35.0, 0.0, 90.0))
+    towards = (math.cos(up) * math.cos(across), -math.cos(up) * math.sin(across), math.sin(up))
+    colour = str(light.get("colour") or "")
+    try:
+        tint = np.array([int(colour[1 + 2 * one:3 + 2 * one], 16) for one in range(3)], dtype=np.float32) if re.match(r"^#[0-9a-fA-F]{6}$", colour) else np.ones(3, np.float32) * 255
+    except ValueError:
+        tint = np.ones(3, np.float32) * 255
+    tint = tint / max(1.0, float(tint.max()))
+    width, height = max(1, int(size[0])), max(1, int(size[1]))
+    xs = np.linspace(-1.0, 1.0, width, dtype=np.float32)[None, :]
+    ys = np.linspace(-1.0, 1.0, height, dtype=np.float32)[:, None]
+    level = np.clip(0.5 * (1.0 + xs * towards[0] + ys * towards[1]) + 0.5 * towards[2], 0.0, 1.0)
+    floor = 0.6 * number("ambient", 50.0, 0.0, 100.0) / 100.0
+    peak = 0.5 + 0.5 * number("strength", 60.0, 0.0, 100.0) / 100.0
+    shade = peak * (floor + (1.0 - floor) * level)
+    return Image.fromarray(np.clip(shade[..., None] * tint[None, None, :] * 255.0, 0, 255).astype(np.uint8), "RGB")
+
+
+def relight_size(width, height, area=None):
+    # type: (int, int, Optional[int]) -> Tuple[int, int]
+    """The size IC-Light works at: about `area` pixels (its demo's 512 x 640), the picture's
+    shape, each side a multiple of 64 and at least 256."""
+    area = area or ICLIGHT["area"]
+    scale = (float(area) / max(1, width * height)) ** 0.5
+    return (max(256, int(round(width * scale / 64.0)) * 64), max(256, int(round(height * scale / 64.0)) * 64))
+
+
 def edit_only_of(name, tensors):
     # type: (str, Dict[str, Any]) -> Optional[str]
     """The family of EDIT_ONLY a diffusion model is of, by its header and its name, or None.
@@ -855,6 +935,110 @@ class ComfyHost(Host):
                                   for one in (positive, negative)]
             latent = {"samples": torch.zeros([1, 4, height // 8, width // 8])}
             return self._picture(vae, self._sample(model, positive, negative, latent, settings, int(how["seed"])))
+
+        out = self._run(work)
+        return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
+
+    def _sd15_checkpoints(self):
+        # type: () -> List[str]
+        """The checkpoints that are SD 1.5, by their headers."""
+        try:
+            import folder_paths
+        except Exception:
+            return []
+        found = []
+        for name in _files("checkpoints"):
+            header = tensors_of(folder_paths.get_full_path("checkpoints", name) or "")
+            if isinstance(header, dict) and is_sd15(header):
+                found.append(name)
+        return sorted(found, key=str.lower)
+
+    def relight_models(self):
+        # type: () -> List[str]
+        """The IC-Light files of the diffusion models, when there is an SD 1.5 checkpoint to
+        put one on; none without one."""
+        try:
+            import folder_paths
+        except Exception:
+            return []
+        found = []
+        for name in _files("diffusion_models"):
+            header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+            if isinstance(header, dict) and is_iclight(header):
+                found.append(name)
+        return sorted(found, key=str.lower) if found and self._sd15_checkpoints() else []
+
+    def _relight_parts(self, base, name):
+        """(model, clip, vae) of the SD 1.5 checkpoint `base` with the IC-Light file `name` put
+        on its UNet: a difference for each layer, the first layer grown to take the picture
+        (ComfyUI pads it). Kept loaded in a drawing model's place, as a model that only edits."""
+        import comfy.utils
+        import folder_paths
+        import nodes
+
+        key = "%s + %s" % (base, name)
+        with self._lock:
+            loaded = self._loaded
+        if loaded is None or loaded[0] != key:
+            self._loaded = None
+            self._video = None
+            self._sound = None
+            self._mesh = None
+            model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(base)[:3]
+            names = comfy.utils.unet_to_diffusers(model.model.model_config.unet_config)
+            made = comfy.utils.load_torch_file(folder_paths.get_full_path("diffusion_models", name))
+            model = model.clone()
+            model.add_patches(dict(("diffusion_model." + names[one], ("diff", [value, {"pad_weight": one == "conv_in.weight"}]))
+                                   for one, value in made.items() if one in names), 1.0)
+            loaded = (key, model, clip, vae)
+            with self._lock:
+                self._loaded = loaded
+        return loaded[1:]
+
+    def relight(self, image, original, words, how):
+        """The lit picture `image` (Light's preview at full size) made believable by IC-Light
+        how["model"]: `original`, the picture before the light, read beside the noise; the start
+        the map of how["light"] (light_map), or the lit picture itself when there is none; the
+        picture's own words (how["prompt"], its LoRA tags left out) with the light's. On the
+        picture's checkpoint when it is SD 1.5 (how["checkpoint"]), else on the first SD 1.5
+        one. At the picture's size."""
+        import numpy as np
+        from PIL import Image
+
+        name = str(how.get("model") or "")
+        if name not in self.relight_models():
+            raise RuntimeError("That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.")
+        bases = self._sd15_checkpoints()
+        base = how.get("checkpoint") if how.get("checkpoint") in bases else bases[0]
+        text = ", ".join(one for one in (split_loras(str(how.get("prompt") or ""))[0].strip(), words.strip(), ICLIGHT["positive"]) if one)
+        settings = self._settings(ICLIGHT["sampler"], ICLIGHT["scheduler"], ICLIGHT["steps"], ICLIGHT["cfg"])
+        self._for_pass({})
+        first = relight_size(image.width, image.height)
+        finer = relight_size(image.width, image.height, int(ICLIGHT["area"] * ICLIGHT["finer"] ** 2))
+
+        def work():
+            import node_helpers
+            import torch
+
+            from . import prompt_syntax
+
+            model, clip, vae = self._relight_parts(base, name)
+            positive = prompt_syntax.encode(clip, text, settings["steps"])
+            negative = prompt_syntax.encode(clip, ICLIGHT["negative"], settings["steps"])
+
+            def pixels(picture, size):
+                seen = picture.convert("RGB").resize(size, Image.LANCZOS)
+                return torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
+
+            def made(size, start, denoise):
+                beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
+                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in (positive, negative)]
+                return self._sample(model, both[0], both[1], {"samples": vae.encode(pixels(start, size))}, settings,
+                                    int(how["seed"]), denoise=denoise)
+
+            start = light_map(how["light"], first) if isinstance(how.get("light"), dict) else image
+            rough = self._picture(vae, made(first, start, ICLIGHT["denoise"]))
+            return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
 
         out = self._run(work)
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""

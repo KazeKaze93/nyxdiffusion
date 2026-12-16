@@ -3218,6 +3218,7 @@
   "That folder is not ComfyUI: it has no main.py and no comfy folder.": "",
   "That font is not on this computer.": "",
   "That HDRI could not be read; the studio’s lamps are on.": "",
+  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "",
   "That is {0} pictures; a sheet with axes has {1} at most.": "",
   "That is not a filter the search has.": "",
   "That is not a kind of font the list has.": "",
