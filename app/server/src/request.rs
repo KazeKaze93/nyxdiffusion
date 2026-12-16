@@ -33,7 +33,7 @@ const MAX_CARDS: usize = 40;
 const MAX_REFS: usize = 3;
 const REF_WEIGHT: (f64, f64) = (0.1, 2.0);
 
-const CONTROL_TYPES: [&str; 11] = ["pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint"];
+const CONTROL_TYPES: [&str; 12] = ["pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint", "qr"];
 const MAX_CONTROLS: usize = 4;
 const NO_PREPROCESSOR: &str = "none";
 
