@@ -26,12 +26,16 @@ type Corners = Vec<(f64, f64)>;
 type Own = (&'static str, &'static str, &'static [u8], [(f64, f64); 4]);
 
 /// The app's own templates, in the order they are offered.
-const OWN: [Own; 4] = [
+const OWN: [Own; 5] = [
     ("poster", "Poster on a wall", include_bytes!("../assets/mockups/poster.png"), [(500.0, 150.0), (1060.0, 215.0), (1060.0, 895.0), (500.0, 960.0)]),
     ("framed", "Framed print", include_bytes!("../assets/mockups/framed.png"), [(570.0, 240.0), (1030.0, 240.0), (1030.0, 920.0), (570.0, 920.0)]),
     ("phone", "Phone screen", include_bytes!("../assets/mockups/phone.png"), [(602.0, 116.0), (998.0, 116.0), (998.0, 1084.0), (602.0, 1084.0)]),
     ("book", "Book cover", include_bytes!("../assets/mockups/book.png"), [(520.0, 150.0), (1010.0, 205.0), (1000.0, 1010.0), (510.0, 1060.0)]),
+    ("mug", "Mug", include_bytes!("../assets/mockups/mug.png"), [(560.0, 380.0), (1000.0, 380.0), (1000.0, 940.0), (560.0, 940.0)]),
 ];
+
+/// The app's own templates whose place is bent: id, degrees of the cylinder seen, sag.
+const BENT: [(&str, f64, f64); 1] = [("mug", 120.0, 0.06)];
 
 pub struct Template {
     pub picture: Pixels,
@@ -39,6 +43,12 @@ pub struct Template {
     pub light: f64,
     /// White where the picture shows, as large as the picture.
     pub mask: Option<Vec<u8>>,
+    /// The place bent round a cylinder (degrees seen) with its edges sagging (share of height).
+    pub curve: f64,
+    pub bow: f64,
+    /// The grey of a map of folds, as large as the picture, and the most it moves a pixel.
+    pub displace: Option<Vec<u8>>,
+    pub depth: f64,
 }
 
 /// `mockup_folders`: (add-on id, its mockups folder) of the add-ons that are on.
@@ -81,7 +91,8 @@ fn own_picture(index: usize) -> Pixels {
 /// `Templates.get`: a template, or None when there is none.
 pub fn get(data: &Path, id: &str) -> Option<Template> {
     if let Some(index) = OWN.iter().position(|(key, _, _, _)| *key == id) {
-        return Some(Template { picture: own_picture(index), corners: OWN[index].3.to_vec(), light: 1.0, mask: None });
+        let (curve, bow) = BENT.iter().find(|(key, _, _)| *key == id).map_or((0.0, 0.0), |(_, curve, bow)| (*curve, *bow));
+        return Some(Template { picture: own_picture(index), corners: OWN[index].3.to_vec(), light: 1.0, mask: None, curve, bow, displace: None, depth: 0.0 });
     }
     let (addon, stem) = id.split_once('/')?;
     let (_, folder) = folders(data).into_iter().find(|(one, _)| one == addon)?;
@@ -91,20 +102,25 @@ pub fn get(data: &Path, id: &str) -> Option<Template> {
     }
     let read = addon_store::read_template(&path).ok()?;
     let picture = pictures::open(&std::fs::read(&read.picture).ok()?)?.rgb;
+    let plane_of = |path: &std::path::PathBuf| -> Option<Vec<u8>> {
+        let opened = pictures::open(&std::fs::read(path).ok()?)?.rgb;
+        let plane = Pixels::new(opened.width, opened.height, 1, grey(&opened));
+        let sized = if (plane.width, plane.height) == (picture.width, picture.height) {
+            plane
+        } else {
+            pictures::resize(&plane, picture.width, picture.height, Filter::Bicubic, [0.0, 0.0, f64::from(plane.width), f64::from(plane.height)])
+        };
+        Some(sized.data)
+    };
     let mask = match &read.mask {
-        Some(path) => {
-            let opened = pictures::open(&std::fs::read(path).ok()?)?.rgb;
-            let plane = Pixels::new(opened.width, opened.height, 1, grey(&opened));
-            let sized = if (plane.width, plane.height) == (picture.width, picture.height) {
-                plane
-            } else {
-                pictures::resize(&plane, picture.width, picture.height, Filter::Bicubic, [0.0, 0.0, f64::from(plane.width), f64::from(plane.height)])
-            };
-            Some(sized.data)
-        }
+        Some(path) => Some(plane_of(path)?),
         None => None,
     };
-    Some(Template { picture, corners: read.corners, light: read.light, mask })
+    let displace = match &read.displace {
+        Some(path) => Some(plane_of(path)?),
+        None => None,
+    };
+    Some(Template { picture, corners: read.corners, light: read.light, mask, curve: read.curve, bow: read.bow, displace, depth: read.depth })
 }
 
 /// `_coefficients`: the eight numbers of PIL's PERSPECTIVE transform that take each point of
@@ -244,6 +260,85 @@ fn perspective(picture: &Pixels, width: u32, height: u32, a: &[f64; 8]) -> Pixel
     Pixels::new(width, height, channels, out)
 }
 
+/// How much longer the arc of a cylinder is than the width it is seen at.
+fn arc_ratio(curve: f64) -> f64 {
+    let half = curve.to_radians() / 2.0;
+    if half < 1e-6 { 1.0 } else { half / half.sin() }
+}
+
+/// A plane's value at (x, y) by bilinear weights, with its coverage: 0 outside it.
+fn sample(picture: &Pixels, x: f64, y: f64, c: usize) -> (f64, f64) {
+    let (w, h) = (f64::from(picture.width), f64::from(picture.height));
+    if x < -0.5 || y < -0.5 || x > w - 0.5 || y > h - 0.5 {
+        return (0.0, 0.0);
+    }
+    let (x, y) = (x.clamp(0.0, w - 1.0), y.clamp(0.0, h - 1.0));
+    let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+    let (x1, y1) = ((x0 + 1).min(picture.width as usize - 1), (y0 + 1).min(picture.height as usize - 1));
+    let (dx, dy) = (x - x0 as f64, y - y0 as f64);
+    let at = |x: usize, y: usize| f64::from(picture.data[(y * picture.width as usize + x) * picture.channels + c]);
+    let top = at(x0, y0) * (1.0 - dx) + at(x1, y0) * dx;
+    let bottom = at(x0, y1) * (1.0 - dx) + at(x1, y1) * dx;
+    (top * (1.0 - dy) + bottom * dy, 1.0)
+}
+
+/// The picture as a place bent round a cylinder shows it, flat at `ratio`: its middle seen
+/// whole, its sides narrowing as they turn away (`curve` degrees seen), the rows sagging at the
+/// middle by `bow` of the height (the rims of a mug seen from a little above). With a plane of
+/// coverage: 255 where the picture is, 0 where the sag leaves none.
+fn bend(piece: &Pixels, ratio: f64, curve: f64, bow: f64) -> (Pixels, Pixels) {
+    let height = piece.height.max(1);
+    let width = ((f64::from(height) * ratio).round() as u32).max(1);
+    let (w, h) = (f64::from(width), f64::from(height));
+    let half = curve.to_radians() / 2.0;
+    let sag = bow * h;
+    let mut out = vec![0u8; width as usize * height as usize * 3];
+    let mut seen = vec![0u8; width as usize * height as usize];
+    for x in 0..width as usize {
+        let u = (x as f64 + 0.5) / w * 2.0 - 1.0;
+        // Where on the arc this column is, and so where in the picture.
+        let (along, drop) = if half < 1e-6 {
+            (u, 1.0 - u * u)
+        } else {
+            let angle = (u * half.sin()).asin();
+            (angle / half, (angle.cos() - half.cos()) / (1.0 - half.cos()))
+        };
+        let sx = (along + 1.0) / 2.0 * f64::from(piece.width) - 0.5;
+        let shift = sag * drop;
+        let scale = h / (h - sag).max(1.0);
+        for y in 0..height as usize {
+            let sy = (y as f64 + 0.5 - shift) * scale - 0.5;
+            let index = y * width as usize + x;
+            let mut cover = 0.0;
+            for c in 0..3 {
+                let (value, there) = sample(piece, sx, sy, c);
+                out[index * 3 + c] = value.round().clamp(0.0, 255.0) as u8;
+                cover = there;
+            }
+            seen[index] = (cover * 255.0) as u8;
+        }
+    }
+    (Pixels::new(width, height, 3, out), Pixels::new(width, height, 1, seen))
+}
+
+/// Each pixel taken from where the map's grey sends it: mid grey stays, white and black move
+/// it by up to `depth` pixels (both ways along each axis), as folds of cloth do.
+fn displaced(picture: &Pixels, map: &[u8], depth: f64) -> Pixels {
+    let mut out = vec![0u8; picture.data.len()];
+    let channels = picture.channels;
+    for y in 0..picture.height as usize {
+        for x in 0..picture.width as usize {
+            let index = y * picture.width as usize + x;
+            let offset = (f64::from(map[index]) - 128.0) / 128.0 * depth;
+            for c in 0..channels {
+                let (value, there) = sample(picture, x as f64 + offset, y as f64 + offset, c);
+                out[index * channels + c] = (value * there).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Pixels::new(picture.width, picture.height, channels, out)
+}
+
 /// `ImageChops.multiply` of two planes of the same size.
 fn multiply(a: &[u8], b: &[u8]) -> Vec<u8> {
     a.iter().zip(b).map(|(x, y)| ((u32::from(*x) * u32::from(*y)) / 255) as u8).collect()
@@ -254,17 +349,31 @@ fn multiply(a: &[u8], b: &[u8]) -> Vec<u8> {
 pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
     let corners = &template.corners;
     let (tw, th) = (template.picture.width, template.picture.height);
-    let piece = cover(picture, aspect(corners));
-    let (w, h) = (f64::from(piece.width), f64::from(piece.height));
-    let source = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
-    let mut warped = perspective(&piece, tw, th, &coefficients(corners, &source)?);
-    // Where it shows: the place, drawn large for a smooth edge, and the template's own mask.
-    let (bw, bh) = (tw as usize * SUPER as usize, th as usize * SUPER as usize);
-    let mut big = vec![0u8; bw * bh];
-    let points: Vec<(f64, f64)> = corners.iter().map(|(x, y)| (x * SUPER, y * SUPER)).collect();
-    crate::draw::polygon(&mut crate::draw::Canvas { data: &mut big, width: bw, height: bh, channels: 1 }, &points, &[255]);
-    let big = Pixels::new(bw as u32, bh as u32, 1, big);
-    let mut shown = pictures::resize(&big, tw, th, Filter::Lanczos, [0.0, 0.0, bw as f64, bh as f64]).data;
+    let (mut warped, mut shown) = if template.curve > 0.0 || template.bow > 0.0 {
+        // Bent: the picture's arc laid on the place, its coverage warped with it as its edge.
+        let ratio = aspect(corners);
+        let (piece, seen) = bend(&cover(picture, ratio * arc_ratio(template.curve)), ratio, template.curve, template.bow);
+        let (w, h) = (f64::from(piece.width), f64::from(piece.height));
+        let a = coefficients(corners, &[(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)])?;
+        (perspective(&piece, tw, th, &a), perspective(&seen, tw, th, &a).data)
+    } else {
+        let piece = cover(picture, aspect(corners));
+        let (w, h) = (f64::from(piece.width), f64::from(piece.height));
+        let source = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
+        let warped = perspective(&piece, tw, th, &coefficients(corners, &source)?);
+        // Where it shows: the place, drawn large for a smooth edge.
+        let (bw, bh) = (tw as usize * SUPER as usize, th as usize * SUPER as usize);
+        let mut big = vec![0u8; bw * bh];
+        let points: Vec<(f64, f64)> = corners.iter().map(|(x, y)| (x * SUPER, y * SUPER)).collect();
+        crate::draw::polygon(&mut crate::draw::Canvas { data: &mut big, width: bw, height: bh, channels: 1 }, &points, &[255]);
+        let big = Pixels::new(bw as u32, bh as u32, 1, big);
+        (warped, pictures::resize(&big, tw, th, Filter::Lanczos, [0.0, 0.0, bw as f64, bh as f64]).data)
+    };
+    if let Some(map) = &template.displace {
+        warped = displaced(&warped, map, template.depth);
+        shown = displaced(&Pixels::new(tw, th, 1, shown), map, template.depth).data;
+    }
+    // The template's own mask.
     if let Some(mask) = &template.mask {
         shown = multiply(&shown, mask);
     }
@@ -306,6 +415,111 @@ pub fn place(picture: &Pixels, template: &Template) -> Result<Pixels, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gradient(width: u32, height: u32) -> Pixels {
+        let mut data = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                data.extend([(x * 255 / (width - 1)) as u8, (y * 255 / (height - 1)) as u8, 128]);
+            }
+        }
+        Pixels::new(width, height, 3, data)
+    }
+
+    fn at(picture: &Pixels, x: usize, y: usize, c: usize) -> u8 {
+        picture.data[(y * picture.width as usize + x) * picture.channels + c]
+    }
+
+    #[test]
+    fn a_cylinder_shows_its_middle_whole_and_narrows_its_sides() {
+        assert!((arc_ratio(0.0) - 1.0).abs() < 1e-9 && (arc_ratio(180.0) - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+        let piece = gradient(201, 100);
+        // Flat: the picture as it is, seen all over.
+        let (flat, seen) = bend(&piece, 2.01, 0.0, 0.0);
+        assert_eq!((flat.width, flat.height), (201, 100));
+        assert!(seen.data.iter().all(|value| *value == 255));
+        assert_eq!((at(&flat, 0, 50, 0), at(&flat, 100, 50, 0), at(&flat, 200, 50, 1)), (at(&piece, 0, 50, 0), at(&piece, 100, 50, 0), at(&piece, 200, 50, 1)));
+        // Round: the middle stays and is drawn wider, the sides squeezed as they turn away: a
+        // column a quarter in shows a point of the picture nearer its middle.
+        let (round, _) = bend(&piece, 2.01, 160.0, 0.0);
+        assert!((i32::from(at(&round, 100, 50, 0)) - 127).abs() <= 1);
+        assert!(at(&round, 50, 50, 0) > at(&piece, 50, 50, 0) + 10, "{} {}", at(&round, 50, 50, 0), at(&piece, 50, 50, 0));
+        assert!(at(&round, 150, 50, 0) < at(&piece, 150, 50, 0) - 10);
+        // Near a side the picture runs by faster: 10 columns hold its first 22 (of 201: 28 of 255).
+        assert!((25..=31).contains(&at(&round, 10, 50, 0)), "{}", at(&round, 10, 50, 0));
+        // Both edges of the picture still reach the place's sides.
+        assert!(at(&round, 0, 50, 0) < 6 && at(&round, 200, 50, 0) > 249);
+    }
+
+    #[test]
+    fn the_rows_sag_at_the_middle() {
+        let piece = gradient(201, 100);
+        let (sagging, seen) = bend(&piece, 2.01, 120.0, 0.2);
+        // At the middle the top is empty and the bottom row is the picture's; at the sides the reverse.
+        assert_eq!((at(&seen, 100, 5, 0), at(&seen, 100, 99, 0), at(&seen, 0, 2, 0), at(&seen, 0, 95, 0)), (0, 255, 255, 0));
+        assert!(at(&sagging, 100, 99, 1) > 245 && at(&sagging, 0, 0, 1) < 10);
+        // The rows are squeezed into the height left: the middle shows the picture's top row too.
+        assert!(at(&sagging, 100, 21, 1) < 12, "{}", at(&sagging, 100, 21, 1));
+    }
+
+    #[test]
+    fn a_map_of_folds_moves_the_picture() {
+        let picture = gradient(64, 64);
+        let still = displaced(&picture, &[128; 64 * 64], 10.0);
+        assert_eq!(still.data, picture.data);
+        let mut map = vec![128u8; 64 * 64];
+        map[32 * 64 + 20] = 255;
+        map[32 * 64 + 40] = 0;
+        let moved = displaced(&picture, &map, 10.0);
+        // White takes the pixel from 10 further on each axis, black from 10 back.
+        assert!((i32::from(at(&moved, 20, 32, 0)) - i32::from(at(&picture, 30, 42, 0))).abs() <= 1);
+        assert!((i32::from(at(&moved, 20, 32, 1)) - i32::from(at(&picture, 30, 42, 1))).abs() <= 1);
+        assert!((i32::from(at(&moved, 40, 32, 0)) - i32::from(at(&picture, 30, 22, 0))).abs() <= 1);
+        assert_eq!(at(&moved, 10, 10, 0), at(&picture, 10, 10, 0));
+        // Sent past the picture: nothing there.
+        let mut edge = vec![128u8; 64 * 64];
+        edge[63 * 64 + 63] = 255;
+        assert_eq!(at(&displaced(&picture, &edge, 10.0), 63, 63, 0), 0);
+    }
+
+    #[test]
+    fn a_template_with_folds_moves_the_placed_picture() {
+        let base = Pixels::new(200, 200, 3, vec![200; 200 * 200 * 3]);
+        let mut folds = vec![128u8; 200 * 200];
+        for value in folds.iter_mut().skip(100 * 200) {
+            *value = 255;
+        }
+        let flat = Template { picture: base.clone(), corners: vec![(20.0, 20.0), (180.0, 20.0), (180.0, 180.0), (20.0, 180.0)], light: 0.0, mask: None,
+                              curve: 0.0, bow: 0.0, displace: None, depth: 0.0 };
+        let folded = Template { displace: Some(folds), depth: 30.0, ..flat_copy(&flat) };
+        let picture = gradient(160, 160);
+        let (a, b) = (place(&picture, &flat).expect("flat"), place(&picture, &folded).expect("folded"));
+        // Above the fold nothing moves; below it the picture is taken from 30 further on.
+        assert_eq!(at(&a, 100, 60, 0), at(&b, 100, 60, 0));
+        assert!((i32::from(at(&b, 100, 120, 0)) - i32::from(at(&a, 130, 150, 0))).abs() <= 2, "{} {}", at(&b, 100, 120, 0), at(&a, 130, 150, 0));
+        // Moved past the place: the template shows there.
+        assert_eq!(at(&b, 170, 170, 0), 200);
+    }
+
+    fn flat_copy(template: &Template) -> Template {
+        Template { picture: template.picture.clone(), corners: template.corners.clone(), light: template.light, mask: None, curve: 0.0, bow: 0.0,
+                   displace: None, depth: 0.0 }
+    }
+
+    #[test]
+    fn the_mug_is_bent_and_the_others_are_flat() {
+        let mug = get(Path::new("."), "mug").expect("the mug");
+        assert_eq!((mug.curve, mug.bow), (120.0, 0.06));
+        let poster = get(Path::new("."), "poster").expect("the poster");
+        assert_eq!((poster.curve, poster.bow, poster.displace.is_none()), (0.0, 0.0, true));
+        let placed = place(&gradient(300, 300), &mug).expect("placed");
+        // The picture is on the mug's face, none of it past the place's sides.
+        assert_eq!((placed.width, placed.height), (1600, 1200));
+        let before = own_picture(4);
+        assert_ne!(at(&placed, 780, 660, 2), at(&before, 780, 660, 2));
+        assert_eq!(at(&placed, 540, 660, 0), at(&before, 540, 660, 0));
+        assert_eq!(at(&placed, 1020, 660, 0), at(&before, 1020, 660, 0));
+    }
 
     #[test]
     fn the_corners_of_a_line_make_no_place() {

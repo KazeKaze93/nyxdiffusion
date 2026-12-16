@@ -82,7 +82,7 @@ class PlaceTest(unittest.TestCase):
 
     def test_the_apps_own_templates_are_drawn(self):
         listed = mockups.Templates(lambda: []).list()
-        self.assertEqual([one["id"] for one in listed], ["poster", "framed", "phone", "book"])
+        self.assertEqual([one["id"] for one in listed], ["poster", "framed", "phone", "book", "mug"])
         for one in listed:
             picture, corners, light, mask = mockups.Templates(lambda: []).get(one["id"])
             self.assertEqual(picture.size, (one["width"], one["height"]))
@@ -108,6 +108,9 @@ class TemplateFilesTest(unittest.TestCase):
     def test_a_template_is_read_and_checked(self):
         read = mockups.read_template(self.write("card", {"name": "A card", "corners": [[20, 20], [280, 30], [270, 180], [30, 170]], "light": 0.6}))
         self.assertEqual((read["name"], read["light"], read["mask"]), ("A card", 0.6, None))
+        self.assertEqual((read["curve"], read["bow"], read["displace"], read["depth"]), (0.0, 0.0, None, 12.0))
+        bent = mockups.read_template(self.write("mug", {"corners": [[20, 20], [280, 20], [280, 180], [20, 180]], "curve": 90, "bow": 0.1, "depth": 30}))
+        self.assertEqual((bent["curve"], bent["bow"], bent["depth"]), (90.0, 0.1, 30.0))
         self.assertTrue(read["picture"].endswith("card.png"))
         for given, why in (({"corners": [[0, 0], [10, 0]]}, "four"),
                            ({"corners": [[0, 0], [400, 0], [300, 200], [0, 200]]}, "outside"),
@@ -142,7 +145,7 @@ class MockupRoutesTest(unittest.TestCase):
 
     def test_a_picture_is_put_on_a_template(self):
         templates = self.works.answer_mockups()[1]["templates"]
-        self.assertEqual(len(templates), 4)
+        self.assertEqual(len(templates), 5)
         status, data, kind = self.works.answer_mockup({"id": self.picture["id"], "template": "phone"})
         self.assertEqual((status, kind), (200, "image/png"))
         self.assertEqual(Image.open(io.BytesIO(data)).size, (1600, 1200))
@@ -162,7 +165,7 @@ class MockupRoutesTest(unittest.TestCase):
         status, data, _ = self.works.answer_mockup({"id": self.picture["id"], "template": "desk-things/card"})
         self.assertEqual(Image.open(io.BytesIO(data)).size, (300, 200))
         self.works.answer_addon_switch({"id": "desk-things", "on": False})
-        self.assertEqual(len(self.works.answer_mockups()[1]["templates"]), 4)
+        self.assertEqual(len(self.works.answer_mockups()[1]["templates"]), 5)
         self.assertEqual(self.works.answer_mockup({"id": self.picture["id"], "template": "desk-things/card"})[0], 404)
 
     def test_an_addon_with_a_broken_template_is_refused(self):

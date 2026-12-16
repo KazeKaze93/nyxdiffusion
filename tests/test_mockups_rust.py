@@ -37,6 +37,8 @@ from nyxdiffusion import mockups, web  # noqa: E402
 from nyxdiffusion.library import Library  # noqa: E402
 
 ASSETS = os.path.join(REPO, "app", "server", "assets", "mockups")
+# Templates whose place the server bends (the engine lays them flat): not compared to the pixel.
+BENT = ("mug", "mock-pack/bent", "mock-pack/folds")
 BASE = {}
 
 
@@ -106,6 +108,21 @@ def build_addons(root, rng):
     t("blankname", picture(300, 300, rng), "png", {"corners": SQUARE, "name": u" \u3000\t "})
     t("longname", picture(300, 300, rng), "png", {"corners": SQUARE, "name": u"\u0436" * 79 + u"\U0001F600" + "tail"})
     t("unicode", picture(300, 300, rng), "png", {"corners": SQUARE, "name": u"\u3000\u00c9tag\u00e8re \u2014 caf\u00e9\u00a0"})
+    # Bent places and folds: read the same, laid by the server alone (BentTest).
+    t("bent", picture(600, 500, rng), "png", {"name": "Bent", "corners": [[100, 60], [500, 60], [500, 440], [100, 440]], "curve": 100, "bow": 0.05})
+    folds = Image.new("L", (600, 500), 128)
+    folds.paste(230, (300, 0, 600, 500))
+    folds.save(os.path.join(folder, "folds-map.png"))
+    t("folds", picture(600, 500, rng), "png", {"corners": [[100, 60], [500, 60], [500, 440], [100, 440]], "displace": "folds-map.png", "depth": 20})
+    t("curve-null", picture(300, 300, rng), "png", {"corners": SQUARE, "curve": None, "bow": None, "displace": None, "depth": None})
+    t("curve-high", picture(300, 300, rng), "png", {"corners": SQUARE, "curve": 181})
+    t("curve-bool", picture(300, 300, rng), "png", {"corners": SQUARE, "curve": True})
+    t("bow-text", picture(300, 300, rng), "png", {"corners": SQUARE, "bow": "0.1"})
+    t("bow-high", picture(300, 300, rng), "png", {"corners": SQUARE, "bow": 0.31})
+    t("displace-missing", picture(300, 300, rng), "png", {"corners": SQUARE, "displace": "none.png"})
+    t("displace-up", picture(300, 300, rng), "png", {"corners": SQUARE, "displace": "../folds-map.png"})
+    t("depth-zero", picture(300, 300, rng), "png", {"corners": SQUARE, "displace": "folds-map.png", "depth": 0})
+    t("depth-high", picture(300, 300, rng), "png", {"corners": SQUARE, "depth": 65})
     t("bom", picture(300, 300, rng), "png", None, raw=b"\xef\xbb\xbf" + json.dumps({"corners": SQUARE, "name": "With BOM"}).encode())
     # Not templates: each is left out of the list and cannot be used.
     t("bad-corners", picture(300, 300, rng), "png", {"corners": [[1, 1], [2, 2]]})
@@ -270,11 +287,14 @@ class MockupTest(Both):
     def test_list_and_thumbnails(self):
         listed = self.same_list()
         ids = [one["id"] for one in listed]
-        self.assertEqual(ids[:4], ["poster", "framed", "phone", "book"])
-        for wanted in ("mock-pack/skew", "mock-pack/Upper", "mock-pack/bom", "mock-pack/longname", "mock-pack/greypicture"):
+        self.assertEqual(ids[:5], ["poster", "framed", "phone", "book", "mug"])
+        for wanted in ("mock-pack/skew", "mock-pack/Upper", "mock-pack/bom", "mock-pack/longname", "mock-pack/greypicture", "mock-pack/bent",
+                       "mock-pack/folds", "mock-pack/curve-null"):
             self.assertIn(wanted, ids)
         for refused in ("mock-pack/bad-corners", "mock-pack/nan", "mock-pack/backwards", "mock-pack/large-file", "mock-pack/too-wide",
-                        "mock-pack/junkpicture", "mock-pack/nopicture", "mock-pack/broken", "mock-pack/list", "off-pack/hidden"):
+                        "mock-pack/junkpicture", "mock-pack/nopicture", "mock-pack/broken", "mock-pack/list", "off-pack/hidden",
+                        "mock-pack/curve-high", "mock-pack/curve-bool", "mock-pack/bow-text", "mock-pack/bow-high", "mock-pack/displace-missing",
+                        "mock-pack/displace-up", "mock-pack/depth-zero", "mock-pack/depth-high"):
             self.assertNotIn(refused, ids)
         names = dict((one["id"], one["name"]) for one in listed)
         self.assertEqual(names["mock-pack/Upper"], "Upper")
@@ -296,7 +316,7 @@ class MockupTest(Both):
         ids = BASE["ids"]
         listed = [one["id"] for one in self.same_list()]
         cases = [(picture, template_id) for template_id in ("poster", "framed", "phone", "book") for picture in ("wide", "tall")]
-        cases += [(picture, template_id) for template_id in listed[4:] for picture in ("wide", "square")]
+        cases += [(picture, template_id) for template_id in listed[5:] if template_id not in BENT for picture in ("wide", "square")]
         cases += [("tiny", "poster"), ("one", "framed"), ("thin", "mock-pack/skew"), ("thin", "poster"), ("thin", "mock-pack/thinplace"),
                   ("line", "mock-pack/tallplace"), ("line", "phone"), ("one", "mock-pack/concave"), ("huge", "book"), ("alpha", "mock-pack/masked"),
                   ("tiny", "mock-pack/edges")]
@@ -306,6 +326,27 @@ class MockupTest(Both):
         # The newest version of a picture is placed: the finished one of "wide".
         newest = self.same_mockup("newest", {"id": ids["wide"], "template": "framed"})
         self.assertIsNotNone(newest)
+
+    def test_bent_places_on_the_server(self):
+        """The mug, a bent place and a map of folds: the server's picture is the template with
+        the picture on its place, bent (not what the flat placing gives), and nothing past it."""
+        ids = BASE["ids"]
+        for template_id, flat_id in (("mug", None), ("mock-pack/bent", None), ("mock-pack/folds", None)):
+            with self.subTest(template_id):
+                status, kind, _, data = self.ask("POST", "/mockup", {"id": ids["wide"], "template": template_id})
+                self.assertEqual((status, kind), (200, "image/png"))
+                flat = self.works.answer_mockup({"id": ids["wide"], "template": template_id})
+                self.assertEqual(flat[0], 200)
+                with Image.open(io.BytesIO(data)) as bent, Image.open(io.BytesIO(flat[1])) as laid:
+                    self.assertEqual(bent.size, laid.size)
+                    difference = np.abs(np.asarray(bent).astype(int) - np.asarray(laid).astype(int)).max(axis=2)
+                self.assertGreater(int((difference > 30).sum()), 1000, template_id)
+        # Bent and folded: away from the place, the template is as it was.
+        status, _, _, data = self.ask("POST", "/mockup", {"id": ids["wide"], "template": "mock-pack/bent"})
+        with Image.open(io.BytesIO(data)) as bent:
+            with Image.open(os.path.join(self.server_folder, "addons", "mock-pack", "mockups", "bent.png")) as base:
+                self.assertEqual(bent.getpixel((20, 20)), base.convert("RGB").getpixel((20, 20)))
+                self.assertEqual(bent.getpixel((580, 480)), base.convert("RGB").getpixel((580, 480)))
 
     def test_refusals(self):
         ids = BASE["ids"]
@@ -356,7 +397,7 @@ class MockupTest(Both):
         # No addons.json at all: no add-on is on.
         for folder in (self.engine_folder, self.server_folder):
             os.remove(os.path.join(folder, "addons.json"))
-        self.assertEqual([one["id"] for one in self.same_list("no addons.json")], ["poster", "framed", "phone", "book"])
+        self.assertEqual([one["id"] for one in self.same_list("no addons.json")], ["poster", "framed", "phone", "book", "mug"])
 
     def test_a_template_changed_on_disk(self):
         """A template file written after the start is read anew by both."""
