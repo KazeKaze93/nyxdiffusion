@@ -63,7 +63,7 @@ test('a tool of Fix hidden and moved: Fix opens on the first one shown', async (
   for (let step = 0; step < 6; step++) await row(page, 'adjust').getByRole('button', { name: 'Move Adjust up' }).click()
   await page.locator('header nav').getByRole('button', { name: 'Fix', exact: true }).click()
   const tools = page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button')
-  await expect(tools).toHaveText(['Adjust', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Frame', 'Motion', 'Warp', 'Pixel art'])
+  await expect(tools).toHaveText(['Adjust', 'Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Frame', 'Motion', 'Warp', 'Pixel art', 'Colour'])
   await expect(tools.nth(0)).toHaveAttribute('aria-pressed', 'true')
 })
 

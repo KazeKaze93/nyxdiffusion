@@ -60,6 +60,7 @@ pub mod picture_read;
 pub mod character_sheet;
 pub mod collage;
 pub mod mockups;
+pub mod colour;
 pub mod pixel;
 pub mod qr;
 pub mod draw;
@@ -443,6 +444,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/references/from"), axum::routing::post(reference_from))
         .route(&format!("{PREFIX}/references/qr"), axum::routing::post(reference_qr))
+        .route(&format!("{PREFIX}/colour/preview"), axum::routing::post(colour_preview))
+        .route(&format!("{PREFIX}/colour/keep"), axum::routing::post(colour_keep))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -2755,6 +2758,107 @@ async fn pixel_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let parent = importing::text_or_empty(record.get("id"));
         let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
         let made = library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok((200, json!({"picture": made, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// What Colour works on: the tray picture's record, the version, its picture, the settings.
+type ColourSource = (serde_json::Map<String, Value>, String, pictures::Opened, colour::Colour);
+
+fn colour_source(library: &library::Library, given: &serde_json::Map<String, Value>) -> Result<Result<ColourSource, (u16, Value)>, library::Trouble> {
+    let (record, source) = match adjust_target(library, given)? {
+        Ok(found) => found,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let wanted = match colour::clean(given.get("colour")) {
+        Ok(wanted) => wanted,
+        Err(why) => return Ok(Err((400, json!({"error": why})))),
+    };
+    let gone = || Ok(Err((404, json!({"error": "That picture is not in the library."}))));
+    let Ok(data) = std::fs::read(library::picture_file(library.folder(), &source, false)) else { return gone() };
+    let Some(opened) = pictures::open(&data) else { return gone() };
+    Ok(Ok((record, source, opened, wanted)))
+}
+
+static COLOUR_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The version coloured by the engine's model (kept for the next ask), and the model's name.
+async fn coloured_by_engine(shared: &Shared, source: &str, model: &str, size: (u32, u32)) -> Result<(Arc<pictures::Pixels>, String), Response> {
+    let _turn = COLOUR_TURN.lock().await;
+    if !model.is_empty() {
+        if let Some(kept) = colour::kept(source, model) {
+            return Ok((kept, model.to_string()));
+        }
+    }
+    let asked = json!({"id": source, "model": model});
+    let Some(answer) = ask_engine(shared, axum::http::Method::POST, "/worker/colour", Some(asked), std::time::Duration::from_secs(600)).await else {
+        return Err(answered(503, json!({"error": "The photo could not be coloured: the engine did not answer."})));
+    };
+    if let Some(why) = answer.get("error").and_then(Value::as_str) {
+        return Err(answered(400, json!({"error": why})));
+    }
+    let Some(picture) = answer.get("picture").and_then(Value::as_str) else { return Err(answered(400, json!({"error": colour::NO_MODEL}))) };
+    let by = importing::text_or_empty(answer.get("by"));
+    let made = adjust::strict_base64(picture)
+        .and_then(|data| pictures::open(&data))
+        .filter(|opened| (opened.rgb.width, opened.rgb.height) == size && opened.rgb.channels == 3)
+        .ok_or_else(|| answered(500, json!({"error": "The colouring model gave back no picture."})))?;
+    let made = Arc::new(made.rgb);
+    colour::keep(source, &by, made.clone());
+    Ok((made, by))
+}
+
+/// POST /colour/preview {id, source, colour}: the version `source` coloured and mixed by the
+/// strength, as a PNG.
+async fn colour_preview(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let found = ask_library(&shared, move |library, _| colour_source(library, &given)).await;
+    let (_, source, opened, wanted) = match found {
+        Ok(Ok(found)) => found,
+        Ok(Err((status, answer))) => return answered(status, answer),
+        Err(response) => return response,
+    };
+    let made = match coloured_by_engine(&shared, &source, &wanted.model, (opened.rgb.width, opened.rgb.height)).await {
+        Ok((made, _)) => made,
+        Err(response) => return response,
+    };
+    let png = tokio::task::spawn_blocking(move || pictures::png(&pixel::joined(colour::mixed(&opened.rgb, &made, wanted.strength), opened.alpha), &[])).await;
+    match png {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        Err(_) => answered(500, json!({"error": "The preview could not be made."})),
+    }
+}
+
+/// POST /colour/keep {id, source, colour}: the version `source` coloured, kept as a new version
+/// of the tray picture `id`.
+async fn colour_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let found = ask_library(&shared, move |library, _| colour_source(library, &given)).await;
+    let (record, source, opened, wanted) = match found {
+        Ok(Ok(found)) => found,
+        Ok(Err((status, answer))) => return answered(status, answer),
+        Err(response) => return response,
+    };
+    let (made, by) = match coloured_by_engine(&shared, &source, &wanted.model, (opened.rgb.width, opened.rgb.height)).await {
+        Ok(made) => made,
+        Err(response) => return response,
+    };
+    let answer = ask_library(&shared, move |library, packs| {
+        let Some(version) = library.record(&source)? else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        let rgb = colour::mixed(&opened.rgb, &made, wanted.strength);
+        let text = opened.texts.get("parameters").unwrap_or("").to_string();
+        let mut params = making::carried(version.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
+        params.insert("fixed".into(), json!("colour"));
+        params.insert("colour".into(), json!({"from": source, "colour": colour::Colour { model: by, ..wanted }.wire()}));
+        let sheet = importing::text_or_empty(record.get("sheet"));
+        let parent = importing::text_or_empty(record.get("id"));
+        let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: &source };
+        let made = library.add(&library::Made { rgb, alpha: opened.alpha }, params, &keep, &|source, name| library.cards.get(&packs, source, name))?;
         Ok((200, json!({"picture": made, "tray": library.tray()?})))
     })
     .await;

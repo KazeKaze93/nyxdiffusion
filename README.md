@@ -350,7 +350,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 
 ## Fix: anatomy, text, any spot, a larger canvas, a new pass, colour
 
-A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has twelve tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
+A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has thirteen tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
 
 | Tool | What it does |
 |---|---|
@@ -366,6 +366,7 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 | **Motion** | A looping film from the still: the camera moves over it by its depth, with no model. |
 | **Warp** | Pins on a part cut out of the picture: drag them to change a pose by hand, or make a looping film from poses. No model. |
 | **Pixel art** | Large pixels and few colours, as old games drew them, with no model: the size of a pixel (1 to 32), the picture's own colours (2 to 64), PICO-8's sixteen, the Game Boy's four greens or greys, and dithering for smooth gradients. Kept as large as the picture, or one pixel each for a game or a sprite editor. |
+| **Colour** | A black and white photo coloured by DDColor (Apache-2.0): the model guesses skin, sky, leaves and the rest at 512 × 512, the photo keeps its own light and shade at its own size. `Strength` from 0 (the photo as it was) to 150% (brighter than the model made them); the model is run once, the strength only mixes. Put `ddcolor_modelscope.pth` (the general one, 0.9 GB) or `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` from piddnad/DDColor-models on Hugging Face in the models' `colorization` folder (Stability Matrix: `Colorization`). On a 16 GB card a photo takes 0.06 s on the card, about 0.5 s with the preview. |
 
 ![Repaint: a painted spot, what should be there, and four variants to choose from](docs/images/fix-repaint.jpg)
 
@@ -383,7 +384,7 @@ For Repaint, describe the spot, not the whole picture: `red balloon`, not `a gir
 
 `Transparent background`, in the sheet's form, makes the pictures with no background from the start: LayerDiffuse, with SDXL checkpoints only. It needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` from LayerDiffusion/layerdiffusion-v1 (900 MB together) in a `layer_model` folder of the models; nothing is downloaded. The pictures are PNGs with alpha, and finishing keeps it; a fix gives an opaque version. Leave the background out of the words: with `simple background` one of two pictures came with a pink haze around the figure.
 
-`Seamless tile`, in the same form, makes pictures that tile with no seam, for textures and patterns: the left edge meets the right and the top the bottom. While the picture is drawn, the model and the VAE see its edges as each other's neighbours (their convolutions wrap round); finishing keeps it so. SD 1.5 and SDXL checkpoints only, not with Turbo; nothing is downloaded. Ask for a texture or a pattern in the words: a scene comes out as a scene, cut to tile. `360° panorama`, its other choice, joins only the left and right edges: a picture to look round in, made twice as wide as high (1024 × 512 on SD 1.5, 2048 × 1024 on SDXL).
+`Seamless tile`, in the same form, makes pictures that tile with no seam, for textures and patterns: the left edge meets the right and the top the bottom. While the picture is drawn, the model and the VAE see its edges as each other's neighbours (their convolutions wrap round); finishing keeps it so. SD 1.5 and SDXL checkpoints only, not with Turbo; nothing is downloaded. Ask for a texture or a pattern in the words: a scene comes out as a scene, cut to tile. `360° panorama`, its other choice, joins only the left and right edges: a picture to look round in, made twice as wide as high (1024 × 512 on SD 1.5, 2048 × 1024 on SDXL). `Look round in 360°`, in the large view of such a picture, puts you in its middle: drag to look round, the wheel to come closer, Esc to come back.
 
 - `Colour`, the second brush, lays a colour on the picture before the pass: a red stroke with `a bush of red roses` turns into roses at a high strength and stays a flat blob at a low one. Six recent colours are kept, and an eyedropper takes one from the picture.
 - `Fit what is around` follows an inpainting ControlNet, where one is on disk, so the spot matches its surroundings. `Soft edges` fades the repainted spot into the picture. Both are kept across reloads.

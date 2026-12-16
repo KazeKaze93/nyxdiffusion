@@ -4293,6 +4293,27 @@
   "QR code": "QR-код",
   "That is too long for a QR code a picture can hide: keep it under 1000 characters, a link best.": "Это слишком длинно для QR-кода, который можно спрятать в картинке: не больше 1000 символов, лучше всего ссылка.",
   "What the code says: a link or a few words": "Что содержит код: ссылку или несколько слов",
-  "Write what the QR code should say.": "Напишите, что должен содержать QR-код."
+  "Write what the QR code should say.": "Напишите, что должен содержать QR-код.",
+  "A black and white photo coloured by a model": "Чёрно-белое фото, раскрашенное моделью",
+  "A black and white photo coloured by a model that guesses the colours: skin, sky, leaves and the rest. It keeps the photo's own light and shade.": "Чёрно-белое фото раскрашивает модель, которая угадывает цвета: кожу, небо, листву и остальное. Свет и тени фото остаются своими.",
+  "A comic page is coloured panel by panel: change its pictures, then open the page again.": "Страница комикса раскрашивается по кадрам: измените её картинки, затем откройте страницу снова.",
+  "Colour has changes you have not kept": "В «Цвете» есть несохранённые изменения",
+  "How strong the colours are: 0 leaves the photo as it was, past 100% they are brighter than the model made them.": "Насколько сильны цвета: 0 оставляет фото как было, выше 100% они ярче, чем сделала модель.",
+  "No such colouring model.": "Нет такой модели раскраски.",
+  "The colouring model gave back no picture.": "Модель раскраски не вернула картинку.",
+  "The photo could not be coloured: the engine did not answer.": "Не удалось раскрасить фото: движок не ответил.",
+  "The picture coloured": "Раскрашенная картинка",
+  "The preview could not be made.": "Не удалось сделать предпросмотр.",
+  "The strength of the colours is from 0 to 1.5.": "Сила цвета — от 0 до 1,5.",
+  "There is no colouring model {0}.": "Нет модели раскраски {0}.",
+  "There is no colouring model on disk: put a DDColor file (ddcolor_modelscope.pth) in the models' colorization folder.": "На диске нет модели раскраски: положите файл DDColor (ddcolor_modelscope.pth) в папку моделей colorization.",
+  "There is no such colouring model.": "Нет такой модели раскраски.",
+  "This file is not a DDColor model.": "Этот файл — не модель DDColor.",
+  "This host cannot colour a photo.": "Этот хост не умеет раскрашивать фото.",
+  "A 360° panorama: look round in it as if standing in the middle": "Панорама 360°: осмотритесь в ней, будто стоите в центре",
+  "Drag to look round, the wheel to come closer": "Тяните, чтобы осмотреться, колесом — приблизить",
+  "Look round in 360°": "Осмотреться в 360°",
+  "Look round the panorama": "Осмотр панорамы",
+  "The picture could not be opened.": "Не удалось открыть картинку."
  }
 }

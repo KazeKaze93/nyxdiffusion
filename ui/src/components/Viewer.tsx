@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
 import { CardMark, useCardMarks } from '@/components/CardMark'
+import { PanoramaView } from '@/components/PanoramaView'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 import { t } from '@/lib/i18n'
@@ -481,11 +482,13 @@ export function Viewer() {
   const [mode, setMode] = useState<Mode>(storedMode)
   const [at, setAt] = useState(0.5)
   const [choosing, setChoosing] = useState(false)
+  // A 360° panorama looked round in, over the viewer.
+  const [round, setRound] = useState(false)
   const madeInside = useRef<HTMLDivElement>(null)
   const menuInside = useRef<HTMLDivElement>(null)
   const choosingInside = useRef<HTMLDivElement>(null)
   const over = useRef(false) // a panel lies over the picture: Esc closes it first
-  over.current = made || menu || choosing
+  over.current = made || menu || choosing || round
   const drag = useRef<{ x: number; y: number; lens: Lens } | null>(null)
   const id = viewing ? viewing.ids[viewing.index] : null
   const versions = useStore((state) => (id ? state.versions[id] : undefined))
@@ -532,6 +535,7 @@ export function Viewer() {
     setMade(false)
     setMenu(false)
     setPointing(false)
+    setRound(false)
     const onKey = (event: KeyboardEvent) => {
       const state = useStore.getState()
       const now = state.viewing
@@ -771,6 +775,18 @@ export function Viewer() {
             <button type="button" onClick={compare} className={ROW}>
               <Key>C</Key>
               {t('Keep beside the next ones')}</button>
+            {draft?.params.seamless === 'across' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false)
+                  setRound(true)
+                }}
+                title={t('A 360° panorama: look round in it as if standing in the middle')}
+                className={ROW}
+              >
+                {t('Look round in 360°')}</button>
+            )}
             {firstBefore && (
               <>
                 <button type="button" onClick={toggleBefore} className={ROW}>
@@ -952,6 +968,18 @@ export function Viewer() {
               {editable && <EditElsewhere id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Cutout id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Mockup id={id} row={ROW} onDone={() => setMenu(false)} />}
+              {draft?.params.seamless === 'across' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenu(false)
+                    setRound(true)
+                  }}
+                  title={t('A 360° panorama: look round in it as if standing in the middle')}
+                  className={ROW}
+                >
+                  {t('Look round in 360°')}</button>
+              )}
               <ExportDialog ids={[id]} label={t('Export…')} hint={t('As PNG, JPEG or WebP, smaller, with a watermark, with its settings or without')} row={ROW} onDone={() => setMenu(false)} />
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
@@ -1052,6 +1080,7 @@ export function Viewer() {
           )}
         </div>
       )}
+      {round && <PanoramaView url={api.imageUrl(id, 'full')} onClose={() => setRound(false)} />}
     </div>
   )
 }

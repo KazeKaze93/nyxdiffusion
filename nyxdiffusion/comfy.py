@@ -1484,6 +1484,43 @@ class ComfyHost(Host):
         plane = (mask.clamp(0, 1).float().cpu().numpy() * 255.0).round().astype(np.uint8)
         return Image.fromarray(plane, "L")
 
+    def colour_models(self):
+        from . import colour
+
+        return colour.ordered(_files("colorization"))
+
+    def colourised(self, image, model):
+        """DDColor on the graphics card, kept on the CPU between photos (0.9 GB for the large
+        model) and read again only when another file is asked for."""
+        if model not in self.colour_models():
+            raise RuntimeError("There is no colouring model %s." % model)
+        import folder_paths
+        import numpy as np
+        import torch
+        import comfy.model_management as mm
+        import comfy.utils
+        from PIL import Image
+        from . import colour
+
+        path = folder_paths.get_full_path("colorization", model)
+        kept = getattr(self, "_colour", None)
+        if kept is None or kept[0] != path:
+            try:
+                self._colour = kept = (path, colour.build(comfy.utils.load_torch_file(path, safe_load=True)))
+            except (ValueError, KeyError, RuntimeError):
+                raise RuntimeError("%s is not a DDColor model." % model)
+        device = mm.get_torch_device()
+        mm.free_memory(1 << 30, device)
+        pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0).permute(2, 0, 1)[None]
+        model_now = kept[1].to(device)
+        try:
+            made = colour.coloured(pixels, model_now, device=device)
+        finally:
+            kept[1].to("cpu")
+            mm.soft_empty_cache()
+        plane = (made[0].permute(1, 2, 0).numpy() * 255.0).round().astype(np.uint8)
+        return Image.fromarray(plane, "RGB")
+
     def upscalers(self):
         return PIXEL_UPSCALERS + _imagesr_files() + sorted(_files("upscale_models"), key=str.lower)
 

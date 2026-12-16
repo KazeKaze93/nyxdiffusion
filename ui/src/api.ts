@@ -387,6 +387,13 @@ export const api = {
     return response.blob()
   },
   pixelKeep: (id: string, source: string, pixel: unknown) => post<{ picture: Picture; tray: Picture[] }>('/pixel/keep', { id, source, pixel }),
+  /** The version `source` coloured by a model and mixed by the strength, a PNG. */
+  colourPreview: async (id: string, source: string, colour: unknown, signal?: AbortSignal) => {
+    const response = await fetch(`${BASE}/colour/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, source, colour }), signal })
+    if (!response.ok) await unwrap(response)
+    return response.blob()
+  },
+  colourKeep: (id: string, source: string, colour: unknown) => post<{ picture: Picture; tray: Picture[] }>('/colour/keep', { id, source, colour }),
   frameKeep: (id: string, source: string, frame: unknown) => post<{ picture: Picture; tray: Picture[] }>('/frame/keep', { id, source, frame }),
   /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
   frameFit: (source: string, frame: unknown, ratio: [number, number]) =>
