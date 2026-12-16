@@ -4281,8 +4281,10 @@
   "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "这不是 NyxDiffusion 能读取的 Kandinsky ImageSR 2.0 文件。",
   "A seamless tile is made with SD 1.5 and SDXL checkpoints only.": "无缝贴图只能用 SD 1.5 和 SDXL 检查点生成。",
   "Seamless tile": "无缝贴图",
-  "The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.": "图片可以无缝拼接：左边接右边，上边接下边。用于纹理和图案；适用于 SD 1.5 和 SDXL 检查点。不能与 Turbo 同用。",
   "Textures and patterns; SD 1.5 and SDXL checkpoints": "纹理和图案；SD 1.5 和 SDXL 检查点",
-  "seamless": "无缝"
+  "seamless": "无缝",
+  "360° panorama": "360° 全景",
+  "Tile": "贴图",
+  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "贴图：图片无缝拼接，左边接右边、上边接下边，用于纹理和图案。360° 全景：只有左右两边相接，用于可以环视的图片（宽度设为高度的两倍）。适用于 SD 1.5 和 SDXL 检查点。不能与 Turbo 同用。"
  }
 }

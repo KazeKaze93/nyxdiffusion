@@ -405,9 +405,10 @@ class Works(object):
         # A transparent background (LayerDiffuse, SDXL), where the host has its files.
         if given.get("transparent") is True and self.host.transparent():
             request["transparent"] = True
-        # A picture that tiles: its edges wrap round (the engine checks the checkpoint).
-        if given.get("seamless") is True:
-            request["seamless"] = True
+        # A picture that tiles: its edges wrap round, or its left and right only for a 360°
+        # panorama ("across"). The engine checks the checkpoint.
+        if given.get("seamless") is True or given.get("seamless") == "across":
+            request["seamless"] = given["seamless"]
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.
