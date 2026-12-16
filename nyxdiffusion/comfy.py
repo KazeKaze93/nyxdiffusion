@@ -1059,7 +1059,9 @@ class ComfyHost(Host):
     def relight(self, image, original, words, how):
         """The lit picture `image` (Light's preview at full size) made believable by IC-Light
         how["model"]: `original`, the picture before the light, read beside the noise; the start
-        the map of how["light"] (light_map), or the lit picture itself when there is none; the
+        the map of how["light"] (light_map), the brighter of it and how["painted"] (the light
+        painted by hand, as the app's server draws it) at each point, or the lit picture itself
+        when there is no light; the
         picture's own words (how["prompt"], its LoRA tags left out) with the light's. On the
         picture's checkpoint when it is SD 1.5 (how["checkpoint"]), else on the first SD 1.5
         one. At the picture's size."""
@@ -1098,6 +1100,10 @@ class ComfyHost(Host):
                                     int(how["seed"]), denoise=denoise)
 
             start = light_map(how["light"], first) if isinstance(how.get("light"), dict) else image
+            if how.get("painted") is not None and isinstance(how.get("light"), dict):
+                # The light painted by hand beside the dial's: the brighter of the two.
+                painted = how["painted"].convert("RGB").resize(start.size, Image.BILINEAR)
+                start = Image.fromarray(np.maximum(np.asarray(start.convert("RGB")), np.asarray(painted)))
             rough = self._picture(vae, made(first, start, ICLIGHT["denoise"]))
             return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
 

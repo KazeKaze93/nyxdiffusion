@@ -4233,6 +4233,17 @@
   "Light {0}": "光源 {0}",
   "Light takes at most three lights.": "Light 最多使用三个光源。",
   "Lights": "光源",
-  "Remove this light": "移除此光源"
+  "Remove this light": "移除此光源",
+  "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.": "手绘光的一笔由 0 到 1 的点、0.01 到 0.5 的大小和一个颜色组成。",
+  "Clear the painting": "清除手绘",
+  "Light painted by hand": "手绘的光",
+  "Paint light": "绘制光",
+  "Paint on the picture where light should fall: in the colour of the light being set": "在图上画出光应落下的地方：使用当前所设光源的颜色",
+  "Stop painting": "停止绘制",
+  "Take back a stroke": "撤回一笔",
+  "That is as many strokes as there can be: take one back to paint more.": "笔画数量已达上限：撤回一笔才能继续绘制。",
+  "The map needs a width and a height of 1 to 2048.": "贴图需要 1 到 2048 的宽度和高度。",
+  "The painted light has too many strokes.": "手绘的光笔画太多。",
+  "The painted light is a list of strokes.": "手绘的光是一组笔画。"
  }
 }

@@ -920,6 +920,22 @@ class ComfyRelightTest(unittest.TestCase):
         self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "light": "not a light"})
         self.assertEqual(self.seen["encoded"][5], ((1, 640, 512, 3), 1.0))
 
+    def test_the_painted_light_is_laid_on_the_light_map(self):
+        lit = Image.new("RGB", (1024, 1280), (255, 0, 0))
+        before = Image.new("RGB", (1024, 1280), (0, 0, 255))
+        light = {"from": 180, "height": 0, "colour": "#00ff00", "strength": 100, "ambient": 0}
+        sizes = iter([(512, 640), (768, 960)] * 3)
+        self.host._picture = lambda vae, samples: Image.new("RGB", next(sizes))
+        # A red painted map: the start's red, where the dial's light has none, comes from it.
+        self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "light": light, "painted": Image.new("RGB", (40, 50), (255, 0, 0))})
+        self.assertEqual(self.seen["encoded"][1], ((1, 640, 512, 3), 1.0))
+        # A blue one leaves the red of a red dial light as it was; with no light at all the map is not read.
+        red = dict(light, colour="#ff0000")
+        self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "light": red, "painted": Image.new("RGB", (40, 50), (0, 0, 255))})
+        self.assertEqual(self.seen["encoded"][5], ((1, 640, 512, 3), 1.0))
+        self.host.relight(lit, before, "x", {"model": "ic.safetensors", "seed": 7, "painted": Image.new("RGB", (40, 50), (0, 0, 0))})
+        self.assertEqual(self.seen["encoded"][9], ((1, 640, 512, 3), 1.0))
+
     def test_another_checkpoint_than_sd15_gives_way_to_the_first_sd15(self):
         for checkpoint in ("xl.safetensors", "", None):
             self.seen["passes"][:] = []
