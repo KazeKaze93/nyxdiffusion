@@ -637,6 +637,7 @@
  "That film is not in the library.",
  "That folder does not exist.",
  "That folder has no pictures.",
+ "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.",
  "That is not a setup.",
  "That is {0} pictures; a sheet with axes has {1} at most.",
  "That picture does not say what seed it was made with.",
