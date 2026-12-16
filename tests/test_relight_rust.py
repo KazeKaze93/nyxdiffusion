@@ -192,7 +192,8 @@ class LightTest(unittest.TestCase):
     def test_words(self):
         status, _, body = self.ask("/relight/words", {"light": {"from": 0, "height": 10, "colour": "#ffffff", "strength": 90}})
         self.assertEqual((status, json.loads(body)), (200, {"words": "Make the lighting look natural and believable, as it is lit now: "
-                                                            "a strong, white light coming from the right, low, with long shadows. Keep everything else as it is."}))
+                                                            "a strong, white light coming from the right, low, with long shadows. Keep everything else as it is.",
+                                                            "short": "strong, white light coming from the right, low, with long shadows"}))
         status, _, body = self.ask("/relight/words", {})
         self.assertEqual(json.loads(body)["words"], "Make the lighting look natural and believable, as it is lit now: "
                                                     "a pale orange light coming from the upper left. Keep everything else as it is.")
