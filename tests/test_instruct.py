@@ -840,8 +840,13 @@ class IcLightTest(unittest.TestCase):
         host = object.__new__(comfy.ComfyHost)
         self.assertEqual(host._sd15_checkpoints(), ["Anything.safetensors", "dream.safetensors"])
         self.assertEqual(host.relight_models(), ["B-ic.safetensors", "iclight_sd15_fc.safetensors"])
+        # The one that reads a background is listed too, and told apart.
+        files["diffusion_models"].append("iclight_sd15_fbc.safetensors")
+        headers["iclight_sd15_fbc.safetensors"] = dict(FC, **{"conv_in.weight": {"shape": [320, 12, 3, 3]}})
+        self.assertEqual(host.relight_models(), ["B-ic.safetensors", "iclight_sd15_fbc.safetensors", "iclight_sd15_fc.safetensors"])
+        self.assertEqual(host.relight_backgrounds(), ["iclight_sd15_fbc.safetensors"])
         files["checkpoints"] = ["xl.safetensors"]
-        self.assertEqual(host.relight_models(), [])
+        self.assertEqual((host.relight_models(), host.relight_backgrounds()), ([], []))
 
     def test_its_file_is_put_on_the_checkpoint_as_differences(self):
         import threading
