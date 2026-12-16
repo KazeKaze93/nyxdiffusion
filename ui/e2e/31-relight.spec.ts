@@ -35,7 +35,8 @@ test('Relight: nothing asked until the light moves, a colour and the dial, the p
   const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
   const finish = side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ })
   await expect(side).toContainText('Move the light to see it on the picture.')
-  await expect(side).toContainText('Edit model: fake-edit')
+  // The edit model, and IC-Light's file after it; the edit model chosen at first.
+  await expect(side.getByRole('combobox', { name: 'Edit model' })).toContainText('fake-edit')
   await expect(finish).toBeDisabled()
   await expect(keep).toBeDisabled()
   await expect(side.getByRole('button', { name: 'Start again' })).toBeDisabled()
@@ -113,6 +114,28 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   const { versions } = await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()
   expect(versions.slice(-2).map((version: { tool: string }) => version.tool)).toEqual(['relight', 'instruct'])
   await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(0)
+})
+
+test('Relight: finished by IC-Light, which reads the picture before the light', async ({ page, request }) => {
+  const id = await picked(page, 'a lamp')
+  const side = panel(page)
+  await side.getByRole('combobox', { name: 'Edit model' }).click()
+  await expect(page.getByRole('option')).toHaveText(['fake-edit', 'iclight_sd15_fc'])
+  await page.getByRole('option', { name: 'iclight_sd15_fc' }).click()
+  await side.getByRole('button', { name: 'Cool' }).click()
+  const variants = side.getByRole('slider').last()
+  await variants.focus()
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowLeft')
+  const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await side.getByRole('button', { name: 'Finish by the edit model · 1 variant' }).click()
+  expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/blue/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
+  const job = (await (await answered).json()).job.id as string
+  await settled(request)
+  const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
+  const done = jobs.find((one: { id: string }) => one.id === job)
+  expect([done.state, done.pictures.length]).toEqual(['done', 1])
+  await expect(page.getByRole('button', { name: /^Variant \d$/ })).toHaveCount(1)
 })
 
 test('Relight: an error of the server is shown, and Start again', async ({ page }) => {

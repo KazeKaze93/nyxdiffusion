@@ -247,6 +247,21 @@ CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name],
 CLIENT = "\u0000client"
 
 
+# Light's words to an edit model (the Rust server's relight::words): an ask around the light. IC-Light
+# reads CLIP's words, not an ask: the light alone is said to it.
+LIGHT_ASKED = re.compile(r"as it is lit now: (?:an? )?(.+?)\.(\s*The rest of the picture is dark\.)?\s*Keep everything else as it is\.?\s*$")
+
+
+def light_words(words):
+    # type: (str) -> str
+    """The light Light's words to an edit model tell, as IC-Light takes words ("strong, orange
+    light coming from the left, dark shadows"); other words as they are."""
+    found = LIGHT_ASKED.search(words)
+    if not found:
+        return words
+    return found.group(1) + (", dark shadows" if found.group(2) else "")
+
+
 def model_folders_of(host):
     # type: (Any) -> Dict[str, List[str]]
     """The folders each kind of model is kept in, as the host says them, for the server's index
@@ -1739,7 +1754,7 @@ class Works(object):
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "instruct": dict(INSTRUCT, limits=dict((key, list(value)) for key, value in INSTRUCT_LIMITS.items()),
-                                      models=self.host.edit_models()),
+                                      models=self.host.edit_models(), relights=self.host.relight_models()),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS, "emotions": [name for name, _words in axes.EMOTIONS]}}
@@ -3746,10 +3761,11 @@ class Works(object):
         if not words.strip():
             return 400, {"error": "Write what to change."}
         models = self.host.edit_models()
-        if not models:
+        known = models + [one for one in self.host.relight_models() if one not in models]
+        if not known:
             return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
-        model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else models[0]
-        if model not in models:
+        model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else known[0]
+        if model not in known:
             return 400, {"error": "That edit model is not on disk: pick another."}
 
         def whole(key, default, low, high):
@@ -3760,7 +3776,7 @@ class Works(object):
 
         seed = whole("seed", -1, -1, 2 ** 32 - 1)
         request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
-                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+                   "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models}
         self.library.drop_variants(picture_id)
         count = whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
@@ -3774,11 +3790,24 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
+        before, asked = image, {}
+        if request.get("relight"):
+            # IC-Light reads the picture as it was before Light lit it (the version the light was
+            # made from, when Light made it), with the picture's own words and checkpoint.
+            made = (record["params"].get("relight") or {}) if isinstance(record["params"].get("relight"), dict) else {}
+            earlier = self.library.open(made["from"]) if isinstance(made.get("from"), str) and made.get("from") else None
+            before = earlier if earlier is not None else image
+            asked = {"prompt": str(record["params"].get("prompt") or ""), "checkpoint": str(record["params"].get("model") or "")}
+            if isinstance(made.get("light"), dict):
+                asked["light"] = made["light"]
         for index in range(job.total):
             if job.stop:
                 return
             how = {"words": request["words"], "model": request["model"], "seed": request["seed"] + index}
-            out, infotext = self.host.edit(image, request["words"], how)
+            if request.get("relight"):
+                out, infotext = self.host.relight(image, before, light_words(request["words"]), dict(how, **asked))
+            else:
+                out, infotext = self.host.edit(image, request["words"], how)
             if job.stop:
                 return  # given up half-way: not kept
             if out.size != image.size:

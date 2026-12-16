@@ -49,7 +49,8 @@ export function LightStation() {
   const limits = useStore((state) => state.options?.instruct)
   const jobs = useStore((state) => state.jobs)
   const source = picture ? picture.final || picture.id : null
-  const models = limits?.models ?? []
+  // The edit models, then IC-Light's files (they light the picture as the preview shows it, on SD 1.5).
+  const models = [...(limits?.models ?? []), ...(limits?.relights ?? []).filter((one) => !(limits?.models ?? []).includes(one))]
   const swatches: [string, string][] = [
     ['#ffd6a0', t('Warm')],
     ['#ffffff', t('Daylight')],
