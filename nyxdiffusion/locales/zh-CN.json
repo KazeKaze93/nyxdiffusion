@@ -4226,6 +4226,13 @@
   "Lay the views out as one sheet": "把各视图排成一张设定表",
   "Laying out…": "正在排列…",
   "The character sheet is a picture of its own, in the tray.": "角色设定表已成为托盘中的一张独立图片。",
-  "The same character drawn from each side, one variant a side, then laid out side by side as one picture": "同一角色从各个方向画出，每个方向一个变体，然后并排排成一张图片"
+  "The same character drawn from each side, one variant a side, then laid out side by side as one picture": "同一角色从各个方向画出，每个方向一个变体，然后并排排成一张图片",
+  "Add a light": "添加光源",
+  "Another light from its own side, with its own colour": "另一个光源，有自己的方向和颜色",
+  "Each other light is a set of numbers.": "每个其他光源都是一组数字。",
+  "Light {0}": "光源 {0}",
+  "Light takes at most three lights.": "Light 最多使用三个光源。",
+  "Lights": "光源",
+  "Remove this light": "移除此光源"
  }
 }
