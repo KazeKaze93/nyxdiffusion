@@ -2,7 +2,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
-> 译自 [README.md](README.md) 的提交 `a019f54`。如有出入，以英文为准。按钮和字段的名称保留页面上的英文原文。
+> 译自 [README.md](README.md) 的提交 `a9998f8`。如有出入，以英文为准。按钮和字段的名称保留页面上的英文原文。
 
 **一个围绕图片的制作过程、而不是围绕提示词表单来设计的图像生成界面。**
 
@@ -29,7 +29,7 @@
 - [请求表单](#请求表单)
 - [托盘与大图视图](#托盘与大图视图)
 - [精修与细节](#精修与细节)
-- [Fix: 人体、文字、任意位置、扩展画布、重画、调色](#fix-人体文字任意位置扩展画布重画调色)
+- [Fix: 人体、文字、任意位置、扩展画布、重画、改图、重新打光、调整、裁切、动态、变形、像素画、上色](#fix-人体文字任意位置扩展画布重画改图重新打光调整裁切动态变形像素画上色)
 - [Adjust](#adjust)
 - [Letter](#letter)
 - [Video](#video)
@@ -42,6 +42,7 @@
 - [Merge](#merge)
 - [设置](#设置)
 - [主题](#主题)
+- [声音](#声音)
 - [语言](#语言)
 - [附加组件](#附加组件)
 - [文件存放位置](#文件存放位置)
@@ -64,20 +65,20 @@
 | **参考图** | 让模型照着一张图来画：照它的姿势、照图里的人物，或照它的风格。 |
 | **引导** | 用参考图搭建最多四个 ControlNet 单元：线稿、边缘、深度、姿势、tile 等，并在图旁边显示模型从中看到了什么。 |
 | **分区** | 两到四个角色，各有各的词：条带、2 × 2 网格、手绘分区，或按姿势里的每个人物各分一区。 |
-| **修图** | 对选中的图有六个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画，以及调色。也可以在 Photoshop、Krita、GIMP 或其他编辑器中打开图片，每次保存都会作为新版本回来。 |
-| **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、锐化、光效和颗粒，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
+| **修图** | 对选中的图有十三个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、重绘任意位置、扩展画布、整张重画、按文字修改、重新打光、调色、裁切、由静图做循环短片、用图钉移动某一部分、像素画，以及给黑白照片上色。也可以在 Photoshop、Krita、GIMP 或其他编辑器中打开图片，每次保存都会作为新版本回来。 |
+| **Adjust** | 色阶、曲线、白平衡、色彩范围、LUT、渐变映射、锐化、光效、景深、颗粒、网点和线稿，可以用画笔、渐变或亮度划出局部。可保存为预设（look），套用到所有在制的图或一个文件夹上。 |
 | **前后对比** | 任何一个版本都可以与最新版本并排，或在一条可拖动的分割线两侧对比。 |
 | **加文字** | 对话气泡、旁白框和拟声词，不经过模型直接绘制（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)），还能用多张图拼成漫画页。只给需要的图用，不是每张图都要经过的步骤。 |
-| **视频** | 由文字或图片生成短影片：带声音的 MiniMax H3、Wan 2.1、Wan 2.2 5B 和 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。 |
+| **视频** | 由文字或图片生成短影片：带声音的 MiniMax H3、Wan 2.1（由文字、由图片、从首帧图到尾帧图、会说话的图片）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video。先出快速草稿，再完成喜欢的那段；任意一帧都能取出为单独的图片。影片可以放大（SeedVR2）、补帧变流畅或变慢、做成循环，在影片编辑器里配上音乐和字幕拼在一起，保存为 MP4、GIF 或 WebM，或做成 Wallpaper Engine 壁纸。 |
 | **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5 和 ACE Music V1 Flash，带歌词或纯音乐；可把声音放到影片下。 |
-| **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1（形状）和 TRELLIS.2（带贴图），在可旋转的查看器中显示，保存为 `.glb`。 |
+| **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1（形状）和 TRELLIS.2（带贴图），在可旋转的查看器中显示，用它自带的灯光或 Poly Haven 的 HDRI 照明，保存为 `.glb`。 |
 | **带坐标轴的草稿页** | 同一个种子，每次只改一样东西：三套服装乘三种光线，而不是九个随机种子。 |
 | **配方** | 词、卡片、设置、引导和精修方式存为一个 `.nyxd.json` 文件；对方没有你的卡包也能用。 |
-| **图库** | 所有保留的图片，可按文字、卡片、大模型、LoRA、日期和标记搜索：放大查看、把设置带入表单、选中或送去 Fix。旧草稿页的草稿会被删除，所以它会说明还有多少张曾经匹配。 |
+| **图库** | 所有保留的图片，可按文字、卡片、大模型、LoRA、日期和标记搜索：放大查看、把设置带入表单、选中或送去 Fix。旧草稿页的草稿会被删除，所以它会说明还有多少张曾经匹配。可导出为 PNG、JPEG 或 WebP，可加水印，可带或不带生成设置。 |
 | **统计** | 哪些卡片和设置常被选中，哪些从来没被选过。 |
-| **Civitai** | 搜索、模型页面、下载到模型文件夹、已装模型的更新，以及从托盘直接发草稿帖。 |
+| **Civitai** | 搜索、模型页面、下载到模型文件夹、已装模型的更新，以及从托盘直接发草稿帖。在同一个工作站里也能搜索和下载 Hugging Face 的模型。 |
 | **Merge** | 按每个块的比例合并 checkpoint、烘焙 LoRA、从两个 checkpoint 提取 LoRA；保存前先试出一张表。 |
-| **附加组件** | 其他人制作的卡片包、LUT、字体、调色方案、配方和采样选项：从 `.zip` 添加，无需重启即可开关。 |
+| **附加组件** | 其他人制作的卡片包、LUT、字体、调色方案、配方、采样选项、样机模板、页面布局、主题和翻译：从 `.zip` 添加，无需重启即可开关。 |
 | **一个图库** | 每张图都是带生成参数的 PNG；选择在重启后仍然保留。 |
 
 ## 环境要求
@@ -107,11 +108,11 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3–4 GB；目前只支持 NVIDIA 显卡。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
 
-它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
+它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、整理一份发到 GitHub 的问题报告（由你登录后自己发送）、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
 
 在 Linux 上，应用可以构建为 AppImage 和 .deb（`docs/DEVELOPMENT.md`），尚未在真实机器上试过；在那里它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`），因为安装文件夹不可写。没有 macOS 应用。
 
-**更新**：把新版本安装在旧版本之上；`Library`、`Engine`、`Logs` 和 `settings.toml` 会保留。应用暂时不会自动更新。
+**更新。** 应用在启动 20 秒后到项目的 GitHub releases 查找新版本（Settings › `Updates` 中的 `Look for a new version when the app starts`，默认开启），或在那里点 `Look now` 时查找。找到的版本会连同说明显示在那里，托盘菜单也会提供 `Install NyxDiffusion <version>…`。你同意之前不会安装任何东西：它会先询问，并在仍有任务运行或工具里有未保存的内容时说明。只安装由项目作者签名的版本；应用关闭，装好新版本后再次启动。`Library`、带 Python 的 `Engine`、`Logs` 和 `settings.toml` 会保留。没有签名密钥构建的版本不能自己更新：把新版本安装在旧版本之上即可，同样保留这些文件夹。
 
 ## 快速上手
 
@@ -121,7 +122,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 4. 点击托盘里的 `Finish`。每张选中的草稿都会被放大并重绘，然后在托盘里取代原来的草稿。
 5. 把鼠标移到托盘里的某张图上，在它上方的小面板里把它送到 `Fix`；如果要做成漫画格，就送到 `Letter`。顶栏的 `Keep` 会把结果放回托盘。
 
-顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare** 和 **Letter**（给需要加文字的图），磁盘上有视频模型时还有 **Video**，右侧是 `Library`、`Recipes`、`Statistics` 和 `Civitai`。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。
+顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare**、**Letter**（给需要加文字的图）和 **Video**，磁盘上有相应模型时还有 **Audio** 和 **3D**，右侧是 `Library`、`Recipes`、`Statistics`、`Civitai`、`Merge`（引擎能合并时）和 `Add-ons`，最后是 `Settings` 的齿轮。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。
 
 大多数设置都会说明自己的作用：把鼠标指向它，面板底部的那一行就会解释。
 
@@ -196,6 +197,8 @@ Compose 列表顶部的 `Checkpoints`、`LoRAs` 和 `Embeddings` 会按文件夹
 ![放入请求的参考卡片：要跟随它的什么，以及它的权重](docs/images/references.jpg)
 
 参考卡片是让模型跟随的一张图。Compose 列表顶部的 `Reference pictures`：从磁盘添加图片，或在大图视图中打开草稿页里的任意一张图并点击 `Use as a reference`。一个请求最多跟随三张，每张有自己的权重。
+
+参考卡片中的 `Find on Openverse` 在 Openverse 上搜索 Flickr、Wikimedia 等网站上采用开放许可的图片，只包括许可允许修改并用于任何用途的（CC0、公有领域、BY、BY-SA）。`Keep as a reference card` 保留选中的那张；卡片保存它的标题、作者、许可和页面，并显示在卡片下方：许可要求署名时请署名。Openverse 不需要密钥，只在你搜索时才会访问。
 
 | 跟随什么 | 带过来的内容 |
 |---|---|
@@ -283,7 +286,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 底部的托盘存放在制的图，按它们在流程中走到哪一步分组：`draft`、`finished`、`fixed`。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
 
-- 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Animate`（磁盘上有视频模型时）、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
+- 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Animate`（磁盘上有视频模型时）、`Make 3D`（磁盘上有 3D 模型时）、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
 - 托盘旁边：`Make a comic page…`、`Make a collage…`、`Post a draft to Civitai…`、说明图片如何精修的那一行，以及 `Finish N`。
 
   `Make a collage…` 把在制作中的图片摆到画布上：点一张图放上去，拖动、缩放、镜像、前移或后移；背景是一种颜色或其中一张图片。有背景移除模型（BiRefNet）时，每张图片都会抠好再放上去。`Make it and redraw` 把画布变成一张在制作中的图片，文字取各图片的文字再加背景的文字（去掉它们的 `white background` 和背景的 `no humans`），并在 Redraw 中打开：强度 0.4 到 0.5 让各块处在同一光线里。
@@ -304,6 +307,8 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 草稿页中的图还有 `Save as a recipe`、`Use as a reference`，磁盘上有打标器时还有 `Take its tags`。磁盘上有描述模型时还有 `Take its description`：用句子描述这张图，供读句子的模型使用。描述模型是 transformers 格式的 Florence-2、Qwen2.5-VL、Qwen3-VL 或 JoyCaption 模型文件夹（`config.json` 和它的 `.safetensors`），放在模型文件夹旁边的 `Captioners` 文件夹里；不会下载任何东西。JoyCaption（`fancyfeast/llama-joycaption-beta-one-hf-llava`）也会用句子描述其他模型略过的内容，包括成人图片，但它有 17 GB。没有在生成且显卡放得下时，描述模型在显卡上运行，先请引擎腾出空间，每张图之后回到内存；比显卡大的模型在处理器上运行，JoyCaption 每张图约需两分钟。词写成句子时，`Take its tags` 会跳过句子里已经说到的标签。
 
 已选中的图可以在其他程序里编辑：`Edit in Photoshop`（上次选的编辑器；`Another program…` 列出找到的其他程序：Photoshop、Krita、GIMP、Paint.NET、Clip Studio Paint，包括在 Steam 上购买的，以及打开 PNG 的默认程序）。当前显示的版本会保存到数据文件夹的 `edits` 文件夹并在那里打开；每次保存都会作为这张图最新的版本回来，之前的版本保留。把图片文件拖到大图上也一样，这也是从另一台电脑使用的方式：`Download it to edit`，再把保存好的文件拖回来。
+
+大图视图操作中的 `Export…` 把图片导出为 PNG、JPEG 或 WebP（`Quality` 60 到 100，或 `Lossless`），需要时缩小到 `Long side` 512 到 8192（从不放大）。`Generation settings` 每次都要选择：`Keep them`，按 A1111 系列的写法保留，或 `Take them off`。可以加上 `Watermark`：用这台电脑上的字体写的一行文字，带描边或阴影，或者一张带 alpha 的图片，保存在数据文件夹的 `marks/` 中；它的位置（九个之一）、大小、边距和不透明度都按图片的短边计算，所以在任何尺寸上看起来都一样。`File names` 可以使用 `{seed}`、`{id}`、`{n}` 和 `{date}`。在 Library 中，`Export the N shown…` 对找到的图片做同样的事，每张取最新版本，最多 2000 张：打包成 `.zip`，或导出到一个文件夹（默认是数据文件夹的 `exports/<date>`）。图库自己的文件只会被读取。
 
 ![大图视图中两张草稿并排，同步缩放和移动](docs/images/viewer-compare.jpg)
 
@@ -350,7 +355,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 - 如果检测器出错，图片保留精修后的样子，任务会说明出了什么问题。
 - 用一个 SDXL 大模型试过：远景中的小人物，原本像乱涂的线条、眼睛崩坏的脸变得干净了。对于已经占据画面相当大部分的脸，没有改善，只是脸稍微变了样。精修耗时约为原来的两倍（一张脸加两只手，15 秒对 7 秒）。
 
-## Fix: 人体、文字、任意位置、扩展画布、重画、调色
+## Fix: 人体、文字、任意位置、扩展画布、重画、改图、重新打光、调整、裁切、动态、变形、像素画、上色
 
 选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有十三个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
 
@@ -365,7 +370,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Relight** | NyxDiffusion 自带：在转盘上设光源（方向、高度、颜色、强度、环境光），不经过模型立即显示在图上，并保存为一个版本。随后 `Finish` 把这道光做得真实可信，给出多个变体：用编辑模型，保留图片只加上光；或用 IC-Light，在这道光下重新画出图片（有自己的阴影和光斑，SD 1.5 的画风）。在 16 GB 显卡上 IC-Light 一个变体约 7 秒。 `Add a light` 可再加最多两个光源，各有自己的方向、颜色和强度（暖色主光加冷色轮廓光）：编辑模型会收到全部光源的描述，klein 9B 用 9–21 秒把人物左侧照成橙色、右侧照成蓝色；IC-Light 只跟随第一个光源，其余几乎看不出。 `Paint light` 可用当前所设光源的颜色在图上手绘光：预览在那里发光，编辑模型会收到手绘光晕的描述（klein 9B，15 秒），IC-Light 以它为起点（可能围绕光重画整个场景）。 使用 IC-Light 的 `fbc` 文件时，则在 `Background` 中从托盘选一张图片：人物被抠出放到那张图上，并按它的光照被照亮（6–9 秒）。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
 | **Frame** | 裁切、拉直、旋转和翻转，不用模型；`Fit the subject` 把网站需要的比例的裁切框放到人物或脸上。 |
-| **Motion** | 从静图做循环短片：镜头按深度在图上移动，不用模型。 |
+| **Motion** | 从静图做循环短片，不用模型：镜头按深度在图上移动（`Push in`、`Orbit`、`Sway`），整张图不按深度缩放或平移，或者用 `Painted` 只让笔刷涂过的部分动起来，向前流动（水、云、烟）或摇摆（树叶、头发、布料）。任何一种运动都可以加上：`A part that moves`（先抠出，再摇摆、脉动、抖动或旋转）、`Particles`（雪、雨、花瓣、火星或灰尘，在人物前面或后面）、`Light and water`（波纹、焦散、光束、反光、闪粉）以及 `Eyes`：涂过的眼睛由模型重画一次，画成闭眼和看向一旁，每种各选一个变体，影片里不时眨眼、看向一旁。2 到 12 秒，每秒 24 或 30 帧；`Keep` 把它作为 MP4 放进 Video 工作站，图片本身不变。深度由引导的深度读取器算一次并保存。 |
 | **Warp** | 在抠出的部分上放图钉：拖动它们手动改姿势，或用多个姿势做循环短片。不用模型。 |
 | **Pixel art** | 大像素和少量颜色，像老游戏那样，不用模型：像素大小（1 到 32）、图片自身的颜色（2 到 64 种）、PICO-8 的十六色、Game Boy 的四种绿色或灰度，以及让渐变平滑的抖动。可按图片原大保留，或每块一个像素，用于游戏或精灵编辑器。 |
 | **Colour** | 用 DDColor（Apache-2.0）为黑白照片上色：模型在 512 × 512 下猜出皮肤、天空、树叶等颜色，照片按原尺寸保留自身的明暗。`Strength` 从 0（照片原样）到 150%（比模型给出的更鲜艳）；模型只运行一次，强度只做混合。把 Hugging Face 上 piddnad/DDColor-models 的 `ddcolor_modelscope.pth`（通用，0.9 GB）或 `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` 放进模型的 `colorization` 文件夹（Stability Matrix：`Colorization`）。在 16 GB 显卡上一张照片在显卡上用 0.06 秒，加上预览约 0.5 秒。 |
@@ -382,7 +387,7 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由核心自己的加载器运行。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
 
-旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕、书的封面或马克杯上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切；在马克杯上它会绕着杯身弯曲，越往两侧越窄。这五个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）：模板是一张图片和同名的 `.json`，`corners` 是位置的四个角（图片像素，从左上角起顺时针），`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。弯曲的位置：`curve`（0 到 180）是看到的圆柱的度数，用于马克杯或罐子；`bow`（0 到 0.3）是上下边缘在中间下垂多少，以高度的比例计；`displace` 是旁边的一张灰度图，它的亮度会移动图片，用于衬衫的褶皱（中灰不动，白和黑最多移动 `depth` 像素，1 到 64，默认 12）。
+旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕、书的封面或马克杯上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切；在马克杯上它会绕着杯身弯曲，越往两侧越窄。这五个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）。
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
@@ -414,14 +419,14 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 | 分组 | 内容 |
 |---|---|
 | **Tone** | 所有通道或红、绿、蓝单独的色阶，带 `Auto`；每个通道一条曲线（点击添加点，拖动移动，双击删除）；`Haze`，低于 0 去雾，高于 0 加雾 |
-| **Colour** | 白平衡（`Temperature`、`Tint`，以及根据图片设定它们的 `Pick something grey`）、`Saturation`、`Vibrance`；八种颜色各自的色相、饱和度和明度，以及 `Pick a colour in the picture`；阴影和高光的分离色调；以 `.cube` 文件导入的 LUT 及其强度；`Colours like a picture`，把另一张在制作中的图片或文件的颜色（Lab 中的均值和分布）搬过来，带 `Its colour` 和 `Its light`；数值保存在步骤里，所以用它做的 look 可以用在任何图片上 |
-| **Detail** | 锐化（`Edges only` 防止皮肤和天空变得粗糙）、清晰度、降噪、JPEG 去噪 |
-| **Light** | 暗角、泛光，以及从图上拖动的某一点发出的光晕 |
-| **Texture** | 跟随图片自身种子的颗粒，以及色差 |
+| **Colour** | 白平衡（`Temperature`、`Tint`，以及根据图片设定它们的 `Pick something grey`）、`Saturation`、`Vibrance`；八种颜色各自的色相、饱和度和明度，以及 `Pick a colour in the picture`；阴影和高光的分离色调；以 `.cube` 文件导入的 LUT 及其强度；`Colours like a picture`，把另一张在制作中的图片或文件的颜色（Lab 中的均值和分布）搬过来，带 `Its colour` 和 `Its light`；数值保存在步骤里，所以用它做的 look 可以用在任何图片上；`Gradient map`，把图片的色调映射为从暗到亮的两到五种颜色，带现成的渐变（`Sepia`、`Cyanotype`、`Teal and orange` 等）和 `Reverse` |
+| **Detail** | 锐化（`Edges only` 防止皮肤和天空变得粗糙）、`Fine detail`（更多纹理，或在保留线条的同时让皮肤更平滑）、清晰度、降噪、JPEG 去噪 |
+| **Light** | 暗角、泛光、从图上拖动的某一点发出的光晕，以及 `Depth of field`：焦点后面的东西像镜头那样被虚化，带 `Sharp zone`、点击设定的 `Set the focus`，以及 `Blur in front of the focus too`；远近由引导的深度读取器判断（每张图算一次并保存），没有它时用在图上画出的 `By a gradient` |
+| **Texture** | `Line art`，把图片变成白底黑线（细节、线宽 1 到 5 px、清除杂点，以及最多三种网点色调），用于涂色页或漫画页；`Halftone`，用黑墨做成网点般的点或线，或用四种印刷色，可设网格大小和角度；跟随图片自身种子的颗粒；色差 |
 
 每个分组都可以用眼睛图标暂时隐藏，也可以重置。每次 `Keep` 都会抖动到 8 位，平滑的天空不会出现色带。
 
-- **局部。** `Add a part` 把调整限制在图片的一部分：`Brush`（涂抹，`B` 画笔，`E` 橡皮擦，`[` `]` 大小，`M` 显示遮罩）、`Gradient`（在图上拖动：起点处完全生效，终点处不生效）或 `By brightness`。
+- **局部。** `Add a part` 把调整限制在图片的一部分：`Brush`（涂抹，`B` 画笔，`E` 橡皮擦，`[` `]` 大小，`M` 显示遮罩）、`Gradient`（在图上拖动：起点处完全生效，终点处不生效）、`By brightness` 或 `By depth`。
 - **预设。** `Save as a look…` 以一个名字保存设置；面板顶部的 `Look` 套用其中一个。预设的菜单可以重命名或删除它（可撤销），并把它套用到 `on every picture in work…`（每张图得到一个新版本，可撤销）或 `on a folder…`：引擎所在机器上某个文件夹中的每张图作为新的一页导入 Pick，并得到套用了预设的新版本。画笔绘制的局部永远不会进入预设：它们的遮罩只属于一张图。
 - **前后对比。** 图片下方的 `Whole` 或 `Split`（`S`）：Split 在一条分割线两侧显示，左边是原来的样子，右边是你的调整，取色器和局部在线两侧都能用。按住 `Hold to see the picture` 或 `\` 可以看到不带调整的原图。
 
@@ -449,25 +454,33 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 没有从 sd-comic-lettering 搬过来的：自动给每张新图加文字、它保存到 web UI 输出文件夹的功能，以及它的 ComfyUI 节点。
 
-文字工具和 Letter 工作站的字体：`fonts/bundled/` 中的字体随 NyxDiffusion 提供；你自己的 `.ttf`、`.otf` 或 `.ttc` 文件放进 `fonts/`。
+文字工具和 Letter 工作站的字体：`fonts/bundled/` 中的字体随 NyxDiffusion 提供；你自己的 `.ttf`、`.otf` 或 `.ttc` 文件放进 `fonts/`，或在 Settings › `Fonts` 中获取 Google 字体。
 
 ## Video
 
-Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有视频模型时，它会出现在顶栏中。
+Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。它始终在顶栏中：Motion 和 Warp 不用模型做出的影片也会放到这里；磁盘上没有视频模型时，它自己不生成影片。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | MiniMax H3 | `diffusion_models` 中的 `minimax_h3_...` | 文本编码器 `qwen3vl_32b_minimax...`；VAE `minimax_h3_video_vae...` 和 `minimax_h3_audio_vae...` | 带声音；可指定首帧和尾帧；20 步，用 turbo LoRA 时 8 步（文件名含 `minimax_h3` 和 `turbo`，放在 `loras` 或 `diffusion_models`） |
 | Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6 |
+| Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `Voice` 的用法见下文 |
+| Wan 2.1 FLF2V（14B，720p） | `diffusion_models` 中的 `wan2.1_flf2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 从首帧图片到尾帧图片，也可经过关键帧；每秒 16 帧；20 步，CFG 3 |
+| Wan Animate 2（14B，蒸馏版） | `diffusion_models` 中元数据写明 `animate2` 的 Wan 2.1 图生视频文件 | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 让图片里的角色照着Video 工作站中一段影片里的人那样动（`Motion from`），包括脸和手；帧率与那段影片相同，不超过它的长度，保留它的声音；10 步，CFG 1 |
 | Wan 2.2 5B | `diffusion_models` 中的 `wan2.2_ti2v_5B...` | `umt5_xxl...`；`wan2.2_vae` | 由文字或首帧图片生成；每秒 24 帧；20 步，CFG 5 |
 | Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，影片与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
 
 - 系列由文件头判断，而不是文件名；旁边的文件按名称中的片段查找。不会下载任何东西。
-- 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 的结尾图片（从工作中的图片里选）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、影片数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。
+- 表单：画面内容（场景、什么在动、镜头，H3 还包括声音）、起始图片，以及 H3 和 FLF2V 的结尾图片（从工作中的图片里选）、Animate 2 取动作的影片（`Motion from`）、尺寸、1 到 15 秒的时长（向上取整到模型接受的帧数）、影片数量、种子，以及磁盘上有快速 LoRA 时的 `Fast drafts`。用 MiniMax H3 和 FLF2V 时，从一张图片开始、在一张图片结束的影片还可以再经过最多四张图片（`Add a picture to pass through`）：从每张到下一张各生成一段，种子相同，再在影片编辑器里把这些段连起来。
 - 影片有自己的影片组，最新的在前；指针停在影片上时无声播放。Pick、托盘和 Library 中没有影片。保留最新的 12 组影片，与图片组分开计算。
-- 播放器带声音播放影片，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成影片，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`。
-- `Voice` 配合 Wan 2.1 图生视频（14B），让图片说出或唱出 Audio 中的声音或影片的声音：InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）带动嘴唇、脸和身体，每秒 25 帧，影片与声音一样长。`Second voice` 让图中两个人依次说话：第一个人在 `Who speaks first` 选定的那一半，第二个人在另一半；需要旁边有 `wan2.1_infiniteTalk_multi`，影片与两个声音加起来一样长。影片声音无法写入的采样率会转为 48 kHz。在 16 GB 显卡上，两人对话的八秒影片用了 8 分钟。使用 Wan 2.2 S2V 及其快速 LoRA，640×640 下 3 秒用了 83 秒，7.5 秒用了 135 秒。
+- 播放器带声音播放影片，并可逐帧前后移动。`Finish` 用同一种子和全部步数、不用快速 LoRA 重新生成影片，并放在草稿旁边（用 `Draft` 和 `Finished` 切换）。`Take this frame to Fix` 把当前帧做成单独的图片，选中并在 Fix 中打开。`Save the file` 保存 `.mp4`，`Save as GIF` 保存无声的循环 GIF，长边最多 480 像素，`Save as WebM` 保存带 Opus 声音的 VP9，体积更小，适合网页。
+- `Carry on from its end` 从最后一帧开始做一段新影片，任何能从图片开始的模型都可以；`Join with the films it carries on` 把这一串连成一段影片。
+- `Make a loop` 在旁边做一段能无缝循环播放的影片：`Blend` 把结尾融进开头（0.2 到 2 秒），`Find the best end` 先在最后几帧最像开头几帧的地方截断；`Back and forth` 先正放再倒放。
+- `Save as a wallpaper` 保存一个给 Wallpaper Engine 用的 `.zip`：一个文件夹，包含影片、它的 `project.json` 和一段循环预览。`Save as a scene wallpaper` 把影片第一帧按深度切成随鼠标移动的图层。解压到 Wallpaper Engine 的 `projects\myprojects` 文件夹后，两者都会出现在壁纸中。
+- `Enlarge the film`（×1.5 到 ×4，最长边不超过 3840）按 ComfyUI 自带的 blueprint 运行 SeedVR2 3B 或 7B，保留声音：旁边生成一段新影片。SeedVR2 文件放在 `diffusion_models`，由文件头识别；它的 VAE（文件名含 `seedvr2`）放在 `vae`。
+- `Edit films` 打开影片编辑器，不用模型：工作站的影片排在一条时间线上（最多 50 段），每段可以裁剪（`From`、`Until`）、加速或减速、移动，与下一段之间直接切换或交叉淡化，最长 2 秒；音乐取自 Audio 工作站的声音，可调音量并在结尾淡出，影片原声可保留或去掉；最多 10 条字幕，每条最多 3 行，在一段时间内显示于顶部、中间或底部；画面比例（`16:9 wide`、`1:1 square`、`9:16 Shorts, Reels`），裁切填满或加黑边。`Make the film` 把结果保存为工作站的一段新影片；可存为 MP4（H.264，AAC 声音）、WebM 或 GIF。
+- `Voice` 配合 Wan 2.1 图生视频（14B），让图片说出或唱出 Audio 中的声音或影片的声音：InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）带动嘴唇、脸和身体，每秒 25 帧，影片与声音一样长。`Second voice` 让图中两个人依次说话：第一个人在 `Who speaks first` 选定的那一半，第二个人在另一半；需要旁边有 `wan2.1_infiniteTalk_multi`，影片与两个声音加起来一样长。影片声音无法写入的采样率会转为 48 kHz。`A voice from a file…` 可以用你自己的声音文件作为声音。在 16 GB 显卡上，两人对话的八秒影片用了 8 分钟。使用 Wan 2.2 S2V 及其快速 LoRA，640×640 下 3 秒用了 83 秒，7.5 秒用了 135 秒。
 - 播放器中的 `Make it smoother` 用 RIFE 或 FILM 在影片的帧之间补帧（×2、×3 或 ×4），做法与 ComfyUI 自带的 blueprint 相同：旁边生成一部新影片，时长不变，帧率提高同样倍数，保留声音。`Slow motion` 保持帧率，让影片变长同样倍数，没有声音。模型放在 `frame_interpolation`（Stability Matrix 中为 `FrameInterpolation`），例如 Hugging Face 上 Comfy-Org 的 `rife_v4.26` 和 `film_net_fp16`；输出最多 1500 帧。在 16 GB 显卡上，两秒影片用 RIFE 约 3 秒、用 FILM 约 6 秒；六秒影片补成四倍帧，用 FILM 需 19 秒。
 - 工作中图片上的 `Animate` 会打开 Video，并以这张图片作为开头。
 - 在 16 GB 显卡上以 864×480 实测：带声音的 MiniMax H3（两段 3 秒草稿约 70 秒，然后完成其中一段）；Wan 2.1 1.3B，2 秒用时 67 秒；Wan 2.2 5B，2 秒用时 37 秒；LTX-Video 2B，3 秒用时 21 秒；Wan 2.2 和 LTX-Video 以另一段影片的一帧为起点生成。
@@ -484,6 +497,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 - 表单：声音应该是什么样、歌词（留空为纯音乐）、长度、数量、种子；ACE-Step 还有速度、调性、拍号和语言。
 - 声音按行列出，带播放器和波形图，最新的在上；`Save the file` 保存 `.flac`。保留最新的 12 页声音，与图片和影片分开。
+- `Add a sound file` 导入你自己的声音：应用的 ffmpeg 能读的任何文件（一首歌、手机录的语音、影片的声音），最大 256 MB，保存为 `.flac`，在单独的一页上带波形图。
 - 在 Video 工作站的播放器里，`Use this sound` 把声音放到影片下：旁边会出现一段新影片，声音在影片结束处截断。
 - 在 16 GB 显卡上实测：Stable Audio，10 秒雨声用时 10 秒；ACE-Step 1.5，40 秒的歌曲用时 13 秒；ACE Music V1 Flash，40 秒的歌曲用时 34 秒，30 秒的纯音乐用时 14 秒。
 
@@ -500,6 +514,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 - 在工作中的图片上点 `Make 3D`，会带着这张图打开 3D。先去掉背景（磁盘上有 BiRefNet 时），再按模型的要求把物体放在中间。
 - 表单：模型、去背景、`Colours from the picture`（TRELLIS.2；关闭时只有形状，更快）、细节、`Finer shape`（磁盘上有 Direct3D-V3 时；默认关闭）、最多面数（模型会简化到这个数）、数量、种子。
 - 模型以带缩略图的方块列出；查看器可用指针旋转、滚轮缩放、显示网格，`Save the file` 保存 `.glb`，Blender 和大多数 3D 软件都能打开。
+- 查看器中的 `Light` 是围绕模型的影棚灯光或 HDRI。`More light…` 列出 Poly Haven 的免费（CC0）HDRI，可按名称和场所类型搜索（户外、室内、影棚、天空、夜晚）；`Fetch it` 以 1k（照明足够）或 2k（模型后面的场景更清晰）把一个 HDRI 放进数据文件夹的 `hdri/`，使用时查看器会显示 `Powered by Poly Haven`。只有打开列表时才会访问 Poly Haven。
 - 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。Direct3D-V3 1.1（int8）细化：Hunyuan 到 `A little` 用时 49 秒，到 `The most` 用时 234 秒；TRELLIS.2 到 `More` 用时 179 秒。图片上画出的花纹不会变成浮雕；黏土渲染或法线贴图效果最好。
 
 每个模型都有自己的许可证，NyxDiffusion 不会下载其中任何一个：例如 Hunyuan 3D 的许可证不适用于欧盟、英国和韩国，Stable Audio 使用 Stability AI 的社区许可证。
@@ -559,6 +574,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 - **你在 Civitai 上的模型**：`Look for newer versions…` 只在你点击时，把你模型文件的哈希发送给 Civitai，并列出有新版本的模型。
 - **发帖**：托盘旁边的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
 - **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在启动应用的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
+- **Hugging Face**：顶部的 `Source` 把工作站切换到 Hugging Face。按文字或 `owner/name` 搜索，带筛选（`Text to image` 等）和排序（`Trending`、`Most downloaded`、`Most liked`、`Newest`）；列出模型的文件，每个文件都经过同样的下载队列，存入 `Where it goes` 中选择的文件夹（大模型、LoRA、嵌入、扩散模型、文本编码器、VAE），用 sha256 校验，小文件按大小校验。分成多个文件的模型不能下载。搜索和大多数下载不需要令牌；受限（gated）模型需要一个已在其页面获准访问的账号的只读令牌，在页面上粘贴一次或设置为 `HF_TOKEN`，后者优先。使用模型前请在它的页面上查看许可证。
 
 ## Merge
 
@@ -576,6 +592,8 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 顶栏右端的齿轮打开 `Settings`（在 Fix 和 Letter 中位于 `More` 里）。`Stations` 选择顶栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和右侧的工作站各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：隐藏的工具不会出现，Fix 打开第一个显示的工具。`Request form` 对 Pick 和 Compose 上请求表单的字段做同样的事（文字始终在最前，检查点始终保留），并把数值和列表排成两列或一列。隐藏的字段保留其值，图板仍按它生成：如果它会改变图片且 Pick 上别处没有显示（反向提示词、一次多张、半程显示、Turbo、More like this 的差异程度），设置行会显示 `1 hidden setting in use`，点击即打开包含它们的表单，表单本身也可以重新显示它们。`Compose panel` 和 `Fix panel` 对 Compose 右侧栏的区块（已选卡片始终在最前）和 Fix 中 Anatomy 面板的分区做同样的事：隐藏的部分保留其内容，Compose 会提示正在使用的隐藏区块，两处都可以重新显示隐藏的部分。每次更改立即生效。
 
 `Setups` 以名称保存布局，以便再次使用，并可导出为 `.nyxd-setup.json` 文件；`Open a setup file` 或把布局文件拖到页面任意位置即可导入，扩展包也可以在其 `setups/` 文件夹中带来布局。`Back to the usual layout` 让一切回到默认位置。当前使用的布局是数据文件夹中的 `setup.json`；没有这个文件时页面保持原样。旧版 NyxDiffusion 制作的布局仍然可用：之后新增的部分显示在默认位置，之后移除的部分会被忽略。
+
+`Tag suggestions` 说明输入时提示的标签来自哪里：打标器自己的列表，以及 `tags` 文件夹中的每个 tagcomplete `.csv`。`Fetch from Danbooru` 把 Danbooru 最常用的标签及其别名写入那里的 `danbooru.csv`：100 000、50 000 或 20 000 个标签，按 Danbooru 的要求大约每秒一页，所以需要几分钟；`Stop` 或失败时旧列表保持不变。`Fonts` 列出 Fontsource 列表中的 Google 字体，可按名称、类别和文字系统查找；`Fetch` 把整个字体家族连同许可证放进数据文件夹的 `fonts/`，Letter 和文字工具就能用它绘制。`Sounds` 见 [声音](#声音)。`Updates` 只在桌面应用中，见 [安装](#安装)。
 
 ## 主题
 
@@ -597,7 +615,7 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 
 ## 附加组件
 
-顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项和样机模板。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问。附加组件保存在数据文件夹的 `addons/` 中。
+顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项、样机模板、页面布局（[设置](#设置)）、主题（[主题](#主题)）和翻译（[语言](#语言)）。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问。附加组件保存在数据文件夹的 `addons/` 中。附加组件 `mockups/` 文件夹里的样机模板是一张图片和旁边同名的 `.json`：`{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`，四个角是位置在图片像素中的坐标，从左上角起绕一圈，`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。弯曲的位置：`curve`（0 到 180）是看到的圆柱的度数，用于马克杯或罐子；`bow`（0 到 0.3）是上下边缘在中间下垂多少，以高度的比例计；`displace` 是旁边的一张灰度图，它的亮度会移动图片，用于衬衫的褶皱（中灰不动，白和黑最多移动 `depth` 像素，1 到 64，默认 12）。
 
 ## 文件存放位置
 
@@ -617,6 +635,9 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 | 在 Adjust 中导入的 LUT | 数据文件夹的 `luts/` |
 | 你对模型的备注 | 数据文件夹的 `model-notes.json` |
 | 在页面上粘贴的 Civitai 密钥 | 数据文件夹的 `civitai-key.json` |
+| 在页面上粘贴的 Hugging Face 令牌 | 数据文件夹的 `hf-token.json` |
+| 导出到文件夹的图片，以及水印图片 | 数据文件夹的 `exports/<date>` 和 `marks/` |
+| 获取的字体和 HDRI、标签列表 | 数据文件夹的 `fonts/`、`hdri/` 和 `tags/` |
 
 图片以完整的 PNG 文件保存，SDXL 尺寸下每张约 1.3 MB。Pick 显示最新的 12 页，更早的草稿页中的草稿由 NyxDiffusion 自动清除，时机是引擎启动时以及每次开始新的一页时：所以文件夹里保存的是你能看到的那些页，而不是曾经生成过的每一页。你选中的图，以及由它精修、修图、调色或加文字得到的每张图，永远不会被清除，即使它所在的页已经很旧。`Statistics` 仍然会统计已清除的草稿。在 Pick 上，最早的一页会显示，当页数达到 12 时，下一页会删除它的多少张草稿；`Statistics` 末尾是 `On disk`：有多少个图片文件、占用多少空间、到目前为止删除了多少、文件夹路径及复制路径的按钮，以及在运行引擎的机器上打开页面时的 `Open folder`。卸载程序时 `Library` 保持原样。
 
@@ -625,7 +646,7 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 - Compose 不能编辑卡包。
 - 参考图：没有风格参考；Z-Image 和 FLUX.2 都不支持；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（只有 Qwen-Image-Edit，用于编辑）。它们不会被列出。
-- 视频：仅支持 MiniMax H3、Wan 2.1 文生视频、Wan 2.2 5B 和 LTX-Video 0.9.x；不支持 Wan 14B 图生视频、Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、AnimateDiff 和 LivePortrait。
+- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 5B 和 S2V、Wan Animate 2 以及 LTX-Video 0.9.x；不支持 Wan 2.2 的 14B 双模型、LTX-2、HunyuanVideo、Wan VACE、AnimateDiff 和 LivePortrait。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具的引导（Guide）没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
