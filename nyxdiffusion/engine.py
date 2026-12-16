@@ -47,7 +47,7 @@ SM_LAYOUT = (
     ("diffusion_models", ("DiffusionModels",)), ("style_models", ("StyleModels",)),
     ("audio_encoders", ("AudioEncoders",)), ("model_patches", ("ModelPatches",)),
     ("background_removal", ("BackgroundRemoval",)), ("frame_interpolation", ("FrameInterpolation",)),
-    ("geometry_estimation", ("GeometryEstimation",)),
+    ("geometry_estimation", ("GeometryEstimation",)), ("colorization", ("Colorization",)),
 )
 
 
@@ -116,6 +116,14 @@ def moved_models(folders, own, theirs):
             changed.append(path)
         moved[kind] = (changed, extensions)
     return moved
+
+
+def colour_folder(folder_paths):
+    """NyxDiffusion's own kind of model folder, which ComfyUI has not: `colorization`, for the
+    DDColor files Fix's Colour uses (nyxdiffusion.colour, whose SUFFIXES these are: this file
+    runs as a script, without its package), under the models' folder."""
+    folder_paths.folder_names_and_paths.setdefault(
+        "colorization", ([os.path.join(folder_paths.models_dir, "colorization")], {".pth", ".pt", ".safetensors"}))
 
 
 def comfy_dirs(engine_dir):
@@ -188,6 +196,7 @@ def setup_core(args, more):
     import folder_paths
     import utils.extra_config
 
+    colour_folder(folder_paths)
     if args.models_dir:
         theirs = os.path.abspath(args.models_dir)
         folder_paths.folder_names_and_paths.update(moved_models(folder_paths.folder_names_and_paths, folder_paths.models_dir, theirs))

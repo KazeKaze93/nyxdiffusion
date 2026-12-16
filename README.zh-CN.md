@@ -352,7 +352,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、调色
 
-选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有十二个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
+选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有十三个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
 
 | 工具 | 作用 |
 |---|---|
@@ -368,6 +368,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Motion** | 从静图做循环短片：镜头按深度在图上移动，不用模型。 |
 | **Warp** | 在抠出的部分上放图钉：拖动它们手动改姿势，或用多个姿势做循环短片。不用模型。 |
 | **Pixel art** | 大像素和少量颜色，像老游戏那样，不用模型：像素大小（1 到 32）、图片自身的颜色（2 到 64 种）、PICO-8 的十六色、Game Boy 的四种绿色或灰度，以及让渐变平滑的抖动。可按图片原大保留，或每块一个像素，用于游戏或精灵编辑器。 |
+| **Colour** | 用 DDColor（Apache-2.0）为黑白照片上色：模型在 512 × 512 下猜出皮肤、天空、树叶等颜色，照片按原尺寸保留自身的明暗。`Strength` 从 0（照片原样）到 150%（比模型给出的更鲜艳）；模型只运行一次，强度只做混合。把 Hugging Face 上 piddnad/DDColor-models 的 `ddcolor_modelscope.pth`（通用，0.9 GB）或 `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` 放进模型的 `colorization` 文件夹（Stability Matrix：`Colorization`）。在 16 GB 显卡上一张照片在显卡上用 0.06 秒，加上预览约 0.5 秒。 |
 
 ![Repaint：涂抹的区域、那里应该画什么，以及四个可选变体](docs/images/fix-repaint.jpg)
 
@@ -385,7 +386,7 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
-同一表单里的 `Seamless tile` 生成可以无缝拼接的图片，用于纹理和图案：左边接右边，上边接下边。绘制时，模型和 VAE 把图片的边缘当作彼此相邻（卷积首尾相接）；精修也保持这一点。仅限 SD 1.5 和 SDXL 检查点，不能与 Turbo 同用；不下载任何东西。在文字里要求纹理或图案：场景仍会是场景，只是被裁成可拼接的样子。另一个选项 `360° panorama` 只把左右两边接起来：一张可以环视的图片，宽是高的两倍（SD 1.5 用 1024 × 512，SDXL 用 2048 × 1024）。
+同一表单里的 `Seamless tile` 生成可以无缝拼接的图片，用于纹理和图案：左边接右边，上边接下边。绘制时，模型和 VAE 把图片的边缘当作彼此相邻（卷积首尾相接）；精修也保持这一点。仅限 SD 1.5 和 SDXL 检查点，不能与 Turbo 同用；不下载任何东西。在文字里要求纹理或图案：场景仍会是场景，只是被裁成可拼接的样子。另一个选项 `360° panorama` 只把左右两边接起来：一张可以环视的图片，宽是高的两倍（SD 1.5 用 1024 × 512，SDXL 用 2048 × 1024）。在这类图片的大图视图里，`Look round in 360°` 把你放到它的中央：拖动环顾，滚轮拉近，Esc 返回。
 
 - 第二支画笔 `Colour` 在重绘前把颜色涂到图上：一笔红色配上 `a bush of red roses`，强度高时会变成玫瑰，强度低时还是一块平涂的色块。会保留最近用过的六种颜色，吸管可以从图中取色。
 - `Fit what is around` 在磁盘上有局部重绘 ControlNet 时跟随它，让这一处与周围相协调。`Soft edges` 让重绘的区域柔和地过渡到图中。两者在刷新后都会保留。
