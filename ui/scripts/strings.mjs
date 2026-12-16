@@ -69,11 +69,17 @@ if (fs.existsSync(rust)) {
   }
 }
 // The app's own server (app/server/src): the sentences it says to the page, values as {0}, which
-// the page translates as they arrive, as it does the engine's.
+// the page translates as they arrive, as it does the engine's. A line marked `// told to a model`
+// holds words for a model, not for a person: never translated.
 const serverRust = path.join(app, 'server', 'src')
 if (fs.existsSync(serverRust)) {
   for (const name of fs.readdirSync(serverRust).filter((one) => one.endsWith('.rs'))) {
-    const source = fs.readFileSync(path.join(serverRust, name), 'utf8').replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+    const source = fs
+      .readFileSync(path.join(serverRust, name), 'utf8')
+      .replace(/#\[cfg\(test\)\][\s\S]*$/, '')
+      .split('\n')
+      .filter((line) => !line.includes('// told to a model'))
+      .join('\n')
     for (const found of source.matchAll(/"([A-Z][a-z’']* [^"\\]{8,}[.?])"/g)) {
       const text = numbered(found[1])
       if (!texts.has(text)) texts.set(text, 'server')
