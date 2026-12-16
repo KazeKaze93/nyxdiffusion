@@ -3128,9 +3128,14 @@ class Works(object):
         # type: (Dict[str, Any]) -> str
         """For a request with a voice (InfiniteTalk): the voice checked and the request made as
         long as it, at the talking rate. The error, or "" when all is well."""
+        driven = bool(video.FAMILIES[request["family"]].get("sound_driven"))
+        if driven and not request.get("voice"):
+            return "Wan S2V moves the picture to a voice: choose a voice."
         if not request.get("voice"):
             return ""
         if not self.host.video_talk(request["family"]):
+            if driven:
+                return "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder."
             return ("There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the "
                     "model_patches folder and a wav2vec2 audio encoder in audio_encoders.")
         heard, seconds = self._voice_of(request["voice"])

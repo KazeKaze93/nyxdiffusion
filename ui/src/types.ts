@@ -813,6 +813,10 @@ export interface VideoFamily {
   talk: boolean
   /** Two people can speak, a voice each (InfiniteTalk multi). */
   talkTwo?: boolean
+  /** The family makes nothing without a voice (Wan S2V). */
+  voiceNeeded?: boolean
+  /** Frames a second of a film that speaks. */
+  talkFps?: number
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string

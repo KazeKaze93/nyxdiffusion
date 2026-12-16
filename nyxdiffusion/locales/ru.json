@@ -4130,7 +4130,6 @@
   "Choose the picture that speaks.": "Выберите картинку, которая будет говорить.",
   "Film: {0}": "Фильм: {0}",
   "None: the picture just moves": "Нет: картинка просто двигается",
-  "The picture speaks or sings the voice: lips, face and body move with it, 25 frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "Картинка произносит или поёт голос: губы, лицо и тело двигаются в такт, 25 кадров в секунду. Фильм длится столько же, сколько голос, но не больше {0} с, и голос становится его звуком.",
   "The picture that speaks": "Картинка, которая говорит",
   "The voice is not in the library any more: choose a sound, or a film with its sound.": "Голоса больше нет в библиотеке: выберите звук или фильм со звуком.",
   "There is no model here to make a film speak: put InfiniteTalk (wan2.1_infiniteTalk_single) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "Здесь нет модели, чтобы фильм заговорил: положите InfiniteTalk (wan2.1_infiniteTalk_single) в папку model_patches и аудиоэнкодер wav2vec2 в audio_encoders.",
@@ -4207,6 +4206,10 @@
   "The second voice is not in the library any more: choose a sound, or a film with its sound.": "Второго голоса больше нет в библиотеке: выберите звук или фильм со звуком.",
   "There is no model here to make two people speak: put InfiniteTalk multi (wan2.1_infiniteTalk_multi) in the model_patches folder and a wav2vec2 audio encoder in audio_encoders.": "Здесь нет модели, чтобы заговорили двое: положите InfiniteTalk multi (wan2.1_infiniteTalk_multi) в папку model_patches и аудиокодировщик wav2vec2 в audio_encoders.",
   "Two people in the picture: the second speaks after the first, from the other half of the picture.": "Двое на картинке: второй говорит после первого, с другой половины картинки.",
-  "Who speaks first": "Кто говорит первым"
+  "Who speaks first": "Кто говорит первым",
+  "The picture speaks or sings the voice: lips, face and body move with it, {1} frames a second. The film is as long as the voice, at most {0} s, and keeps it as its sound.": "Картинка произносит или поёт голос: губы, лицо и тело двигаются в такт, {1} кадров в секунду. Фильм длится столько же, сколько голос, но не больше {0} с, и голос становится его звуком.",
+  "Choose a voice": "Выберите голос",
+  "Wan S2V moves the picture to a voice: choose a voice.": "Wan S2V двигает картинку под голос: выберите голос.",
+  "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.": "Для Wan S2V нужен аудиокодировщик wav2vec2_large_english в папке audio_encoders."
  }
 }
