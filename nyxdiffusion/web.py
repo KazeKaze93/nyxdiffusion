@@ -1744,7 +1744,8 @@ class Works(object):
                                                lama=os.path.basename(getattr(self._lama(), "path", "") or ""))),
                      "redraw": dict(REDRAW, limits=dict((key, list(value)) for key, value in REDRAW_LIMITS.items())),
                      "instruct": dict(INSTRUCT, limits=dict((key, list(value)) for key, value in INSTRUCT_LIMITS.items()),
-                                      models=self.host.edit_models(), relights=self.host.relight_models(), references=EDIT_REFERENCES),
+                                      models=self.host.edit_models(), relights=self.host.relight_models(),
+                                      backgrounds=self.host.relight_backgrounds(), references=EDIT_REFERENCES),
                      "extend": dict(EXTEND, limits=dict((key, list(value)) for key, value in EXTEND_LIMITS.items()),
                                     most=canvas.MAX_EXTEND, side=canvas.MAX_SIDE),
                      "axes": {"values": axes.MAX_VALUES, "cells": axes.MAX_CELLS, "emotions": [name for name, _words in axes.EMOTIONS]}}
@@ -3854,7 +3855,10 @@ class Works(object):
             return 404, {"error": "One of the other pictures is not in the library any more."}
         if source in found:
             return 400, {"error": "The picture itself cannot be one of the other pictures."}
-        if found and model not in models:
+        lit_by = model in self.host.relight_backgrounds() and model not in models
+        if lit_by and len(found) != 1:
+            return 400, {"error": "This IC-Light lights the picture by a background: pick one other picture as the background."}
+        if found and model not in models and not lit_by:
             return 400, {"error": "Only an edit model reads other pictures: IC-Light lights the picture alone, so take them out or pick an edit model."}
         request = {"picture": picture_id, "source": source, "words": words.strip()[:MAX_TEXT], "model": model,
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31), "relight": model not in models,
@@ -3901,7 +3905,12 @@ class Works(object):
             how = {"words": said, "model": request["model"], "seed": request["seed"] + index}
             if others:
                 how["references"] = list(request["references"])
-            if request.get("relight"):
+            if request.get("relight") and others:
+                # Lit by a background: the figure of the picture before the light, cut out.
+                if "figure" not in asked:
+                    asked["figure"] = self._figure(before)[0]
+                out, infotext = self.host.relight(image, before, said, dict(how, **asked), background=others[0])
+            elif request.get("relight"):
                 out, infotext = self.host.relight(image, before, said, dict(how, **asked))
             else:
                 out, infotext = self.host.edit(image, said, how, others)

@@ -4244,6 +4244,9 @@
   "That is as many strokes as there can be: take one back to paint more.": "笔画数量已达上限：撤回一笔才能继续绘制。",
   "The map needs a width and a height of 1 to 2048.": "贴图需要 1 到 2048 的宽度和高度。",
   "The painted light has too many strokes.": "手绘的光笔画太多。",
-  "The painted light is a list of strokes.": "手绘的光是一组笔画。"
+  "The painted light is a list of strokes.": "手绘的光是一组笔画。",
+  "This IC-Light puts the person on a picture of the tray and lights them as that picture lights them: the dial and the painted light are not used.": "此 IC-Light 会把人物放到托盘中的一张图片上，并按那张图片的光照来照亮人物：不使用光源圆盘和手绘光。",
+  "Put the background picture in the tray first.": "请先把背景图片放进托盘。",
+  "This IC-Light lights the picture by a background: pick one other picture as the background.": "此 IC-Light 按背景照亮图片：请选一张其他图片作为背景。"
  }
 }
