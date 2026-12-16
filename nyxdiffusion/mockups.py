@@ -139,11 +139,55 @@ def _book():
     return Image.composite(Image.new("RGB", size, (0, 0, 0)), table, spine.filter(ImageFilter.GaussianBlur(6))), corners
 
 
+def _mug():
+    # type: () -> Tuple[Image.Image, Corners]
+    """A white mug on a table, its print area facing; the server bends the picture round it
+    (mockups.rs, BENT), this drawing gives the round light of its body."""
+    import math
+
+    size = (1600, 1200)
+    table = _gradient(size, (196, 186, 172), (150, 140, 128), 0.3)
+    left, right, top, bottom, rim = 520, 1040, 330, 990, 46
+    # Its shadow on the table, to the right of it.
+    shadow = Image.new("L", size, 0)
+    ImageDraw.Draw(shadow).ellipse((left + 60, bottom - 50, right + 170, bottom + 60), fill=150)
+    table = Image.composite(Image.new("RGB", size, (0, 0, 0)), table, shadow.filter(ImageFilter.GaussianBlur(34)))
+    # The handle, a thick ring to the right, darker on its far side.
+    draw = ImageDraw.Draw(table)
+    draw.ellipse((right - 70, 450, right + 150, 820), outline=(196, 196, 192), width=46)
+    draw.arc((right - 70, 450, right + 150, 820), 300, 60, fill=(226, 226, 222), width=18)
+    # The body: each column lit as a cylinder by a light from the upper left, a gloss stripe.
+    columns = []
+    for x in range(right - left):
+        turn = ((x + 0.5) / (right - left)) * math.pi - math.pi / 2.0
+        light = 0.58 + 0.42 * max(0.0, math.cos(turn + 0.45))
+        light += 0.18 * math.exp(-((turn + 0.62) / 0.12) ** 2)
+        columns.append(int(round(min(1.0, light) * 248)))
+    row = Image.new("L", (right - left, 1))
+    row.putdata(columns)
+    body = Image.merge("RGB", [row.resize((right - left, bottom - top + rim))] * 3)
+    shape = Image.new("L", size, 0)
+    shaped = ImageDraw.Draw(shape)
+    shaped.rectangle((left, top, right, bottom), fill=255)
+    shaped.ellipse((left, bottom - rim, right, bottom + rim), fill=255)
+    canvas = Image.new("RGB", size)
+    canvas.paste(body, (left, top))
+    table = Image.composite(canvas, table, shape)
+    # The rim seen from a little above: the inside of the mug, darker, in its mouth.
+    draw = ImageDraw.Draw(table)
+    draw.ellipse((left, top - rim, right, top + rim), fill=(236, 236, 232))
+    draw.ellipse((left + 16, top - rim + 10, right - 16, top + rim - 8), fill=(150, 146, 140))
+    draw.ellipse((left + 16, top - rim + 26, right - 16, top + rim + 4), fill=(122, 118, 112))
+    corners = [(560.0, 380.0), (1000.0, 380.0), (1000.0, 940.0), (560.0, 940.0)]
+    return table, corners
+
+
 OWN = [
     ("poster", "Poster on a wall", _poster),
     ("framed", "Framed print", _framed),
     ("phone", "Phone screen", _phone),
     ("book", "Book cover", _book),
+    ("mug", "Mug", _mug),
 ]  # type: List[Tuple[str, str, Callable[[], Tuple[Image.Image, Corners]]]]
 
 
@@ -204,9 +248,27 @@ def read_template(path):
                 or not os.path.isfile(os.path.join(folder, mask)):
             raise Refused("\"mask\" of %s is a picture beside it." % base)
         mask = os.path.join(folder, mask)
+    # A place bent round a cylinder, and a map of folds: the app's server lays them
+    # (mockups.rs); here they are only read and checked, as it reads them.
+    shapes = {}
+    for key, most, why in (("curve", 180, "the degrees of a cylinder seen, from 0 to 180"), ("bow", 0.3, "from 0 to 0.3")):
+        value = given.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or not 0 <= value <= most):
+            raise Refused("\"%s\" of %s is %s." % (key, base, why))
+        shapes[key] = float(value or 0)
+    displace = given.get("displace")
+    if displace is not None:
+        if not isinstance(displace, str) or os.path.basename(displace) != displace or not displace.lower().endswith(PICTURES) \
+                or not os.path.isfile(os.path.join(folder, displace)):
+            raise Refused("\"displace\" of %s is a picture beside it." % base)
+        displace = os.path.join(folder, displace)
+    depth = given.get("depth")
+    if depth is not None and (isinstance(depth, bool) or not isinstance(depth, (int, float)) or depth != depth or not 1 <= depth <= 64):
+        raise Refused("\"depth\" of %s is from 1 to 64 pixels." % base)
     name = given.get("name")
     name = name.strip()[:80] if isinstance(name, str) and name.strip() else stem
-    return {"name": name, "picture": pictures[0], "corners": corners, "light": float(light), "mask": mask}
+    return {"name": name, "picture": pictures[0], "corners": corners, "light": float(light), "mask": mask, "curve": shapes["curve"],
+            "bow": shapes["bow"], "displace": displace, "depth": float(12 if depth is None else depth)}
 
 
 def _area(corners):

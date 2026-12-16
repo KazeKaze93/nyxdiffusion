@@ -358,6 +358,14 @@ pub struct Template {
     pub corners: Vec<(f64, f64)>,
     pub light: f64,
     pub mask: Option<PathBuf>,
+    /// The place bent round a cylinder: degrees of it seen (0 flat, to 180), and how far its
+    /// top and bottom edges sag at the middle, a share of its height (0 to 0.3).
+    pub curve: f64,
+    pub bow: f64,
+    /// A grey picture beside it whose brightness moves the picture (folds of cloth), and how
+    /// many pixels white or black move it at most (1 to 64).
+    pub displace: Option<PathBuf>,
+    pub depth: f64,
 }
 
 /// `mockups.read_template`: a template's .json read and checked; Err with why it is refused.
@@ -400,11 +408,31 @@ pub fn read_template(path: &Path) -> Result<Template, String> {
         };
         mask = Some(folder.join(fits));
     }
+    let shape = |key: &str, most: f64, why: &str| -> Result<f64, String> {
+        match given.get(key).filter(|value| !value.is_null()) {
+            None => Ok(0.0),
+            Some(value) => number(Some(value)).filter(|value| (0.0..=most).contains(value)).ok_or_else(|| format!("\"{key}\" of {name} is {why}.")),
+        }
+    };
+    let curve = shape("curve", 180.0, "the degrees of a cylinder seen, from 0 to 180")?;
+    let bow = shape("bow", 0.3, "from 0 to 0.3")?;
+    let mut displace = None;
+    if let Some(given) = given.get("displace").filter(|map| !map.is_null()) {
+        let fits = given.as_str().filter(|map| !not_a_bare_name(map) && ends_with_any(&map.to_lowercase(), &PICTURES) && folder.join(map).is_file());
+        let Some(fits) = fits else {
+            return Err(format!("\"displace\" of {name} is a picture beside it."));
+        };
+        displace = Some(folder.join(fits));
+    }
+    let depth = match given.get("depth").filter(|value| !value.is_null()) {
+        None => 12.0,
+        Some(value) => number(Some(value)).filter(|value| (1.0..=64.0).contains(value)).ok_or_else(|| format!("\"depth\" of {name} is from 1 to 64 pixels."))?,
+    };
     let shown = match given.get("name") {
         Some(Value::String(text)) if !py::strip(text).is_empty() => py::strip(text).chars().take(80).collect(),
         _ => stem,
     };
-    Ok(Template { name: shown, picture, size: (width, height), corners, light, mask })
+    Ok(Template { name: shown, picture, size: (width, height), corners, light, mask, curve, bow, displace, depth })
 }
 
 /// Whether a font file can be read: one face at least.
