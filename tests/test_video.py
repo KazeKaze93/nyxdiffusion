@@ -62,6 +62,11 @@ class FamiliesTest(unittest.TestCase):
         self.assertIsNone(video.family_of_names(wan(36)))
         # Names alone cannot tell the Wan families apart.
         self.assertIsNone(video.family_of_names(list(wan(16))))
+        # Wan 2.2 S2V: 16 channels in as Wan 2.1, told by its audio encoder (as ComfyUI tells it).
+        s2v = dict(wan(16), **{"casual_audio_encoder.encoder.final_linear.weight": {"shape": [5120, 5120]}})
+        self.assertEqual(video.family_of_names(s2v), "wan_s2v")
+        self.assertEqual(video.family_of_names(dict((("model.diffusion_model." + name), one) for name, one in s2v.items())), "wan_s2v")
+        self.assertIsNone(video.family_of_names(s2v, checkpoint=True))
         ltx = {"model.diffusion_model.patchify_proj.weight": {"shape": [2048, 128]},
                "model.diffusion_model.adaln_single.linear.weight": {"shape": [12288, 2048]}, "vae.decoder.conv_in.weight": {"shape": [1]}}
         self.assertEqual(video.family_of_names(ltx, checkpoint=True), "ltxv")
@@ -165,6 +170,22 @@ class FamiliesTest(unittest.TestCase):
         self.assertFalse(video.options({"a": "wan_i2v"}, {}, (), [], (), ["wan_i2v"])["families"]["wan_i2v"]["talkTwo"])
         self.assertFalse(video.options({"a": "wan_i2v"}, {}, (), ["wan_i2v"])["families"]["wan_i2v"]["talkTwo"])
         self.assertFalse(video.options({"a": "minimax_h3"}, {}, (), ["minimax_h3"], (), ["minimax_h3"])["families"]["minimax_h3"]["talkTwo"])
+
+    def test_wan_s2v_needs_a_voice_and_speaks_it_at_16_frames(self):
+        made = video.clean({"prompt": "x", "voice": "v", "voice2": "w", "first": "a"}, "wan_s2v")
+        self.assertEqual((made["voice"], made["voice2"], made["steps"], made["width"], made["height"]), ("v", "", 20, 640, 640))
+        self.assertEqual(video.clean({"prompt": "x", "fast": True}, "wan_s2v")["steps"], 4)
+        video.fit_to_voice(made, 5.0)
+        self.assertEqual((made["fps"], made["frames"], made["seconds"]), (16, 77, 4.81))
+        family = video.options({"s": "wan_s2v"}, {}, (), ["wan_s2v"])["families"]["wan_s2v"]
+        self.assertEqual((family["talk"], family["voiceNeeded"], family["talkFps"], family["talkTwo"]), (True, True, 16, False))
+        self.assertFalse(video.options({"s": "wan_s2v"}, {})["families"]["wan_s2v"]["talk"])
+        family = video.options({"a": "wan_i2v"}, {}, (), ["wan_i2v"])["families"]["wan_i2v"]
+        self.assertEqual((family["voiceNeeded"], family["talkFps"]), (False, 25))
+        self.assertEqual(video.options({"a": "minimax_h3"}, {})["families"]["minimax_h3"]["talkFps"], 24)
+        self.assertEqual(video.FAMILIES["wan_s2v"]["fast"], ("lightx2v", "t2v", "high_noise"))
+        self.assertEqual(video.FAMILIES["wan_s2v"]["fast_sampling"], {"cfg": 1.0})
+        self.assertEqual((video.FAMILIES["wan_s2v"]["cfg"], video.FAMILIES["wan_s2v"]["shift"]), (6.0, 8.0))
 
     def test_a_film_moved_as_another_takes_its_rate_and_length(self):
         made = video.clean({"prompt": "x", "motion_from": "dance", "first": "a", "seconds": 5}, "wan_animate2")
@@ -743,6 +764,25 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(job.state, "failed")
         self.assertIn("The second voice is not in the library", job.error)
 
+    def test_wan_s2v_moves_a_picture_to_a_voice(self):
+        host = FakeHost()
+        works = self.works(host)
+        face = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a face"}, "pictures")["id"]
+        one = self.voice(works, 2.0)
+        self.assertTrue(works.video_options()["families"]["wan_s2v"]["voiceNeeded"])
+        asked = {"prompt": "she sings", "model": "fake-wan-s2v.safetensors", "count": 1, "seed": 3, "first": face, "voice": one}
+        self.assertEqual(works.answer_video(dict(asked, voice="")), (400, {"error": "Wan S2V moves the picture to a voice: choose a voice."}))
+        self.assertEqual(works.answer_video(dict(asked, first="")), (400, {"error": "Choose the picture that speaks."}))
+        status, answer = works.answer_video(asked)
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        # As long as the voice, at 16 frames a second: 32 frames make 29 on the grid.
+        self.assertEqual((job.request["fps"], job.request["frames"], job.request["voice"]), (16, 29, one))
+        host.talks = False
+        self.assertFalse(works.video_options()["families"]["wan_s2v"]["talk"])
+        self.assertEqual(works.answer_video(asked), (400, {"error": "Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder."}))
+
     def test_a_voice_without_a_model_to_speak_with(self):
         host = FakeHost()
         host.talks = False
@@ -1017,7 +1057,7 @@ class ComfyTalkTest(unittest.TestCase):
 
         import torch
 
-        seen = self.seen = {"modes": [], "encoded": [], "made": [], "patches": []}
+        seen = self.seen = {"modes": [], "encoded": [], "made": [], "patches": [], "cfg": [], "shift": [], "loras": []}
 
         def ns(**parts):
             return types.SimpleNamespace(**parts)
@@ -1034,8 +1074,8 @@ class ComfyTalkTest(unittest.TestCase):
             def set_conds(self, *_):
                 pass
 
-            def set_cfg(self, *_):
-                pass
+            def set_cfg(self, cfg):
+                seen["cfg"].append(cfg)
 
             def sample(self, noise, samples, sampler, sigmas, callback=None, disable_pbar=True, seed=0):
                 return samples
@@ -1054,6 +1094,7 @@ class ComfyTalkTest(unittest.TestCase):
                                      calculate_sigmas=lambda sampling, scheduler, steps: torch.ones(steps + 1)),
             "comfy.utils": module("comfy.utils"),
             "nodes": module("nodes", CLIPTextEncode=lambda: ns(encode=lambda clip, text: (text,)),
+                            LoraLoaderModelOnly=lambda: ns(load_lora_model_only=lambda model, name, strength: seen["loras"].append(name) or (model,)),
                             VAEDecode=lambda: ns(decode=lambda vae, latent: (torch.full((81, 8, 8, 3), 0.5),))),
             "comfy_api": module("comfy_api"),
             "comfy_api.latest": module("comfy_api.latest", InputImpl=ns(VideoFromFile=None)),
@@ -1061,6 +1102,8 @@ class ComfyTalkTest(unittest.TestCase):
             "comfy_extras.nodes_audio_encoder": module("comfy_extras.nodes_audio_encoder",
                                                        AudioEncoderLoader=ns(execute=lambda name: ns(result=("hearing:" + name,))),
                                                        AudioEncoderEncode=ns(execute=lambda hearing, sound: seen["encoded"].append(sound) or ns(result=("enc%d" % len(seen["encoded"]),)))),
+            "comfy_extras.nodes_model_advanced": module("comfy_extras.nodes_model_advanced",
+                                                        ModelSamplingSD3=lambda: ns(patch=lambda model, shift: seen["shift"].append(shift) or (ns(get_model_object=lambda name: name),))),
             "comfy_extras.nodes_custom_sampler": module("comfy_extras.nodes_custom_sampler",
                                                         Noise_RandomNoise=lambda seed: ns(generate_noise=lambda latent: latent["samples"])),
             "comfy_extras.nodes_model_patch": module("comfy_extras.nodes_model_patch",
@@ -1086,7 +1129,9 @@ class ComfyTalkTest(unittest.TestCase):
 
         real = comfy._files
         comfy._files = lambda kind: {"model_patches": ["wan2.1_infiniteTalk_multi_fp16.safetensors", "wan2.1_infiniteTalk_single_fp16.safetensors"],
-                                     "audio_encoders": ["wav2vec2_large_english_fp16.safetensors"]}.get(kind, [])
+                                     "audio_encoders": ["wav2vec2_large_english_fp16.safetensors"],
+                                     "loras": ["lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+                                               "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"]}.get(kind, [])
         self.addCleanup(setattr, comfy, "_files", real)
         host = object.__new__(comfy.ComfyHost)
         host._lock = threading.Lock()
@@ -1134,6 +1179,93 @@ class ComfyTalkTest(unittest.TestCase):
         self.host._talking_video(self.asked(), face, ["one.flac", "two.flac"], "out.mp4")
         mode = self.seen["modes"][-1][0]
         self.assertEqual((float(mode["mask_1"][0, 0, 0]), float(mode["mask_2"][0, 0, 0])), (1.0, 0.0))
+
+    def test_wan_s2v_piece_after_piece(self):
+        import types
+
+        import torch
+        from PIL import Image
+
+        def ns(**parts):
+            return types.SimpleNamespace(**parts)
+
+        calls, decoded = [], []
+
+        def empty(length):
+            return {"samples": torch.zeros(1, 16, (length - 1) // 4 + 1, 4, 8)}
+
+        def first(positive, negative, vae, width, height, length, batch, ref_image=None, audio_encoder_output=None):
+            calls.append(("first", length, (width, height), tuple(ref_image.shape), audio_encoder_output))
+            return ns(result=("p", "n", empty(length)))
+
+        def extend(positive, negative, vae, length, video_latent, ref_image=None, audio_encoder_output=None):
+            calls.append(("extend", length, int(video_latent["samples"].shape[2]), tuple(ref_image.shape), audio_encoder_output))
+            return ns(result=("p", "n", empty(length)))
+
+        def decode(vae, latent):
+            # Wan's VAE: the first latent frame makes one frame, each other four; frame k is k / 1000.
+            count = 4 * int(latent["samples"].shape[2]) - 3
+            decoded.append(int(latent["samples"].shape[2]))
+            return (torch.arange(count, dtype=torch.float32)[:, None, None, None].expand(-1, 8, 8, 3) / 1000.0,)
+
+        # make_video sends a Wan S2V request to _sound_video.
+        routed = []
+        self.host._on_queue = lambda work, stopped: work()
+        real_sound = self.host._sound_video
+        self.host._sound_video = lambda request, picture, heard, path: routed.append((request["family"], heard)) or "made"
+        self.assertEqual(self.host.make_video(self.asked(family="wan_s2v"), None, None, "out.mp4", lambda: False, voice="one.flac"), "made")
+        self.assertEqual(routed, [("wan_s2v", "one.flac")])
+        self.host._sound_video = real_sound
+        sys.modules["comfy_extras.nodes_wan"].WanSoundImageToVideo = ns(execute=first)
+        sys.modules["comfy_extras.nodes_wan"].WanSoundImageToVideoExtend = ns(execute=extend)
+        sys.modules["nodes"].VAEDecode = lambda: ns(decode=decode)
+        self.assertEqual(self.host.video_talk("wan_s2v"), "wav2vec2_large_english_fp16.safetensors")
+        # Each its own: the base Chinese one for InfiniteTalk, the large one for Wan S2V.
+        from nyxdiffusion import comfy as engine
+
+        files = engine._files
+        engine._files = lambda kind: (["wav2vec2_large_english_fp16.safetensors", "zh_chinese_wav2vec2_base.safetensors"]
+                                      if kind == "audio_encoders" else files(kind))
+        self.assertEqual(engine.part_named(engine._files("audio_encoders"), video.FAMILIES["wan_i2v"]["audio_encoder"]),
+                         "zh_chinese_wav2vec2_base.safetensors")
+        self.assertEqual(self.host.video_talk("wan_s2v"), "wav2vec2_large_english_fp16.safetensors")
+        engine._files = files
+        face = Image.new("RGB", (64, 32))
+        asked = self.asked(family="wan_s2v", model="s2v.safetensors", frames=81, fps=16, steps=20)
+        done = self.host._sound_video(asked, face, "one.flac", "out.mp4")
+        # 81 frames: two pieces of 77 (20 latent frames each), the second going on from the first.
+        self.assertEqual(calls, [("first", 77, (64, 32), (1, 32, 64, 3), "enc1"), ("extend", 77, 20, (1, 32, 64, 3), "enc1")])
+        # Decoded with the first latent frame put before (41), the first 3 frames dropped, cut to 81.
+        self.assertEqual(decoded, [41])
+        self.assertEqual((done["frames"], done["sound"], done["lora"]), (81, True, ""))
+        self.assertAlmostEqual(float(done["cover"].getpixel((0, 0))[0]), round(0.003 * 255))
+        frames, fps, sound = self.seen["made"][-1]
+        self.assertEqual((frames, fps), (81, 16.0))
+        # The voice (3 s) shorter than the film: kept whole; a shorter film cuts it (17 frames at 16 a second).
+        self.assertEqual(tuple(sound["waveform"].shape), (1, 1, 48000))
+        self.host._sound_video(dict(asked, frames=17), face, "one.flac", "out.mp4")
+        self.assertEqual((self.seen["made"][-1][0], tuple(self.seen["made"][-1][2]["waveform"].shape)), (17, (1, 1, 17000)))
+        self.seen["cfg"][:] = self.seen["cfg"][:2]
+        self.assertEqual((self.seen["shift"], self.seen["cfg"]), ([8.0, 8.0], [6.0, 6.0]))
+        # One piece is enough for 78 frames; fast: lightx2v's Wan 2.2 t2v LoRA at CFG 1.
+        calls[:] = []
+        self.host._sound_video(dict(asked, frames=78, fast=True, steps=4), face, "one.flac", "out.mp4")
+        self.assertEqual([call[0] for call in calls], ["first"])
+        self.assertEqual(self.seen["loras"], ["wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"])
+        self.assertEqual(self.seen["cfg"][-1], 1.0)
+        # A voice at a rate AAC takes keeps it.
+        self.host._sound_video(dict(asked, frames=78), face, "two.flac", "out.mp4")
+        self.assertEqual(self.seen["made"][-1][2]["sample_rate"], 8000)
+        with self.assertRaises(RuntimeError):
+            self.host._sound_video(asked, face, None, "out.mp4")
+        from nyxdiffusion import comfy
+
+        self.assertEqual([comfy.s2v_pieces(frames, 77) for frames in (1, 78, 79, 158, 159, 241)], [1, 1, 2, 2, 3, 4])
+        comfy._files = lambda kind: {}.get(kind, [])
+        self.assertEqual(self.host.video_talk("wan_s2v"), "")
+        with self.assertRaises(RuntimeError) as raised:
+            self.host._sound_video(asked, face, "one.flac", "out.mp4")
+        self.assertIn("wav2vec2_large_english", str(raised.exception))
 
     def test_without_the_multi_model_two_voices_are_refused(self):
         from PIL import Image

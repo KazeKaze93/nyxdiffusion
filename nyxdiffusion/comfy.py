@@ -192,6 +192,18 @@ def _v3(node, *inputs):
     return getattr(made, "result", made)
 
 
+def s2v_pieces(frames, piece):
+    # type: (int, int) -> int
+    """How many pieces of `piece` frames Wan S2V makes for a film of `frames`: each piece is
+    (piece - 1) // 4 + 1 latent frames, and n latent frames decode (as ComfyUI's template does
+    it) to 4n - 2 frames."""
+    latents = (int(piece) - 1) // 4 + 1
+    count = 1
+    while 4 * latents * count - 2 < int(frames):
+        count += 1
+    return count
+
+
 # The rates AAC (a film's sound) is written at; a sound at another is brought to 48 kHz.
 AAC_RATES = (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000)
 
@@ -1599,6 +1611,8 @@ class ComfyHost(Host):
         """The InfiniteTalk patch of a family that can speak, "" without it or a wav2vec2 audio
         encoder beside it."""
         parts = video.FAMILIES[family]
+        if parts.get("sound_driven"):  # Wan S2V: the audio encoder alone
+            return part_named(_files("audio_encoders"), parts["audio_encoder"]) or ""
         if not parts.get("talk"):
             return ""
         patch = part_named(_files("model_patches"), parts["talk"])
@@ -1641,6 +1655,8 @@ class ComfyHost(Host):
         def work():
             if video.FAMILIES[request["family"]]["graph"] == "wan_animate2":
                 return self._animated_video(request, first, motion, path)
+            if video.FAMILIES[request["family"]]["graph"] == "wan_s2v":
+                return self._sound_video(request, first, voice, path)
             if voice:
                 return self._talking_video(request, first, voice, path)
             return self._made_video(request, first, last, path)
@@ -1754,7 +1770,6 @@ class ComfyHost(Host):
         import nodes
         import numpy as np
         import torch
-        from comfy_api.latest import InputImpl
         from comfy_extras import nodes_audio_encoder, nodes_custom_sampler, nodes_model_patch, nodes_video, nodes_wan
 
         def out(made):
@@ -1785,15 +1800,7 @@ class ComfyHost(Host):
                       out(nodes_audio_encoder.AudioEncoderLoader.execute(heard_name))[0])
             self._talk = cached
         patch, hearing = cached[1], cached[2]
-        def heard(one):
-            if one.lower().endswith(".mp4"):
-                return InputImpl.VideoFromFile(one).get_components().audio
-            from comfy_extras import nodes_audio
-
-            wave, rate = nodes_audio.load(one)  # as ComfyUI's LoadAudio reads a file
-            return {"waveform": wave.unsqueeze(0), "sample_rate": rate}
-
-        sounds = [heard(one) for one in voices]
+        sounds = [self._heard(one) for one in voices]
         encoded = [out(nodes_audio_encoder.AudioEncoderEncode.execute(hearing, one))[0] for one in sounds]
         sound = joined_sounds(sounds)
         width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
@@ -1841,6 +1848,105 @@ class ComfyHost(Host):
         finally:
             self._part = 0.0
         frames = made[:total]
+        sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
+        out(nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound))[0].save_to(path)
+        from PIL import Image
+
+        cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": True}
+
+    # Wan S2V makes a film in pieces of this many frames, each going on from the film so far
+    # (ComfyUI's template: "Chunk Length" 77).
+    S2V_PIECE = 77
+
+    def _heard(self, one):
+        """The sound of a file (a film's sound, or a sound as ComfyUI's LoadAudio reads it)."""
+        from comfy_api.latest import InputImpl
+
+        if one.lower().endswith(".mp4"):
+            return InputImpl.VideoFromFile(one).get_components().audio
+        from comfy_extras import nodes_audio
+
+        wave, rate = nodes_audio.load(one)
+        return {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+
+    def _sound_video(self, request, first, voice, path):
+        """A picture moved by a voice with Wan 2.2 S2V: ComfyUI's template "video_wan2_2_14B_s2v",
+        piece after piece of S2V_PIECE frames (WanSoundImageToVideo, then
+        WanSoundImageToVideoExtend on the film so far), decoded as the template does (the first
+        latent frame put before the rest, the first 3 frames dropped). The voice is the film's sound."""
+        import comfy.model_management
+        import comfy.samplers
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_extras import nodes_audio_encoder, nodes_custom_sampler, nodes_model_advanced, nodes_video, nodes_wan
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = video.FAMILIES[family]
+        if request.get("fast") and parts.get("fast_sampling"):
+            parts = dict(parts, **parts["fast_sampling"])
+        if not voice:
+            raise RuntimeError("Wan S2V moves the picture to a voice: choose a voice.")
+        heard_name = self.video_talk(family)
+        if not heard_name:
+            raise RuntimeError("Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.")
+        model, clip, vae, _audio = self._video_models(request["model"], family)
+        lora = ""
+        if request.get("fast"):
+            lora, kind = self._video_fast(family)
+            if kind == "loras":
+                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, lora, 1.0)[0]
+        model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+        cached = getattr(self, "_talk", None)
+        if cached is None or cached[0] != "s2v:" + heard_name:
+            cached = ("s2v:" + heard_name, None, out(nodes_audio_encoder.AudioEncoderLoader.execute(heard_name))[0])
+            self._talk = cached
+        sound = joined_sounds([self._heard(voice)])
+        encoded = out(nodes_audio_encoder.AudioEncoderEncode.execute(cached[2], sound))[0]
+        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        start = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...] if first is not None else None
+        encode = nodes.CLIPTextEncode()
+        positive = encode.encode(clip, request["prompt"])[0]
+        negative = encode.encode(clip, parts["negative"])[0]
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        pieces_count = s2v_pieces(total, self.S2V_PIECE)
+        latent = None
+        self._part = 0.0
+        try:
+            for number in range(pieces_count):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                if latent is None:
+                    made = nodes_wan.WanSoundImageToVideo.execute(positive, negative, vae, width, height, self.S2V_PIECE, 1,
+                                                                  ref_image=start, audio_encoder_output=encoded)
+                else:
+                    made = nodes_wan.WanSoundImageToVideoExtend.execute(positive, negative, vae, self.S2V_PIECE, {"samples": latent},
+                                                                        ref_image=start, audio_encoder_output=encoded)
+                piece_positive, piece_negative, empty = out(made)[:3]
+                guider = comfy.samplers.CFGGuider(model)
+                guider.set_conds(piece_positive, piece_negative)
+                guider.set_cfg(parts["cfg"])
+                samples = empty["samples"]
+                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                steps = max(1, sigmas.shape[-1] - 1)
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
+
+                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                sampled = sampled.to(comfy.model_management.intermediate_device())
+                latent = sampled if latent is None else torch.cat([latent, sampled], dim=2)
+        finally:
+            self._part = 0.0
+        frames = nodes.VAEDecode().decode(vae, {"samples": torch.cat([latent[:, :, :1], latent], dim=2)})[0]
+        if frames.dim() == 5:
+            frames = frames.reshape(-1, *frames.shape[-3:])
+        frames = frames[3:][:total]
         sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
         out(nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound))[0].save_to(path)
         from PIL import Image

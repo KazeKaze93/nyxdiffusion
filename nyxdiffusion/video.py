@@ -47,6 +47,7 @@ FAMILIES = {
                    "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
     # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
     "wan_t2v": {"graph": "wan", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 16},
+                "without": ("casual_audio_encoder.encoder.final_linear.weight",),
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae"),
                 "fast": None, "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
@@ -76,7 +77,8 @@ FAMILIES = {
                 "channels": {"patch_embedding.weight": 36}, "without": ("img_emb.emb_pos",),
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
                 "clip_vision": ("clip_vision_h",), "talk": ("infinitetalk_single", "infinitetalk"), "talk_two": ("infinitetalk_multi",),
-                "audio_encoder": ("wav2vec2",),
+                # InfiniteTalk hears with the base Chinese wav2vec2 (13 layers), Wan S2V with the large one (25).
+                "audio_encoder": ("chinese", "wav2vec2"),
                 "fast": ("lightx2v", "i2v"), "fast_sampling": {"sampler": "euler", "scheduler": "normal", "cfg": 1.0},
                 "fps": 16, "talk_fps": 25, "grid": (4, 1), "first_frame": True, "last_frame": False,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 5.0, "negative": WAN_NEGATIVE,
@@ -90,6 +92,18 @@ FAMILIES = {
                   "clip_vision": ("clip_vision_h",), "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
                   "sampler": "uni_pc", "scheduler": "simple", "cfg": 3.0, "shift": 8.0, "negative": WAN_NEGATIVE,
                   "defaults": {"steps": 20, "fast_steps": 20, "seconds": 3.0, "width": 1344, "height": 768}},
+    # Wan 2.2 S2V (14B): a picture moved by a voice, its lips, face and body, the film as long as
+    # the voice; its own audio encoder in the file, a wav2vec2 one beside it. As ComfyUI's
+    # template "video_wan2_2_14B_s2v": pieces of 77 frames, each going on from the film so far,
+    # uni_pc/simple, 20 steps, CFG 6, shift 8, 16 frames a second; with lightx2v's Wan 2.2 t2v
+    # LoRA (high noise) 4 steps at CFG 1.
+    "wan_s2v": {"graph": "wan_s2v", "tell": [("patch_embedding.weight", "head.modulation", "casual_audio_encoder.encoder.final_linear.weight")],
+                "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                "sound_driven": True, "audio_encoder": ("wav2vec2_large", "large_english"),
+                "fast": ("lightx2v", "t2v", "high_noise"), "fast_sampling": {"cfg": 1.0},
+                "fps": 16, "talk_fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False,
+                "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
     # LTX-Video (0.9.x): a checkpoint with its VAE inside, the T5 encoder beside it.
     "ltxv": {"graph": "ltxv", "tell": [("patchify_proj.weight", "adaln_single.linear.weight")], "without": ("audio_patchify_proj.weight",),
              "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
@@ -219,7 +233,7 @@ def clean(body, family, seed=None):
         # The film whose motion the character takes (Wan Animate), a film of the library by id.
         "motion_from": str(body.get("motion_from") or "") if parts.get("motion") else "",
         # The voice the picture speaks or sings (InfiniteTalk): a sound or a film of the library.
-        "voice": str(body.get("voice") or "") if parts.get("talk") else "",
+        "voice": str(body.get("voice") or "") if parts.get("talk") or parts.get("sound_driven") else "",
         # A second voice, spoken after the first by the person on the other half of the picture;
         # first_side says on which half the first speaker is.
         "voice2": str(body.get("voice2") or "") if parts.get("talk_two") and body.get("voice") else "",
@@ -369,7 +383,9 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
         parts = FAMILIES[family]
         families[family] = {"fps": parts["fps"], "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
                             "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")),
-                            "talk": bool(parts.get("talk")) and family in set(talking),
+                            "talk": bool(parts.get("talk") or parts.get("sound_driven")) and family in set(talking),
+                            # Wan S2V makes nothing without a voice.
+                            "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
