@@ -234,6 +234,175 @@ fn widest(values: &[f32], w: usize, h: usize, step: usize, reach: usize) -> Vec<
     out
 }
 
+// ------------------------------------------------------------------ light painted by hand
+
+/// The most strokes and points a painted light holds.
+pub const MOST_STROKES: usize = 64;
+pub const MOST_POINTS: usize = 4000;
+pub const NO_PAINTED: &str = "The painted light is a list of strokes.";
+pub const NO_STROKE: &str = "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.";
+pub const TOO_MUCH: &str = "The painted light has too many strokes.";
+/// How much a painted stroke brightens what is under it at its middle (its own light), and how
+/// much light it lays on black.
+const PAINT_GAIN: f32 = 0.8;
+const PAINT_LIFT: f32 = 60.0;
+/// The painted map is drawn this big on its long side, then smoothed and stretched.
+const PAINT_SIDE: f32 = 256.0;
+
+/// A stroke of light painted on the picture: its points in shares of the picture's width and
+/// height, its brush's radius in shares of the long side, its colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    pub points: Vec<[f32; 2]>,
+    pub size: f32,
+    pub colour: [u8; 3],
+}
+
+impl Stroke {
+    /// As kept in the params: shares to four places (a stroke's f32 read back as it was sent).
+    pub fn wire(&self) -> Value {
+        let short = |value: f32| (f64::from(value) * 1e4).round() / 1e4;
+        let points: Vec<[f64; 2]> = self.points.iter().map(|[x, y]| [short(*x), short(*y)]).collect();
+        json!({"points": points, "size": short(self.size), "colour": hex(self.colour)})
+    }
+}
+
+/// The strokes of a light (its `painted`), checked; none when there are none.
+pub fn clean_painted(light: Option<&Value>) -> Result<Vec<Stroke>, &'static str> {
+    let given = match light.and_then(|light| light.get("painted")) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(given)) => given,
+        Some(_) => return Err(NO_PAINTED),
+    };
+    if given.len() > MOST_STROKES {
+        return Err(TOO_MUCH);
+    }
+    let mut strokes = Vec::new();
+    let mut total = 0;
+    for stroke in given {
+        let share = |value: &Value| value.as_f64().filter(|found| (0.0..=1.0).contains(found)).map(|found| found as f32);
+        let points = match stroke.get("points") {
+            Some(Value::Array(points)) if !points.is_empty() => points,
+            _ => return Err(NO_STROKE),
+        };
+        let mut made = Vec::new();
+        for point in points {
+            match point.as_array().map(Vec::as_slice) {
+                Some([x, y]) => made.push([share(x).ok_or(NO_STROKE)?, share(y).ok_or(NO_STROKE)?]),
+                _ => return Err(NO_STROKE),
+            }
+        }
+        total += made.len();
+        if total > MOST_POINTS {
+            return Err(TOO_MUCH);
+        }
+        let size = stroke.get("size").and_then(Value::as_f64).filter(|size| (0.01..=0.5).contains(size)).ok_or(NO_STROKE)? as f32;
+        let colour = stroke.get("colour").and_then(Value::as_str).and_then(colour_of).ok_or(NO_STROKE)?;
+        strokes.push(Stroke { points: made, size, colour });
+    }
+    Ok(strokes)
+}
+
+/// The light the strokes lay at `size`: three channels of 0..1, the colour of each stroke, full
+/// along its line and fading to none at its brush's edge; where strokes cross, the brighter.
+pub fn painted_map(strokes: &[Stroke], size: (u32, u32)) -> Mat {
+    let (w, h) = (size.0.max(1) as usize, size.1.max(1) as usize);
+    let scale = PAINT_SIDE / w.max(h) as f32;
+    let (sw, sh) = (((w as f32 * scale).round() as usize).max(1), ((h as f32 * scale).round() as usize).max(1));
+    let mut small = Mat::new(sw, sh, 3);
+    for stroke in strokes {
+        let radius = (stroke.size * sw.max(sh) as f32).max(0.5);
+        let at: Vec<[f32; 2]> = stroke.points.iter().map(|[x, y]| [x * sw as f32, y * sh as f32]).collect();
+        let most = f32::from(*stroke.colour.iter().max().unwrap()).max(1.0);
+        let tint = stroke.colour.map(|c| f32::from(c) / most);
+        let (low_x, high_x) = at.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p[0]), high.max(p[0])));
+        let (low_y, high_y) = at.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p[1]), high.max(p[1])));
+        let span_x = ((low_x - radius).floor().max(0.0) as usize)..((high_x + radius).ceil().min(sw as f32) as usize);
+        let span_y = ((low_y - radius).floor().max(0.0) as usize)..((high_y + radius).ceil().min(sh as f32) as usize);
+        for y in span_y {
+            for x in span_x.clone() {
+                let here = [x as f32 + 0.5, y as f32 + 0.5];
+                let near = if at.len() == 1 {
+                    (here[0] - at[0][0]).hypot(here[1] - at[0][1])
+                } else {
+                    at.windows(2).map(|pair| to_segment(here, pair[0], pair[1])).fold(f32::MAX, f32::min)
+                };
+                if near >= radius {
+                    continue;
+                }
+                // Full along the line, fading smoothly to the brush's edge.
+                let t = near / radius;
+                let level = 1.0 - t * t * (3.0 - 2.0 * t);
+                for c in 0..3 {
+                    let slot = &mut small.data[(y * sw + x) * 3 + c];
+                    *slot = slot.max(level * tint[c]);
+                }
+            }
+        }
+    }
+    cv::resize_linear(&cv::gaussian(&small, 1.5), w, h)
+}
+
+/// How far `p` is from the segment a..b.
+fn to_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let long = dx * dx + dy * dy;
+    let t = if long <= f32::EPSILON { 0.0 } else { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / long).clamp(0.0, 1.0) };
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+}
+
+/// `lit` with the strokes' light laid on it: brighter where painted, in their colour, some light
+/// on black as well. No strokes: `lit` as it is.
+pub fn painted_on(lit: Pixels, strokes: &[Stroke]) -> Pixels {
+    if strokes.is_empty() {
+        return lit;
+    }
+    let map = painted_map(strokes, (lit.width, lit.height));
+    let mut out = lit;
+    for (i, pixel) in out.data.chunks_mut(3).enumerate() {
+        for c in 0..3 {
+            let m = map.data[i * 3 + c];
+            pixel[c] = (f32::from(pixel[c]) * (1.0 + PAINT_GAIN * m) + PAINT_LIFT * m).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+/// What the words add for the painted strokes: their colours, each once, in the order painted.
+fn painted_colours(strokes: &[Stroke]) -> Vec<String> {
+    let mut colours: Vec<String> = Vec::new();
+    for stroke in strokes {
+        let name = colour_words(stroke.colour);
+        if !colours.contains(&name) {
+            colours.push(name);
+        }
+    }
+    colours
+}
+
+/// `words` with the painted light told as well.
+pub fn words_painted(light: &Light, strokes: &[Stroke]) -> String {
+    let made = words(light);
+    let colours = painted_colours(strokes);
+    if colours.is_empty() {
+        return made;
+    }
+    // Said to a model, in English, never translated.
+    const KEEP: &str = " Keep everything else as it is.";
+    let glows: Vec<String> = colours.iter().map(|name| format!("{} {name}", if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" })).collect();
+    let told = format!(" Some places glow brighter in {} light, as painted.", joined(&glows));
+    format!("{}{told}{KEEP}", made.strip_suffix(KEEP).unwrap_or(&made))
+}
+
+/// `short_words` with the painted light: "…, orange glow".
+pub fn short_words_painted(light: &Light, strokes: &[Stroke]) -> String {
+    let mut made = short_words(light);
+    for name in painted_colours(strokes) {
+        made.push_str(&format!(", {name} glow"));
+    }
+    made
+}
+
 /// The words that tell an edit model to finish this light: the version lit by `lit` is its
 /// reference, so the model is asked to make that light believable, not to invent one.
 pub fn words(light: &Light) -> String {
@@ -602,6 +771,109 @@ mod tests {
         assert_eq!(short_words(&Light { ambient: 20.0, more: [None, Some(blue)], ..warm }),
                    "pale orange light coming from the left, pale blue light coming from the right, dark shadows");
         assert_eq!(joined(&[]), "");
+    }
+
+    fn stroke(points: &[[f32; 2]], size: f32, colour: [u8; 3]) -> Stroke {
+        Stroke { points: points.to_vec(), size, colour }
+    }
+
+    #[test]
+    fn painted_strokes_are_checked() {
+        let light = |painted: Value| json!({"painted": painted});
+        assert_eq!(clean_painted(None), Ok(vec![]));
+        assert_eq!(clean_painted(Some(&json!({}))), Ok(vec![]));
+        assert_eq!(clean_painted(Some(&light(Value::Null))), Ok(vec![]));
+        let made = clean_painted(Some(&light(json!([{"points": [[0, 0.5], [1, 1]], "size": 0.1, "colour": "#FF8000"}])))).unwrap();
+        assert_eq!(made, vec![stroke(&[[0.0, 0.5], [1.0, 1.0]], 0.1, [255, 128, 0])]);
+        assert_eq!(made[0].wire(), json!({"points": [[0.0, 0.5], [1.0, 1.0]], "size": 0.1, "colour": "#ff8000"}));
+        assert_eq!(stroke(&[[0.123_456, 0.2]], 0.333_33, [0, 0, 0]).wire()["points"], json!([[0.1235, 0.2]]));
+        assert_eq!(clean_painted(Some(&light(json!({})))), Err(NO_PAINTED));
+        assert_eq!(clean_painted(Some(&light(json!("x")))), Err(NO_PAINTED));
+        let good = json!({"points": [[0.5, 0.5]], "size": 0.05, "colour": "#ffffff"});
+        for bad in [
+            json!(1),
+            json!({"points": [], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[0.5]], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[0.5, 1.01]], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[-0.01, 0.5]], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[0.5, "1"]], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[0.5, 0.5, 0.5]], "size": 0.05, "colour": "#ffffff"}),
+            json!({"points": [[0.5, 0.5]], "size": 0.009, "colour": "#ffffff"}),
+            json!({"points": [[0.5, 0.5]], "size": 0.51, "colour": "#ffffff"}),
+            json!({"points": [[0.5, 0.5]], "colour": "#ffffff"}),
+            json!({"points": [[0.5, 0.5]], "size": 0.05, "colour": "white"}),
+            json!({"points": [[0.5, 0.5]], "size": 0.05}),
+        ] {
+            assert_eq!(clean_painted(Some(&light(json!([good.clone(), bad.clone()])))), Err(NO_STROKE), "{bad}");
+        }
+        assert!(clean_painted(Some(&light(Value::Array(vec![good.clone(); MOST_STROKES])))).is_ok());
+        assert_eq!(clean_painted(Some(&light(Value::Array(vec![good.clone(); MOST_STROKES + 1])))), Err(TOO_MUCH));
+        let long = |count: usize| json!({"points": vec![[0.5, 0.5]; count], "size": 0.05, "colour": "#ffffff"});
+        assert!(clean_painted(Some(&light(json!([long(MOST_POINTS)])))).is_ok());
+        assert_eq!(clean_painted(Some(&light(json!([long(MOST_POINTS - 1), long(2)])))), Err(TOO_MUCH));
+    }
+
+    #[test]
+    fn a_painted_stroke_lights_along_its_line_and_fades_at_its_edge() {
+        // A line across the middle of a 200 x 100 picture, its brush 0.1 of the long side (20 px).
+        let line = stroke(&[[0.25, 0.5], [0.9, 0.5]], 0.1, [255, 128, 0]);
+        let map = painted_map(std::slice::from_ref(&line), (200, 100));
+        assert_eq!((map.w, map.h, map.c), (200, 100, 3));
+        let at = |x: usize, y: usize, c: usize| map.data[(y * 200 + x) * 3 + c];
+        assert!(at(100, 50, 0) > 0.9, "{}", at(100, 50, 0));
+        assert!((at(100, 50, 1) / at(100, 50, 0) - 128.0 / 255.0).abs() < 0.02);
+        assert_eq!(at(100, 50, 2), 0.0);
+        // Fading from its line, none well past its brush, none before its first point.
+        assert!(at(100, 60, 0) < at(100, 50, 0) && at(100, 60, 0) > 0.1, "{}", at(100, 60, 0));
+        assert!(at(100, 80, 0) < 0.01 && at(100, 5, 0) < 0.01);
+        assert!(at(2, 50, 0) < 0.01);
+        // One point is a round dot; two strokes crossing keep the brighter of each colour.
+        let dot = painted_map(&[stroke(&[[0.5, 0.5]], 0.05, [255, 255, 255])], (100, 100));
+        assert!(dot.data[(50 * 100 + 50) * 3] > 0.8 && dot.data[(50 * 100 + 70) * 3] < 0.01);
+        // Round, not square: the corner of its brush's box is dark.
+        let big = painted_map(&[stroke(&[[0.5, 0.5]], 0.2, [255, 255, 255])], (100, 100));
+        assert!(big.data[(31 * 100 + 31) * 3] < 0.01, "{}", big.data[(31 * 100 + 31) * 3]);
+        // A piece of a line ends where it ends: none past its end along it, though the stroke
+        // goes on elsewhere (its box reaches there).
+        let bent = painted_map(&[stroke(&[[0.1, 0.1], [0.3, 0.1], [0.9, 0.9]], 0.05, [255, 255, 255])], (100, 100));
+        assert!(bent.data[(10 * 100 + 20) * 3] > 0.9 && bent.data[(10 * 100 + 80) * 3] < 0.01, "{}", bent.data[(10 * 100 + 80) * 3]);
+        // Overlapping strokes of one colour are no brighter than one.
+        let twice = painted_map(&[stroke(&[[0.5, 0.5]], 0.1, [255, 255, 255]), stroke(&[[0.52, 0.5]], 0.1, [255, 255, 255])], (100, 100));
+        assert!(twice.data.iter().all(|value| *value <= 1.0));
+        let blue = stroke(&[[0.5, 0.1], [0.5, 0.9]], 0.1, [0, 0, 255]);
+        let both = painted_map(&[line, blue], (200, 100));
+        let cross = &both.data[(50 * 200 + 100) * 3..(50 * 200 + 100) * 3 + 3];
+        assert!(cross[0] > 0.9 && cross[2] > 0.9 && cross.iter().all(|value| *value <= 1.0), "{cross:?}");
+        // None at all: nothing.
+        assert!(painted_map(&[], (30, 20)).data.iter().all(|value| *value == 0.0));
+    }
+
+    #[test]
+    fn painted_light_brightens_what_is_under_it() {
+        let picture = flat(100, 200, 100);
+        let line = stroke(&[[0.1, 0.5], [0.9, 0.5]], 0.1, [255, 255, 255]);
+        assert_eq!(painted_on(picture.clone(), &[]), picture);
+        let got = painted_on(picture.clone(), std::slice::from_ref(&line));
+        // At the line: 100 × (1 + 0.8) + 60 at most; far from it as it was.
+        let middle = grey(&got, 100, 50);
+        assert!((230..=240).contains(&middle), "{middle}");
+        assert_eq!(grey(&got, 100, 5), 100);
+        // Black is lit too, in the stroke's colour.
+        let black = painted_on(flat(0, 200, 100), &[Stroke { colour: [255, 0, 0], ..line }]);
+        let at = &black.data[(50 * 200 + 100) * 3..(50 * 200 + 100) * 3 + 3];
+        assert!(at[0] > 50 && at[1] == 0 && at[2] == 0, "{at:?}");
+    }
+
+    #[test]
+    fn the_words_tell_the_painted_light() {
+        let warm = Light { from: 180.0, ..START };
+        let orange = stroke(&[[0.5, 0.5]], 0.1, [255, 140, 0]);
+        let blue = stroke(&[[0.2, 0.5]], 0.1, [0, 120, 255]);
+        assert_eq!(words_painted(&warm, &[]), words(&warm));
+        assert_eq!(words_painted(&warm, &[orange.clone(), blue.clone(), orange.clone()]),
+                   "Make the lighting look natural and believable, as it is lit now: a pale orange light coming from the left. Some places glow brighter in an orange and a blue light, as painted. Keep everything else as it is.");
+        assert_eq!(short_words_painted(&warm, &[blue.clone(), orange]), "pale orange light coming from the left, blue glow, orange glow");
+        assert_eq!(short_words_painted(&warm, &[]), short_words(&warm));
     }
 
     #[test]

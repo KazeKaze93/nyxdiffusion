@@ -139,6 +139,63 @@ test('Relight: more lights, each set on its own, told to the model together', as
   await expect(lights.getByRole('button', { name: 'Light 2' })).toHaveCount(0)
 })
 
+test('Relight: light painted by hand, a stroke taken back, told to the model', async ({ page }) => {
+  await picked(page, 'a teapot')
+  const side = panel(page)
+  type Painted = { points: [number, number][]; size: number; colour: string }[]
+  const preview = (check: (painted: Painted | undefined) => boolean) =>
+    page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/relight/preview') && check(call.postDataJSON().light.painted))
+  await expect(page.getByTestId('light-paint')).toHaveCount(0)
+  await side.getByRole('button', { name: 'Paint light' }).click()
+  await expect(side.getByRole('button', { name: 'Stop painting' })).toHaveAttribute('aria-pressed', 'true')
+  // A stroke across the middle of the picture, in the light's colour, the brush as set.
+  const box = (await page.getByTestId('light-shown').boundingBox())!
+  let sent = preview((painted) => painted?.length === 1)
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.5)
+  await page.mouse.down()
+  for (let step = 1; step <= 6; step++) await page.mouse.move(box.x + box.width * (0.2 + step * 0.1), box.y + box.height * 0.5)
+  await page.mouse.up()
+  let painted = (await sent).postDataJSON().light.painted as Painted
+  expect(painted[0].colour).toBe('#ffd6a0')
+  expect(painted[0].size).toBe(0.06)
+  expect(painted[0].points.length).toBeGreaterThan(3)
+  expect(painted[0].points[0][0]).toBeCloseTo(0.2, 1)
+  expect(painted[0].points.at(-1)![0]).toBeCloseTo(0.8, 1)
+  expect(painted[0].points.every(([, y]) => Math.abs(y - 0.5) < 0.02)).toBe(true)
+  // Another colour and a bigger brush: a second stroke, a dot.
+  await side.getByRole('button', { name: 'Cool' }).click()
+  // The brush: the slider after Relief's.
+  const brush = side.getByRole('slider').nth(5)
+  await brush.focus()
+  await page.keyboard.press('ArrowRight')
+  sent = preview((painted) => painted?.length === 2)
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.2)
+  painted = (await sent).postDataJSON().light.painted as Painted
+  expect(painted[1]).toEqual({ points: [[expect.closeTo(0.5, 1), expect.closeTo(0.2, 1)]], size: 0.07, colour: '#9fc4ff' })
+  // Taken back: the first stays; the model told of the painted light.
+  sent = preview((painted) => painted?.length === 1)
+  await side.getByRole('button', { name: 'Take back a stroke' }).click()
+  await sent
+  const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
+  await side.getByRole('button', { name: /^Finish by the edit model · \d+ variants?$/ }).click()
+  expect((await asked).postDataJSON().words).toContain('Some places glow brighter in a pale orange light, as painted.')
+  // Cleared: no painting left; Start again turns the painting off.
+  await settled(page.request)
+  await side.getByRole('button', { name: 'Stop painting' }).click()
+  await side.getByRole('button', { name: 'Paint light' }).click()
+  // The light finished stays as it was set, its stroke too: a new one is the second.
+  sent = preview((painted) => painted?.length === 2)
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3)
+  await sent
+  sent = preview((painted) => painted === undefined)
+  await side.getByRole('button', { name: 'Clear the painting' }).click()
+  await sent
+  await expect(side.getByRole('button', { name: 'Clear the painting' })).toHaveCount(0)
+  await side.getByRole('button', { name: 'Start again' }).click()
+  await expect(side.getByRole('button', { name: 'Paint light' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByTestId('light-paint')).toHaveCount(0)
+})
+
 test('Relight: finished by the edit model, a variant kept', async ({ page, request }) => {
   const id = await picked(page, 'a kettle')
   const side = panel(page)
