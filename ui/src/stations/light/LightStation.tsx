@@ -12,7 +12,12 @@ import { useStore } from '@/store'
 
 /** One light, as the server's Light takes it: `from` the side in degrees (0 the right, 90
  * above), `height` how high it stands (90 straight in front), the rest 0..100. */
-export type Light = { from: number; height: number; colour: string; strength: number; ambient: number; relief: number; more?: Other[] }
+export type Light = { from: number; height: number; colour: string; strength: number; ambient: number; relief: number; more?: Other[]; painted?: Stroke[] }
+/** A stroke of light painted on the picture: its points in shares of the picture's width and
+ * height, its brush's radius in shares of the long side, its colour (the server's relight::Stroke). */
+export type Stroke = { points: [number, number][]; size: number; colour: string }
+/** The most strokes the server takes (relight::MOST_STROKES). */
+export const MOST_STROKES = 64
 /** A light beside the first: its own side, height, colour and strength; the light around and the
  * relief are the first one's. */
 export type Other = Pick<Light, 'from' | 'height' | 'colour' | 'strength'>
@@ -69,6 +74,12 @@ export function LightStation() {
   const [light, setLight] = useState<Light>(START)
   // Which light the dial and the sliders move: 0 the first, 1 and 2 the others.
   const [editing, setEditing] = useState(0)
+  // Painting light by hand on the picture: on or off, the brush, the stroke being drawn.
+  const [painting, setPainting] = useState(false)
+  const [brush, setBrush] = useState(0.06)
+  // The stroke being drawn: its points, the picture's box and where it stands in the layer over it.
+  const [drawing, setDrawing] = useState<{ points: [number, number][]; box: DOMRect; left: number; top: number } | null>(null)
+  const shownImage = useRef<HTMLImageElement>(null)
   const [touched, setTouched] = useState(false)
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -143,6 +154,34 @@ export function LightStation() {
   const changeCurrent = (part: Partial<Other>) => {
     if (editing === 0 || !others[editing - 1]) return change(part)
     change({ more: others.map((one, place) => (place === editing - 1 ? { ...one, ...part } : one)) })
+  }
+  const strokes = light.painted ?? []
+  /** Where a pointer is on the picture shown, in shares of it. */
+  const share = (event: React.PointerEvent, box: DOMRect): [number, number] => [
+    Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)),
+    Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)),
+  ]
+  const startStroke = (event: React.PointerEvent) => {
+    const box = shownImage.current?.getBoundingClientRect()
+    if (!painting || !box || strokes.length >= MOST_STROKES) return
+    const layer = event.currentTarget.getBoundingClientRect()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDrawing({ points: [share(event, box)], box, left: box.left - layer.left, top: box.top - layer.top })
+  }
+  const moveStroke = (event: React.PointerEvent) => {
+    if (!drawing) return
+    const next = share(event, drawing.box)
+    const [x, y] = drawing.points[drawing.points.length - 1]
+    // A point every so often, not one at every move: the server takes 4000 in all.
+    if (Math.hypot(next[0] - x, next[1] - y) < 0.006) return
+    setDrawing({ ...drawing, points: [...drawing.points, next] })
+  }
+  const endStroke = () => {
+    if (!drawing) return
+    const round = (value: number) => Math.round(value * 10000) / 10000
+    const points = drawing.points.map(([x, y]) => [round(x), round(y)] as [number, number])
+    change({ painted: [...strokes, { points, size: brush, colour: current.colour }] })
+    setDrawing(null)
   }
   const addLight = () => {
     if (others.length >= MORE) return
@@ -242,7 +281,38 @@ export function LightStation() {
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          <img src={onShow} alt="" data-testid="light-shown" className="max-h-full max-w-full object-contain" />
+          <div className="relative flex h-full w-full items-center justify-center">
+            <img ref={shownImage} src={onShow} alt="" data-testid="light-shown" className="max-h-full max-w-full object-contain" />
+            {painting && (
+              <div
+                role="presentation"
+                data-testid="light-paint"
+                onPointerDown={startStroke}
+                onPointerMove={moveStroke}
+                onPointerUp={endStroke}
+                onPointerCancel={endStroke}
+                className="absolute inset-0 cursor-crosshair touch-none"
+              >
+                {drawing && (
+                  <svg
+                    className="pointer-events-none absolute"
+                    style={{ left: drawing.left, top: drawing.top, width: drawing.box.width, height: drawing.box.height }}
+                    viewBox={`0 0 ${drawing.box.width} ${drawing.box.height}`}
+                  >
+                    <polyline
+                      points={drawing.points.map(([x, y]) => `${x * drawing.box.width},${y * drawing.box.height}`).join(' ')}
+                      fill="none"
+                      stroke={current.colour}
+                      strokeOpacity={0.6}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2 * brush * Math.max(drawing.box.width, drawing.box.height)}
+                    />
+                  </svg>
+                )}
+              </div>
+            )}
+          </div>
           {busy && <p className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1.5 text-xs">{busy}</p>}
         </div>
         {asked > 0 && (
@@ -363,9 +433,36 @@ export function LightStation() {
         )}
         <SliderField label={t('Light around')} hint={t('How much of the light the picture has stays; low leaves the side away from the light dark')} value={light.ambient} min={0} max={100} step={1} onChange={(ambient) => change({ ambient })} />
         <SliderField label={t('Relief')} hint={t('How deep the shapes are read from the picture')} value={light.relief} min={0} max={100} step={1} onChange={(relief) => change({ relief })} />
+        <Field label={t('Light painted by hand')} hint={t('Paint on the picture where light should fall: in the colour of the light being set')}>
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              aria-pressed={painting}
+              onClick={() => setPainting((was) => !was)}
+              className={cn(QUIET, 'px-3', painting && 'bg-accent ring-1 ring-foreground')}
+            >
+              {painting ? t('Stop painting') : t('Paint light')}
+            </button>
+            {painting && (
+              <SliderField label={t('Brush size')} value={Math.round(brush * 100)} min={1} max={20} step={1} format={(value) => `${value}%`} onChange={(value) => setBrush(value / 100)} />
+            )}
+            {strokes.length > 0 && (
+              <div className="flex gap-1.5">
+                <button type="button" onClick={() => change({ painted: strokes.length > 1 ? strokes.slice(0, -1) : undefined })} className={cn(QUIET, 'flex-1 px-2')}>
+                  {t('Take back a stroke')}
+                </button>
+                <button type="button" onClick={() => change({ painted: undefined })} className={cn(QUIET, 'flex-1 px-2')}>
+                  {t('Clear the painting')}
+                </button>
+              </div>
+            )}
+            {strokes.length >= MOST_STROKES && <p className="text-[11px] text-muted-foreground">{t('That is as many strokes as there can be: take one back to paint more.')}</p>}
+          </div>
+        </Field>
         <button type="button" disabled={!touched} onClick={() => {
             setLight(START)
             setEditing(0)
+            setPainting(false)
             setTouched(false)
           }} className={cn(QUIET, 'px-3')}>
           {t('Start again')}</button>

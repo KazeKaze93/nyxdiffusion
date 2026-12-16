@@ -4233,6 +4233,17 @@
   "Light {0}": "Свет {0}",
   "Light takes at most three lights.": "Light берёт не больше трёх источников света.",
   "Lights": "Источники света",
-  "Remove this light": "Убрать этот свет"
+  "Remove this light": "Убрать этот свет",
+  "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.": "Мазок нарисованного света — это точки от 0 до 1, размер от 0,01 до 0,5 и цвет.",
+  "Clear the painting": "Стереть нарисованное",
+  "Light painted by hand": "Свет, нарисованный рукой",
+  "Paint light": "Рисовать свет",
+  "Paint on the picture where light should fall: in the colour of the light being set": "Рисуйте на картинке там, куда должен падать свет: цветом света, который сейчас настраивается",
+  "Stop painting": "Закончить рисовать",
+  "Take back a stroke": "Убрать последний мазок",
+  "That is as many strokes as there can be: take one back to paint more.": "Мазков уже столько, сколько можно: уберите один, чтобы рисовать дальше.",
+  "The map needs a width and a height of 1 to 2048.": "Карте нужны ширина и высота от 1 до 2048.",
+  "The painted light has too many strokes.": "В нарисованном свете слишком много мазков.",
+  "The painted light is a list of strokes.": "Нарисованный свет — это список мазков."
  }
 }
