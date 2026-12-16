@@ -396,6 +396,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/relight/preview"), axum::routing::post(relight_preview))
         .route(&format!("{PREFIX}/relight/keep"), axum::routing::post(relight_keep))
         .route(&format!("{PREFIX}/relight/words"), axum::routing::post(relight_words))
+        .route(&format!("{PREFIX}/worker/relight/painted"), axum::routing::post(worker_relight_painted))
         .route(&format!("{PREFIX}/character/views"), get(character_views))
         .route(&format!("{PREFIX}/character/sheet"), axum::routing::post(character_sheet_make))
         .route(&format!("{PREFIX}/warp/preview"), axum::routing::post(warp_preview))
@@ -2905,6 +2906,7 @@ async fn motion_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 /// picture, its depth map, words and params.
 struct LightSource {
     light: relight::Light,
+    painted: Vec<relight::Stroke>,
     record: serde_json::Map<String, Value>,
     source: String,
     picture: pictures::Pixels,
@@ -2918,6 +2920,7 @@ struct LightSource {
 /// worked out first when it has none.
 async fn light_source(shared: &Shared, given: serde_json::Map<String, Value>) -> Result<LightSource, Response> {
     let light = relight::clean(given.get("light")).map_err(|why| answered(400, json!({"error": why})))?;
+    let painted = relight::clean_painted(given.get("light")).map_err(|why| answered(400, json!({"error": why})))?;
     let opened = ask_library(shared, move |library, _| {
         let (record, source) = match adjust_target(library, &given)? {
             Ok(found) => found,
@@ -2936,7 +2939,7 @@ async fn light_source(shared: &Shared, given: serde_json::Map<String, Value>) ->
     let (record, source, picture, alpha, infotext, params) = opened.map_err(|(status, answer)| answered(status, answer))?;
     ensure_depth(shared, &source).await.map_err(|why| answered(400, json!({"error": why})))?;
     let depth = depth_map(shared.library.folder(), &source).ok_or_else(|| answered(400, json!({"error": grade::NO_DEPTH})))?;
-    Ok(LightSource { light, record, source, picture, alpha, depth, infotext, params })
+    Ok(LightSource { light, painted, record, source, picture, alpha, depth, infotext, params })
 }
 
 /// POST /relight/preview {id, source, light}: the version lit, small (640 on the long side), as
@@ -2948,7 +2951,7 @@ async fn relight_preview(State(shared): State<Shared>, body: axum::body::Bytes) 
     };
     let data = on_files(move || {
         let size = motion::film_size(made.picture.width, made.picture.height, 640);
-        pictures::png(&relight::lit(&made.picture, &made.depth, &made.light, size), &[])
+        pictures::png(&relight::painted_on(relight::lit(&made.picture, &made.depth, &made.light, size), &made.painted), &[])
     })
     .await;
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], data).into_response()
@@ -2962,10 +2965,14 @@ async fn relight_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Err(refused) => return refused,
     };
     let answer = ask_library(&shared, move |library, packs| {
-        let rgb = relight::lit(&made.picture, &made.depth, &made.light, (made.picture.width, made.picture.height));
+        let rgb = relight::painted_on(relight::lit(&made.picture, &made.depth, &made.light, (made.picture.width, made.picture.height)), &made.painted);
         let mut params = making::carried(&made.params);
         params.insert("fixed".into(), json!("relight"));
-        params.insert("relight".into(), json!({"from": made.source, "light": made.light.wire()}));
+        let mut light = made.light.wire();
+        if !made.painted.is_empty() {
+            light["painted"] = Value::Array(made.painted.iter().map(relight::Stroke::wire).collect());
+        }
+        params.insert("relight".into(), json!({"from": made.source, "light": light}));
         let sheet = importing::text_or_empty(made.record.get("sheet"));
         let parent = importing::text_or_empty(made.record.get("id"));
         let keep = library::Keep { sheet: &sheet, infotext: &made.infotext, kind: "final", parent: &parent, made_from: &made.source };
@@ -2982,10 +2989,39 @@ async fn relight_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 /// POST /relight/words {light}: the words that tell an edit model this light (Change's words for
 /// the model pass of Light), and `short`, the light alone as IC-Light takes words.
 async fn relight_words(body: axum::body::Bytes) -> Response {
-    match relight::clean(object_of(&body).get("light")) {
-        Ok(light) => answered(200, json!({"words": relight::words(&light), "short": relight::short_words(&light)})),
+    let given = object_of(&body);
+    match relight::clean(given.get("light")).and_then(|light| Ok((light, relight::clean_painted(given.get("light"))?))) {
+        Ok((light, painted)) => {
+            answered(200, json!({"words": relight::words_painted(&light, &painted), "short": relight::short_words_painted(&light, &painted)}))
+        }
         Err(why) => answered(400, json!({"error": why})),
     }
+}
+
+/// POST /worker/relight/painted {light, width, height}: the light the light's painted strokes lay
+/// at that size (at most 2048 a side), as a PNG in base64: IC-Light's start takes it beside the
+/// dial's light.
+async fn worker_relight_painted(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let given = object_of(&body);
+    let painted = match relight::clean_painted(given.get("light")) {
+        Ok(painted) => painted,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let side = |key: &str| given.get(key).and_then(Value::as_u64).filter(|side| (1..=2048).contains(side)).map(|side| side as u32);
+    let (Some(width), Some(height)) = (side("width"), side("height")) else {
+        return answered(400, json!({"error": "The map needs a width and a height of 1 to 2048."}));
+    };
+    let data = on_files(move || {
+        let map = relight::painted_map(&painted, (width, height));
+        let rgb = map.data.iter().map(|value| (value * 255.0).round().clamp(0.0, 255.0) as u8).collect();
+        pictures::png(&pictures::Pixels::new(width, height, 3, rgb), &[])
+    })
+    .await;
+    use base64::Engine as _;
+    answered(200, json!({"map": base64::engine::general_purpose::STANDARD.encode(data)}))
 }
 
 /// GET /character/views: the views of a character sheet, each with the words Change tells an

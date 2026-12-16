@@ -3884,6 +3884,10 @@ class Works(object):
             asked = {"prompt": str(record["params"].get("prompt") or ""), "checkpoint": str(record["params"].get("model") or "")}
             if isinstance(made.get("light"), dict):
                 asked["light"] = made["light"]
+                if made["light"].get("painted"):
+                    painted = self._painted_map(made["light"], before.size)
+                    if painted is not None:
+                        asked["painted"] = painted
         others = []
         for one in request.get("references") or []:
             other = self.library.open(one)
@@ -3909,6 +3913,19 @@ class Works(object):
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
             job.done += 1
+
+    def _painted_map(self, light, size):
+        """The light a light's painted strokes lay, as the app's server draws it (POST
+        /worker/relight/painted), at `size` brought to at most 1024 on the long side: a PIL
+        picture, or None when it could not (the engine on its own has no server to ask)."""
+        scale = min(1.0, 1024.0 / max(size))
+        width, height = max(1, int(round(size[0] * scale))), max(1, int(round(size[1] * scale)))
+        try:
+            answer = self.queue.ask("POST", "/worker/relight/painted", {"light": light, "width": width, "height": height}, timeout=120.0)
+            with Image.open(io.BytesIO(base64.b64decode(answer["map"]))) as opened:
+                return opened.convert("RGB")
+        except Exception:
+            return None
 
     def answer_extend(self, body):
         """Extend a picked picture's canvas: body["id"], body["sides"] {"left", "right", "top",

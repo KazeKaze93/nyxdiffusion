@@ -7,6 +7,7 @@ a small PNG and keeps nothing; Keep makes a new version of the tray picture at f
 kept) with the light in its params. A surface facing the viewer keeps its brightness under a white
 light; a coloured one tints it. Every refusal says why in plain words and keeps nothing.
 """
+import base64
 import io
 import json
 import os
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 
 import numpy as np
 from PIL import Image
@@ -205,6 +207,57 @@ class LightTest(unittest.TestCase):
                           ([{"strength": 101}], "The light's strength is 0 to 100.")]:
             status, _, body = self.light("/relight/preview", "smooth", dict(left, more=more))
             self.assertEqual((status, json.loads(body)), (400, {"error": why}))
+
+    def test_a_painted_light(self):
+        smooth = BASE["arrays"]["smooth"].astype(int)
+        stroke = {"points": [[0.2, 0.5], [0.8, 0.5]], "size": 0.08, "colour": "#FF8000"}
+        light = dict(WHITE, relief=0, painted=[stroke])
+        got = self.preview("smooth", light)
+        plain = self.preview("smooth", dict(WHITE, relief=0))
+        h, w = got.shape[:2]
+        # Brighter along the stroke, more in red than in blue; as it was far from it.
+        along = (got - plain)[h // 2, w // 2]
+        self.assertGreater(along[0], 30)
+        self.assertGreater(along[0], along[2])
+        self.assertEqual(np.abs((got - plain)[2, 2]).max(), 0)
+        # Kept: the strokes with the light.
+        status, _, body = self.light("/relight/keep", "smooth", light)
+        self.assertEqual(status, 200, body)
+        kept = json.loads(body)["picture"]["params"]["relight"]["light"]
+        self.assertEqual(kept["painted"], [{"points": [[0.2, 0.5], [0.8, 0.5]], "size": 0.08, "colour": "#ff8000"}])
+        status, _, body = self.light("/relight/keep", "smooth", dict(WHITE, relief=0))
+        self.assertNotIn("painted", json.loads(body)["picture"]["params"]["relight"]["light"])
+        # Refused as the server refuses it.
+        for painted, why in [("x", "The painted light is a list of strokes."),
+                             ([{"points": [[2, 0]], "size": 0.1, "colour": "#ffffff"}],
+                              "A stroke of painted light is points from 0 to 1, a size of 0.01 to 0.5 and a colour.")]:
+            status, _, body = self.light("/relight/preview", "smooth", dict(WHITE, painted=painted))
+            self.assertEqual((status, json.loads(body)), (400, {"error": why}))
+        # The words.
+        status, _, body = self.ask("/relight/words", {"light": dict(WHITE, painted=[stroke])})
+        self.assertIn("Some places glow brighter in an orange light, as painted.", json.loads(body)["words"])
+        self.assertTrue(json.loads(body)["short"].endswith(", orange glow"))
+        # The map for IC-Light: the engine's only, at the size asked; the engine reads it.
+        status, _, body = self.ask("/worker/relight/painted", {"light": {"painted": [stroke]}, "width": 64, "height": 32})
+        self.assertNotEqual(status, 200)
+        from nyxdiffusion import jobs as jobs_module
+        queue = jobs_module.ServerQueue("http://127.0.0.1:%d" % self.port, KEY, lambda job: None)
+        answer = queue.ask("POST", "/worker/relight/painted", {"light": {"painted": [stroke]}, "width": 64, "height": 32})
+        with Image.open(io.BytesIO(base64.b64decode(answer["map"]))) as opened:
+            seen = np.asarray(opened.convert("RGB")).astype(int)
+        self.assertEqual(seen.shape, (32, 64, 3))
+        self.assertGreater(seen[16, 32, 0], 200)
+        self.assertEqual(seen[0, 0].tolist(), [0, 0, 0])
+        with self.assertRaises(urllib.error.HTTPError):
+            queue.ask("POST", "/worker/relight/painted", {"light": {"painted": [stroke]}, "width": 0, "height": 32})
+        # The engine's own ask, at most 1024 a side; on its own (no server) none.
+        works_queue, self.works.queue = self.works.queue, queue
+        try:
+            made = self.works._painted_map({"painted": [stroke]}, (4000, 2000))
+        finally:
+            self.works.queue = works_queue
+        self.assertEqual(made.size, (1024, 512))
+        self.assertIsNone(self.works._painted_map({"painted": [stroke]}, (40, 20)))
 
     # ------------------------------------------------------------ words
 
