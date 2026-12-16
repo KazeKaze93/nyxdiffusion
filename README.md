@@ -27,7 +27,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [The request form](#the-request-form)
 - [The tray and the large view](#the-tray-and-the-large-view)
 - [Finishing and details](#finishing-and-details)
-- [Fix: anatomy, text, any spot, a larger canvas, a new pass, colour](#fix-anatomy-text-any-spot-a-larger-canvas-a-new-pass-colour)
+- [Fix: anatomy, text, any spot, a larger canvas, a new pass, change, relight, adjust, frame, motion, warp, pixel art, colour](#fix-anatomy-text-any-spot-a-larger-canvas-a-new-pass-change-relight-adjust-frame-motion-warp-pixel-art-colour)
 - [Adjust](#adjust)
 - [Letter](#letter)
 - [Video](#video)
@@ -40,6 +40,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Merge](#merge)
 - [Settings](#settings)
 - [Themes](#themes)
+- [Sounds](#sounds)
 - [Languages](#languages)
 - [Add-ons](#add-ons)
 - [Where things are kept](#where-things-are-kept)
@@ -62,20 +63,20 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Reference pictures** | A picture the model follows for its pose, for who is in it, or for its style. |
 | **Guides** | Up to four ControlNet units built from reference pictures: lines, edges, depth, pose, tile and the rest, each with what the model sees shown beside the picture. |
 | **Regions** | Two to four characters with words of their own: bands, a 2 × 2 grid, painted parts, or one part per figure of a pose. |
-| **Fixing** | Six tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, and colour grading. Or the picture opened in Photoshop, Krita, GIMP or another editor, each save coming back as a new version. |
-| **Adjust** | Levels, curves, white balance, colour ranges, LUTs, sharpening, light and grain, with parts drawn by brush, gradient or brightness. Saved as looks, put on every picture in work or on a folder. |
+| **Fixing** | Thirteen tools on a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), repainting any spot, extending the canvas, redrawing the whole picture, changing it as words say, new light, colour grading, cropping, a looping film from the still, a part moved by pins, pixel art, and colour for a black and white photo. Or the picture opened in Photoshop, Krita, GIMP or another editor, each save coming back as a new version. |
+| **Adjust** | Levels, curves, white balance, colour ranges, LUTs, gradient maps, sharpening, light, depth of field, grain, halftone and line art, with parts drawn by brush, gradient or brightness. Saved as looks, put on every picture in work or on a folder. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Lettering** | Speech bubbles, captions and sound effects, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)), and comic pages of several pictures. For the pictures that need it: not a step every picture goes through. |
-| **Video** | Short films from words or from a picture: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 5B and LTX-Video. Fast drafts first, then the one you like finished; any frame taken out as a picture. |
+| **Video** | Short films from words or from a picture: MiniMax H3 with its sound, Wan 2.1 (from words, from a picture, from a first to a last picture, a picture that speaks), Wan 2.2 5B and S2V, Wan Animate 2 and LTX-Video. Fast drafts first, then the one you like finished; any frame taken out as a picture. Films enlarged (SeedVR2), made smoother or slow, made into loops, put together in a film editor with music and titles, saved as MP4, GIF or WebM, or as Wallpaper Engine wallpapers. |
 | **Audio** | Sounds and songs from words: Stable Audio Open, ACE-Step 1.5 and ACE Music V1 Flash, with words or instrumental; a sound put under a film. |
-| **3D** | A model of an object from one picture: Hunyuan 3D 2.1 (the shape) and TRELLIS.2 (with textures), shown in a viewer that turns, saved as `.glb`. |
+| **3D** | A model of an object from one picture: Hunyuan 3D 2.1 (the shape) and TRELLIS.2 (with textures), shown in a viewer that turns, lit by its lamps or a Poly Haven HDRI, saved as `.glb`. |
 | **Sheets with axes** | One seed, one thing changed at a time: three outfits by three kinds of light, not nine chance seeds. |
 | **Recipes** | Words, cards, settings, guides and finishing as one `.nyxd.json` file that works for someone who does not have your packs. |
-| **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. |
+| **Library** | Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks: opened large, its settings taken into the form, picked or sent to Fix. Drafts of old sheets are thrown away, so it says how many more matched. Exported as PNG, JPEG or WebP, with a watermark, with or without the settings. |
 | **Statistics** | Which cards and settings get picked, and which never do. |
-| **Civitai** | Search, a model's page, downloads into the models folder, updates of installed models, and drafts posted from the tray. |
+| **Civitai** | Search, a model's page, downloads into the models folder, updates of installed models, and drafts posted from the tray. Hugging Face searched and downloaded from the same station. |
 | **Merge** | Checkpoints mixed into one by a share for each block, LoRAs baked in, a LoRA taken out of two checkpoints; tried on a sheet before it is saved. |
-| **Add-ons** | Packs of cards, LUTs, fonts, looks, recipes and sampling options from other people, added from a `.zip` and switched on and off without a restart. |
+| **Add-ons** | Packs of cards, LUTs, fonts, looks, recipes, sampling options, mock-up templates, setups of the page, themes and translations from other people, added from a `.zip` and switched on and off without a restart. |
 | **One library** | Every picture is a PNG with its generation parameters; picks survive a restart. |
 
 ## Requirements
@@ -105,11 +106,11 @@ On the first start it asks a few things, each filled in with what it finds on th
 
 Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded; NVIDIA graphics cards only for now. A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
 
-Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
+Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, puts together a report of a problem for GitHub (sent by you, signed in there), restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 
 On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not yet tried on a real machine; there it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written. There is no macOS app.
 
-**Update** by installing the new version over the old one: `Library`, `Engine`, `Logs` and `settings.toml` are kept. The app does not update itself yet.
+**Updates.** The app looks for a new version on the project's GitHub releases 20 seconds after it starts (`Look for a new version when the app starts` in Settings › `Updates`, on at first), or when `Look now` is pressed there. A version found is shown there with its notes, and the tray menu offers `Install NyxDiffusion <version>…`. Nothing is installed until you say so: it asks first, and says when a job is still running or a tool holds work that was not kept. Only a version signed by the project's author is installed; the app closes, the new version is installed and starts again. `Library`, `Engine` with its Python, `Logs` and `settings.toml` are kept. A build made without the signing key cannot update itself: install the new version over the old one, which keeps the same folders.
 
 ## Quick start
 
@@ -119,7 +120,7 @@ On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`), not y
 4. Press `Finish` in the tray. Each picked draft is enlarged and gone over, and stands in the tray in place of its draft.
 5. Point at a picture in the tray and send it to `Fix` from the small panel above it, or to `Letter` if it is to be a comic panel. `Keep` in the top bar puts the result back into the tray.
 
-The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare** and **Letter** beside them, for the pictures that get lettering, **Video** too when a video model is on disk, and `Library`, `Recipes`, `Statistics` and `Civitai` at the right. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already.
+The stations in the top bar are the usual order of work, **Compose › Pick › Fix**, with **Compare**, **Letter** (for the pictures that get lettering) and **Video** beside them, **Audio** and **3D** too when such a model is on disk, and `Library`, `Recipes`, `Statistics`, `Civitai`, `Merge` (where the engine can merge) and `Add-ons` at the right, then the gear of `Settings`. NyxDiffusion opens on the station it was left on; the first time on Compose, or on Pick when there are sheets already.
 
 Most settings say what they do: point at one, and the line at the bottom of its panel explains it.
 
@@ -194,6 +195,8 @@ Where a pass differs from ComfyUI's own nodes:
 ![A reference card put into the request: what of it is followed, and its weight](docs/images/references.jpg)
 
 A reference card is a picture the model is asked to follow. `Reference pictures` at the top of the list on Compose: add pictures from your disk, or open any picture of a sheet large and press `Use as a reference`. A request follows three at most, each with a weight.
+
+`Find on Openverse`, among the reference cards, searches Openverse for openly licensed pictures of Flickr, Wikimedia and other sites, only those whose licence lets them be changed and used for anything (CC0, public domain, BY, BY-SA). `Keep as a reference card` keeps the one picked; the card keeps its title, who made it, its licence and its page, and shows them under it: give credit where the licence asks for it. Openverse needs no key and is asked only when you search.
 
 | Followed for | What comes over |
 |---|---|
@@ -281,7 +284,7 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
 The tray at the bottom holds the pictures in work, in groups by how far along the path they have come: `draft`, `finished`, `fixed`. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
-- Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Animate` (when a video model is on disk), `Take out of work`, and `Open the page` for a comic page kept from Letter.
+- Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Animate` (when a video model is on disk), `Make 3D` (when a 3D model is on disk), `Take out of work`, and `Open the page` for a comic page kept from Letter.
 - Beside the tray: `Make a comic page…`, `Make a collage…`, `Post a draft to Civitai…`, the line saying how pictures are finished, and `Finish N`.
 
   `Make a collage…` lays pictures in work on a canvas: press one to lay it on, drag it, size it, mirror it, move it forward or back; the background is a colour or one of the pictures. With a background removal model (BiRefNet) each picture goes on cut out. `Make it and redraw` makes the canvas a picture in work, its words those of the pictures and then of the background (without their `white background` and the background's `no humans`), and opens it in Redraw: a strength of 0.4 to 0.5 puts the pieces in one light.
@@ -302,6 +305,8 @@ A picture opens large with `V`, a double click, or a click in the tray. The whee
 For a picture of a sheet there are also `Save as a recipe`, `Use as a reference` and, with a tagger on disk, `Take its tags`. With a captioner on disk there is `Take its description`: the picture described in sentences, for models that read sentences. A captioner is a Florence-2, Qwen2.5-VL, Qwen3-VL or JoyCaption model folder in the transformers format (`config.json` and its `.safetensors`), put into a `Captioners` folder beside the model folders; nothing is downloaded. JoyCaption (`fancyfeast/llama-joycaption-beta-one-hf-llava`) also describes in sentences what the others leave out, adult pictures included, but it is 17 GB. A captioner runs on the graphics card while nothing is being made and it fits the card, after asking the engine to make room, and goes back to the computer's memory after each picture; one larger than the card runs on the processor, which for JoyCaption takes about two minutes a picture. When the words are sentences, `Take its tags` leaves out the tags they already say.
 
 A picked picture can be edited in another program: `Edit in Photoshop` (the editor chosen last; `Another program…` lists the others found: Photoshop, Krita, GIMP, Paint.NET, Clip Studio Paint, also bought on Steam, and the program PNG files open with). The version on show is saved into the data folder's `edits` folder and opened there; each time it is saved, it comes back as the picture's newest version, the one before it kept. A picture file dropped on the large picture does the same, which is the way from another machine: `Download it to edit`, then drop the saved file back.
+
+`Export…`, among the large view's actions, writes the picture out as PNG, JPEG or WebP (`Quality` 60 to 100, or `Lossless`), made smaller to a `Long side` of 512 to 8192 if asked (never larger). `Generation settings` has to be answered each time: `Keep them`, as the A1111 family writes them, or `Take them off`. A `Watermark` can be stamped on: a line of text in a font of this computer, with an outline or a shadow, or a picture with alpha, kept in `marks/` of the data folder; its place (nine), size, margin and opacity count by the picture's short side, so it looks the same on any size. `File names` take `{seed}`, `{id}`, `{n}` and `{date}`. In the Library, `Export the N shown…` does the same for the pictures found, each in its newest version, 2000 at most: as a `.zip`, or into a folder (at first the data folder's `exports/<date>`). The library's own files are only read.
 
 ![Two drafts side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
@@ -348,7 +353,7 @@ A whole figure leaves a face or a hand a handful of pixels, and they come out va
 - If a detector fails, the picture is kept as it was finished, and the job says what went wrong.
 - Tried with an SDXL checkpoint: on a small figure seen from afar, a face of scribbled lines and broken eyes came out clean. On a face that already fills a good part of the picture there was no gain, only a face a little changed. Finishing took about twice as long (15 seconds against 7 for a face and two hands).
 
-## Fix: anatomy, text, any spot, a larger canvas, a new pass, colour
+## Fix: anatomy, text, any spot, a larger canvas, a new pass, change, relight, adjust, frame, motion, warp, pixel art, colour
 
 A picked picture is sent to Fix from the tray (`Fix` in the panel above a picture there, or `Fix` in the top bar). The station has thirteen tools, switched right beside `Fix` in the top bar. The seed, undo and redo, `Keep` and `Close` of every tool are at the right of that bar, always in the same place.
 
@@ -363,7 +368,7 @@ A picked picture is sent to Fix from the tray (`Fix` in the panel above a pictur
 | **Relight** | NyxDiffusion's own: a light set on a dial (side, height, colour, strength, light around) shown at once on the picture, with no model, and kept as a version. `Finish` then makes that light believable as several variants: by an edit model, which keeps the picture and lays the light on it, or by IC-Light, which draws the picture anew in that light (its own shadows and sunlit patches, an SD 1.5 look). On a 16 GB card one IC-Light variant takes about 7 s. `Add a light` adds up to two more lights, each from its own side with its own colour and strength (a warm key light and a cool rim light): an edit model is told all of them, and klein 9B lit a figure orange from the left and blue from the right in 9–21 s; IC-Light follows the first light and hardly shows the others. `Paint light` paints light on the picture by hand, in the colour of the light being set: the preview glows there, an edit model is told of the painted glow (klein 9B, 15 s), IC-Light starts from it (it may draw the scene anew around the light). With IC-Light's `fbc` file a `Background` is picked from the tray instead: the person is cut out and put on that picture, lit as it lights them (6–9 s). |
 | **Adjust** | NyxDiffusion's own: colour and tone with no model. See [Adjust](#adjust). |
 | **Frame** | Crop, straighten, turn and flip, with no model; `Fit the subject` puts a crop of the shape a site wants on the figure or face. |
-| **Motion** | A looping film from the still: the camera moves over it by its depth, with no model. |
+| **Motion** | A looping film from the still, with no model: the camera moves over it by its depth (`Push in`, `Orbit`, `Sway`), the whole picture zooms or pans with no depth, or, with `Painted`, only the parts painted with strokes move, flowing on (water, clouds, smoke) or swaying (leaves, hair, cloth). On any move: `A part that moves` (cut out, then it sways, pulses, shakes or spins), `Particles` (snow, rain, petals, embers or dust, in front of the figure or behind it), `Light and water` (ripples, caustics, rays, a shine, glitter) and `Eyes`: painted over, they are repainted once by the model closed and looking aside, a variant is picked for each, and the film blinks and looks aside now and then. 2 to 12 seconds at 24 or 30 frames a second; `Keep` puts it in the Video station as an MP4, and the picture stays as it is. The depth is worked out once by the depth reader of the guides and kept. |
 | **Warp** | Pins on a part cut out of the picture: drag them to change a pose by hand, or make a looping film from poses. No model. |
 | **Pixel art** | Large pixels and few colours, as old games drew them, with no model: the size of a pixel (1 to 32), the picture's own colours (2 to 64), PICO-8's sixteen, the Game Boy's four greens or greys, and dithering for smooth gradients. Kept as large as the picture, or one pixel each for a game or a sprite editor. |
 | **Colour** | A black and white photo coloured by DDColor (Apache-2.0): the model guesses skin, sky, leaves and the rest at 512 × 512, the photo keeps its own light and shade at its own size. `Strength` from 0 (the photo as it was) to 150% (brighter than the model made them); the model is run once, the strength only mixes. Put `ddcolor_modelscope.pth` (the general one, 0.9 GB) or `ddcolor_artistic.pth` / `ddcolor_paper_tiny.pth` from piddnad/DDColor-models on Hugging Face in the models' `colorization` folder (Stability Matrix: `Colorization`). On a 16 GB card a photo takes 0.06 s on the card, about 0.5 s with the preview. |
@@ -412,14 +417,14 @@ Adjust grades a picture with no model: the preview is worked out on a smaller co
 | Section | What is in it |
 |---|---|
 | **Tone** | Levels for all channels or for red, green and blue, with `Auto`; a curve per channel (click to add a point, drag it, double-click to remove); `Haze`, below 0 taking mist away and above 0 adding it |
-| **Colour** | White balance (`Temperature`, `Tint`, and `Pick something grey` to set them from the picture), `Saturation`, `Vibrance`; colour ranges with hue, saturation and lightness for each of eight colours, and `Pick a colour in the picture`; split toning of shadows and highlights; a LUT, taken in as a `.cube` file, with its strength; `Colours like a picture`, the colours of another picture in work or a file carried over (their mean and spread in Lab), with `Its colour` and `Its light`; the numbers are kept in the step, so a look made with it goes on any picture |
-| **Detail** | Sharpening (`Edges only` keeps skin and sky from getting grainy), clarity, noise reduction, JPEG clean-up |
-| **Light** | Vignette, bloom, and a glow from a point dragged on the picture |
-| **Texture** | Grain, which follows the picture's own seed, and chromatic aberration |
+| **Colour** | White balance (`Temperature`, `Tint`, and `Pick something grey` to set them from the picture), `Saturation`, `Vibrance`; colour ranges with hue, saturation and lightness for each of eight colours, and `Pick a colour in the picture`; split toning of shadows and highlights; a LUT, taken in as a `.cube` file, with its strength; `Colours like a picture`, the colours of another picture in work or a file carried over (their mean and spread in Lab), with `Its colour` and `Its light`; the numbers are kept in the step, so a look made with it goes on any picture; `Gradient map`, the picture's tones made into two to five colours from dark to light, with ready gradients (`Sepia`, `Cyanotype`, `Teal and orange` and others) and `Reverse` |
+| **Detail** | Sharpening (`Edges only` keeps skin and sky from getting grainy), `Fine detail` (more texture, or smoother skin with the lines kept), clarity, noise reduction, JPEG clean-up |
+| **Light** | Vignette, bloom, a glow from a point dragged on the picture, and `Depth of field`: what lies behind the focus blurred as a lens does, with a `Sharp zone`, `Set the focus` by a click, and `Blur in front of the focus too`; near and far are told by the depth reader of the guides (worked out once for a picture and kept), or `By a gradient` drawn on the picture where there is none |
+| **Texture** | `Line art`, the picture as black lines on white (detail, line width 1 to 5 px, clean-up of specks, and up to three screentone tones), for a page to colour in or a manga page; `Halftone`, dots or lines of black ink as a screentone or of the four print colours, with a cell size and an angle; grain, which follows the picture's own seed; chromatic aberration |
 
 Every section can be hidden for a moment with its eye, and reset. Every `Keep` is dithered to 8 bits, so smooth skies do not band.
 
-- **Parts.** `Add a part` keeps a change to a part of the picture: `Brush` (paint it, `B` brush, `E` erase, `[` `]` size, `M` shows the mask), `Gradient` (drag on the picture: the full change where the drag starts, none where it ends) or `By brightness`.
+- **Parts.** `Add a part` keeps a change to a part of the picture: `Brush` (paint it, `B` brush, `E` erase, `[` `]` size, `M` shows the mask), `Gradient` (drag on the picture: the full change where the drag starts, none where it ends), `By brightness` or `By depth`.
 - **Looks.** `Save as a look…` keeps the settings under a name; `Look` at the top of the panel puts one on. The menu of a look renames or deletes it (with Undo), and puts it `on every picture in work…` (each gets a new version, with Undo) or `on a folder…`: every picture of a folder on the machine the engine runs on is taken in as one new sheet on Pick and gets a new version with the look. Brush parts are never in a look: their mask is of one picture.
 - **Before and after.** `Whole` or `Split` under the picture (`S`): split shows the picture as it was on the left and your changes on the right, under one line, and the pickers and parts work on both sides of it. Hold `Hold to see the picture` or `\` to see it without the changes.
 
@@ -447,25 +452,33 @@ A picked picture is sent to Letter from the tray (`Letter` in the panel above a 
 
 Not taken from sd-comic-lettering: the automatic lettering of every new image, its saving to a web UI's output folders, and its ComfyUI node.
 
-Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxDiffusion; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`.
+Fonts for the text tool and the Letter station: the ones in `fonts/bundled/` come with NyxDiffusion; put your own `.ttf`, `.otf` or `.ttc` files into `fonts/`, or fetch Google's fonts in Settings › `Fonts`.
 
 ## Video
 
-The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is in the top bar when a video model is on disk.
+The Video station makes short films from words, or from a picture to start on, with a video model of ComfyUI's core, the same way ComfyUI's own template for that model makes them. It is always in the top bar: the films Motion and Warp make with no model come there too; without a video model on disk it makes none itself.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
 | MiniMax H3 | `minimax_h3_...` in `diffusion_models` | text encoder `qwen3vl_32b_minimax...`; VAEs `minimax_h3_video_vae...` and `minimax_h3_audio_vae...` | with its sound; a first and a last picture; 20 steps, 8 with the turbo LoRA (a file with `minimax_h3` and `turbo` in its name, in `loras` or `diffusion_models`) |
 | Wan 2.1, text to video (1.3B, 14B) | `wan2.1_t2v_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae` | from words alone; 16 frames a second; 30 steps, CFG 6 |
+| Wan 2.1, image to video (14B, 480p or 720p) | `wan2.1_i2v_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae`; `clip_vision_h` in `clip_vision` | from a first picture; 16 frames a second; 20 steps, CFG 5, 6 at CFG 1 with lightx2v's i2v LoRA (a file with `lightx2v` and `i2v` in its name); with a `Voice`, see below |
+| Wan 2.1 FLF2V (14B, 720p) | `wan2.1_flf2v_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae`; `clip_vision_h` in `clip_vision` | from a first to a last picture, and through keyframes; 16 frames a second; 20 steps, CFG 3 |
+| Wan Animate 2 (14B, distilled) | a Wan 2.1 image to video file whose metadata says `animate2`, in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae`; `clip_vision_h` in `clip_vision` | the picture's character moved as the people of a film of the Video station move (`Motion from`), face and hands too; at that film's rate, no longer than it, its sound kept; 10 steps, CFG 1 |
 | Wan 2.2 5B | `wan2.2_ti2v_5B...` in `diffusion_models` | `umt5_xxl...`; `wan2.2_vae` | from words or a first picture; 24 frames a second; 20 steps, CFG 5 |
 | Wan 2.2 S2V (14B) | `wan2.2_s2v_14B_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae`; `wav2vec2_large_english` in `audio_encoders` | a picture moved by a voice (a `Voice` is needed); 16 frames a second, the film as long as the voice, in pieces of 77 frames; 20 steps, CFG 6, 4 at CFG 1 with lightx2v's Wan 2.2 t2v LoRA (a file with `lightx2v`, `t2v` and `high_noise` in its name) |
 | LTX-Video 0.9.x | `ltx-video-2b-...` in `checkpoints`, its VAE inside | `t5xxl...` | from words or a first picture; 24 frames a second; 30 steps, CFG 3 |
 
 - A family is told by the header of the file, not by its name; the files beside it are found by parts of their names. Nothing is downloaded.
-- The form: what happens (the scene, what moves, the camera, and for H3 the sound), the picture to start on and, for H3, to end on (from the pictures in work), the size, a length of 1 to 15 seconds (rounded up to a frame count the model takes), how many films, the seed, and `Fast drafts` where a fast LoRA is on disk.
+- The form: what happens (the scene, what moves, the camera, and for H3 the sound), the picture to start on and, for H3 and FLF2V, to end on (from the pictures in work), for Animate 2 the film it takes its motion from (`Motion from`), the size, a length of 1 to 15 seconds (rounded up to a frame count the model takes), how many films, the seed, and `Fast drafts` where a fast LoRA is on disk. With MiniMax H3 and FLF2V, a film that starts and ends on a picture can also pass through up to four more (`Add a picture to pass through`): it is made as one stretch from each to the next with the same seed, and the stretches are joined in the film editor.
 - Films come on sheets of their own, newest first; a film plays without sound while the pointer is on it. Pick, the tray and the Library have no films. The newest 12 sheets of films are kept, apart from the sheets of pictures.
-- The player plays a film with its sound and steps it frame by frame. `Finish` makes the film again with the same seed and all the steps, without the fast LoRA, and keeps it beside the draft (`Draft` and `Finished` switch between them). `Take this frame to Fix` makes the frame shown a picture of its own, picked and opened in Fix. `Save the file` saves the `.mp4`.
-- `Voice`, with Wan 2.1 image to video (14B), makes the picture speak or sing a sound of the Audio station or a film's sound: InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, the base Chinese `wav2vec2` encoder in `audio_encoders`) moves the lips, the face and the body, 25 frames a second, the film as long as the voice. `Second voice` makes two people of the picture speak one after the other, the first on the half chosen in `Who speaks first`, the second on the other; it needs `wan2.1_infiniteTalk_multi` beside it, and the film is as long as both voices. A voice at a rate a film's sound is not written at is brought to 48 kHz. On a 16 GB card eight seconds of two people took 8 minutes. With Wan 2.2 S2V and its fast LoRA, 3 seconds took 83 s and 7.5 seconds 135 s at 640×640.
+- The player plays a film with its sound and steps it frame by frame. `Finish` makes the film again with the same seed and all the steps, without the fast LoRA, and keeps it beside the draft (`Draft` and `Finished` switch between them). `Take this frame to Fix` makes the frame shown a picture of its own, picked and opened in Fix. `Save the file` saves the `.mp4`, `Save as GIF` a looping GIF without sound, 480 pixels at most on its long side, and `Save as WebM` VP9 with Opus sound, smaller for the web.
+- `Carry on from its end` starts a new film on the last frame, on any model that starts on a picture; `Join with the films it carries on` makes one film of the chain.
+- `Make a loop` makes a film beside it that plays round without a seam: `Blend` blends its end into its start (0.2 to 2 s), and `Find the best end` first cuts it where its last frames look most like its first; `Back and forth` plays it forward, then backward.
+- `Save as a wallpaper` saves a `.zip` for Wallpaper Engine: a folder with the film, its `project.json` and a looping preview. `Save as a scene wallpaper` cuts the film's first frame into layers by depth that move with the mouse. Unpacked into Wallpaper Engine's `projects\myprojects` folder, either shows among the wallpapers.
+- `Enlarge the film` (×1.5 to ×4, the longest side at most 3840) runs SeedVR2 3B or 7B as ComfyUI's own blueprint does, the sound kept: a new film beside it. The SeedVR2 file goes in `diffusion_models`, told by its header, and its VAE, with `seedvr2` in its name, in `vae`.
+- `Edit films` opens the film editor, with no model: films of the station on a line (50 at most), each trimmed (`From`, `Until`), sped up or slowed, moved, with a cut or a crossfade of up to 2 s into the next; music from the sounds of the Audio station, with its volume and a fade at the end, the films' own sound kept or not; up to 10 titles of up to 3 lines each, at the top, middle or bottom for a stretch of time; a shape (`16:9 wide`, `1:1 square`, `9:16 Shorts, Reels`), cropped to fill or fitted with bars. `Make the film` keeps it as a new film of the station; it saves as MP4 (H.264 with AAC sound), WebM or GIF.
+- `Voice`, with Wan 2.1 image to video (14B), makes the picture speak or sing a sound of the Audio station or a film's sound: InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, the base Chinese `wav2vec2` encoder in `audio_encoders`) moves the lips, the face and the body, 25 frames a second, the film as long as the voice. `Second voice` makes two people of the picture speak one after the other, the first on the half chosen in `Who speaks first`, the second on the other; it needs `wan2.1_infiniteTalk_multi` beside it, and the film is as long as both voices. A voice at a rate a film's sound is not written at is brought to 48 kHz. `A voice from a file…` takes in a sound of your own as the voice. On a 16 GB card eight seconds of two people took 8 minutes. With Wan 2.2 S2V and its fast LoRA, 3 seconds took 83 s and 7.5 seconds 135 s at 640×640.
 - `Make it smoother` in the player puts frames between the film's frames (×2, ×3 or ×4) with RIFE or FILM, as ComfyUI's own blueprint does: a new film beside it, as long, at a rate as many times higher, with its sound. `Slow motion` keeps the rate and makes the film as many times longer, without its sound. The models go in `frame_interpolation` (Stability Matrix: `FrameInterpolation`), for example `rife_v4.26` and `film_net_fp16` from Comfy-Org on Hugging Face; at most 1500 frames come out. On a 16 GB card two seconds take about 3 s with RIFE and 6 s with FILM; six seconds made four times as smooth, 19 s with FILM.
 - `Animate` on a picture in work opens Video with that picture to start on.
 - Tried live on a 16 GB card at 864×480: MiniMax H3 with its sound (two 3-second drafts in about 70 s, then one finished); Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s; Wan 2.2 and LTX-Video from a frame of another film.
@@ -482,6 +495,7 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 
 - The form: what it should sound like, the words of the song (empty: an instrumental), the length, how many, the seed; for ACE-Step also tempo, key, metre and language.
 - Sounds come as rows with a player and a picture of their wave, newest first; `Save the file` saves the `.flac`. The newest 12 sheets of sounds are kept, apart from pictures and films.
+- `Add a sound file` takes in a sound of your own: any file the app's ffmpeg reads (a song, a voice recorded on a phone, the sound of a film), 256 MB at most, kept as a `.flac` with a picture of its wave on a sheet of its own.
 - In the Video station's player, `Use this sound` puts a sound under a film: a new film beside it, with the sound cut where the film ends.
 - Tried live on a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s and an instrumental of 30 s in 14 s.
 
@@ -498,6 +512,7 @@ The 3D station makes a model of an object from one picture in work, the way Comf
 - `Make 3D` on a picture in work opens 3D with that picture. The background is cut off first (BiRefNet, when it is on disk), and the object is put in the middle as the model wants it.
 - The form: the model, the cut, `Colours from the picture` (TRELLIS.2; off, the shape alone, sooner), the detail, `Finer shape` (when Direct3D-V3 is on disk; off at first), the most faces (the model is brought down to them), how many, the seed.
 - Models come as tiles with a picture of each; the viewer turns the model with the pointer, zooms with the wheel, shows its wires, and `Save the file` saves the `.glb`, which Blender and most 3D programs open.
+- `Light` in the viewer is the studio's lamps or an HDRI around the model. `More light…` lists Poly Haven's free (CC0) HDRIs, searched by name and kind of place (outdoor, indoor, studio, skies, night); `Fetch it` at 1k (enough for light) or 2k (the place sharper behind the model) puts one into `hdri/` of the data folder, and the viewer says `Powered by Poly Haven` while one is used. Poly Haven is asked only when the list is opened.
 - Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see). Made finer by Direct3D-V3 1.1 (int8): Hunyuan 49 s to `A little`, 234 s to `The most`; TRELLIS.2 179 s to `More`. Detail painted on the picture (a pattern) does not become relief; a clay or normal-map picture gives it most.
 
 Each model has a licence of its own, and NyxDiffusion downloads none of them: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
@@ -557,6 +572,7 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 - **Your models on Civitai**: `Look for newer versions…` sends the hashes of your model files to Civitai, only when you press it, and lists the models that have a newer version.
 - **Posting**: `Post a draft to Civitai…` beside the tray sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
 - **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` in the environment the app starts in, which wins over a kept key.
+- **Hugging Face**: `Source` at the top turns the station to Hugging Face. Search by words or `owner/name`, with a filter (`Text to image` and others) and a sort (`Trending`, `Most downloaded`, `Most liked`, `Newest`); a model's files are listed, and each goes through the same downloads into the folder chosen under `Where it goes` (checkpoints, LoRAs, embeddings, diffusion models, text encoders, VAEs), checked by its sha256, a small file by its size. A model split into several files is not taken. Search and most downloads need no token; a gated model needs a read token of an account let in on its page, pasted once or set as `HF_TOKEN`, which wins. Check the licence on a model's page before you use it.
 
 ## Merge
 
@@ -574,6 +590,8 @@ Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before any
 The gear at the right end of the top bar opens `Settings` (inside Fix and Letter it is in `More`). `Stations` chooses which stations the top bar shows and in what order: Compose can be hidden, Pick and Fix always stay, and the path Compose › Pick › Fix keeps its order; the stations beside it and those at the right move each inside their own group. `Open on` chooses the station the page opens with, or the one it was left on. `Fix tools` does the same for the tools of Fix: a hidden tool is not offered, and Fix opens on the first one shown. `Request form` does it for the fields of the request form on Pick and Compose (the words always come first, the checkpoint always stays), and puts the numbers and lists in two columns or one. A hidden field keeps its value and the sheet is made with it: when one changes the pictures and Pick says it nowhere else (a negative, several pictures at once, the sheet half-way, Turbo, how different More like this is), the line of settings says `1 hidden setting in use`, which opens the form with them, and the form itself can show them again. `Compose panel` and `Fix panel` do the same for the blocks of the column at the right of Compose (the chosen cards always first) and the sections of the panel of Anatomy in Fix: a hidden one keeps what it holds, Compose says when a hidden block is in use, and each can show its hidden ones again. Every change is used at once.
 
 `Setups` keeps the layout under a name, to use again, and hands it out as a `.nyxd-setup.json` file; `Open a setup file`, or a setup file dropped anywhere on the page, takes one in, and an add-on can bring them in its `setups/` folder. `Back to the usual layout` puts everything where it always is. The layout in use is `setup.json` of the data folder; with no such file the page is as it always was. A setup made by an older NyxDiffusion still works: what came after it is shown in its usual place, and what has been taken away since is left out.
+
+`Tag suggestions` says where the tags offered while typing come from: the tagger's own list and every tagcomplete `.csv` in the `tags` folder. `Fetch from Danbooru` writes Danbooru's most used tags with their aliases into `danbooru.csv` there: 100 000, 50 000 or 20 000 tags, about one page a second as Danbooru asks, so a few minutes; `Stop`, or a failure, leaves the old list as it was. `Fonts` lists Google's fonts, from Fontsource's list, by name, kind and script; `Fetch` puts a whole family, with its licence, into `fonts/` of the data folder, and Letter and the text tool draw with it. `Sounds` is under [Sounds](#sounds). `Updates`, in the desktop app only, is under [Install](#install).
 
 ## Themes
 
@@ -615,6 +633,9 @@ A translation of your own is a `.json` file in `locales/` of the data folder (th
 | LUTs taken in on Adjust | `luts/` of the data folder |
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
+| The Hugging Face token, when pasted on the page | `hf-token.json` of the data folder |
+| Pictures exported into a folder, and watermark pictures | `exports/<date>` and `marks/` of the data folder |
+| Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
 
 Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows the newest 12 sheets, and NyxDiffusion throws away the drafts of older sheets on its own, when the engine starts and each time a new sheet begins: so the folder holds the sheets you can see, not every sheet ever made. What you picked, and every picture finished, fixed, adjusted or lettered from it, is never thrown away, also when its sheet is old. `Statistics` still counts the drafts that were thrown away. On Pick, the oldest sheet says how many of its drafts the next sheet deletes once there are 12; `Statistics` ends with `On disk`: how many picture files there are and how much room they take, how many were deleted so far, the folder with a button to copy its path, and `Open folder` when the page is opened on the machine the engine runs on. Uninstalling leaves `Library` as it is.
 
@@ -623,7 +644,7 @@ Pictures are kept as full PNG files, about 1.3 MB each at SDXL size. Pick shows 
 - Compose has no editing of packs.
 - Reference pictures: no style; nothing with Z-Image and FLUX.2; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image-Edit only, for editing). They are not listed.
-- Video: MiniMax H3, Wan 2.1 text to video, Wan 2.2 5B and LTX-Video 0.9.x only; not Wan's 14B picture to video, the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, AnimateDiff or LivePortrait.
+- Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not the 14B pair of Wan 2.2, LTX-2, HunyuanVideo, Wan VACE, AnimateDiff or LivePortrait. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view, and Compare has no before.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B; for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
