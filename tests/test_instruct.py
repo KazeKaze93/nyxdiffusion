@@ -136,7 +136,7 @@ class InstructRouteTest(unittest.TestCase):
         self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "model": 7, "count": 1}))
         bare, picture = self.works(Asked(models=[]))
         self.assertEqual(bare.answer_instruct({"id": picture["id"], "words": "x"}),
-                         (400, {"error": "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models."}))
+                         (400, {"error": "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}))
         self.assertEqual(bare.answer_jobs()[1]["jobs"][-1]["kind"], "sheet")  # nothing was asked for
 
     def test_options_say_which_models_there_are(self):
@@ -195,6 +195,7 @@ class ComfyEditTest(unittest.TestCase):
 
         host = object.__new__(comfy.ComfyHost)
         host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein", "z.safetensors": "zimage", "klein-base.safetensors": "flux2klein"}
+        host._edit_only = lambda: {}
         host.family = lambda name: host._in_parts().get(name)
         host._for_pass = lambda params: seen.__setitem__("pass", params)
         host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
@@ -217,6 +218,9 @@ class ComfyEditTest(unittest.TestCase):
 
     def test_edit_models_are_those_of_an_edit_family(self):
         self.assertEqual(self.host.edit_models(), ["flux-2-klein-4b.safetensors", "klein-base.safetensors"])
+        # And those that only edit, among them by name.
+        self.host._edit_only = lambda: {"Qwen-Edit.safetensors": "qwen_image_edit", "flux-2-klein-4b.safetensors": "qwen_image_edit"}
+        self.assertEqual(self.host.edit_models(), ["flux-2-klein-4b.safetensors", "klein-base.safetensors", "Qwen-Edit.safetensors"])
 
     def test_the_picture_is_the_reference_of_both_texts(self):
         out, info = self.host.edit(Image.new("RGB", (512, 640), (200, 10, 10)), "make it night", {"model": "flux-2-klein-4b.safetensors", "seed": 77})
@@ -245,6 +249,250 @@ class ComfyEditTest(unittest.TestCase):
                 self.host.edit(Image.new("RGB", (64, 64)), "x", {"model": name, "seed": 1})
             self.assertEqual(str(raised.exception), "That edit model is not on disk any more: pick another.")
         self.assertNotIn("sample", self.seen)
+
+
+def header(*names):
+    return dict((name, {"dtype": "BF16", "shape": [1]}) for name in names)
+
+
+QWEN = ("txt_norm.weight", "img_in.weight", "transformer_blocks.0.attn.to_q.weight")
+
+
+class EditOnlyTest(unittest.TestCase):
+    def test_qwen_image_edit_is_told_by_its_tensor_or_its_name(self):
+        self.assertEqual(comfy.edit_only_of("qwen_image_edit_2511_int8_convrot.safetensors", header(*QWEN + ("__index_timestep_zero__",))),
+                         "qwen_image_edit")
+        # 2511 by its tensor whatever its name; under the prefix of a whole model too.
+        self.assertEqual(comfy.edit_only_of("q.safetensors", header(*("model.diffusion_model." + one for one in QWEN + ("__index_timestep_zero__",)))),
+                         "qwen_image_edit")
+        # The earlier ones have Qwen-Image's tensors and say it by their name alone.
+        self.assertEqual(comfy.edit_only_of("sub/Qwen_Image_EDIT_2509_fp8.safetensors", header(*QWEN)), "qwen_image_edit")
+        self.assertEqual(comfy.edit_only_of("sub\\qwen-image-edit.safetensors", header(*QWEN)), "qwen_image_edit")
+        self.assertIsNone(comfy.edit_only_of("qwen_image_2512.safetensors", header(*QWEN)))
+        # The word in a folder's name is not the model's.
+        self.assertIsNone(comfy.edit_only_of("edit/qwen_image.safetensors", header(*QWEN)))
+
+    def test_flux_kontext_is_told_by_flux1_tensors_and_its_name(self):
+        flux1 = ("double_blocks.0.img_attn.qkv.weight", "guidance_in.in_layer.weight", "txt_in.weight")
+        self.assertEqual(comfy.edit_only_of("sub/FLUX1-dev-KONTEXT_fp8_scaled.safetensors", header(*flux1)), "flux_kontext")
+        self.assertEqual(comfy.edit_only_of("k.safetensors", header(*("model.diffusion_model." + one for one in flux1))), None)
+        self.assertEqual(comfy.edit_only_of("kontext.safetensors", header(*("model.diffusion_model." + one for one in flux1))), "flux_kontext")
+        # FLUX.1 dev itself, schnell (no guidance), a FLUX.2 model, a folder's name: none.
+        self.assertIsNone(comfy.edit_only_of("flux1-dev.safetensors", header(*flux1)))
+        self.assertIsNone(comfy.edit_only_of("kontext-schnell.safetensors", header("double_blocks.0.img_attn.qkv.weight", "txt_in.weight")))
+        self.assertIsNone(comfy.edit_only_of("kontext.safetensors", header(*flux1 + ("double_stream_modulation_img.lin.weight",))))
+        self.assertIsNone(comfy.edit_only_of("guidance_in.in_layer.weight.safetensors", header("double_blocks.0.img_attn.qkv.weight")))
+        self.assertIsNone(comfy.edit_only_of("kontext/flux1-dev.safetensors", header(*flux1)))
+        self.assertIsNone(comfy.edit_only_of("kontext.safetensors", header("double_blocks.0.img_attn.qkv.weight", "guidance_in.in_layer.weight.x")))
+
+    def test_other_models_are_not(self):
+        layered = QWEN + ("__index_timestep_zero__", "time_text_embed.addition_t_embedding.weight")
+        self.assertIsNone(comfy.edit_only_of("qwen_image_layered_edit.safetensors", header(*layered)))
+        self.assertIsNone(comfy.edit_only_of("klein-edit.safetensors", header("double_stream_modulation_img.lin.weight", "txt_in.weight")))
+        self.assertIsNone(comfy.edit_only_of("edit.safetensors", header("txt_norm.weight", "__index_timestep_zero__")))
+        self.assertIsNone(comfy.edit_only_of("edit.safetensors", header("img_in.weight", "__index_timestep_zero__")))
+        self.assertIsNone(comfy.edit_only_of("edit.safetensors", {}))
+        # A name that only ends like one is not the tensor.
+        self.assertIsNone(comfy.edit_only_of("edit.safetensors", header("not_txt_norm.weight", "img_in.weight")))
+
+    def test_the_family_is_the_core_workflows(self):
+        parts = comfy.EDIT_ONLY["qwen_image_edit"]
+        self.assertEqual((parts["clip_type"], parts["vae"], parts["shift"], parts["defaults"]),
+                         ("qwen_image", ("qwen_image_vae",), 3.1, {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple"}))
+        self.assertEqual(comfy.part_named(["qwen_3_8b.safetensors", "qwen_2.5_vl_7b_fp8_scaled.safetensors"], parts["encoder"]),
+                         "qwen_2.5_vl_7b_fp8_scaled.safetensors")
+        kontext = comfy.EDIT_ONLY["flux_kontext"]
+        self.assertEqual((kontext["clip_type"], kontext["guidance"], kontext["defaults"]),
+                         ("flux", 2.5, {"steps": 20, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}))
+        files = ["t5xxl_fp8_e4m3fn_scaled.safetensors", "clip_l.safetensors", "umt5_xxl_fp8.safetensors"]
+        self.assertEqual([comfy.part_named(files, words) for words in kontext["encoders"]], ["clip_l.safetensors", "t5xxl_fp8_e4m3fn_scaled.safetensors"])
+        self.assertEqual(comfy.part_named(["flux2-vae.safetensors", "ae.safetensors"], kontext["vae"]), "ae.safetensors")
+        # No drawing family is one that only edits.
+        self.assertFalse(set(comfy.EDIT_ONLY) & set(comfy.FAMILIES))
+
+    def test_the_parts_are_loaded_as_the_family_wants(self):
+        import threading
+
+        made = []
+
+        class Loader(object):
+            def __init__(self, kind):
+                self.kind = kind
+
+            def __getattr__(self, method):
+                return lambda *rest: made.append((self.kind, method) + rest) or (self.kind,)
+
+        nodes = types.ModuleType("nodes")
+        for kind in ("VAELoader", "UNETLoader", "CLIPLoader", "DualCLIPLoader"):
+            setattr(nodes, kind, (lambda kind: lambda: Loader(kind))(kind))
+        saved = sys.modules.get("nodes")
+        sys.modules["nodes"] = nodes
+        self.addCleanup(lambda: sys.modules.pop("nodes", None) if saved is None else sys.modules.__setitem__("nodes", saved))
+        files = {"text_encoders": ["clip_l.safetensors", "t5xxl_fp16.safetensors", "qwen_2.5_vl_7b_fp8_scaled.safetensors"],
+                 "vae": ["ae.safetensors", "qwen_image_vae.safetensors"]}
+        real = comfy._files
+        comfy._files = lambda kind: files.get(kind, [])
+        self.addCleanup(lambda: setattr(comfy, "_files", real))
+        host = object.__new__(comfy.ComfyHost)
+        host._lock, host._loaded, host._video, host._sound, host._mesh = threading.Lock(), ("old", 1, 2, 3), "v", "s", "m"
+        self.assertEqual(host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"]), ("UNETLoader", "DualCLIPLoader", "VAELoader"))
+        self.assertEqual(made, [("VAELoader", "load_vae", "ae.safetensors"), ("UNETLoader", "load_unet", "kontext.safetensors", "default"),
+                                ("DualCLIPLoader", "load_clip", "clip_l.safetensors", "t5xxl_fp16.safetensors", "flux", "default")])
+        self.assertEqual((host._loaded[0], host._video, host._sound, host._mesh), ("kontext.safetensors", None, None, None))
+        # Kept: the same one again loads nothing.
+        del made[:]
+        host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"])
+        self.assertEqual(made, [])
+        host._edit_parts("qwen-edit.safetensors", comfy.EDIT_ONLY["qwen_image_edit"])
+        self.assertEqual(made, [("VAELoader", "load_vae", "qwen_image_vae.safetensors"), ("UNETLoader", "load_unet", "qwen-edit.safetensors", "default"),
+                                ("CLIPLoader", "load_clip", "qwen_2.5_vl_7b_fp8_scaled.safetensors", "qwen_image", "default")])
+        files["text_encoders"] = ["t5xxl_fp16.safetensors"]
+        with self.assertRaises(RuntimeError) as raised:
+            host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"])
+        self.assertEqual(str(raised.exception), "The edit model kontext.safetensors needs a text encoder named clip_l, in the text_encoders folder.")
+
+
+class ComfyEditOnlyTest(unittest.TestCase):
+    """ComfyHost.edit() with a model that only edits, ComfyUI's nodes stubbed."""
+
+    def setUp(self):
+        import torch
+
+        seen = self.seen = {"calls": []}
+
+        def node(name, made):
+            class Node(object):
+                @classmethod
+                def PREPARE_CLASS_CLONE(cls, hidden):
+                    return cls
+
+                @classmethod
+                def execute(cls, *inputs):
+                    seen["calls"].append((name,) + inputs)
+                    return (made(*inputs),)
+            return Node
+
+        qwen = types.ModuleType("comfy_extras.nodes_qwen")
+        qwen.TextEncodeQwenImageEditPlus = node("encode", lambda clip, words, vae, pixels: "cond:" + words)
+        cfg = types.ModuleType("comfy_extras.nodes_cfg")
+        cfg.CFGNorm = node("norm", lambda model, strength: model + "+norm")
+        advanced = types.ModuleType("comfy_extras.nodes_model_advanced")
+
+        class Aura(object):
+            def patch_aura(self, model, shift):
+                seen["calls"].append(("shift", model, shift))
+                return (model + "+shift",)
+
+        advanced.ModelSamplingAuraFlow = Aura
+        extras = types.ModuleType("comfy_extras")
+        extras.nodes_qwen, extras.nodes_cfg, extras.nodes_model_advanced = qwen, cfg, advanced
+        self.saved = dict((name, sys.modules.get(name)) for name in ("comfy_extras", "comfy_extras.nodes_qwen", "comfy_extras.nodes_cfg",
+                                                                      "comfy_extras.nodes_model_advanced"))
+        sys.modules.update({"comfy_extras": extras, "comfy_extras.nodes_qwen": qwen, "comfy_extras.nodes_cfg": cfg,
+                            "comfy_extras.nodes_model_advanced": advanced})
+
+        class Vae(object):
+            def encode(self, pixels):
+                seen["encoded"] = tuple(pixels.shape)
+                return "start"
+
+        host = object.__new__(comfy.ComfyHost)
+        host._in_parts = lambda: {"flux-2-klein-4b.safetensors": "flux2klein"}
+        host.family = lambda name: host._in_parts().get(name)
+        host._edit_only = lambda: {"qwen_image_edit_2511.safetensors": "qwen_image_edit"}
+        host._edit_parts = lambda name, parts: seen.__setitem__("parts", (name, parts)) or ("model", "clip", Vae())
+        host._for_pass = lambda params: seen.__setitem__("pass", params)
+        host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
+        host._conditioning = lambda *rest: self.fail("a model that only edits has no drawing conditioning")
+
+        def sample(model, positive, negative, latent, settings, seed, **rest):
+            seen["sample"] = (model, positive, negative, latent, settings, seed, rest)
+            return "samples"
+
+        host._sample = sample
+        host._picture = lambda vae, samples: Image.new("RGB", seen["encoded"][2:0:-1], (9, 9, 9))
+        host._run = lambda work: work()
+        self.host = host
+        self.torch = torch
+
+    def tearDown(self):
+        for name, module in self.saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def test_as_the_core_workflow_does_it(self):
+        out, info = self.host.edit(Image.new("RGB", (512, 640), (200, 10, 10)), "make it night",
+                                   {"model": "qwen_image_edit_2511.safetensors", "seed": 77})
+        self.assertEqual((out.size, info), ((512, 640), ""))
+        self.assertEqual(self.seen["pass"], {})
+        self.assertEqual(self.seen["parts"], ("qwen_image_edit_2511.safetensors", comfy.EDIT_ONLY["qwen_image_edit"]))
+        calls = self.seen["calls"]
+        self.assertEqual([call[0] for call in calls], ["encode", "encode", "shift", "norm"])
+        # The words and an empty negative, each with the picture at about a million pixels.
+        self.assertEqual([(call[1], call[2]) for call in calls[:2]], [("clip", "make it night"), ("clip", "")])
+        for call in calls[:2]:
+            self.assertEqual(tuple(call[4].shape), (1, 1152, 912, 3))
+            self.assertAlmostEqual(float(call[4][0, 0, 0, 0]), 200 / 255.0, places=3)
+        self.assertEqual(calls[2], ("shift", "model", 3.1))
+        self.assertEqual(calls[3], ("norm", "model+shift", 1.0))
+        model, positive, negative, latent, settings, seed, rest = self.seen["sample"]
+        self.assertEqual((model, positive, negative, latent, seed, rest), ("model+shift+norm", "cond:make it night", "cond:", {"samples": "start"}, 77, {}))
+        self.assertEqual(settings, {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple"})
+        self.assertEqual(self.seen["encoded"], (1, 1152, 912, 3))
+
+    def test_the_sampling_does_not_follow_the_drawing_model_meanwhile(self):
+        self.host._checkpoint = "flux-2-klein-4b.safetensors"
+        for loaded, family in [(None, "flux2klein"), (("flux-2-klein-4b.safetensors", 1, 2, 3), "flux2klein"),
+                               (("qwen_image_edit_2511.safetensors", 1, 2, 3), None)]:
+            self.host._loaded = loaded
+            self.assertEqual(self.host._drawing_family(), family, loaded)
+
+    def test_kontext_as_comfyuis_example_does_it(self):
+        helpers = types.ModuleType("node_helpers")
+        helpers.conditioning_set_values = lambda conditioning, values, append=False: conditioning + [(values, append)]
+        nodes = types.ModuleType("nodes")
+
+        class Encode(object):
+            def encode(self, clip, words):
+                return ([(clip, words)],)
+
+        class Zero(object):
+            def zero_out(self, conditioning):
+                return (["zero"] + conditioning,)
+
+        nodes.CLIPTextEncode, nodes.ConditioningZeroOut = Encode, Zero
+        saved = dict((name, sys.modules.get(name)) for name in ("node_helpers", "nodes"))
+        sys.modules.update({"node_helpers": helpers, "nodes": nodes})
+
+        def back():
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        self.addCleanup(back)
+        self.host._edit_only = lambda: {"flux1-dev-kontext.safetensors": "flux_kontext"}
+        out, info = self.host.edit(Image.new("RGB", (2048, 1152)), "make it night", {"model": "flux1-dev-kontext.safetensors", "seed": 5})
+        self.assertEqual((out.size, info), ((2048, 1152), ""))
+        self.assertEqual(self.seen["parts"], ("flux1-dev-kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"]))
+        self.assertEqual(self.seen["calls"], [])   # none of Qwen's nodes
+        self.assertEqual(self.seen["encoded"], (1, 768, 1360, 3))
+        model, positive, negative, latent, settings, seed, rest = self.seen["sample"]
+        wanted = [("clip", "make it night"), ({"reference_latents": ["start"]}, True), ({"guidance": 2.5}, False)]
+        self.assertEqual((model, positive, negative, latent, seed, rest), ("model", wanted, ["zero"] + wanted, {"samples": "start"}, 5, {}))
+        self.assertEqual(settings, {"steps": 20, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"})
+
+    def test_a_drawing_edit_model_still_goes_its_own_way(self):
+        self.host._conditioning = lambda *rest: (_ for _ in ()).throw(RuntimeError("drawing way"))
+        saved = sys.modules.get("node_helpers")
+        sys.modules["node_helpers"] = types.ModuleType("node_helpers")
+        self.addCleanup(lambda: sys.modules.pop("node_helpers", None) if saved is None else sys.modules.__setitem__("node_helpers", saved))
+        with self.assertRaises(RuntimeError) as raised:
+            self.host.edit(Image.new("RGB", (64, 64)), "x", {"model": "flux-2-klein-4b.safetensors", "seed": 1})
+        self.assertEqual(str(raised.exception), "drawing way")
+        self.assertNotIn("parts", self.seen)
 
 
 if __name__ == "__main__":

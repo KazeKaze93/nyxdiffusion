@@ -4061,8 +4061,6 @@
   "give him a red coat": "给他穿上红色外套",
   "make it a watercolour painting": "改成水彩画",
   "make it night, with the street lamps on": "改成夜晚，路灯亮着",
-  "No edit model is on disk: put FLUX.2 Klein into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein 放进扩散模型文件夹。",
-  "No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.": "磁盘上没有编辑模型。请把 FLUX.2 Klein (4B)、它的 Qwen3 4B 文本编码器和 FLUX.2 VAE 放进模型文件夹。",
   "Say it as you would to a person: what should be different, not the whole picture": "像对人说话一样说：哪里要不同，而不是描述整张图",
   "Say what to change, as to a person: \"make it night\", \"turn her head\", \"a red coat\". An edit model draws it": "像对人说话一样说出要改什么：“改成夜晚”“让她转头”“红色外套”。由编辑模型来画",
   "That edit model is not on disk any more: pick another.": "这个编辑模型已不在磁盘上：请换一个。",
@@ -4187,6 +4185,9 @@
   "A little": "少许",
   "The most": "最多",
   "Finer shape": "更精细的形状",
-  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 对照图片再处理一遍形状，补上细小的细节；每一级耗时更长。"
+  "Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.": "Direct3D-V3 对照图片再处理一遍形状，补上细小的细节；每一级耗时更长。",
+  "The edit model {0} needs {1} named {2}, in the {3} folder.": "编辑模型 {0} 需要名为 {2} 的{1}，放在 {3} 文件夹中。",
+  "No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.": "磁盘上没有编辑模型。请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 及其文本编码器和 VAE 放进模型文件夹：所需文件见 README。",
+  "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "磁盘上没有编辑模型：请把 FLUX.2 Klein、Qwen-Image-Edit 或 FLUX.1 Kontext 放进扩散模型文件夹。"
  }
 }

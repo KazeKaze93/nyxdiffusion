@@ -318,7 +318,7 @@ export function LightStation() {
             <p className="text-[11px] text-muted-foreground">{t('Edit model: {0}', plain(models[0]))}</p>
           ) : (
             <p role="note" className="text-xs leading-snug text-muted-foreground">
-              {t('No edit model is on disk. Put FLUX.2 Klein (4B) with its Qwen3 4B text encoder and the FLUX.2 VAE into the model folders.')}
+              {t('No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.')}
             </p>
           )}
           {models.length > 0 && (

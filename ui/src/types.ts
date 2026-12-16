@@ -603,7 +603,7 @@ export interface Options {
   }
   /** Redrawing a whole picture with new words: the strength and the number of variants it starts with, and their limits. */
   redraw?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] } }
-  /** Editing with words: the edit models on disk (FLUX.2 Klein), none when there is none. */
+  /** Editing with words: the edit models on disk (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext), none when there is none. */
   instruct?: { count: number; limits: { count: [number, number] }; models: string[] }
   /** Extending the canvas: strength and variants it starts with and their limits; `most` a side in one go, `side` the largest result. */
   extend?: { strength: number; count: number; limits: { strength: [number, number]; count: [number, number] }; most: number; side: number }
