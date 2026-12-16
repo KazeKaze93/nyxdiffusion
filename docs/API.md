@@ -182,6 +182,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /locale` | `code` | `{code, strings, server}`: the texts of one language, keyed by the English, the data folder's and the add-ons' files over the built-in one; `server` the sentences of the server (`nyxdiffusion/locales/server.json`) it has, which the page translates in every answer, exactly or with their `{0}` values found. 404 when there is no file of that code |
 | `GET /mockups` *server* | | `{templates: [{id, name, width, height, from}]}`: the templates of mock-ups, the app's own (`poster`, `framed`, `phone`, `book`) and those of the add-ons that are on (`<add-on>/<name>`, `from` the add-on) |
 | `GET /mockups/thumb` *server* | `id` | A small JPEG of a template |
+| `POST /references/qr` *server* | `text` (up to 1000 characters) | A QR code of the text (error correction H, a white quiet zone, grey round it, 768 px) kept as a reference card: `card`, `cards` |
 | `POST /pixel/preview` *server* | `id`, `source`, `pixel` {`block` 1–64, `colours` 2–64, `palette` `own`/`pico8`/`gameboy`/`grey`, `dither`, `large`} | The version as pixel art, a PNG at its small size (one pixel a block) |
 | `POST /pixel/keep` *server* | `id`, `source`, `pixel` | The version as pixel art kept as a new version: `picture`, `tray`; `params.pixel` {`from`, `pixel`} |
 | `POST /mockup` *server* | `id`, `template` | The newest version of a picture put on a template: a PNG as large as the template, the middle of the picture cut to its place, in its perspective and under its light |

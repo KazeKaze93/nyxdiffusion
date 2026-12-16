@@ -61,6 +61,7 @@ pub mod character_sheet;
 pub mod collage;
 pub mod mockups;
 pub mod pixel;
+pub mod qr;
 pub mod draw;
 pub mod pose;
 pub mod nprandom;
@@ -441,6 +442,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(reference_add).layer(axum::extract::DefaultBodyLimit::max(references::MAX_BYTES + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/references/from"), axum::routing::post(reference_from))
+        .route(&format!("{PREFIX}/references/qr"), axum::routing::post(reference_qr))
         .fallback(pass_on)
         .layer(axum::middleware::from_fn(guard))
         .with_state(shared)
@@ -1888,6 +1890,24 @@ async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
+}
+
+/// POST /references/qr {text}: a QR code of the text kept as a reference card, for a QR guide.
+async fn reference_qr(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let data = shared.config.data.clone();
+    let (status, answer) = on_files(move || {
+        let text = given.get("text").and_then(Value::as_str).unwrap_or("");
+        match qr::picture(text) {
+            Err(why) => (400, json!({"error": why})),
+            Ok(picture) => match references::add(&data, &picture, &qr::name_of(text), None) {
+                Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
+                Err(_) => (500, json!({"error": "The reference card could not be saved."})),
+            },
+        }
+    })
+    .await;
+    answered(status, answer)
 }
 
 async fn reference_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
