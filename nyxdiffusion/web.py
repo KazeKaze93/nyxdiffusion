@@ -753,6 +753,12 @@ class Works(object):
             found = []
         return found + (["figure", "background"] if self._background_model() else [])
 
+    def _colour_models(self):
+        try:
+            return list(self.host.colour_models())
+        except Exception:
+            return []
+
     def _background_model(self):
         """The background removal model to use: the first by name, the lite ones last."""
         try:
@@ -828,6 +834,35 @@ class Works(object):
         buffer = io.BytesIO()
         made.save(buffer, "PNG")
         return 200, {"map": base64.b64encode(buffer.getvalue()).decode("ascii"), "by": readers[0]}
+
+    def answer_worker_colour(self, body):
+        """For the app's server (Fix's Colour): the picture body["id"] coloured by the host's
+        colouring model body["model"] (its first when none is named), as a PNG in base64 of the
+        picture's size, and the model's name. "picture" None when the host has none on disk, and
+        with it "error" when the model could not colour it (always 200: the server reads the
+        sentence)."""
+        picture_id = (body or {}).get("id") if isinstance(body, dict) else None
+        image = self.library.open(picture_id) if isinstance(picture_id, str) and picture_id else None
+        if image is None:
+            return 200, {"picture": None, "by": "", "error": "That picture is not in the library."}
+        try:
+            models = list(self.host.colour_models())
+        except Exception:
+            models = []
+        if not models:
+            return 200, {"picture": None, "by": ""}
+        model = body.get("model") or models[0]
+        if model not in models:
+            return 200, {"picture": None, "by": "", "error": "There is no such colouring model."}
+        try:
+            made = self.host.colourised(image.convert("RGB"), model)
+        except RuntimeError as error:
+            return 200, {"picture": None, "by": "", "error": str(error)}
+        if made.size != image.size:
+            made = made.resize(image.size, Image.BICUBIC)
+        buffer = io.BytesIO()
+        made.convert("RGB").save(buffer, "PNG")
+        return 200, {"picture": base64.b64encode(buffer.getvalue()).decode("ascii"), "by": model}
 
     def answer_worker_figure(self, body):
         """For the app's server, which lays a collage: the figure of each picture body["ids"]
@@ -1723,6 +1758,8 @@ class Works(object):
                      # The captioners that describe a picture in sentences (/describe), the first
                      # the one used unless another is asked for; [] where none is on disk.
                      "captioners": [one.name for one in self._captioners()],
+                     # The DDColor files Fix's Colour colours a photo with, the general one first.
+                     "colour_models": self._colour_models(),
                      # The TIPO models that write short words out (/words/write-out), the smallest
                      # first and used unless another is asked for; [] where none is on disk.
                      "tipo": [one.name for one in self._tipo()],
@@ -4587,7 +4624,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/subject", works.answer_worker_subject), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),

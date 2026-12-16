@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings, Shapes, Undo2, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
@@ -178,6 +178,24 @@ export function TopBar() {
     </button>
   )
   const [more, setMore] = useState(false)
+  // The tool in use stays in sight when the row is wider than the window.
+  const toolRow = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = toolRow.current
+    if (!row) return
+    const show = () => {
+      const pressed = row.querySelector<HTMLElement>('[aria-pressed="true"]')
+      if (!pressed) return
+      // Scrolled within the row only: scrollIntoView would move the page too.
+      if (pressed.offsetLeft < row.scrollLeft) row.scrollLeft = pressed.offsetLeft
+      else if (pressed.offsetLeft + pressed.offsetWidth > row.scrollLeft + row.clientWidth)
+        row.scrollLeft = pressed.offsetLeft + pressed.offsetWidth - row.clientWidth
+    }
+    show()
+    const observer = new ResizeObserver(show)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [fixTool, station])
   const canMerge = useStore((state) => !!state.options?.merge?.can)
   const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
@@ -203,6 +221,7 @@ export function TopBar() {
     { id: 'motion', label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model') },
     { id: 'warp', label: t('Warp'), hint: t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model') },
     { id: 'pixel', label: t('Pixel art'), hint: t('Large pixels and a few colours, as old games drew them. No model') },
+    { id: 'colour', label: t('Colour'), hint: t('A black and white photo coloured by a model') },
   ]
   const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
   const settings = (
@@ -221,7 +240,8 @@ export function TopBar() {
     <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
       <span className="mr-2 shrink-0 text-sm font-semibold tracking-tight">{t('NyxDiffusion')}</span>
       {options && (
-        <nav aria-label={t('Stations')} className="flex shrink-0 items-center">
+        // Short of room, the tools of Fix give way first (their row scrolls); the stations never shrink.
+        <nav aria-label={t('Stations')} className="flex min-w-0 shrink-[100] items-center">
           {inOrder(PATH).map((entry, index) => [
             index > 0 && <ChevronRight key={`${entry.id}-then`} aria-hidden className="size-3.5 shrink-0 text-input" />,
             tab(entry),
@@ -229,9 +249,14 @@ export function TopBar() {
             entry.id === 'fix' && station === 'fix' && (
               <div
                 key="tools"
+                ref={toolRow}
                 role="group"
                 aria-label={t('Tool of the Fix station')}
-                className="mx-1 flex h-7 shrink-0 overflow-hidden rounded-[6px] border border-input text-xs"
+                // Too many for the window: the row scrolls (wheel or Shift+wheel) rather than pushing the page aside.
+                className="relative mx-1 flex h-7 min-w-0 overflow-x-auto overflow-y-hidden rounded-[6px] border border-input text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                onWheel={(event) => {
+                  if (event.deltaY) event.currentTarget.scrollLeft += event.deltaY
+                }}
               >
                 {tools.map((tool) => (
                   <button
@@ -241,7 +266,7 @@ export function TopBar() {
                     title={tool.hint}
                     onClick={() => setFixTool(tool.id)}
                     className={cn(
-                      'px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
+                      'shrink-0 whitespace-nowrap px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
                       fixTool === tool.id ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
                     )}
                   >

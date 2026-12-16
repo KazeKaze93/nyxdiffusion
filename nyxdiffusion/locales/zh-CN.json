@@ -4293,6 +4293,27 @@
   "QR code": "二维码",
   "That is too long for a QR code a picture can hide: keep it under 1000 characters, a link best.": "这对能藏进图片的二维码来说太长了：请少于 1000 个字符，最好是一个链接。",
   "What the code says: a link or a few words": "二维码的内容：一个链接或几个词",
-  "Write what the QR code should say.": "请写下二维码要包含的内容。"
+  "Write what the QR code should say.": "请写下二维码要包含的内容。",
+  "A black and white photo coloured by a model": "由模型为黑白照片上色",
+  "A black and white photo coloured by a model that guesses the colours: skin, sky, leaves and the rest. It keeps the photo's own light and shade.": "由模型猜测颜色为黑白照片上色：皮肤、天空、树叶等。照片本身的明暗保持不变。",
+  "A comic page is coloured panel by panel: change its pictures, then open the page again.": "漫画页按分格上色：先修改其中的图片，再重新打开该页。",
+  "Colour has changes you have not kept": "“上色”中有未保留的更改",
+  "How strong the colours are: 0 leaves the photo as it was, past 100% they are brighter than the model made them.": "颜色的强度：0 保持照片原样，超过 100% 会比模型给出的更鲜艳。",
+  "No such colouring model.": "没有这个上色模型。",
+  "The colouring model gave back no picture.": "上色模型没有返回图片。",
+  "The photo could not be coloured: the engine did not answer.": "无法为照片上色：引擎没有响应。",
+  "The picture coloured": "上色后的图片",
+  "The preview could not be made.": "无法生成预览。",
+  "The strength of the colours is from 0 to 1.5.": "颜色强度为 0 到 1.5。",
+  "There is no colouring model {0}.": "没有上色模型 {0}。",
+  "There is no colouring model on disk: put a DDColor file (ddcolor_modelscope.pth) in the models' colorization folder.": "磁盘上没有上色模型：请把 DDColor 文件（ddcolor_modelscope.pth）放进模型的 colorization 文件夹。",
+  "There is no such colouring model.": "没有这个上色模型。",
+  "This file is not a DDColor model.": "这个文件不是 DDColor 模型。",
+  "This host cannot colour a photo.": "这个主机无法为照片上色。",
+  "A 360° panorama: look round in it as if standing in the middle": "360° 全景：像站在中间一样环顾四周",
+  "Drag to look round, the wheel to come closer": "拖动以环顾四周，滚轮拉近",
+  "Look round in 360°": "360° 环顾",
+  "Look round the panorama": "环顾全景",
+  "The picture could not be opened.": "无法打开图片。"
  }
 }

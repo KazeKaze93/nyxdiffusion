@@ -183,6 +183,17 @@ class Host(object):
         of background_models(); None where the host has no such model."""
         return None
 
+    def colour_models(self):
+        # type: () -> List[str]
+        """The DDColor files this host can colour a black and white photo with (its
+        colorization folder), the general one first. None: no Colour in Fix."""
+        return []
+
+    def colourised(self, image, model):
+        # type: (Image.Image, str) -> Image.Image
+        """A photo coloured by one of colour_models(): its own lightness, the model's colours."""
+        raise RuntimeError("This host cannot colour a photo.")
+
     def detectors(self):
         # type: () -> List[str]
         """The files of the detectors this host has, for detailing a finished picture (see
@@ -772,6 +783,19 @@ class FakeHost(Host):
         return {"depth": {"preprocessors": ["fake_depth"], "models": ["fake-depth", "fake-union"], "modes": ["balanced", "prompt"],
                           "settings": {"fake_depth": [{"name": "near", "label": "Near", "min": 0, "max": 255, "default": 100, "integer": True}]}},
                 "pose": {"preprocessors": ["fake_pose"], "models": ["fake-union"], "modes": ["balanced"]}}
+
+    colour_files = ["ddcolor_fake.pth"]
+
+    def colour_models(self):
+        return list(self.colour_files)
+
+    def colourised(self, image, model):
+        """The picture's greys toned brown (sepia) by the fake model; the name in `coloured_by`."""
+        if model not in self.colour_files:
+            raise RuntimeError("No such colouring model.")
+        self.coloured_by = model
+        grey = image.convert("L")
+        return Image.merge("RGB", (grey.point(lambda v: min(255, v + 40)), grey.point(lambda v: min(255, v + 20)), grey))
 
     def pose_points(self, image, resolution):
         self.posed = (image.size, resolution)
