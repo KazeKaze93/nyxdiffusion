@@ -50,6 +50,27 @@ class SeamlessTest(unittest.TestCase):
             self.assertEqual([conv.padding_mode for conv in net if isinstance(conv, torch.nn.Conv2d)], ["zeros"] * 3)
             self.assertTrue(torch.allclose(net(picture), flat))
 
+    def test_a_panorama_wraps_across_only(self):
+        net = network()
+        picture = torch.rand(1, 3, 16, 20)
+        with torch.no_grad():
+            flat = net(picture)
+            with comfy.Seamless([net], across=True):
+                drawn = net(picture)
+                across = net(torch.roll(picture, shifts=7, dims=3))
+                down = net(torch.roll(picture, shifts=5, dims=2))
+                self.assertEqual(net[0].padding_mode, "zeros")
+            # Moved round sideways, the drawing moves with it; moved up or down, it does not.
+            self.assertTrue(torch.allclose(torch.roll(drawn, shifts=7, dims=3), across, atol=1e-5))
+            self.assertFalse(torch.allclose(torch.roll(drawn, shifts=5, dims=2), down, atol=1e-5))
+            # The top and bottom rows are padded with zeros as before: away from the sides the
+            # drawing is the flat one's.
+            self.assertTrue(torch.allclose(drawn[..., 3:-3], flat[..., 3:-3], atol=1e-5))
+            self.assertFalse(torch.allclose(drawn[..., :, 0], flat[..., :, 0], atol=1e-5))
+            # Put back: the module draws as before.
+            self.assertNotIn("_conv_forward", net[0].__dict__)
+            self.assertTrue(torch.allclose(net(picture), flat))
+
     def test_a_models_unet_and_nothing_else(self):
         unet, other = network(), network()
         patcher = types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=unet))
@@ -82,8 +103,9 @@ class SeamlessRequestTest(unittest.TestCase):
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def test_only_true_asks_for_it(self):
-        self.assertTrue(self.works.clean({"prompt": "bricks", "seamless": True})["seamless"])
-        for given in (False, 1, "true", None):
+        self.assertIs(self.works.clean({"prompt": "bricks", "seamless": True})["seamless"], True)
+        self.assertEqual(self.works.clean({"prompt": "a valley", "seamless": "across"})["seamless"], "across")
+        for given in (False, 1, "true", None, "Across", "both", "down"):
             self.assertNotIn("seamless", self.works.clean({"prompt": "bricks", "seamless": given}), given)
         self.assertNotIn("seamless", self.works.clean({"prompt": "bricks"}))
 

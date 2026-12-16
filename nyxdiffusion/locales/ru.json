@@ -4281,8 +4281,10 @@
   "This is not a Kandinsky ImageSR 2.0 file NyxDiffusion can read.": "Это не файл Kandinsky ImageSR 2.0, который NyxDiffusion может прочитать.",
   "A seamless tile is made with SD 1.5 and SDXL checkpoints only.": "Бесшовная плитка делается только чекпоинтами SD 1.5 и SDXL.",
   "Seamless tile": "Бесшовная плитка",
-  "The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.": "Картинка стыкуется сама с собой без шва: левый край сходится с правым, верхний — с нижним. Для текстур и узоров; чекпоинты SD 1.5 и SDXL. Без Turbo.",
   "Textures and patterns; SD 1.5 and SDXL checkpoints": "Текстуры и узоры; чекпоинты SD 1.5 и SDXL",
-  "seamless": "бесшовно"
+  "seamless": "бесшовно",
+  "360° panorama": "Панорама 360°",
+  "Tile": "Плитка",
+  "Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.": "Плитка: картинка стыкуется сама с собой без шва, левый край с правым, верхний с нижним, — для текстур и узоров. Панорама 360°: сходятся только левый и правый края — картинка, в которой можно осмотреться (делайте её вдвое шире, чем выше). Чекпоинты SD 1.5 и SDXL. Без Turbo."
  }
 }

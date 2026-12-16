@@ -526,7 +526,7 @@ class Maker(object):
         if self.chance(0.3):
             given["transparent"] = self.pick([True, False, 1, "true", None])
         if self.chance(0.3):
-            given["seamless"] = self.pick([True, False, 1, "true", None])
+            given["seamless"] = self.pick([True, False, 1, "true", None, "across", "Across", "both"])
         if self.chance(0.5):
             given["cards"] = self.cards()
         if self.chance(0.5):
