@@ -375,7 +375,7 @@ Repaint 顶部的 `Take it away` 则是去掉涂抹的东西：把那样东西�
 
 查看器的操作里的 `Save without background` 把选中的图片存成背景透明的 PNG。Repaint 里的 `Find: Figure / Background` 把人物或其余所有地方做成这一处，Adjust 里也多了 `Figure` 和 `Background` 两个部分。三者都需要 BiRefNet 文件（比如 Comfy-Org/BiRefNet 的 `birefnet.safetensors`，424 MB）放在模型的 `background_removal` 文件夹里，由核心自己的加载器运行。要在人物后面换新背景，场景描述先写 `no humans, scenery`：在一个动漫大模型上试过，只写 `a sunny beach` 会在她旁边画出新的人。
 
-旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕或书的封面上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切。这四个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）：模板是一张图片和同名的 `.json`，`corners` 是位置的四个角（图片像素，从左上角起顺时针），`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。
+旁边的 `Put on a mock-up…` 把图片放到墙上的海报、画框、手机屏幕、书的封面或马克杯上，带着它们的透视和光线，并保存为 PNG。图片的中间部分按位置的形状裁切；在马克杯上它会绕着杯身弯曲，越往两侧越窄。这五个模板由应用自己画出；更多模板来自附加组件（见 Add-ons）：模板是一张图片和同名的 `.json`，`corners` 是位置的四个角（图片像素，从左上角起顺时针），`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。弯曲的位置：`curve`（0 到 180）是看到的圆柱的度数，用于马克杯或罐子；`bow`（0 到 0.3）是上下边缘在中间下垂多少，以高度的比例计；`displace` 是旁边的一张灰度图，它的亮度会移动图片，用于衬衫的褶皱（中灰不动，白和黑最多移动 `depth` 像素，1 到 64，默认 12）。
 
 表单里的 `Transparent background` 让图片从一开始就没有背景：LayerDiffuse，只用于 SDXL 大模型。需要 LayerDiffusion/layerdiffusion-v1 的 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`（共 900 MB），放在模型的 `layer_model` 文件夹里；不会下载任何东西。图片是带 alpha 的 PNG，精修会保留它；修补得到的是不透明的版本。文字里不要写背景：写了 `simple background` 时，两张里有一张人物周围带着粉色的雾。
 
