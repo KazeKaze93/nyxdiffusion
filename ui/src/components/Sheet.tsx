@@ -92,6 +92,25 @@ function TransparentField() {
   )
 }
 
+/** A picture that tiles (a texture, a pattern): the model draws the edges as each other's
+ * neighbours. SD 1.5 and SDXL checkpoints; the engine says so for others. */
+function SeamlessField() {
+  const on = useStore((state) => !!state.request?.seamless)
+  const setRequest = useStore((state) => state.setRequest)
+  return (
+    <Labeled
+      label={t('Seamless tile')}
+      hint={t('The picture tiles with no seam: its left edge meets its right, its top its bottom. For textures and patterns; SD 1.5 and SDXL checkpoints. Not with Turbo.')}
+    >
+      {(id) => (
+        <span className="flex min-h-[26px] items-center gap-2">
+          <Switch id={id} checked={on} onCheckedChange={(value) => setRequest({ seamless: value || undefined })} />
+        </span>
+      )}
+    </Labeled>
+  )
+}
+
 /** Turbo (TensorRT): a switch where the engine has it; installed when asked for, and said for the
  * request as it stands whether this set is built, will be built after the next sheet, or why not. */
 function TurboField() {
@@ -492,6 +511,7 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
     early: <EarlyField />,
     turbo: <TurboField />,
     transparent: <TransparentField />,
+    seamless: <SeamlessField />,
     likeness: (
       <Labeled
         label={t('More like this: how different')}
@@ -586,6 +606,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
   batch: t('Pictures at once'),
   early: t('Show the sheet half-way'),
   turbo: t('Turbo (TensorRT)'),
+  seamless: t('Seamless tile'),
   likeness: t('More like this: how different'),
 })
 
@@ -622,6 +643,7 @@ export function RequestStrip() {
     request.clipSkip ? t('clip skip {0}', request.clipSkip) : '',
     request.vae ? `VAE ${shortModel(request.vae)}` : '',
     request.transparent && options.transparent ? 'transparent' : '',
+    request.seamless ? t('seamless') : '',
     request.sampler,
     request.scheduler,
     request.seed < 0 ? t('new seed') : t('seed {0}', request.seed),

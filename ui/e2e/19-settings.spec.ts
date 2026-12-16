@@ -106,7 +106,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await strip.click()
   const form = page.getByRole('dialog', { name: 'The request' })
   const fields = form.locator('[data-field]')
-  const usual = ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'likeness', 'sampling']
+  const usual = ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling']
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toEqual(usual)
   await form.getByLabel('Negative', { exact: true }).fill('blurry')
   await strip.click()
