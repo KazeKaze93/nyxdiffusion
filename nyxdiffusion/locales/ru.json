@@ -4189,6 +4189,17 @@
   "The edit model {0} needs {1} named {2}, in the {3} folder.": "Модели для правки {0} нужен {1} с именем {2} в папке {3}.",
   "No edit model is on disk. Put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext with its text encoder and VAE into the model folders: the README lists the files.": "Модели для правки на диске нет. Положите в папки моделей FLUX.2 Klein, Qwen-Image-Edit или FLUX.1 Kontext с её текстовым кодировщиком и VAE: файлы перечислены в README.",
   "No edit model is on disk: put FLUX.2 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.": "На диске нет модели правки: положите FLUX.2 Klein, Qwen-Image-Edit или FLUX.1 Kontext в папку диффузионных моделей.",
-  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "Этого файла IC-Light больше нет на диске, или нет чекпоинта SD 1.5, на который его поставить."
+  "That IC-Light file is not on disk any more, or there is no SD 1.5 checkpoint to put it on.": "Этого файла IC-Light больше нет на диске, или нет чекпоинта SD 1.5, на который его поставить.",
+  "A new film beside this one, as long and smoother: {0} draws the frames between its frames": "Новый фильм рядом с этим, той же длины и плавнее: {0} дорисовывает кадры между его кадрами",
+  "A new film beside this one, as many times slower and still smooth, without its sound: {0} draws the frames between its frames": "Новый фильм рядом с этим, во столько же раз медленнее и всё так же плавный, без звука: {0} дорисовывает кадры между его кадрами",
+  "Frames are put between frames only on ComfyUI and in NyxDiffusion's own app.": "Кадры между кадрами дорисовываются только в ComfyUI и в собственном приложении NyxDiffusion.",
+  "How many times as many frames": "Во сколько раз больше кадров",
+  "Make it smoother": "Сделать плавнее",
+  "Slow motion": "Замедлить",
+  "slowed ×{0}": "замедлен ×{0}",
+  "smoother ×{0}": "плавнее ×{0}",
+  "Smoother film": "Плавный фильм",
+  "That film is too long to put frames between its frames: {0} frames at most.": "Этот фильм слишком длинный, чтобы дорисовать кадры между его кадрами: не больше {0} кадров.",
+  "There is no model to put frames between frames here: put RIFE or FILM in the frame interpolation folder.": "Здесь нет модели, которая дорисовывает кадры между кадрами: положите RIFE или FILM в папку frame interpolation."
  }
 }
