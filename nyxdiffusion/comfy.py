@@ -475,6 +475,79 @@ def prepared_key(image, width, height, upscaler, checkpoint):
     return "%s|%dx%d|%s|%s" % (digest, int(width), int(height), upscaler or "", checkpoint or "")
 
 
+def _imagesr_files():
+    # type: () -> List[str]
+    """Kandinsky ImageSR 2.0's transformers in the diffusion models' folder, offered as
+    upscalers when FLUX.1's VAE is there too (nyxdiffusion.imagesr)."""
+    from . import imagesr
+
+    if part_named(_files("vae"), imagesr.VAE_WORDS) is None:
+        return []
+    try:
+        import folder_paths
+    except Exception:
+        return []
+    found = []
+    for name in _files("diffusion_models"):
+        header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
+        if isinstance(header, dict) and imagesr.is_imagesr(header):
+            found.append(name)
+    return sorted(found, key=str.lower)
+
+
+# Kandinsky ImageSR's transformer and VAE, read once and kept while the same are asked for.
+_IMAGESR = {}  # type: Dict[str, Any]
+
+
+def _imagesr_enlarged(image, width, height, name):
+    """The picture enlarged by Kandinsky ImageSR 2.0 to width × height: by 2 or 4 in tiles, then
+    resized to the size asked for. The transformer runs in bfloat16, under ComfyUI's memory
+    management as any model does."""
+    from . import imagesr
+
+    vae_name = part_named(_files("vae"), imagesr.VAE_WORDS)
+    if vae_name is None:
+        raise RuntimeError("Kandinsky ImageSR needs FLUX.1's VAE, ae.safetensors, in the vae folder.")
+    import comfy.model_management as mm
+    import comfy.model_patcher
+    import comfy.utils
+    import folder_paths
+    import nodes
+    import torch
+
+    if _IMAGESR.get("name") != name:
+        _IMAGESR.clear()
+        model = imagesr.build(comfy.utils.load_torch_file(folder_paths.get_full_path("diffusion_models", name)))
+        _IMAGESR.update(name=name, patcher=comfy.model_patcher.ModelPatcher(model, load_device=mm.get_torch_device(),
+                                                                             offload_device=mm.unet_offload_device()))
+    if _IMAGESR.get("vae_name") != vae_name:
+        _IMAGESR.update(vae_name=vae_name, vae=nodes.VAELoader().load_vae(vae_name)[0])
+    patcher, vae = _IMAGESR["patcher"], _IMAGESR["vae"]
+    device = patcher.load_device
+    cuda = getattr(device, "type", "") == "cuda"
+
+    def flow(latent, t):
+        mm.load_models_gpu([patcher], force_full_load=True)
+        row = torch.tensor([imagesr.row_of(t)], device=device)
+        tile = latent.permute(0, 2, 3, 1).unsqueeze(1).to(device=device, dtype=torch.bfloat16)
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=cuda):
+            answer = patcher.model(tile, row)
+        return answer.squeeze(1).permute(0, 3, 1, 2)
+
+    def encode(pixels):
+        return vae.encode(pixels.movedim(1, -1))
+
+    def decode(latent):
+        pixels = vae.decode(latent)
+        if pixels.dim() == 5:
+            pixels = pixels.reshape(-1, *pixels.shape[-3:])
+        return pixels[..., :3].movedim(-1, 1)
+
+    factor = imagesr.factor_for(max(float(width) / image.width, float(height) / image.height))
+    with torch.no_grad():
+        return imagesr.enlarge(image, width, height, flow, encode, decode, factor)
+
+
 def _upscale_half(model, pixels):
     """What ComfyUI's ImageUpscaleWithModel does, in half precision: the same tiles, about half
     the time, a difference of under 0.1 of 255 on average (checked with 4x YandereNeoXL). None
@@ -1350,7 +1423,7 @@ class ComfyHost(Host):
         return Image.fromarray(plane, "L")
 
     def upscalers(self):
-        return PIXEL_UPSCALERS + sorted(_files("upscale_models"), key=str.lower)
+        return PIXEL_UPSCALERS + _imagesr_files() + sorted(_files("upscale_models"), key=str.lower)
 
     def style_files(self):
         """The packs of the copy of the ComfyUI Style Grid's folder (STYLE_GRID): its own packs and
@@ -3482,6 +3555,8 @@ class ComfyHost(Host):
         ways = {"Lanczos": Image.LANCZOS, "Bicubic": Image.BICUBIC, "Nearest": Image.NEAREST}
         if upscaler in ways or not upscaler:
             return image.resize((width, height), ways.get(upscaler, Image.LANCZOS))
+        if upscaler in _imagesr_files():
+            return _imagesr_enlarged(image, width, height, upscaler)
         from comfy_extras.nodes_upscale_model import ImageUpscaleWithModel, UpscaleModelLoader
 
         def result(node, *args):
