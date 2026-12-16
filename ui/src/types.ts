@@ -579,6 +579,8 @@ export interface Options {
   tagger?: string
   /** The captioners that describe a picture in sentences, the first used; [] where none is on disk. */
   captioners?: string[]
+  /** The DDColor files Fix's Colour colours a photo with, the general one first; [] where none is on disk. */
+  colour_models?: string[]
   /** The TIPO models that write short words out, the first used; [] where none is on disk. */
   tipo?: string[]
   finish: FinishHow
