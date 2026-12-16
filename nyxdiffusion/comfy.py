@@ -675,25 +675,45 @@ def _convolutions(owner):
     return [one for one in module.modules() if isinstance(one, torch.nn.Conv2d) and any(int(side) > 0 for side in one.padding)]
 
 
+def _across(conv):
+    """The convolution of `conv` that wraps round its left and right edges only, padding top and
+    bottom with zeros: a 360° panorama joins at its sides, not at its top and bottom."""
+    import torch.nn.functional as F
+
+    def forward(picture, weight, bias):
+        across, _, down, _ = conv._reversed_padding_repeated_twice
+        picture = F.pad(picture, (across, across, 0, 0), mode="circular")
+        picture = F.pad(picture, (0, 0, down, down), mode="constant", value=0.0)
+        return F.conv2d(picture, weight, bias, conv.stride, 0, conv.dilation, conv.groups)
+
+    return forward
+
+
 class Seamless(object):
     """A picture that tiles: while inside, every padded 2D convolution of the given models and
     VAEs wraps round the picture's edges (circular padding) instead of padding with zeros, so the
-    left edge is drawn as the right edge's neighbour and the top as the bottom's. Put back after."""
+    left edge is drawn as the right edge's neighbour and the top as the bottom's. `across`: the
+    left and right edges only (a 360° panorama). Put back after."""
 
-    def __init__(self, owners):
+    def __init__(self, owners, across=False):
         self.owners = owners
+        self.across = across
         self.was = []  # type: List[Any]
 
     def __enter__(self):
         for owner in self.owners:
             for conv in _convolutions(owner):
                 self.was.append((conv, conv.padding_mode))
-                conv.padding_mode = "circular"
+                if self.across:
+                    conv._conv_forward = _across(conv)
+                else:
+                    conv.padding_mode = "circular"
         return self
 
     def __exit__(self, *_):
         for conv, mode in self.was:
             conv.padding_mode = mode
+            conv.__dict__.pop("_conv_forward", None)
         self.was = []
         return False
 
@@ -4282,6 +4302,7 @@ class ComfyHost(Host):
             model, latent = self._like(model, vae, looks, latent, width, height)
         transparent = bool(request.get("transparent"))
         seamless = bool(request.get("seamless"))
+        across = request.get("seamless") == "across"
         if seamless and self.family(self._checkpoint_for(request.get("model"))) is not None:
             raise RuntimeError(SEAMLESS_ONLY)
         if transparent:
@@ -4291,7 +4312,7 @@ class ComfyHost(Host):
         seeds = [int(one["seed"]) for one in batch] if batch else None
         subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
         try:
-            with _NoisePerPicture(seeds) if seeds else _Nothing(), Seamless([model, vae] if seamless else []):
+            with _NoisePerPicture(seeds) if seeds else _Nothing(), Seamless([model, vae] if seamless else [], across):
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0),
                                        switch=self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25),
@@ -4299,7 +4320,7 @@ class ComfyHost(Host):
         finally:
             if looks and family == "anima":
                 self._unlike_anima(model)
-        with Seamless([vae] if seamless else []):
+        with Seamless([vae] if seamless else [], across):
             if batch:
                 # Each picture decoded on its own: the memory of one, the same pixels. A batch that
                 # stopped half-way keeps the state of the whole pass; generate() cuts it (state_of).
@@ -4570,9 +4591,10 @@ class ComfyHost(Host):
             # too (never in tiles).
             # A seamless tile is finished seamless (its edges wrap round), never in tiles nor by Turbo.
             seamless = bool(params.get("seamless")) and tiles is None
+            across = params.get("seamless") == "across"
             if tiles is None and not seamless:
                 model = self._turbo_on(model, params, params.get("width") or image.width, params.get("height") or image.height)
-            with Seamless([model, vae] if seamless else []):
+            with Seamless([model, vae] if seamless else [], across):
                 # Enlarged and taken in by the VAE: worked out ahead while the sheet was looked at, or now.
                 latent = {"samples": self._start_of_finish(key, image, width, height, how.get("upscaler") or "", vae)}
                 samples = self._sample(model, positive, negative, latent, request,

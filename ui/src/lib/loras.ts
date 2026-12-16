@@ -344,6 +344,7 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
     request.sampler,
     request.regions ? regionsWords(request.regions, false) : regionCount ? t('regions {0}', regionCount) : '',
     secondModelWords(request),
+    request.seamless === 'across' ? t('360° panorama') : request.seamless ? t('seamless') : '',
   ]
     .filter(Boolean)
     .join(' · ')
