@@ -358,7 +358,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 | **Repaint** | NyxDiffusion 自带：用画笔涂抹任意位置，写下那里应该是什么，模型只重绘这一处，生成多个变体。这一处之外什么都不变。 |
 | **Extend** | NyxDiffusion 自带：在任意一侧扩大图片，模型会按已有内容画出新的边缘。 |
 | **Redraw** | NyxDiffusion 自带：用新的词把整张图重画一遍，生成多个变体。 |
-| **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 `Other pictures` 可从托盘再加最多两张图片，模型会在旁读取，即文字中的图片 2 和 3（`put her in the room of picture 2`）：klein 和 Kontext 把它们作为更多参考，Qwen-Image-Edit 作为它的第二、第三张图片。 |
+| **Change** | 由能读懂图片的编辑模型按文字修改图片（`make it night`、`a denim jacket instead of the sweater`）：FLUX.2 klein、Qwen-Image-Edit 或 FLUX.1 Kontext，生成多个变体。在 16 GB 显卡上，一个变体用时：klein 4B 7–9 秒，klein 9B 11–13 秒，Kontext（fp8）约 35 秒，Qwen-Image-Edit 2511（int8）60–85 秒，后者最能保持图片其余部分不变。 `Other pictures` 可从托盘再加最多两张图片，模型会在旁读取，即文字中的图片 2 和 3（`put her in the room of picture 2`）：klein 和 Kontext 把它们作为更多参考，Qwen-Image-Edit 作为它的第二、第三张图片。每多一张图片都会增加时间：两张时 klein 4B 用了 11 秒，Kontext 65 秒，Qwen-Image-Edit 128 秒。 |
 | **Relight** | NyxDiffusion 自带：在转盘上设一个光源（方向、高度、颜色、强度、环境光），不经过模型立即显示在图上，并保存为一个版本。随后 `Finish` 把这道光做得真实可信，给出多个变体：用编辑模型，保留图片只加上光；或用 IC-Light，在这道光下重新画出图片（有自己的阴影和光斑，SD 1.5 的画风）。在 16 GB 显卡上 IC-Light 一个变体约 7 秒。 |
 | **Adjust** | NyxDiffusion 自带：不经过模型的色彩和色调调整。见 [Adjust](#adjust)。 |
 
