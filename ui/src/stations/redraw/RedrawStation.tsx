@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
@@ -189,7 +190,7 @@ export function RedrawStation() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
           {size ? (
-            <img src={api.imageUrl(onShow, 'full')} alt="" className="max-h-full max-w-full object-contain" />
+            <FittedPicture src={api.imageUrl(onShow, 'full')} />
           ) : (
             <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
           )}

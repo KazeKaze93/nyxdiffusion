@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
 import { chooseTheme, storedChoice, type Theme } from '@/lib/theme'
+import { chooseMotion, storedMotion, type Motion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 
 const BUILT_IN: [string, string][] = [
@@ -113,12 +114,45 @@ function ThemeChoice() {
   )
 }
 
-/** How the page looks: its language and its theme. */
+const MOTIONS: [Motion, string][] = [
+  ['system', t('Like the system')],
+  ['less', t('Less')],
+  ['none', t('None')],
+]
+
+/** How much the page moves: panels opening, tiles lifting, the lines that run while work goes on. */
+function MotionChoice() {
+  const [motion, setMotion] = useState<Motion>(storedMotion)
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-md font-semibold">{t('Motion')}</h3>
+      <div role="radiogroup" aria-label={t('Motion')} className="flex max-w-md flex-col gap-0.5">
+        {MOTIONS.map(([id, label]) => (
+          <Choice
+            key={id}
+            checked={motion === id}
+            onPick={() => {
+              setMotion(id)
+              chooseMotion(id)
+            }}
+          >
+            {label}
+          </Choice>
+        ))}
+      </div>
+      <p className="max-w-md text-xs text-muted-foreground">
+        {t('Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.')}</p>
+    </section>
+  )
+}
+
+/** How the page looks: its language, its theme and how much it moves. */
 export function LookSection() {
   return (
     <div className="flex flex-col gap-6">
       <LanguageChoice />
       <ThemeChoice />
+      <MotionChoice />
     </div>
   )
 }

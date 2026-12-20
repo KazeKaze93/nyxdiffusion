@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { Pipette } from 'lucide-react'
 
 import { api } from '@/api'
@@ -176,6 +178,16 @@ export function RepaintStation() {
   const inpaintModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
   const drawing = useRef(false)
   const svg = useRef<SVGSVGElement>(null)
+  // The room the picture is fitted to, measured once the canvas is there.
+  const [box, setBox] = useState({ width: 0, height: 0 })
+  const watching = useRef<ResizeObserver | null>(null)
+  const room = useCallback((element: HTMLDivElement | null) => {
+    watching.current?.disconnect()
+    watching.current = null
+    if (!element) return
+    watching.current = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }))
+    watching.current.observe(element)
+  }, [])
 
   /** A colour chosen in any way: it is in hand, and first among the recent ones. */
   const choose = (chosen: string) => {
@@ -390,19 +402,24 @@ export function RepaintStation() {
     return <p className="m-auto text-sm text-muted-foreground">{t('Pick a picture and send it here from the tray.')}</p>
   }
   const onShow = shown && !original ? shown : source
+  const scale = size ? fitScale(box.width, box.height, size.width, size.height) : 0
   // The places of the variants still to come, while the job runs.
   const coming = running ? Math.max(0, (job?.total ?? asked) - variants.length) : 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
+        <div ref={room} className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
+          {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3 z-10" />}
           {size ? (
             <svg
               ref={svg}
               viewBox={`0 0 ${size.width} ${size.height}`}
               preserveAspectRatio="xMidYMid meet"
-              className="h-full w-full"
+              // Fitted to the room, a small picture up to four times its size.
+              className={scale ? 'shrink-0' : 'h-full w-full'}
+              width={scale ? size.width * scale : undefined}
+              height={scale ? size.height * scale : undefined}
               style={{ cursor: dropper || hand === 'click' ? 'crosshair' : shown || running ? 'default' : 'none', touchAction: 'none' }}
               onContextMenu={(event) => hand === 'click' && event.preventDefault()}
               onPointerDown={onDown}
@@ -411,7 +428,7 @@ export function RepaintStation() {
               onPointerCancel={onUp}
               onPointerLeave={() => setPointer(null)}
             >
-              <image href={api.imageUrl(onShow, 'full')} width={size.width} height={size.height} />
+              <image href={api.imageUrl(onShow, 'full')} width={size.width} height={size.height} style={{ imageRendering: crisp(scale) }} />
               {/* The strokes are shown over the picture they were painted on, not over a variant:
                   a spot stroke as the translucent orange mark, a colour stroke in its colour, solid. */}
               {(!shown || original) &&
