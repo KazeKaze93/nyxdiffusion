@@ -170,7 +170,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
                     void deleteReference(card.id)
                   }}
                   onBlur={() => setSure(null)}
-                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-[11px] text-white"
+                  className="absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-0.5 text-[11px] text-destructive-foreground"
                 >
                   {t('Delete for good')}</button>
               ) : (

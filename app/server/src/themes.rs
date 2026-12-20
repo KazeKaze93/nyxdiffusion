@@ -22,12 +22,19 @@ use serde_json::{json, Map, Value};
 use crate::addons::Addons;
 use crate::locales::{json_files, read_json};
 
-const TOKENS: [&str; 30] = [
+const TOKENS: [&str; 66] = [
     "background", "foreground", "canvas", "card", "card-foreground", "popover", "popover-foreground",
     "primary", "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground",
     "accent", "accent-foreground", "destructive", "destructive-foreground", "border", "input", "ring",
     "found", "chosen", "mask", "warning", "region-1", "region-2", "region-3", "region-4", "primary-text",
     "hand",
+    // The redesign's (2026-12) surfaces, states and the colours of the picture tools.
+    "rail", "sunken", "raised", "faint", "selected", "selected-foreground", "primary-hover",
+    "chosen-foreground", "chosen-soft", "divider", "warning-foreground", "success", "disabled", "disabled-foreground",
+    "progress", "shadow", "highlight", "overlay", "on-overlay", "temp-cool", "temp-warm",
+    "tint-green", "tint-magenta", "range-red", "range-orange", "range-yellow", "range-green", "range-aqua",
+    "range-blue", "range-purple", "range-magenta", "light-warm", "light-white", "light-blue", "light-orange",
+    "light-violet",
 ];
 const CATEGORIES: u32 = 30; // cat-0 … cat-29
 const MOST_THEMES: usize = 100;
@@ -249,6 +256,23 @@ mod tests {
         assert_eq!(clean(&json!({"tokens": {"primary": "#000"}, "base": "blue"}), "file").unwrap()["name"], "file");
         assert!(clean(&json!({"name": "Nothing", "tokens": {"font": "x"}}), "").is_none());
         assert!(clean(&json!(["not", "a", "theme"]), "").is_none());
+    }
+
+    #[test]
+    fn the_redesigns_colours_are_set_too_but_not_its_sizes() {
+        let made = clean(&json!({"name": "Deep", "tokens": {
+            "rail": "#101010", "raised": "224 12% 14%", "selected-foreground": "#fff", "range-aqua": "180 65% 45%",
+            "elevation-1": "0 1px 2px black", "text-sm": "13px", "duration-base": "200ms", "radius-panel": "12px", "rail-width": "76px"}}), "").unwrap();
+        assert_eq!(made["tokens"], json!({"rail": "0 0% 6%", "raised": "224 12% 14%", "selected-foreground": "0 0% 100%", "range-aqua": "180 65% 45%"}));
+        // Every colour token of the page is one a theme may set, and the list has no name twice.
+        let css = include_str!("../../../ui/src/index.css");
+        for name in TOKENS {
+            assert!(css.contains(&format!("--{name}: ")), "{name} is not in index.css");
+        }
+        let mut sorted = TOKENS.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), TOKENS.len());
     }
 
     #[test]
