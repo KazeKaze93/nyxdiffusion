@@ -3,6 +3,9 @@ import { useEffect } from 'react'
 import { RequestStrip, Sheets } from './components/Sheet'
 import { Message, ProgressLine, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
+import { FixPalette } from './components/FixPalette'
+import { Rail } from './components/Rail'
+import { useOwnThemeAtStart } from './stations/settings/LookSection'
 import { ComicPage } from './components/ComicPage'
 import { DraftPost } from './components/DraftPost'
 import { FileReading } from './components/FileReading'
@@ -43,6 +46,7 @@ export default function App() {
   const ready = useStore((state) => state.options !== null)
   const station = useStore((state) => state.station)
   const fixTool = useStore((state) => state.fixTool)
+  useOwnThemeAtStart()
   const over = useStore((state) => state.dragging)
   const setOver = (dragging: boolean) => useStore.setState({ dragging })
 
@@ -93,10 +97,14 @@ export default function App() {
   }, [])
 
   return (
-    <div className="relative flex h-full flex-col">
+    // The rail of stations at the left; at the right the station's bar, its work area and the tray.
+    <div className="relative flex h-full">
+      {ready && <Rail />}
+      <div className="relative flex min-w-0 flex-1 flex-col">
       <TopBar />
       {/* The work area. Messages and the line of a job's progress lie over it and move nothing. */}
       <div className="relative flex min-h-0 flex-1">
+        {ready && station === 'fix' && <FixPalette />}
         {ready ? (
           station === 'fix' ? (
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : <FixStation />
@@ -146,6 +154,7 @@ export default function App() {
         )}
       </div>
       <Tray />
+      </div>
       <Viewer />
       {ready && <DraftPost />}
       {ready && <FileReading />}

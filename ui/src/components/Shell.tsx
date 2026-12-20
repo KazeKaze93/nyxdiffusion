@@ -1,40 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Settings, Shapes, Undo2, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowUp, Box, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintStrip, Hinted, ListDetail } from '@/components/Hint'
-import { LanguageMenu } from '@/components/LanguageMenu'
-import { ThemeMenu } from '@/components/ThemeMenu'
 import { useClosing } from '@/lib/closing'
 import { detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable } from '@/lib/pages'
 import { cn } from '@/lib/utils'
-import { shown } from '@/lib/layout'
-import { useStore, type FixTool } from '@/store'
+import { FIX_TOOLS } from '@/components/FixPalette'
+import { STATIONS } from '@/components/Rail'
+import type { ToolId } from '@/lib/layout'
+import { useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { t } from '@/lib/i18n'
-
-type Station = 'compose' | 'pick' | 'fix' | 'letter' | 'compare' | 'video' | 'audio' | 'mesh'
-
-/** The stations a picture goes through, in their usual order, and those beside the path:
- * lettering is not a step every picture takes. Which are shown, and in what order, is the
- * setup's (lib/layout.ts). */
-const PATH: { id: Station; label: string; hint: string }[] = [
-  { id: 'compose', label: t('Compose'), hint: t('What to make: the request put together from cards') },
-  { id: 'pick', label: t('Pick'), hint: t('Make a sheet and keep the best') },
-  { id: 'fix', label: t('Fix'), hint: t('Anatomy, the text in the picture, any spot') },
-]
-const BESIDE: { id: Station; label: string; hint: string }[] = [
-  { id: 'compare', label: t('Compare'), hint: t('A sheet with named axes: one seed, one thing changed at a time') },
-  { id: 'letter', label: t('Letter'), hint: t('Bubbles, captions, sound effects') },
-  { id: 'video', label: t('Video'), hint: t('Short films from words or from a picture, with their sound') },
-  { id: 'audio', label: t('Audio'), hint: t('Sounds, ambience and songs from words') },
-  { id: 'mesh', label: t('3D'), hint: t('3D models of objects from a picture') },
-]
 
 /** The height of the tray with something in work, and with nothing. What is sized by the room
  * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
@@ -129,206 +111,35 @@ export function ProgressLine({ className }: { className?: string }) {
 
 const ICON =
   'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-40'
-const TAB = 'relative flex h-11 shrink-0 items-center px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60'
-/** The station on the page: its name in full weight, and a line under it. No accent color. */
-const HERE = "font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-foreground after:content-['']"
-
-/** The one bar above the work area: the stations, what is kept of the way of working. */
+/** The bar above the work area: the station's name and what it does, and at the right its own
+ * controls. In a tool: the picture's line, undo and redo, Keep, and Close last; elsewhere the
+ * model loaded. The stations themselves are in the rail (Rail.tsx). */
 export function TopBar() {
   const options = useStore((state) => state.options)
   const station = useStore((state) => state.station)
-  const picked = useStore((state) => state.tray.length)
   const fixTool = useStore((state) => state.fixTool)
   const bar = useStore((state) => state.toolBar)
-  const { goTo, setFixTool } = useStore.getState()
   const inTool = station === 'fix' || station === 'letter'
-  const setup = useStore((state) => state.options?.setup)
-  const stations = shown('stations', setup)
-  const inOrder = <T extends { id: string }>(entries: T[]) =>
-    stations.filter((id) => entries.some((entry) => entry.id === id)).map((id) => entries.find((entry) => entry.id === id) as T)
-  const tab = (entry: { id: Station; label: string; hint: string }) => {
-    // Fix and Letter work on a picked picture: with none picked there is nothing to open.
-    const open = (entry.id !== 'fix' && entry.id !== 'letter') || picked > 0
-    return (
-      <button
-        key={entry.id}
-        type="button"
-        disabled={!open}
-        aria-current={entry.id === station ? 'page' : undefined}
-        title={open ? entry.hint : t('{0}. Pick a picture first.', entry.hint)}
-        onClick={() => goTo(entry.id)}
-        className={cn(TAB, entry.id === station ? HERE : 'text-muted-foreground', open && entry.id !== station && 'hover:text-foreground', !open && 'cursor-not-allowed opacity-45')}
-      >
-        {entry.label}
-      </button>
-    )
-  }
-  const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
-  const side = (id: 'library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', label: string, hint: string) => (
-    <button
-      type="button"
-      aria-current={station === id ? 'page' : undefined}
-      title={hint}
-      onClick={() => goTo(station === id ? 'pick' : id)}
-      className={cn(TAB, 'text-[13px]', station === id ? HERE : 'text-muted-foreground hover:text-foreground')}
-    >
-      {label}
-      {/* A download waiting or running: a dot after the word, whatever the station. */}
-      {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
-    </button>
-  )
-  const [more, setMore] = useState(false)
-  // The tool in use stays in sight when the row is wider than the window.
-  const toolRow = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const row = toolRow.current
-    if (!row) return
-    const show = () => {
-      const pressed = row.querySelector<HTMLElement>('[aria-pressed="true"]')
-      if (!pressed) return
-      // Scrolled within the row only: scrollIntoView would move the page too.
-      if (pressed.offsetLeft < row.scrollLeft) row.scrollLeft = pressed.offsetLeft
-      else if (pressed.offsetLeft + pressed.offsetWidth > row.scrollLeft + row.clientWidth)
-        row.scrollLeft = pressed.offsetLeft + pressed.offsetWidth - row.clientWidth
-    }
-    show()
-    const observer = new ResizeObserver(show)
-    observer.observe(row)
-    return () => observer.disconnect()
-  }, [fixTool, station])
-  const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
-  const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
-  const SIDES: ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string][] = inOrder([
-    { id: 'library', label: t('Library'), hint: t('Every picture kept, found by its words, cards, checkpoint, LoRAs, date and marks') },
-    { id: 'recipes', label: t('Recipes'), hint: t('The way of working kept as files: use again, hand to others') },
-    { id: 'stats', label: t('Statistics'), hint: t('Which cards and settings get picked, and which never do') },
-    { id: 'civitai', label: t('Civitai'), hint: t('Find models on Civitai, download them, post drafts') },
-    ...(canMerge ? [{ id: 'merge', label: t('Merge'), hint: t('Checkpoints mixed into one, LoRAs baked in, a LoRA taken out of two checkpoints') }] : []),
-    { id: 'addons', label: t('Add-ons'), hint: t('Packs of cards, LUTs, fonts, looks, recipes, sampling options, themes and translations made by others') },
-  ]).map((entry) => [entry.id, entry.label, entry.hint] as ['library' | 'recipes' | 'stats' | 'civitai' | 'addons' | 'merge', string, string])
-  const toolOrder = shown('fixTools', setup)
-  const allTools: { id: FixTool; label: string; hint: string }[] = [
-    { id: 'anatomy', label: t('Anatomy'), hint: t('Fingers, limbs, eyes, teeth: mark the spot and pick the tool') },
-    { id: 'text', label: t('Text'), hint: t('Replace the gibberish text on clothes, signs and equipment') },
-    { id: 'repaint', label: t('Repaint'), hint: t('Any spot: paint over it and say what should be there') },
-    { id: 'extend', label: t('Extend'), hint: t('Grow the picture on any side: the model draws the new margins') },
-    { id: 'redraw', label: t('Redraw'), hint: t('The whole picture again, with new words: new light and colours, or a new scene') },
-    { id: 'instruct', label: t('Change'), hint: t('Say what to change, as to a person: "make it night", "turn her head", "a red coat". An edit model draws it') },
-    { id: 'light', label: t('Relight'), hint: t('Light the picture anew from any side, with any colour; an edit model can then make it believable') },
-    { id: 'adjust', label: t('Adjust'), hint: t('Tone, colour and sharpness, the way a photo editor does it: no model') },
-    { id: 'frame', label: t('Frame'), hint: t('Crop, straighten, turn and flip; a crop fitted to the subject for the shape a site wants') },
-    { id: 'motion', label: t('Motion'), hint: t('A looping film from the still: the camera moves over it by its depth, no model') },
-    { id: 'warp', label: t('Warp'), hint: t('Pins on a part you cut out: drag them to change a pose by hand, or make a looping film from poses. No model') },
-    { id: 'pixel', label: t('Pixel art'), hint: t('Large pixels and a few colours, as old games drew them. No model') },
-    { id: 'colour', label: t('Colour'), hint: t('A black and white photo coloured by a model') },
-  ]
-  const tools = toolOrder.map((id) => allTools.find((tool) => tool.id === id)).filter((tool) => tool !== undefined)
-  const settings = (
-    <button
-      type="button"
-      aria-label={t('Settings')}
-      aria-current={station === 'settings' ? 'page' : undefined}
-      title={t('Settings: which stations and tools are shown, and in what order; setups to keep and hand to others')}
-      onClick={() => goTo(station === 'settings' ? 'pick' : 'settings')}
-      className={cn(ICON, 'ml-0.5', station === 'settings' && 'bg-secondary text-foreground')}
-    >
-      <Settings className="size-4" aria-hidden />
-    </button>
-  )
+  const tool = station === 'fix' ? FIX_TOOLS[fixTool as ToolId] : undefined
+  const hint = tool?.hint ?? STATIONS[station].hint
   return (
-    <header className="flex h-11 shrink-0 items-center border-b bg-card px-3">
-      <span className="mr-2 shrink-0 text-sm font-semibold tracking-tight">{t('NyxDiffusion')}</span>
-      {options && (
-        // Short of room, the tools of Fix give way first (their row scrolls); the stations never shrink.
-        <nav aria-label={t('Stations')} className="flex min-w-0 shrink-[100] items-center">
-          {inOrder(PATH).map((entry, index) => [
-            index > 0 && <ChevronRight key={`${entry.id}-then`} aria-hidden className="size-3.5 shrink-0 text-input" />,
-            tab(entry),
-            // The tools of Fix stand right after it, as a part of it.
-            entry.id === 'fix' && station === 'fix' && (
-              <div
-                key="tools"
-                ref={toolRow}
-                role="group"
-                aria-label={t('Tool of the Fix station')}
-                // Too many for the window: the row scrolls (wheel or Shift+wheel) rather than pushing the page aside.
-                className="relative mx-1 flex h-7 min-w-0 overflow-x-auto overflow-y-hidden rounded-[6px] border border-input text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                onWheel={(event) => {
-                  if (event.deltaY) event.currentTarget.scrollLeft += event.deltaY
-                }}
-              >
-                {tools.map((tool) => (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    aria-pressed={fixTool === tool.id}
-                    title={tool.hint}
-                    onClick={() => setFixTool(tool.id)}
-                    className={cn(
-                      'shrink-0 whitespace-nowrap px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
-                      fixTool === tool.id ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {tool.label}
-                  </button>
-                ))}
-              </div>
-            ),
-          ])}
-          <span aria-hidden className="mx-2 h-5 w-px shrink-0 bg-border" />
-          {inOrder(BESIDE).filter((entry) => (entry.id !== 'audio' || hasSounds) && (entry.id !== 'mesh' || hasShapes)).map(tab)}
-        </nav>
+    <header className="relative flex h-[var(--bar-height)] shrink-0 items-center gap-2 border-b bg-card px-4">
+      <h1 className="shrink-0 text-md font-semibold">{STATIONS[station].label}</h1>
+      {tool && (
+        <>
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-faint" />
+          <span className="shrink-0 text-md font-semibold">{tool.label}</span>
+        </>
       )}
+      <span className="ml-1 min-w-0 truncate text-xs text-muted-foreground" title={hint}>
+        {hint}
+      </span>
       {options && (
-        <span className="ml-auto flex min-w-0 items-center pl-3">
-          {inTool ? (
-            // In a tool the bar holds the picture's line, Keep and Close: what is kept of the way
-            // of working folds into one menu, so that nothing in the bar is cut at 1280.
-            <Popover.Root open={more} onOpenChange={setMore}>
-              <Popover.Trigger asChild>
-                <button type="button" title={SIDES.map(([, label]) => label).concat(t('Settings')).join(', ')} className={cn(TAB, 'gap-1 text-[13px] text-muted-foreground hover:text-foreground', more && 'text-foreground')}>
-                  {t('More')}<ChevronDown className="size-3.5" aria-hidden />
-                  {downloading && <span aria-label="downloading" className="ml-0.5 size-1.5 rounded-full bg-foreground" />}
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 flex w-44 flex-col rounded-lg border bg-card p-1 shadow-lg outline-none">
-                  {SIDES.map(([id, label, hint]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      title={hint}
-                      onClick={() => {
-                        setMore(false)
-                        goTo(id)
-                      }}
-                      className="flex h-8 items-center rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-                    >
-                      {label}
-                      {id === 'civitai' && downloading && <span aria-label="downloading" className="ml-1.5 size-1.5 rounded-full bg-foreground" />}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMore(false)
-                      goTo('settings')
-                    }}
-                    className="flex h-8 items-center rounded-md px-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-                  >
-                    {t('Settings')}
-                  </button>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
-          ) : (
-            SIDES.map(([id, label, hint]) => <span key={id} className="contents">{side(id, label, hint)}</span>)
-          )}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
           {inTool ? (
             bar && (
               // What every tool has, in the same place: the seed and size, undo and redo, Keep, and Close last.
-              <span className="ml-2 flex min-w-0 items-center gap-1.5">
+              <>
                 {(bar.seed || bar.size) && (
                   <span className="mr-1 shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
                     {[bar.seed && t('seed {0}', bar.seed), bar.size].filter(Boolean).join(' · ')}
@@ -348,20 +159,17 @@ export function TopBar() {
                   {t('Keep')}</Button>
                 <Button variant="outline" className="h-[30px] shrink-0" onClick={bar.close} title={t('Back to Pick (Esc)')}>
                   {t('Close')}</Button>
-              </span>
+              </>
             )
           ) : (
-            <span className="ml-2 min-w-0 truncate text-xs text-muted-foreground" title={t('The checkpoint the host has loaded')}>
-              {options.model || t('no model loaded')}
+            <span
+              className="flex h-7 max-w-72 items-center gap-1.5 rounded-full border bg-raised px-2.5 text-xs shadow-elevation-1"
+              title={t('The checkpoint the host has loaded')}
+            >
+              <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 truncate font-medium">{options.model || t('no model loaded')}</span>
+              {options.model && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />}
             </span>
-          )}
-          {/* In a tool the bar is full at 1280: the language and the theme are chosen outside it. */}
-          {!inTool && (
-            <>
-              <LanguageMenu />
-              <ThemeMenu />
-              {settings}
-            </>
           )}
         </span>
       )}

@@ -1,10 +1,10 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
-/** The button of a station in the top bar. */
-export const station = (page: Page, name: string) => page.locator('header').getByRole('button', { name, exact: true }).first()
+/** The button of a station in the rail. */
+export const station = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name, exact: true }).first()
 
 /** The station the page is on. */
-export const current = (page: Page) => page.locator('header [aria-current]')
+export const current = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).locator('[aria-current]')
 
 export async function goTo(page: Page, name: string) {
   await station(page, name).click()
