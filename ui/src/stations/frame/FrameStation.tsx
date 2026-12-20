@@ -1,4 +1,6 @@
 import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, ScanSearch } from 'lucide-react'
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
@@ -158,7 +160,7 @@ function Framing({ picture }: { picture: Picture }) {
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const scale = base && room.width > 0 ? Math.min(room.width / base.width, room.height / base.height, 1) : 0
+  const scale = base ? fitScale(room.width, room.height, base.width, base.height) : 0
   const shown = base ? { width: Math.max(1, Math.round(base.width * scale)), height: Math.max(1, Math.round(base.height * scale)) } : { width: 0, height: 0 }
 
   const canvas = useRef<HTMLCanvasElement | null>(null)
@@ -173,13 +175,15 @@ function Framing({ picture }: { picture: Picture }) {
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
     context.imageSmoothingQuality = 'high'
+    // A small picture made larger keeps its pixels square.
+    context.imageSmoothingEnabled = crisp(scale) === 'auto'
     context.translate(element.width / 2, element.height / 2)
     // Applied to the picture in the server's order: flips, turns, then the angle.
     context.rotate((frame.angle * Math.PI) / 180)
     context.rotate((frame.turns * Math.PI) / 2)
     context.scale(frame.flip_x ? -1 : 1, frame.flip_y ? -1 : 1)
     context.drawImage(image, (-size.width / 2) * drawScale, (-size.height / 2) * drawScale, size.width * drawScale, size.height * drawScale)
-  }, [image, size?.width, size?.height, shown.width, shown.height, frame.angle, frame.turns, frame.flip_x, frame.flip_y, base?.width])
+  }, [image, size?.width, size?.height, shown.width, shown.height, frame.angle, frame.turns, frame.flip_x, frame.flip_y, base?.width, scale])
 
   // ---- dragging the crop
   const box = useRef<HTMLDivElement | null>(null)
@@ -310,6 +314,7 @@ function Framing({ picture }: { picture: Picture }) {
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
+        {base && <SizeChip width={base.width} height={base.height} scale={scale} className="absolute bottom-3 right-3" />}
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         {lettered && (

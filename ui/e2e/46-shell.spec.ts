@@ -325,3 +325,69 @@ test('Recipes: a recipe shows up to four pictures made from it, picked first; a 
   await page.keyboard.press('Escape')
   await request.post('/nyxdiffusion/recipes/delete', { data: { id: recipe.id } })
 })
+
+test('Settings › Look › Motion: like the system, less or none, kept in the browser', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Settings')
+  const motion = page.getByRole('radiogroup', { name: 'Motion' })
+  await expect(motion.getByRole('radio', { name: 'Like the system' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'system')
+  // In milliseconds, however the built style sheet writes it (200ms or .2s).
+  const token =
+    "(() => { const value = getComputedStyle(document.documentElement).getPropertyValue('--duration-base').trim(); return value.endsWith('ms') ? parseFloat(value) : parseFloat(value) * 1000 })()"
+  expect(await page.evaluate(token)).toBe(200)
+  await motion.getByRole('radio', { name: 'Less' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'less')
+  expect(await page.evaluate(token)).toBe(120)
+  await motion.getByRole('radio', { name: 'None' }).click()
+  expect(await page.evaluate(token)).toBe(0)
+  // Nothing moves: a button's own transition is taken off too.
+  await expect(motion.getByRole('radio', { name: 'None' })).toHaveCSS('transition-duration', '0s')
+  // Kept after the page is opened again.
+  await open(page)
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'none')
+  // The page opens again where it was: Settings (pressed again, it would lead back to Pick).
+  await expect(current(page)).toHaveText('Settings')
+  await page.getByRole('radiogroup', { name: 'Motion' }).getByRole('radio', { name: 'Like the system' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'system')
+})
+
+test('Fix: a small picture fits the canvas up to four times its size, sharp, its own size in a chip, in every tool', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  // The smallest picture the engine makes: 256 × 256.
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a tiny sprite', count: 1, width: 256, height: 256, seed: 424242, cards: [], refs: [] } } })).ok()).toBe(true)
+  await settled(request)
+  const picture = (await sheets(request))[0].pictures[0]
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await open(page)
+  // This picture, from its place in the tray (other tests leave pictures of their own there).
+  // Its own seed, which no other picture of the tests has.
+  await page.locator('footer').getByRole('button', { name: /^Seed 424242,/ }).first().hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Fix', exact: true }).click()
+  await expect(current(page)).toHaveText('Fix')
+  await palette(page).getByRole('button', { name: 'Anatomy', exact: true }).click()
+  const percent = async () => Number(((await page.getByText(/^\d+%$/).first().textContent()) ?? '').replace('%', ''))
+  // Anatomy: the zoom chip says the picture's own size; fitted, it is made larger, never past 400%.
+  const zoom = page.getByRole('group', { name: 'Zoom' })
+  await expect(zoom).toContainText('256 × 256')
+  const fitted = await percent()
+  expect(fitted).toBeGreaterThan(200)
+  expect(fitted).toBeLessThanOrEqual(400)
+  await expect(page.locator('img[style*="pixelated"]').first()).toBeVisible()
+  await zoom.getByRole('button', { name: 'Larger' }).click()
+  await expect(zoom).not.toContainText(`${fitted}%`)
+  await zoom.getByRole('button', { name: /256 × 256/ }).click()
+  await expect(zoom).toContainText(`${fitted}%`)
+  for (let step = 0; step < 4; step++) await zoom.getByRole('button', { name: 'Smaller' }).click()
+  // Under twice its size it is drawn smooth again.
+  await expect(page.locator('img[style*="pixelated"]')).toHaveCount(0)
+
+  // Every other tool fits it the same way and says its size.
+  for (const tool of ['Text', 'Repaint', 'Extend', 'Redraw', 'Change', 'Relight', 'Colour', 'Adjust', 'Frame', 'Motion', 'Warp']) {
+    await palette(page).getByRole('button', { name: tool, exact: true }).click()
+    await expect(page.locator('header').first()).toContainText(tool)
+    await expect(page.getByText('256 × 256', { exact: true }).first(), tool).toBeVisible()
+    if (tool !== 'Frame') await expect(page.locator('[style*="pixelated"]').first(), tool).toBeAttached()
+  }
+})

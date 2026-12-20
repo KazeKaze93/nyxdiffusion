@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { crisp, fitScale } from '@/lib/fit'
 import { Minus, Plus } from 'lucide-react'
 
 import { api } from '@/api'
@@ -279,7 +280,7 @@ export function ExtendStation() {
 
   // The frame, fitted into the canvas with room for the handles around it.
   const room = 28
-  const scale = width && height ? Math.max(0.01, Math.min((box.width - room * 2) / width, (box.height - room * 2) / height)) : 0
+  const scale = width && height ? Math.max(0.01, fitScale(box.width - room * 2, box.height - room * 2, width, height)) : 0
   const frameW = width * scale
   const frameH = height * scale
   const showVariant = shown && !original
@@ -366,7 +367,7 @@ export function ExtendStation() {
             {!size ? (
               <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
             ) : showVariant ? (
-              <img src={api.imageUrl(shown, 'full')} alt="" className="max-h-full max-w-full object-contain" />
+              <img src={api.imageUrl(shown, 'full')} alt="" className="max-w-none" style={{ width: frameW, height: frameH, imageRendering: crisp(scale) }} />
             ) : (
               <div
                 className="relative"
@@ -383,7 +384,7 @@ export function ExtendStation() {
                   alt=""
                   draggable={false}
                   className="absolute select-none"
-                  style={{ left: sides.left * scale, top: sides.top * scale, width: W * scale, height: H * scale }}
+                  style={{ left: sides.left * scale, top: sides.top * scale, width: W * scale, height: H * scale, imageRendering: crisp(scale) }}
                 />
                 {SIDES.map(label)}
                 {!shown && SIDES.map(edge)}

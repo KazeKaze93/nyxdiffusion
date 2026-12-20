@@ -4330,6 +4330,12 @@
   "Today": "今天",
   "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.": "配方保存文字、带文字的卡片、设置以及图片如何完成。它不保存图片：它的卡片上显示用它做出的最新四张。种子按 Pick 中的样子保存；-1 表示每次都用新的。",
   "Picture {0} of {1}, large": "第 {0} 张，共 {1} 张，大图",
-  "Pictures made from it": "用它做出的图片"
+  "Pictures made from it": "用它做出的图片",
+  "{0} × {1}": "{0} × {1}",
+  "Back to the whole picture": "回到整张图片",
+  "Larger": "放大",
+  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "“跟随系统”遵循系统的减少动态效果设置。Less 保留短暂的动效，并停止自行运动的部分；None 停止一切动效。",
+  "The picture fits the canvas": "图片适应画布",
+  "The picture is {0} × {1} pixels, shown at {2}%": "图片为 {0} × {1} 像素，以 {2}% 显示"
  }
 }

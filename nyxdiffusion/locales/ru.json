@@ -4330,6 +4330,12 @@
   "Today": "Сегодня",
   "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.": "Рецепт хранит слова, карточки с их текстом, настройки и то, как доводятся картинки. Картинок он не хранит: на его карточке видны четыре последние, сделанные по нему. Сид сохраняется таким, как в Pick; -1 — каждый раз новый.",
   "Picture {0} of {1}, large": "Картинка {0} из {1}, крупно",
-  "Pictures made from it": "Картинки, сделанные по нему"
+  "Pictures made from it": "Картинки, сделанные по нему",
+  "{0} × {1}": "{0} × {1}",
+  "Back to the whole picture": "Снова вся картинка",
+  "Larger": "Крупнее",
+  "Like the system follows its setting to reduce motion. Less keeps short moves and stops what runs on its own; None stops everything.": "«Как в системе» следует её настройке уменьшения движения. «Less» оставляет короткие движения и останавливает то, что движется само; «None» останавливает всё.",
+  "The picture fits the canvas": "Картинка вписана в холст",
+  "The picture is {0} × {1} pixels, shown at {2}%": "Картинка {0} × {1} пикселей, показана в {2}%"
  }
 }
