@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Library } from 'lucide-react'
+import { Check, Library, Search } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
-import { Field, Input, Select, ToggleGroup } from '@/components/ui/controls'
+import { Input, ToggleGroup } from '@/components/ui/controls'
+import { DateRangeChip, FilterChip } from '@/components/ui/filter'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
@@ -14,8 +15,6 @@ import { t } from '@/lib/i18n'
 type Found = LibraryFound['pictures'][number]
 type Mark = NonNullable<LibraryQuery['mark']>
 
-/** "Any" in a list: Radix's Select takes no empty value. */
-const ANY = 'any'
 const MARKS: { value: Mark | 'all'; label: string; hint: string }[] = [
   { value: 'all', label: t('All'), hint: t('Picked, rejected and not marked') },
   { value: 'picked', label: t('Picked'), hint: t('Only the pictures picked on their sheet') },
@@ -23,7 +22,7 @@ const MARKS: { value: Mark | 'all'; label: string; hint: string }[] = [
   { value: 'unmarked', label: t('Not marked'), hint: t('Neither picked nor rejected') },
 ]
 
-/** A day of an <input type="date"> as seconds since 1970, at the start of that day here; with
+/** A day as 'YYYY-MM-DD' as seconds since 1970, at the start of that day here; with
  * `next`, the start of the day after it. */
 const dayOf = (day: string, next = false) => {
   if (!day) return null
@@ -42,9 +41,9 @@ const when = (seconds: number) =>
 export function LibraryView() {
   const [words, setWords] = useState('')
   const [asked, setAsked] = useState('') // the words, once typing has paused
-  const [model, setModel] = useState(ANY)
-  const [lora, setLora] = useState(ANY)
-  const [card, setCard] = useState(ANY)
+  const [model, setModel] = useState('')
+  const [lora, setLora] = useState('')
+  const [card, setCard] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [mark, setMark] = useState<Mark | 'all'>('all')
@@ -59,12 +58,12 @@ export function LibraryView() {
   }, [words])
 
   const query = (offset: number): LibraryQuery => {
-    const [source, name] = card === ANY ? ['', ''] : card.split('\n')
+    const [source, name] = !card ? ['', ''] : card.split('\n')
     return {
       words: asked,
-      model: model === ANY ? '' : model,
-      lora: lora === ANY ? '' : lora,
-      card: card === ANY ? null : { source, name },
+      model,
+      lora,
+      card: !card ? null : { source, name },
       since: dayOf(from),
       until: dayOf(to, true),
       mark: mark === 'all' ? '' : mark,
@@ -94,21 +93,16 @@ export function LibraryView() {
   }
 
   const choices = found?.choices
-  const filtered = !!asked || model !== ANY || lora !== ANY || card !== ANY || !!from || !!to || mark !== 'all'
+  const filtered = !!asked || !!model || !!lora || !!card || !!from || !!to || mark !== 'all'
   const clear = () => {
     setWords('')
     setAsked('')
-    setModel(ANY)
-    setLora(ANY)
-    setCard(ANY)
+    setModel('')
+    setLora('')
+    setCard('')
     setFrom('')
     setTo('')
     setMark('all')
-  }
-  const cardKeys = (choices?.cards ?? []).map((one) => `${one.source}\n${one.name}`)
-  const cardTitle = (key: string) => {
-    const one = choices?.cards.find((entry) => `${entry.source}\n${entry.name}` === key)
-    return one ? `${one.title} (${one.count})` : key.split('\n')[1] ?? key
   }
 
   /** The picture shown for a found one: its newest version when picked. */
@@ -117,46 +111,39 @@ export function LibraryView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-end gap-3 border-b px-6 pb-3 pt-4">
-        <div className="w-[260px]">
-          <Field label={t('Words')}>
-            <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the words or the negative')} aria-label={t('Words')} />
-          </Field>
+      <div role="search" aria-label={t('Search the library')} className="flex flex-wrap items-center gap-2 border-b border-divider px-6 py-3">
+        <div className="relative w-[260px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
+          <Input value={words} onChange={(event) => setWords(event.target.value)} placeholder={t('In the words or the negative')} aria-label={t('Words')} className="pl-8" />
         </div>
-        <div className="w-[200px]">
-          <Field label={t('Checkpoint')}>
-            <Select
-              label={t('Checkpoint')}
-              value={model}
-              onValueChange={setModel}
-              options={[ANY, ...(choices?.models ?? []).map((one) => one.name)]}
-              renderOption={(option) => (option === ANY ? t('Any') : `${option} (${choices?.models.find((one) => one.name === option)?.count ?? 0})`)}
-            />
-          </Field>
-        </div>
-        <div className="w-[180px]">
-          <Field label="LoRA">
-            <Select
-              label="LoRA"
-              value={lora}
-              onValueChange={setLora}
-              options={[ANY, ...(choices?.loras ?? []).map((one) => one.name)]}
-              renderOption={(option) => (option === ANY ? t('Any') : `${option} (${choices?.loras.find((one) => one.name === option)?.count ?? 0})`)}
-            />
-          </Field>
-        </div>
-        <div className="w-[200px]">
-          <Field label={t('Card')}>
-            <Select label={t('Card')} value={card} onValueChange={setCard} options={[ANY, ...cardKeys]} renderOption={(option) => (option === ANY ? t('Any') : cardTitle(option))} />
-          </Field>
-        </div>
-        <Field label={t('Made from')}>
-          <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label={t('Made from')} className="w-[140px]" />
-        </Field>
-        <Field label="to">
-          <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label={t('Made up to')} className="w-[140px]" />
-        </Field>
-        <ToggleGroup value={mark} onValueChange={setMark} items={MARKS} />
+        <FilterChip
+          name={t('Checkpoint')}
+          value={model}
+          onChange={(value) => setModel(value)}
+          options={(choices?.models ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
+        />
+        <FilterChip
+          name="LoRA"
+          value={lora}
+          onChange={(value) => setLora(value)}
+          options={(choices?.loras ?? []).map((one) => ({ value: one.name, label: one.name, count: one.count }))}
+        />
+        <FilterChip
+          name={t('Card')}
+          value={card}
+          onChange={(value) => setCard(value)}
+          options={(choices?.cards ?? []).map((one) => ({ value: `${one.source}\n${one.name}`, label: one.title, count: one.count }))}
+        />
+        <DateRangeChip
+          name={t('Made')}
+          from={from}
+          to={to}
+          onChange={(start, end) => {
+            setFrom(start)
+            setTo(end)
+          }}
+        />
+        <ToggleGroup value={mark} onValueChange={setMark} items={MARKS} className="ml-auto" />
         {filtered && (
           <Button variant="ghost" size="sm" onClick={clear}>
             {t('Show all')}</Button>
