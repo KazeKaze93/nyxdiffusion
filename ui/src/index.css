@@ -3,130 +3,208 @@
 @tailwind utilities;
 
 @layer base {
+  /* The tokens of the redesign (2026-12): surfaces from the deepest up (canvas, rail, sunken,
+     background, card, raised, popover), depth by elevation instead of tinted fills, dark text on
+     the orange. A user theme may set any colour token here (app/server/src/themes.rs TOKENS). */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222 20% 12%;
-    --canvas: 220 14% 90%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 20% 12%;
+    /* ---- Surfaces, from the deepest to the highest ---- */
+    --background: 220 16% 96%;            /* the ground under panels, the grids of sheets */
+    --foreground: 224 22% 12%;
+    --canvas: 220 12% 86%;                /* behind a picture: Fix, Letter, the large view */
+    --rail: 220 16% 93%;                  /* NEW: the station rail at the left */
+    --sunken: 220 16% 94%;                /* NEW: wells: text areas, read-only boxes, tracks */
+    --card: 0 0% 100%;                    /* panels, top bar, tray */
+    --card-foreground: 224 22% 12%;
+    --raised: 0 0% 100%;                  /* NEW: tiles, chips and controls on a panel */
     --popover: 0 0% 100%;
-    --popover-foreground: 222 20% 12%;
-    --primary: 24 95% 53%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 14% 94%;
-    --secondary-foreground: 222 20% 16%;
-    --muted: 220 14% 95%;
-    --muted-foreground: 220 9% 42%;
-    --accent: 220 14% 90%;
-    --accent-foreground: 222 20% 12%;
-    --destructive: 0 72% 51%;
+    --popover-foreground: 224 22% 12%;
+
+    /* ---- Text ---- */
+    --muted: 220 14% 94%;
+    --muted-foreground: 220 10% 38%;      /* labels, hints: 6.5:1 on card */
+    --faint: 220 8% 58%;                  /* NEW: disabled text, placeholders, decoration: 3.2:1, never for reading */
+
+    /* ---- Interactive fills ---- */
+    --secondary: 220 14% 92%;
+    --secondary-foreground: 224 22% 14%;
+    --accent: 220 14% 89%;                /* hover fill */
+    --accent-foreground: 224 22% 10%;
+    --selected: 220 14% 86%;              /* NEW: the chosen segment, the current station, the pressed tool */
+    --selected-foreground: 224 30% 8%;
+
+    /* ---- The one main action ---- */
+    --primary: 22 92% 50%;
+    --primary-foreground: 224 45% 7%;     /* dark text on orange: 6.0:1 (white was 2.9:1) */
+    --primary-hover: 22 92% 45%;          /* NEW */
+    --primary-text: 20 90% 36%;           /* orange text on surfaces: 5.9:1 on card */
+    --ring: 22 92% 50%;
+
+    /* ---- Picked / chosen (blue) ---- */
+    --chosen: 208 88% 42%;
+    --chosen-foreground: 0 0% 100%;       /* NEW: on the chosen badge: 4.9:1 */
+    --chosen-soft: 208 80% 94%;           /* NEW: small fills only (a chip, a list row), never a large area */
+
+    /* ---- Lines ---- */
+    --border: 220 13% 87%;
+    --input: 220 10% 58%;                 /* field and outline-button borders: 3:1 on card (WCAG 1.4.11) */
+    --divider: 220 13% 91%;               /* NEW: hairlines inside a panel, quieter than border */
+
+    /* ---- States ---- */
+    --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
-    --border: 220 13% 86%;
-    --input: 220 13% 80%;
-    --ring: 24 95% 53%;
+    --warning: 34 92% 42%;
+    --warning-foreground: 224 45% 7%;     /* NEW */
+    --success: 152 60% 32%;               /* NEW: done, ready, on disk (small marks only) */
     --found: 45 100% 50%;
-    --chosen: 205 90% 42%;
-    /* Adjust: the mask of the chosen part, drawn over the picture. */
+    --disabled: 220 12% 91%;              /* NEW: the fill of every disabled button, primary included */
+    --disabled-foreground: 220 8% 56%;    /* NEW */
+    --progress: 22 92% 50%;               /* NEW: progress lines and rings; follows primary by default */
+
+    /* ---- Depth ---- */
+    --shadow: 224 30% 20%;                /* NEW: colour of shadows, used at low alpha */
+    --highlight: 0 0% 100%;               /* NEW: the 1 px light top edge of raised surfaces */
+    --overlay: 224 30% 10%;               /* NEW: scrim behind dialogs, chips over pictures (with alpha) */
+    --on-overlay: 0 0% 100%;              /* NEW: text on a chip over a picture */
+
+    /* ---- Picture tools (unchanged roles) ---- */
     --mask: 0 84% 60%;
-    --warning: 38 92% 50%;
-    /* The parts of a split frame (regions), one color each; nothing else uses them. */
     --region-1: 330 70% 46%;
     --region-2: 160 70% 30%;
     --region-3: 40 90% 38%;
     --region-4: 265 60% 50%;
-    /* The Letter station: text in the accent color, and what was placed by hand. */
-    --primary-text: 24 90% 40%;
     --hand: 268 62% 52%;
-    /* The colors of categories, in the order of Style Grid's palettes: see lib/category.ts. */
-    --cat-0: 335 78% 42%;
-    --cat-1: 17 88% 40%;
-    --cat-2: 35 92% 33%;
-    --cat-3: 142 72% 29%;
-    --cat-4: 163 94% 24%;
-    --cat-5: 193 82% 31%;
-    --cat-6: 224 76% 48%;
-    --cat-7: 245 58% 51%;
-    --cat-8: 263 70% 50%;
-    --cat-9: 295 72% 40%;
-    --cat-10: 0 74% 42%;
-    --cat-11: 86 78% 27%;
-    --cat-12: 175 77% 26%;
-    --cat-13: 201 96% 32%;
-    --cat-14: 272 72% 47%;
-    --cat-15: 345 83% 41%;
-    --cat-16: 26 90% 37%;
-    --cat-17: 143 64% 24%;
-    --cat-18: 226 71% 40%;
-    --cat-19: 336 74% 35%;
-    --cat-20: 163 88% 20%;
-    --cat-21: 32 81% 29%;
-    --cat-22: 273 67% 39%;
-    --cat-23: 194 70% 27%;
-    --cat-24: 176 69% 22%;
-    --cat-25: 0 70% 35%;
-    --cat-26: 201 90% 27%;
-    --cat-27: 263 69% 42%;
-    --cat-28: 15 79% 34%;
-    --cat-29: 23 83% 31%;
-    --radius: 0.5rem;
+
+    /* ---- Category colours: now only dots, hairlines and the chip dot; never a fill ---- */
+    --cat-0: 335 78% 42%;  --cat-1: 17 88% 40%;   --cat-2: 35 92% 33%;   --cat-3: 142 72% 29%;
+    --cat-4: 163 94% 24%;  --cat-5: 193 82% 31%;  --cat-6: 224 76% 48%;  --cat-7: 245 58% 51%;
+    --cat-8: 263 70% 50%;  --cat-9: 295 72% 40%;  --cat-10: 0 74% 42%;   --cat-11: 86 78% 27%;
+    --cat-12: 175 77% 26%; --cat-13: 201 96% 32%; --cat-14: 272 72% 47%; --cat-15: 345 83% 41%;
+    --cat-16: 26 90% 37%;  --cat-17: 143 64% 24%; --cat-18: 226 71% 40%; --cat-19: 336 74% 35%;
+    --cat-20: 163 88% 20%; --cat-21: 32 81% 29%;  --cat-22: 273 67% 39%; --cat-23: 194 70% 27%;
+    --cat-24: 176 69% 22%; --cat-25: 0 70% 35%;   --cat-26: 201 90% 27%; --cat-27: 263 69% 42%;
+    --cat-28: 15 79% 34%;  --cat-29: 23 83% 31%;
+
+    /* ---- Named colours shown as data (NEW): Adjust's tracks and colour ranges, Relight's swatches.
+           They are colours of the picture, not of the page, but a theme may still tune them. ---- */
+    --temp-cool: 212 90% 60%;   --temp-warm: 45 95% 55%;
+    --tint-green: 130 55% 48%;  --tint-magenta: 310 65% 60%;
+    --range-red: 0 80% 58%;     --range-orange: 28 92% 56%;  --range-yellow: 50 95% 52%;
+    --range-green: 130 55% 46%; --range-aqua: 180 65% 45%;   --range-blue: 215 85% 58%;
+    --range-purple: 270 70% 62%; --range-magenta: 315 70% 58%;
+    --light-warm: 35 100% 80%;  --light-white: 0 0% 100%;   --light-blue: 215 100% 78%;
+    --light-orange: 25 95% 62%; --light-violet: 275 90% 74%;
+
+    /* ---- Non-colour tokens (NEW), same in both themes ---- */
+    --font-sans: "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    --font-mono: "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+
+    --text-2xs: 11px;  --leading-2xs: 14px;   /* captions on pictures, counts, kbd */
+    --text-xs: 12px;   --leading-xs: 16px;    /* labels, hints, tray, panel body */
+    --text-sm: 13px;   --leading-sm: 18px;    /* body, fields, buttons, nav */
+    --text-md: 15px;   --leading-md: 20px;    /* panel and section titles */
+    --text-lg: 18px;   --leading-lg: 24px;    /* screen headings, empty states */
+    --text-xl: 24px;   --leading-xl: 30px;    /* rare: totals in Statistics, first-run */
+
+    --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+    --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
+
+    --radius: 0.5rem;                     /* 8 px: controls; md 6, sm 4 as before */
+    --radius-panel: 12px;                 /* panels, tiles, popovers */
+    --radius-pill: 999px;
+
+    --elevation-1: 0 1px 0 hsl(var(--highlight) / .7) inset, 0 1px 2px hsl(var(--shadow) / .08);
+    --elevation-2: 0 1px 0 hsl(var(--highlight) / .7) inset, 0 4px 12px -2px hsl(var(--shadow) / .14), 0 1px 3px hsl(var(--shadow) / .08);
+    --elevation-3: 0 16px 40px -8px hsl(var(--shadow) / .28), 0 2px 6px hsl(var(--shadow) / .10);
+
+    --duration-instant: 80ms;
+    --duration-quick: 140ms;
+    --duration-base: 200ms;
+    --duration-slow: 320ms;
+    --ease-out: cubic-bezier(.2, .8, .2, 1);
+    --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+    --ease-spring: cubic-bezier(.3, 1.3, .5, 1);
+
+    --rail-width: 76px;
+    --bar-height: 44px;
+    --tray-height: 64px;
+    --panel-width: 320px;
+
     color-scheme: light;
   }
 
   .dark {
-    --background: 222 18% 9%;
-    --foreground: 220 14% 92%;
-    --canvas: 222 20% 6%;
-    --card: 222 16% 12%;
-    --card-foreground: 220 14% 92%;
-    --popover: 222 16% 13%;
-    --popover-foreground: 220 14% 92%;
-    --secondary: 222 14% 18%;
-    --secondary-foreground: 220 14% 92%;
-    --muted: 222 14% 16%;
-    --muted-foreground: 220 9% 62%;
-    --accent: 222 14% 21%;
-    --accent-foreground: 220 14% 96%;
-    --destructive: 0 72% 58%;
-    --border: 222 12% 21%;
-    --input: 222 12% 27%;
-    --chosen: 205 90% 60%;
+    --background: 224 16% 7.5%;
+    --foreground: 220 16% 93%;
+    --canvas: 225 20% 4.5%;
+    --rail: 224 16% 6.5%;
+    --sunken: 224 17% 6.5%;
+    --card: 224 13% 10.5%;
+    --card-foreground: 220 16% 93%;
+    --raised: 224 12% 14%;
+    --popover: 224 13% 13%;
+    --popover-foreground: 220 16% 93%;
+
+    --muted: 224 11% 14%;
+    --muted-foreground: 222 10% 64%;      /* 6.7:1 on card */
+    --faint: 222 8% 44%;                  /* 3.4:1 on card */
+
+    --secondary: 224 11% 17%;
+    --secondary-foreground: 220 16% 93%;
+    --accent: 224 11% 19%;
+    --accent-foreground: 220 16% 97%;
+    --selected: 224 12% 23%;
+    --selected-foreground: 0 0% 100%;
+
+    --primary: 24 95% 56%;
+    --primary-foreground: 224 45% 7%;     /* 7.2:1 */
+    --primary-hover: 24 95% 62%;
+    --primary-text: 24 96% 68%;           /* 8.5:1 on card */
+    --ring: 24 95% 60%;
+
+    --chosen: 208 92% 62%;
+    --chosen-foreground: 224 45% 7%;      /* 7.3:1 */
+    --chosen-soft: 210 40% 18%;
+
+    --border: 224 10% 18%;
+    --input: 224 8% 42%;                  /* 3:1 on card */
+    --divider: 224 10% 15%;
+
+    --destructive: 0 75% 62%;
+    --destructive-foreground: 224 45% 7%;
+    --warning: 38 92% 56%;
+    --warning-foreground: 224 45% 7%;
+    --success: 152 55% 52%;
+    --found: 45 100% 55%;
+    --disabled: 224 10% 16%;
+    --disabled-foreground: 222 8% 46%;
+    --progress: 24 95% 56%;
+
+    --shadow: 225 40% 2%;
+    --highlight: 0 0% 100%;
+    --overlay: 225 30% 4%;
+    --on-overlay: 0 0% 100%;
+
     --mask: 0 84% 60%;
     --region-1: 330 80% 66%;
     --region-2: 160 60% 52%;
     --region-3: 45 90% 58%;
     --region-4: 265 80% 72%;
-    --primary-text: 24 96% 68%;
     --hand: 270 100% 77%;
-    --cat-0: 329 86% 70%;
-    --cat-1: 27 96% 61%;
-    --cat-2: 48 96% 53%;
-    --cat-3: 142 69% 58%;
-    --cat-4: 158 64% 52%;
-    --cat-5: 188 86% 53%;
-    --cat-6: 213 94% 68%;
-    --cat-7: 234 89% 74%;
-    --cat-8: 255 92% 76%;
-    --cat-9: 292 91% 73%;
-    --cat-10: 0 91% 71%;
-    --cat-11: 83 78% 55%;
-    --cat-12: 172 66% 50%;
-    --cat-13: 198 93% 60%;
-    --cat-14: 270 95% 75%;
-    --cat-15: 351 95% 71%;
-    --cat-16: 31 97% 72%;
-    --cat-17: 142 77% 73%;
-    --cat-18: 212 96% 78%;
-    --cat-19: 353 96% 82%;
-    --cat-20: 156 72% 67%;
-    --cat-21: 46 97% 65%;
-    --cat-22: 269 97% 85%;
-    --cat-23: 187 92% 69%;
-    --cat-24: 141 79% 85%;
-    --cat-25: 0 96% 89%;
-    --cat-26: 213 97% 87%;
-    --cat-27: 251 95% 92%;
-    --cat-28: 32 98% 83%;
-    --cat-29: 43 96% 56%;
+
+    --cat-0: 329 86% 70%;  --cat-1: 27 96% 61%;   --cat-2: 48 96% 53%;   --cat-3: 142 69% 58%;
+    --cat-4: 158 64% 52%;  --cat-5: 188 86% 53%;  --cat-6: 213 94% 68%;  --cat-7: 234 89% 74%;
+    --cat-8: 255 92% 76%;  --cat-9: 292 91% 73%;  --cat-10: 0 91% 71%;   --cat-11: 83 78% 55%;
+    --cat-12: 172 66% 50%; --cat-13: 198 93% 60%; --cat-14: 270 95% 75%; --cat-15: 351 95% 71%;
+    --cat-16: 31 97% 72%;  --cat-17: 142 77% 73%; --cat-18: 212 96% 78%; --cat-19: 353 96% 82%;
+    --cat-20: 156 72% 67%; --cat-21: 46 97% 65%;  --cat-22: 269 97% 85%; --cat-23: 187 92% 69%;
+    --cat-24: 141 79% 85%; --cat-25: 0 96% 89%;   --cat-26: 213 97% 87%; --cat-27: 251 95% 92%;
+    --cat-28: 32 98% 83%;  --cat-29: 43 96% 56%;
+
+    --elevation-1: 0 1px 0 hsl(var(--highlight) / .045) inset, 0 1px 2px hsl(var(--shadow) / .5);
+    --elevation-2: 0 1px 0 hsl(var(--highlight) / .06) inset, 0 6px 16px -4px hsl(var(--shadow) / .6), 0 1px 3px hsl(var(--shadow) / .4);
+    --elevation-3: 0 1px 0 hsl(var(--highlight) / .07) inset, 0 20px 48px -8px hsl(var(--shadow) / .75), 0 2px 8px hsl(var(--shadow) / .5);
+
     color-scheme: dark;
   }
 
@@ -224,5 +302,14 @@
   }
   .chip-short {
     display: inline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-quick: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
   }
 }

@@ -157,7 +157,7 @@ export function DraftPost() {
                       >
                         <img src={api.imageUrl(picture.final || picture.id, 'thumb')} alt="" className="h-full w-full object-cover" />
                         {ticked && (
-                          <span className="absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-white">
+                          <span className="absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-chosen-foreground">
                             <Check className="size-3" aria-hidden />
                           </span>
                         )}
