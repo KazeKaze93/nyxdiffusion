@@ -3,7 +3,8 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { ExportDialog } from '@/components/ExportDialog'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, History, Sparkles, X } from 'lucide-react'
+import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
@@ -31,8 +32,8 @@ const START: Lens = { zoom: 1, x: 0, y: 0 }
 const MAX_ZOOM = 8
 /** The bar under the picture, when the picture leaves no room at its sides. */
 const STRIP = 40
-/** Free room wanted at each side of the fitted picture for the panels to stand there. */
-const SIDE_ROOM = 336
+/** The room under a picture alone: its bar floats there, centred under it. */
+const FLOAT = 64
 
 /** Each part of a picture's regions as the outline of its mask, in its colour: bands, a grid
  * and painted parts alike (handoff 17 §5). */
@@ -269,11 +270,7 @@ function VersionMenu({
 
 /** A key, in a small box. */
 function Key({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] border border-input px-1 font-sans text-xs text-muted-foreground">
-      {children}
-    </kbd>
-  )
+  return <Kbd className="shrink-0">{children}</Kbd>
 }
 
 /** Picked or rejected, as a pill; nothing for a picture that is neither. */
@@ -458,6 +455,10 @@ function CardPictureAction({ id, cards, menu = false, onDone }: { id: string; ca
     </>
   )
 }
+/** The steps through a sheet, at the sides of the picture; a key does the same (← →). */
+const STEP =
+  'absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-overlay/40 hover:text-on-overlay focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground disabled:hover:bg-transparent'
+
 const CHIP = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** A picture large, over the whole page. The wheel zooms, a drag moves, the arrows step through
@@ -623,13 +624,8 @@ export function Viewer() {
           ? { width: shownVersion.width, height: shownVersion.height }
           : null
   const fitted = (width: number, height: number) => (size ? Math.min(width / size.width, height / size.height, 1) : 1)
-  // Room at both sides of the picture fitted to the whole window: the panels stand there. A
-  // finished picture whose file is not there yet has the proportions of its draft.
-  const shape = size ?? (draft ? { width: draft.width, height: draft.height } : null)
-  const whole = fitted(box.width, box.height)
-  const side =
-    !beside && !before && !pending && !!shape && (box.width - (size ? size.width * whole : (box.height * shape.width) / shape.height)) / 2 >= SIDE_ROOM
-  const fit = side ? whole : fitted(two ? (box.width - 1) / 2 : box.width, box.height - STRIP)
+  // Two pictures share a strip of their bar; a picture alone has its bar floating under it.
+  const fit = fitted(two ? (box.width - 1) / 2 : box.width, box.height - (two ? STRIP : FLOAT))
   const scale = fit * lens.zoom
   const one = Math.abs(scale - 1) < 0.005
   const of = size ? t(' of {0} × {1}', size.width, size.height) : ''
@@ -710,6 +706,32 @@ export function Viewer() {
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
+      {viewing.ids.length > 1 && !paired && (
+        <>
+          <button
+            type="button"
+            data-panel
+            aria-label={t('The picture before')}
+            title={t('Step through the sheet')}
+            disabled={viewing.index === 0}
+            onClick={() => view({ ...viewing, index: viewing.index - 1, before: null })}
+            className={cn(STEP, 'left-3')}
+          >
+            <ChevronLeft className="size-5" aria-hidden />
+          </button>
+          <button
+            type="button"
+            data-panel
+            aria-label={t('The picture after')}
+            title={t('Step through the sheet')}
+            disabled={viewing.index === viewing.ids.length - 1}
+            onClick={() => view({ ...viewing, index: viewing.index + 1, before: null })}
+            className={cn(STEP, 'right-3')}
+          >
+            <ChevronRight className="size-5" aria-hidden />
+          </button>
+        </>
+      )}
       {split && before ? (
         <SplitView
           before={api.imageUrl(before, 'full')}
@@ -734,116 +756,6 @@ export function Viewer() {
           />
         </>
       )}
-      {side && (
-        <>
-          <aside
-            data-panel
-            aria-label={t('About the picture')}
-            className="absolute bottom-0 left-5 top-0 flex w-[300px] flex-col gap-3.5 bg-[hsl(var(--canvas)/0.85)] py-5"
-          >
-            <p className="flex items-baseline gap-2.5">
-              {position && <span className="text-[22px] font-semibold leading-none tabular-nums">{position}</span>}
-              {seed && <span className="text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seed}</span>}
-            </p>
-            <State picture={current} />
-            <p className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
-              <span className="min-w-0">{scaleLine}</span>
-              {oneButton}
-            </p>
-            <hr className="border-border" />
-            <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-              <RegionsSection picture={draft} onPoint={setPointing} />
-              <Made picture={draft} sheet={sheet} finished={finishedVersion} />
-            </div>
-          </aside>
-          <aside data-panel aria-label={t('What can be done')} className="absolute bottom-0 right-5 top-0 flex w-[300px] flex-col gap-0.5 bg-[hsl(var(--canvas)/0.85)] py-5">
-            {current && (
-              <>
-                <button type="button" onClick={pick} className={cn(ROW, current.picked && 'font-semibold text-chosen')}>
-                  <Key>P</Key>
-                  {current.picked ? t('Picked · press to take back') : t('Pick')}
-                </button>
-                <button type="button" onClick={reject} className={cn(ROW, current.rejected && 'text-muted-foreground')}>
-                  <Key>X</Key>
-                  {current.rejected ? t('Rejected · press to take back') : t('Reject')}
-                </button>
-                <button type="button" onClick={() => void moreLike(id)} className={ROW}>
-                  <Key>M</Key>
-                  {t('More like this')}</button>
-              </>
-            )}
-            <button type="button" onClick={compare} className={ROW}>
-              <Key>C</Key>
-              {t('Keep beside the next ones')}</button>
-            {draft?.params.seamless === 'across' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenu(false)
-                  setRound(true)
-                }}
-                title={t('A 360° panorama: look round in it as if standing in the middle')}
-                className={ROW}
-              >
-                {t('Look round in 360°')}</button>
-            )}
-            {firstBefore && (
-              <>
-                <button type="button" onClick={toggleBefore} className={ROW}>
-                  <Key>B</Key>
-                  {t('Put the version before beside it')}</button>
-                <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
-                  <Key>S</Key>
-                  {t('Side by side or Split, with the version before')}</p>
-              </>
-            )}
-            {current && (
-              <>
-                <hr className="my-2 border-border" />
-                <button
-                  type="button"
-                  onClick={() => void recipeFrom(id)}
-                  title={t('Keep how this picture was made as a recipe: its words, cards, settings and seed')}
-                  className={ROW}
-                >
-                  {t('Save as a recipe')}</button>
-                <button
-                  type="button"
-                  onClick={() => void referenceFrom(id)}
-                  title={t('Keep this picture as a reference card: for its pose, for who is in it, or for its style')}
-                  className={ROW}
-                >
-                  {t('Use as a reference')}</button>
-                <CardPictureAction id={id} cards={draft?.params.cards ?? []} />
-                {tagger && (
-                  <button type="button" onClick={() => void putTags({ id })} title={t('Read its booru tags and put them at the end of Compose\'s own words')} className={ROW}>
-                    {t('Take its tags')}</button>
-                )}
-                {captioner && (
-                  <button type="button" onClick={() => void putDescription({ id })} title={t('Describe it in sentences and put them at the end of Compose\'s own words')} className={ROW}>
-                    {t('Take its description')}</button>
-                )}
-              </>
-            )}
-            {editable && <EditElsewhere id={id} row={ROW} />}
-            {editable && <Cutout id={id} row={ROW} />}
-            {editable && <Mockup id={id} row={ROW} />}
-            <ExportDialog ids={[id]} label={t('Export…')} hint={t('As PNG, JPEG or WebP, smaller, with a watermark, with its settings or without')} row={ROW} />
-            <hr className="my-2 border-border" />
-            {viewing.ids.length > 1 && (
-              <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
-                <Key>← →</Key>
-                {t('Step through the sheet')}</p>
-            )}
-            <p className="flex h-7 items-center gap-2.5 px-2 text-xs text-muted-foreground">
-              <Key>0</Key>
-              {t('Wheel zooms, drag moves, 0 resets')}</p>
-            <button type="button" onClick={() => view(null)} className={cn(ROW, 'mt-auto')}>
-              <Key>{t('Esc')}</Key>
-              {t('Close')}</button>
-          </aside>
-        </>
-      )}
     </div>
   )
 
@@ -864,23 +776,33 @@ export function Viewer() {
     <span className="ml-auto flex shrink-0 items-center gap-0.5">
       {current && (
         <>
-          <button type="button" onClick={pick} className={cn(CHIP, current.picked && 'font-semibold text-chosen')}>
-            <Key>P</Key>
+          <button
+            type="button"
+            onClick={pick}
+            aria-pressed={current.picked}
+            title={current.picked ? t('Picked · press to take back') : t('Pick')}
+            className={cn(CHIP, current.picked && 'bg-chosen font-semibold text-background hover:bg-chosen/90')}
+          >
+            {current.picked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
             {current.picked ? t('Picked') : t('Pick')}
+            <Key>P</Key>
           </button>
-          <button type="button" onClick={reject} className={cn(CHIP, current.rejected && 'text-muted-foreground')}>
-            <Key>X</Key>
+          <button type="button" onClick={reject} aria-pressed={current.rejected} className={cn(CHIP, current.rejected && 'bg-accent text-muted-foreground')}>
+            <X className="size-3.5" aria-hidden />
             {current.rejected ? t('Rejected') : t('Reject')}
+            <Key>X</Key>
           </button>
           <button type="button" onClick={() => void moreLike(id)} title={t('More like this')} aria-label={t('More like this')} className={CHIP}>
-            <Key>M</Key>
+            <Sparkles className="size-3.5" aria-hidden />
             {words && t('More like this')}
+            <Key>M</Key>
           </button>
         </>
       )}
       <button type="button" onClick={compare} title={beside ? t('Stop comparing') : t('Keep beside the next ones')} aria-label={beside ? t('Stop comparing') : t('Keep beside')} className={CHIP}>
-        <Key>C</Key>
+        <Columns2 className="size-3.5" aria-hidden />
         {(words || finished) && (beside ? t('Stop comparing') : t('Keep beside'))}
+        <Key>C</Key>
       </button>
       {firstBefore && (
         <button
@@ -890,8 +812,10 @@ export function Viewer() {
           title={before ? t('Take the version before away') : t('Put the version before beside it')}
           className={cn(CHIP, before && 'bg-accent font-semibold')}
         >
+          <History className="size-3.5" aria-hidden />
+          {t('Before')}
           <Key>B</Key>
-          {t('Before')}</button>
+        </button>
       )}
       {draft && madeInBar && (
         <div ref={madeInside} className="flex">
@@ -922,6 +846,7 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
+                    title={t('Keep how this picture was made as a recipe: its words, cards, settings and seed')}
                     onClick={() => {
                       setMenu(false)
                       void recipeFrom(id)
@@ -932,6 +857,7 @@ export function Viewer() {
                     type="button"
                     role="menuitem"
                     className={ROW}
+                    title={t('Keep this picture as a reference card: for its pose, for who is in it, or for its style')}
                     onClick={() => {
                       setMenu(false)
                       void referenceFrom(id)
@@ -944,6 +870,7 @@ export function Viewer() {
                       type="button"
                       role="menuitem"
                       className={ROW}
+                      title={t("Read its booru tags and put them at the end of Compose's own words")}
                       onClick={() => {
                         setMenu(false)
                         void putTags({ id })
@@ -956,6 +883,7 @@ export function Viewer() {
                       type="button"
                       role="menuitem"
                       className={ROW}
+                      title={t("Describe it in sentences and put them at the end of Compose's own words")}
                       onClick={() => {
                         setMenu(false)
                         void putDescription({ id })
@@ -991,95 +919,98 @@ export function Viewer() {
           )}
         </div>
       )}
+      <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
       <button type="button" onClick={() => view(null)} className={CHIP}>
+        {t('Close')}
         <Key>{t('Esc')}</Key>
-        {t('Close')}</button>
+      </button>
     </span>
   )
 
   return (
     <div role="dialog" aria-modal="true" aria-label={t('Picture, large')} className="absolute inset-0 z-30 flex flex-col bg-canvas">
       {stage}
-      {!side && (
-        <div data-panel className="relative flex h-10 shrink-0 bg-card text-[13px]">
-          {before ? (
-            <>
-              <div ref={choosingInside} className="flex min-w-0 flex-1 items-center gap-2 border-r px-3">
-                <span className="shrink-0 text-[11px] text-muted-foreground">{t('Before')}</span>
-                <VersionMenu list={list} names={names} shown={id} chosen={before} open={choosing} setOpen={setChoosing} onChoose={chooseBefore} />
-                <span role="group" aria-label={t('How the two are shown')} className="flex shrink-0 items-center gap-1">
-                  <span className="flex rounded-md border border-input p-0.5">
-                    {(['side', 'split'] as const).map((item) => {
-                      const on = item === 'split' ? split : !split
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          aria-pressed={on}
-                          disabled={item === 'split' && !fits}
-                          title={item === 'split' && !fits ? t('Split needs two pictures of one size: this one was extended') : undefined}
-                          onClick={() => !on && switchMode()}
-                          className={cn(
-                            'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground',
-                            on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          {item === 'split' ? t('Split') : t('Side by side')}
-                        </button>
-                      )
-                    })}
-                  </span>
-                  <Key>S</Key>
+      <div data-panel className={cn('relative flex shrink-0 text-[13px]', paired ? 'h-10 bg-card' : 'h-16 bg-canvas')}>
+        {before ? (
+          <>
+            <div ref={choosingInside} className="flex min-w-0 flex-1 items-center gap-2 border-r px-3">
+              <span className="shrink-0 text-[11px] text-muted-foreground">{t('Before')}</span>
+              <VersionMenu list={list} names={names} shown={id} chosen={before} open={choosing} setOpen={setChoosing} onChoose={chooseBefore} />
+              <span role="group" aria-label={t('How the two are shown')} className="flex shrink-0 items-center gap-1">
+                <span className="flex rounded-md border border-input p-0.5">
+                  {(['side', 'split'] as const).map((item) => {
+                    const on = item === 'split' ? split : !split
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={item === 'split' && !fits}
+                        title={item === 'split' && !fits ? t('Split needs two pictures of one size: this one was extended') : undefined}
+                        onClick={() => !on && switchMode()}
+                        className={cn(
+                          'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground',
+                          on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {item === 'split' ? t('Split') : t('Side by side')}
+                      </button>
+                    )
+                  })}
                 </span>
-                <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
-                  {lens.zoom === 1 ? t('fits the window, {0}%', Math.round(scale * 100)) : one ? '1 : 1' : `${Math.round(scale * 100)}%`}
-                </span>
-                {oneButton}
-              </div>
-              <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-                <span className="shrink-0 font-semibold">{names[id] ?? (finished ? t('Finished') : position)}</span>
-                <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
-                  {seed && t('seed {0}', seed)}
-                  {of && ` · ${size?.width} × ${size?.height}`}
-                </span>
-                <State picture={current} small />
-                {actions}
-              </div>
-            </>
-          ) : beside ? (
-            <>
-              <div className="flex min-w-0 flex-1 items-center gap-3 border-r px-3">
-                <span className="shrink-0 font-semibold">{finished ? t('Draft') : t('Kept')}</span>
-                {seedOf(kept) && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seedOf(kept)}</span>}
-                <State picture={kept} small />
-                <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
-                  {t('Both halves zoom and move together ·')}{' '}{lens.zoom === 1 ? t('fits the window, {0}%', Math.round(scale * 100)) : one ? '1 : 1' : `${Math.round(scale * 100)}%`}
-                </span>
-                {oneButton}
-              </div>
-              <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-                <span className="shrink-0 font-semibold tabular-nums">{finished ? t('Finished') : position}</span>
-                <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
-                  {seed && t('seed {0}', seed)}
-                  {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}
-                </span>
-                <State picture={current} small />
-                {actions}
-              </div>
-            </>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
-              {position && <span className="shrink-0 font-semibold tabular-nums">{position}</span>}
-              {seed && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seed}</span>}
-              <State picture={current} small />
-              <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{scaleLine}</span>
+                <Key>S</Key>
+              </span>
+              <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                {lens.zoom === 1 ? t('fits the window, {0}%', Math.round(scale * 100)) : one ? '1 : 1' : `${Math.round(scale * 100)}%`}
+              </span>
               {oneButton}
-              {chip}
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
+              <span className="shrink-0 font-semibold">{names[id] ?? (finished ? t('Finished') : position)}</span>
+              <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                {seed && t('seed {0}', seed)}
+                {of && ` · ${size?.width} × ${size?.height}`}
+              </span>
+              <State picture={current} small />
               {actions}
             </div>
-          )}
-        </div>
-      )}
+          </>
+        ) : beside ? (
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-3 border-r px-3">
+              <span className="shrink-0 font-semibold">{finished ? t('Draft') : t('Kept')}</span>
+              {seedOf(kept) && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seedOf(kept)}</span>}
+              <State picture={kept} small />
+              <span className="ml-auto min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                {t('Both halves zoom and move together ·')}{' '}{lens.zoom === 1 ? t('fits the window, {0}%', Math.round(scale * 100)) : one ? '1 : 1' : `${Math.round(scale * 100)}%`}
+              </span>
+              {oneButton}
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
+              <span className="shrink-0 font-semibold tabular-nums">{finished ? t('Finished') : position}</span>
+              <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
+                {seed && t('seed {0}', seed)}
+                {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}
+              </span>
+              <State picture={current} small />
+              {actions}
+            </div>
+          </>
+        ) : (
+          // A picture alone: one bar floating centred under it, its state the first button.
+          <div className="flex min-w-0 flex-1 items-center justify-center px-3">
+            <div className="relative flex h-11 min-w-0 max-w-full items-center gap-2 rounded-panel border bg-popover px-2 shadow-elevation-3">
+              {position && <span className="shrink-0 pl-1 text-xs font-semibold tabular-nums">{position}</span>}
+              {seed && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t('seed')}{' '}{seed}</span>}
+              <span title={t('Wheel zooms, drag moves, 0 resets')} className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{scaleLine}</span>
+              {oneButton}
+              {chip}
+              <span aria-hidden className="h-5 w-px shrink-0 bg-divider" />
+              {actions}
+            </div>
+          </div>
+        )}
+      </div>
       {round && <PanoramaView url={api.imageUrl(id, 'full')} onClose={() => setRound(false)} />}
     </div>
   )
