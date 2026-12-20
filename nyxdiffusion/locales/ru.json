@@ -2970,7 +2970,6 @@
   "The index finger straight, the rest curled.": "Указательный палец прямой, остальные согнуты.",
   "The jitter, tilt, spacing and roughness set by hand.": "Дрожание, наклон, интервал и шероховатость задаются вручную.",
   "The keys of this page": "Клавиши этой страницы",
-  "The language of the page": "Язык страницы",
   "The larger text detector (PP-OCR server): slower, finds small and slanted lines too.": "Большой детектор текста (PP-OCR server): медленнее, находит и мелкие, и наклонные строки.",
   "The last job failed. {0}": "Последняя задача не удалась. {0}",
   "The last share of the steps follows the words alone, and the negative is not worked out there, so those steps cost half.": "Последняя доля шагов идёт только по словам, а негатив там не считается, поэтому эти шаги стоят вдвое дешевле.",
@@ -3125,7 +3124,6 @@
   "The text is a sound effect, sized to the area and put in its middle.": "Текст — звуковой эффект, по размеру области и по её центру.",
   "The text is fitted into the area as into a bubble; its fill decides whether a bubble is painted first.": "Текст вписывается в область как в пузырь; от заливки зависит, рисуется ли сначала пузырь.",
   "The text tool's server does not answer: {0}": "Сервер инструмента для текста не отвечает: {0}",
-  "The theme of the page": "Тема страницы",
   "The thumb straight, the fingers curled.": "Большой палец прямой, остальные согнуты.",
   "The tile shows the middle of it at 3 : 4.": "На миниатюре видна её середина в пропорции 3 : 4.",
   "The tiled finish did not take part in the pass.": "Доводка плитками не участвовала в проходе.",
@@ -3523,7 +3521,6 @@
   "Open on": "Открывать на",
   "Quiet desk": "Тихий стол",
   "Save as a file": "Сохранить файлом",
-  "Settings: which stations and tools are shown, and in what order; setups to keep and hand to others": "Настройки: какие станции и инструменты показывать и в каком порядке; настройки вида, чтобы сохранить и передать другим",
   "setup": "настройка",
   "setups": "настройки",
   "Setups": "Настройки вида",
@@ -3536,7 +3533,6 @@
   "The page now": "Страница сейчас",
   "The path a picture goes through": "Путь картинки",
   "The station the page shows when it opens": "Станция, которую страница показывает при открытии",
-  "The tools of Fix, as they stand after it in the top bar. A hidden tool is not offered; Fix opens on the first one shown.": "Инструменты Fix в том порядке, в каком они стоят после него в верхней панели. Скрытый инструмент не предлагается; Fix открывается на первом показанном.",
   "There is no such setup.": "Такой настройки вида нет.",
   "This setup comes with the add-on “{0}”: switch the add-on off to take it away.": "Эта настройка вида пришла с дополнением «{0}»: чтобы убрать её, выключите дополнение.",
   "Took in the setup “{0}”: use it from the list.": "Настройка вида «{0}» принята: примените её из списка.",
@@ -4314,6 +4310,11 @@
   "Drag to look round, the wheel to come closer": "Тяните, чтобы осмотреться, колесом — приблизить",
   "Look round in 360°": "Осмотреться в 360°",
   "Look round the panorama": "Осмотр панорамы",
-  "The picture could not be opened.": "Не удалось открыть картинку."
+  "The picture could not be opened.": "Не удалось открыть картинку.",
+  "By hand, no model": "Вручную, без модели",
+  "Mend with a model": "Исправить моделью",
+  "Change with a model": "Изменить моделью",
+  "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "Язык и тема; какие станции и инструменты видны и в каком порядке; наборы настроек, чтобы сохранить и передать другим",
+  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Инструменты Fix в трёх группах слева от картинки. Инструмент двигается внутри своей группы; скрытый инструмент не предлагается; Fix открывается на первом видимом."
  }
 }

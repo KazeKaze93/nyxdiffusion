@@ -117,12 +117,12 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 ## 快速上手
 
 1. 从开始菜单启动 NyxDiffusion。引擎启动后，窗口就会打开。
-2. 在 **Pick** 上，点击顶栏下方那一行左侧的请求：会打开表单。在里面写提示词，关闭表单，再点 `Make a sheet`（在提示词里按 `Ctrl+Enter` 效果相同）。
+2. 在 **Pick** 上，点击工作站栏下方那一行左侧的请求：会打开表单。在里面写提示词，关闭表单，再点 `Make a sheet`（在提示词里按 `Ctrl+Enter` 效果相同）。
 3. 点击值得保留的草稿。它们会进入底部的托盘并一直留在那里，重启后也在。
 4. 点击托盘里的 `Finish`。每张选中的草稿都会被放大并重绘，然后在托盘里取代原来的草稿。
-5. 把鼠标移到托盘里的某张图上，在它上方的小面板里把它送到 `Fix`；如果要做成漫画格，就送到 `Letter`。顶栏的 `Keep` 会把结果放回托盘。
+5. 把鼠标移到托盘里的某张图上，在它上方的小面板里把它送到 `Fix`；如果要做成漫画格，就送到 `Letter`。工作站栏的 `Keep` 会把结果放回托盘。
 
-顶栏里的工作站按通常的工作顺序排列：**Compose › Pick › Fix**，旁边是 **Compare**、**Letter**（给需要加文字的图）和 **Video**，磁盘上有相应模型时还有 **Audio** 和 **3D**，右侧是 `Library`、`Recipes`、`Statistics`、`Civitai`、`Merge`（引擎能合并时）和 `Add-ons`，最后是 `Settings` 的齿轮。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。
+工作站在窗口左侧栏中，每个都是一个图标，名字在图标下方。最上面是通常的工作顺序 **Compose › Pick › Fix**，接着是旁边的 **Compare**、**Letter**（给需要加文字的图）和 **Video**，磁盘上有相应模型时还有 **Audio** 和 **3D**。再往下是存放内容的地方：`Library`、`Recipes`、`Statistics`、`Civitai`、`Merge`（引擎能合并时）和 `Add-ons`。`Settings` 在最后，位于左侧栏底部。窗口高度低于 860 px 时，存放内容的地方会收进一项 `Kept`，点开是它们的列表；当前所在的地方会显示在它的位置上。再次点击一个地方会回到 Pick。工作区上方是工作站栏：左侧是工作站的名字和一行说明，右侧是已加载的 checkpoint（Fix 和 Letter 中除外）。NyxDiffusion 会在上次离开的工作站打开；第一次打开时在 Compose，已经有草稿页时在 Pick。
 
 大多数设置都会说明自己的作用：把鼠标指向它，面板底部的那一行就会解释。
 
@@ -357,7 +357,7 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ## Fix: 人体、文字、任意位置、扩展画布、重画、改图、重新打光、调整、裁切、动态、变形、像素画、上色
 
-选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或顶栏的 `Fix`）。这个工作站有十三个工具，在顶栏 `Fix` 旁边切换。每个工具的种子、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
+选中的图从托盘送到 Fix（托盘中图片上方面板里的 `Fix`，或左侧栏的 `Fix`）。这个工作站有十三个工具，放在图片左侧的工具板中，分为三组：`Mend with a model`（Anatomy、Text、Repaint、Extend）、`Change with a model`（Redraw、Change、Relight、Colour）和 `By hand, no model`（Adjust、Frame、Motion、Warp、Pixel art）。窗口宽度小于 1240 px 时，工具板只显示图标，名字在提示中。工作站栏也会写出当前工具（`Fix › Repaint`）。每个工具的种子和尺寸、撤销和重做、`Keep` 和 `Close` 都在这一栏右侧，位置始终不变。
 
 | 工具 | 作用 |
 |---|---|
@@ -434,10 +434,10 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 
 ![Letter：精修后的图上放置了一个对话气泡、一个旁白框和一个拟声词](docs/images/letter.jpg)
 
-选中的图从托盘送到 Letter（托盘中图片上方面板里的 `Letter`，或顶栏的 `Letter`）。这个工作站就是 [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering) 的编辑器：对话气泡、旁白框、拟声词、符号和手绘区域，全部不经过模型直接画在图上。它的仓库中有完整说明。
+选中的图从托盘送到 Letter（托盘中图片上方面板里的 `Letter`，或左侧栏的 `Letter`）。这个工作站就是 [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering) 的编辑器：对话气泡、旁白框、拟声词、符号和手绘区域，全部不经过模型直接画在图上。它的仓库中有完整说明。
 
 - 离开输入框或按 `Ctrl+Enter` 时，文字就会排上去。
-- 顶栏的 `Keep` 把加了文字的图放进托盘，取代它所来自的那张图。一旦写了任何文字，它就会变为可用。
+- 工作站栏的 `Keep` 把加了文字的图放进托盘，取代它所来自的那张图。一旦写了任何文字，它就会变为可用。
 - 加文字总是从该图最新的、没有文字的版本开始，所以再次保存会替换原来的文字，而不是叠在上面写。加文字后又调过色的图，也会用同样的方式找回它的文字。
 - 写了什么、放在哪里，会按图片保存在浏览器中，最多保留最近 40 张：回到这张图时一切都还在，刷新页面后也一样。之后尺寸变了的图（加文字后又做了精修）会找回文字，但不会找回位置。
 - `Esc` 返回 Pick；其他按键是编辑器自己的（`V` `B` `P` `E` 切换工具，`F` 画框，按住 `C` 对比）。
@@ -458,7 +458,7 @@ Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture
 
 ## Video
 
-Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。它始终在顶栏中：Motion 和 Warp 不用模型做出的影片也会放到这里；磁盘上没有视频模型时，它自己不生成影片。
+Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始图片生成短影片，做法与 ComfyUI 为该模型提供的官方模板相同。它始终在左侧栏中：Motion 和 Warp 不用模型做出的影片也会放到这里；磁盘上没有视频模型时，它自己不生成影片。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -487,7 +487,7 @@ Video 工作站用 ComfyUI 核心中的视频模型，由文字或一张起始�
 
 ## Audio
 
-Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和歌曲，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有音频模型时，它会出现在顶栏中。
+Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和歌曲，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有音频模型时，它会出现在左侧栏中。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -503,7 +503,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## 3D
 
-3D 工作站由工作中的一张图片生成物体的模型，做法与 ComfyUI 为该模型提供的官方模板相同，并在可旋转的查看器中显示。磁盘上有 3D 模型时，它会出现在顶栏中。
+3D 工作站由工作中的一张图片生成物体的模型，做法与 ComfyUI 为该模型提供的官方模板相同，并在可旋转的查看器中显示。磁盘上有 3D 模型时，它会出现在左侧栏中。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -566,7 +566,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## Civitai
 
-顶栏右侧的 `Civitai` 是用来查找模型和发帖的工作站。
+左侧栏中的 `Civitai` 是用来查找模型和发帖的工作站。
 
 - **搜索**：关键词，或粘贴一个 Civitai 链接；`Kind`（大模型、LoRA、嵌入等）、`Made for`（底模）、`Sort` 和 `Period`。成人模型，以及被 Civitai 标为成人内容的示例图，在打开 `Adult models` 之前都会隐藏。
 - **模型页面**：它的版本、文件、触发词和示例图。注明了生成方式的示例图有 `Use these settings`，会打开填好请求的 Compose。
@@ -578,7 +578,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## Merge
 
-顶栏右侧的 `Merge` 把多个 checkpoint 合成一个。
+左侧栏中的 `Merge` 把多个 checkpoint 合成一个。
 
 - **Mix checkpoints**：`Weighted sum`（第一个的一部分加第二个的一部分）或 `Add difference`（第二个相对第三个学到的东西，加到第一个上），带比例。`By blocks` 让模型每个部分有自己的比例：`Base`、`In`、`Middle`、`Out`，或 `Each block…`（SD 1.5 为 IN00–OUT11，SDXL 为 IN00–OUT08），并有 `The second's look, the first's composition` 等预设。`Share of the second's text encoder` 混合文本编码器；0 保留第一个的。`LoRAs baked in` 把 LoRA 永久写入结果；不选第二个 checkpoint 时，只把 LoRA 烘焙进第一个。
 - **Try on a sheet** 用 Compose 上的请求在这个合并上出一张表，不写任何文件；图片记住这个合并，精修时也用它。
@@ -589,7 +589,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## 设置
 
-顶栏右端的齿轮打开 `Settings`（在 Fix 和 Letter 中位于 `More` 里）。`Stations` 选择顶栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和右侧的工作站各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：隐藏的工具不会出现，Fix 打开第一个显示的工具。`Request form` 对 Pick 和 Compose 上请求表单的字段做同样的事（文字始终在最前，检查点始终保留），并把数值和列表排成两列或一列。隐藏的字段保留其值，图板仍按它生成：如果它会改变图片且 Pick 上别处没有显示（反向提示词、一次多张、半程显示、Turbo、More like this 的差异程度），设置行会显示 `1 hidden setting in use`，点击即打开包含它们的表单，表单本身也可以重新显示它们。`Compose panel` 和 `Fix panel` 对 Compose 右侧栏的区块（已选卡片始终在最前）和 Fix 中 Anatomy 面板的分区做同样的事：隐藏的部分保留其内容，Compose 会提示正在使用的隐藏区块，两处都可以重新显示隐藏的部分。每次更改立即生效。
+左侧栏底部的 `Settings` 打开时位于 `Look`：页面的语言和主题（[主题](#主题)、[语言](#语言)）。`Stations` 选择左侧栏显示哪些工作站及其顺序：Compose 可以隐藏，Pick 和 Fix 始终保留，Compose › Pick › Fix 这条路径保持顺序；路径旁的工作站和存放内容的地方各自在组内移动。`Open on` 选择页面打开时的工作站，或上次离开时的那个。`Fix tools` 对 Fix 的工具做同样的事：工具只能在自己的组内移动，隐藏的工具不会出现，Fix 打开第一个显示的工具。以前做的布局会让每个工具留在它的组里。`Request form` 对 Pick 和 Compose 上请求表单的字段做同样的事（文字始终在最前，检查点始终保留），并把数值和列表排成两列或一列。隐藏的字段保留其值，图板仍按它生成：如果它会改变图片且 Pick 上别处没有显示（反向提示词、一次多张、半程显示、Turbo、More like this 的差异程度），设置行会显示 `1 hidden setting in use`，点击即打开包含它们的表单，表单本身也可以重新显示它们。`Compose panel` 和 `Fix panel` 对 Compose 右侧栏的区块（已选卡片始终在最前）和 Fix 中 Anatomy 面板的分区做同样的事：隐藏的部分保留其内容，Compose 会提示正在使用的隐藏区块，两处都可以重新显示隐藏的部分。每次更改立即生效。
 
 `Setups` 以名称保存布局，以便再次使用，并可导出为 `.nyxd-setup.json` 文件；`Open a setup file` 或把布局文件拖到页面任意位置即可导入，扩展包也可以在其 `setups/` 文件夹中带来布局。`Back to the usual layout` 让一切回到默认位置。当前使用的布局是数据文件夹中的 `setup.json`；没有这个文件时页面保持原样。旧版 NyxDiffusion 制作的布局仍然可用：之后新增的部分显示在默认位置，之后移除的部分会被忽略。
 
@@ -597,9 +597,9 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 
 ## 主题
 
-顶栏右端的调色板按钮用来选择页面主题：`Like the system`（跟随 Windows、macOS 或浏览器的深色/浅色，并随之变化）、`Dark`（默认）或 `Light`，以及其他人制作的主题。选择保存在浏览器中，各个站点（包括 Letter 和 Fix）都会跟随。
+Settings › `Look` 中的 `Theme` 用来选择页面主题：`Like the system`（跟随 Windows、macOS 或浏览器的深色/浅色，并随之变化）、`Dark`（默认）或 `Light`，以及其他人制作的主题。选择保存在浏览器中，各个站点（包括 Letter 和 Fix）都会跟随。
 
-自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（菜单会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29`、表面 `rail`、`sunken`、`raised`、`selected`、状态 `success`、`disabled`、`progress` 等。文件中的其他内容都会被忽略：主题设置颜色，也可以带来声音。磁盘上修改过的文件会在下次打开菜单时重新读取。
+自己的主题是数据文件夹 `themes/` 中的一个 `.json` 文件（Settings › `Look` 会显示位置），或者放在已启用附加组件的 `themes/` 文件夹中：`{"name": "Forest", "base": "dark", "tokens": {"background": "#0f1a14", "card": "#15241b", "primary": "#4ade80", "primary-foreground": "#052e16"}}`。`base` 是它所基于的内置主题；`tokens` 修改页面的部分颜色，每个值可以是十六进制颜色，或页面自己的写法（`142 69% 58%`：色相、饱和度、亮度）。名称取自 `ui/src/index.css`，去掉 `--`：`background`、`foreground`、`card`、`popover`、`primary`、`primary-foreground`、`secondary`、`muted`、`muted-foreground`、`accent`、`border`、`input`、`ring`、`destructive`、`warning`、`chosen`、`found`、`mask`、`region-1` 到 `region-4`、`cat-0` 到 `cat-29`、表面 `rail`、`sunken`、`raised`、`selected`、状态 `success`、`disabled`、`progress` 等。文件中的其他内容都会被忽略：主题设置颜色，也可以带来声音。磁盘上修改过的文件会在下次打开列表时重新读取。
 
 主题可以为页面的声音带来自己的文件：`"sounds": {"done": "chime.ogg", "failed": "low.wav", "pick": "tick.mp3", "keep": "pop.flac"}`，每个都是主题文件旁边的文件（`.wav`、`.ogg`、`.mp3` 或 `.flac`，不超过 2 MB）；主题没有带来的声音使用应用自己的声音。
 
@@ -609,13 +609,13 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 
 ## 语言
 
-调色板旁边的语言按钮用来选择页面语言：English、Русский、简体中文，以及其他人制作的翻译。页面会用所选语言重新绘制，选择保存在浏览器中。服务器说的话（错误、任务和工具的提示、设置的说明）也会使用该语言，桌面应用的托盘菜单、退出确认和设置页面同样如此。翻译中没有的文本保持英文，服务器由片段拼成的句子也保持英文。
+Settings › `Look` 中它旁边的 `Language` 用来选择页面语言：English、Русский、简体中文，以及其他人制作的翻译。页面会用所选语言重新绘制，选择保存在浏览器中。服务器说的话（错误、任务和工具的提示、设置的说明）也会使用该语言，桌面应用的托盘菜单、退出确认和设置页面同样如此。翻译中没有的文本保持英文，服务器由片段拼成的句子也保持英文。
 
-自己的翻译是数据文件夹 `locales/` 中的一个 `.json` 文件（菜单会显示位置），或者放在已启用附加组件的 `locales/` 文件夹中：`{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`。每个键是页面英文原文，值是该语言的同一文本；`{0}`、`{1}` 是稍后填入的值，可以调换位置；`{0|单数形式|其他形式}` 是随数字 `{0}` 变化的词，按语言的复数类别依次给出（中文只需一种形式）。与内置语言代码相同的文件会修改或补充它的文本。包含页面全部文本的模板是 `nyxdiffusion/locales/template.json`。
+自己的翻译是数据文件夹 `locales/` 中的一个 `.json` 文件（Settings › `Look` 会显示位置），或者放在已启用附加组件的 `locales/` 文件夹中：`{"code": "de", "name": "Deutsch", "strings": {"Save": "Speichern", "{0} {0|picture|pictures}": "{0} {0|Bild|Bilder}"}}`。每个键是页面英文原文，值是该语言的同一文本；`{0}`、`{1}` 是稍后填入的值，可以调换位置；`{0|单数形式|其他形式}` 是随数字 `{0}` 变化的词，按语言的复数类别依次给出（中文只需一种形式）。与内置语言代码相同的文件会修改或补充它的文本。包含页面全部文本的模板是 `nyxdiffusion/locales/template.json`。
 
 ## 附加组件
 
-顶栏右侧的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项、样机模板、页面布局（[设置](#设置)）、主题（[主题](#主题)）和翻译（[语言](#语言)）。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问。附加组件保存在数据文件夹的 `addons/` 中。附加组件 `mockups/` 文件夹里的样机模板是一张图片和旁边同名的 `.json`：`{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`，四个角是位置在图片像素中的坐标，从左上角起绕一圈，`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。弯曲的位置：`curve`（0 到 180）是看到的圆柱的度数，用于马克杯或罐子；`bow`（0 到 0.3）是上下边缘在中间下垂多少，以高度的比例计；`displace` 是旁边的一张灰度图，它的亮度会移动图片，用于衬衫的褶皱（中灰不动，白和黑最多移动 `depth` 像素，1 到 64，默认 12）。
+左侧栏中的 `Add-ons` 列出其他人为 NyxDiffusion 制作的内容：卡片包、LUT、字体、调色方案、配方、采样选项、样机模板、页面布局（[设置](#设置)）、主题（[主题](#主题)）和翻译（[语言](#语言)）。`Open an add-on .zip` 接受一个压缩包：先检查（只允许数据文件，不允许链接，不能超出自己的文件夹），并在加入前显示内容。每个附加组件都可以在不重启的情况下开关，或彻底删除。以代码写成的采样选项以 NyxDiffusion 自身的权限运行，因此会先请求信任，代码改变时会再次询问。附加组件保存在数据文件夹的 `addons/` 中。附加组件 `mockups/` 文件夹里的样机模板是一张图片和旁边同名的 `.json`：`{"name": "Poster in a hall", "corners": [[x, y], [x, y], [x, y], [x, y]], "light": 1, "mask": "poster-mask.png"}`，四个角是位置在图片像素中的坐标，从左上角起绕一圈，`light`（0 到 1）是图片接受多少位置的光线，`mask`（可选）是旁边的一张图片，白色处显示图片。弯曲的位置：`curve`（0 到 180）是看到的圆柱的度数，用于马克杯或罐子；`bow`（0 到 0.3）是上下边缘在中间下垂多少，以高度的比例计；`displace` 是旁边的一张灰度图，它的亮度会移动图片，用于衬衫的褶皱（中灰不动，白和黑最多移动 `depth` 像素，1 到 64，默认 12）。
 
 ## 文件存放位置
 
@@ -657,7 +657,7 @@ Settings 中的 `Sounds`：任务完成或失败、选中图片或保存内容�
 | 你看到的情况 | 怎么办 |
 |---|---|
 | 更新后页面看起来还是旧的 | 强制刷新页面（Ctrl+F5） |
-| 顶部的 `Fix` 和 `Letter` 是灰色的 | 它们作用于选中的图：先在草稿页上选中一张 |
+| 左侧栏中的 `Fix` 和 `Letter` 是灰色的 | 它们作用于选中的图：先在草稿页上选中一张 |
 | `Finish` 旁边没有 `Details` | 模型的 `ultralytics` 文件夹中没有文件名包含 `face`、`hand` 或 `ntd11` 的文件 |
 | 模型列表为空 | 模型文件夹中没有找到任何大模型。在托盘图标的设置中检查该文件夹或其中的链接，然后重启引擎 |
 | 模型架上缺少某个 LoRA | 它是为与当前大模型不同的底模制作的：去 `For other bases` 中找，或设定大模型的系列 |

@@ -22,7 +22,7 @@ test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, re
     route.fulfill({ status: 400, json: { error: 'stopped here' } })
   })
   await open(page)
-  await page.locator('header').getByRole('button', { name: '3D', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
   await expect(form.getByRole('combobox', { name: 'Faces' })).toBeVisible()
   await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveCount(0)
@@ -37,7 +37,7 @@ test('a finer shape kept from before that is not here any more reads as off', as
   // The fake host has the stages 512 and 1024; 1536 was kept from a setup that had it.
   await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1536 })))
   await open(page)
-  await page.locator('header').getByRole('button', { name: '3D', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
   await expect(form.getByRole('combobox', { name: 'Finer shape' })).toHaveText('Off')
 })
@@ -48,7 +48,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   await open(page)
-  await page.locator('header').getByRole('button', { name: 'Pick', exact: true }).first().click()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Pick', exact: true }).first().click()
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).filter({ has: page.locator(`img[src*="${id}"]`) }).hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Make 3D', exact: true }).click()
   await expect(current(page)).toHaveText('3D')

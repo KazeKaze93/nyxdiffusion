@@ -2970,7 +2970,6 @@
   "The index finger straight, the rest curled.": "食指伸直，其余弯曲。",
   "The jitter, tilt, spacing and roughness set by hand.": "手动设置的抖动、倾斜、间距和粗糙度。",
   "The keys of this page": "本页的按键",
-  "The language of the page": "页面语言",
   "The larger text detector (PP-OCR server): slower, finds small and slanted lines too.": "较大的文字检测器（PP-OCR server）：较慢，也能找到小的和倾斜的文字行。",
   "The last job failed. {0}": "上一个任务失败了。{0}",
   "The last share of the steps follows the words alone, and the negative is not worked out there, so those steps cost half.": "最后一部分步数只跟随描述词，那里不计算反向词，所以这些步只花一半时间。",
@@ -3125,7 +3124,6 @@
   "The text is a sound effect, sized to the area and put in its middle.": "文字是音效字，按区域大小调整并放在区域中央。",
   "The text is fitted into the area as into a bubble; its fill decides whether a bubble is painted first.": "文字像放进气泡一样排进区域；由填充决定是否先画气泡。",
   "The text tool's server does not answer: {0}": "文字工具的服务器没有响应：{0}",
-  "The theme of the page": "页面主题",
   "The thumb straight, the fingers curled.": "拇指伸直，其余手指弯曲。",
   "The tile shows the middle of it at 3 : 4.": "缩略图按 3 : 4 显示它的中间部分。",
   "The tiled finish did not take part in the pass.": "分块精修没有参与这次处理。",
@@ -3523,7 +3521,6 @@
   "Open on": "启动时打开",
   "Quiet desk": "安静桌面",
   "Save as a file": "另存为文件",
-  "Settings: which stations and tools are shown, and in what order; setups to keep and hand to others": "设置：显示哪些工作站和工具及其顺序；可保存并分享给他人的布局",
   "setup": "布局",
   "setups": "布局",
   "Setups": "布局",
@@ -3536,7 +3533,6 @@
   "The page now": "当前页面",
   "The path a picture goes through": "图片经过的路径",
   "The station the page shows when it opens": "页面打开时显示的工作站",
-  "The tools of Fix, as they stand after it in the top bar. A hidden tool is not offered; Fix opens on the first one shown.": "Fix 的工具，按它们在顶栏中 Fix 之后的顺序排列。隐藏的工具不会出现；Fix 会打开第一个显示的工具。",
   "There is no such setup.": "没有这个布局。",
   "This setup comes with the add-on “{0}”: switch the add-on off to take it away.": "此布局来自扩展包“{0}”：关闭该扩展包即可移除。",
   "Took in the setup “{0}”: use it from the list.": "已导入布局“{0}”：可从列表中使用。",
@@ -4314,6 +4310,11 @@
   "Drag to look round, the wheel to come closer": "拖动以环顾四周，滚轮拉近",
   "Look round in 360°": "360° 环顾",
   "Look round the panorama": "环顾全景",
-  "The picture could not be opened.": "无法打开图片。"
+  "The picture could not be opened.": "无法打开图片。",
+  "By hand, no model": "手动，不用模型",
+  "Mend with a model": "用模型修补",
+  "Change with a model": "用模型改变",
+  "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "语言和主题；显示哪些工位和工具、以什么顺序；可保存并分享给他人的布局",
+  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Fix 的工具，分三组排在图片左侧。工具只在本组内移动；隐藏的工具不再提供；Fix 打开时选中第一个显示的工具。"
  }
 }
