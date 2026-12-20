@@ -1,13 +1,14 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Braces, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Star } from 'lucide-react'
+import { Braces, ChevronDown, ChevronRight, ImageOff, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { TileSizes } from '@/components/ui/controls'
 import { ClearButton, FIELD, Labeled, RequestForm } from '@/components/Sheet'
 import { counted, DISABLED, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
-import { categoryColor } from '@/lib/category'
+import { categoryColor, categoryName } from '@/lib/category'
 import { useClosing } from '@/lib/closing'
 import { settingsSentence } from '@/lib/loras'
 import { onLabels } from '@/lib/sampling'
@@ -246,7 +247,7 @@ function PackList({
             </RowMore>
             {open &&
               pack.categories.map((entry) =>
-                row(entry.name, entry.count, chosen && category === entry.name, () => choose(pack.source, entry.name), true),
+                row(categoryName(entry.name), entry.count, chosen && category === entry.name, () => choose(pack.source, entry.name), true),
               )}
           </div>
         )
@@ -348,13 +349,13 @@ const CardTile = memo(function CardTile({
           events.rest?.(null)
         }}
         className={cn(
-          'flex h-full w-full items-center gap-2 rounded-[6px] pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+          'flex h-full w-full items-center gap-2 rounded-lg pl-[18px] pr-3 text-left outline-none hover:bg-accent focus-visible:bg-accent',
           // Room for the star where it shows; none where it is absent.
           liked ? 'pr-[34px]' : 'group-hover:pr-[34px] group-focus-within:pr-[34px]',
           wide && 'shadow-lg',
           place > 0
-            ? 'bg-[color-mix(in_srgb,hsl(var(--chosen))_14%,hsl(var(--card)))] shadow-[inset_0_0_0_2px_hsl(var(--chosen))]'
-            : 'bg-card shadow-[inset_0_0_0_1px_hsl(var(--border))]',
+            ? 'bg-raised shadow-[inset_0_0_0_2px_hsl(var(--chosen))]'
+            : 'bg-raised shadow-elevation-1',
         )}
       >
         {place === 0 && (
@@ -454,8 +455,10 @@ const PictureTile = memo(function PictureTile({
         onPointerEnter={() => point(card)}
         onFocus={() => point(card)}
         onBlur={() => point(null)}
-        className="relative block h-full w-full overflow-hidden rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-        style={shown ? undefined : { background: `color-mix(in srgb, ${stripe} 10%, hsl(var(--card)))` }}
+        className={cn(
+          'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:ring-2 focus-visible:ring-ring/60',
+          shown ? 'bg-canvas' : 'bg-raised',
+        )}
       >
         {shown ? (
           <>
@@ -482,14 +485,22 @@ const PictureTile = memo(function PictureTile({
           </>
         ) : (
           <>
-            {place === 0 && <span aria-hidden className="absolute bottom-3 left-[7px] top-3 w-[3px] rounded-[2px]" style={{ background: stripe }} />}
-            <span className="flex h-full items-center gap-1.5 pl-[18px] pr-3">
-              {holds && (
-                <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-[13px] font-semibold text-muted-foreground">
-                  −
-                </span>
-              )}
-              <span className="line-clamp-4 min-w-0 break-words text-[13px] font-semibold leading-snug">{card.title}</span>
+            {/* A card without a picture: a neutral tile, its category a short hairline, never a fill. */}
+            <span aria-hidden className="absolute left-3 top-0 h-[3px] w-6 rounded-b-[2px]" style={{ background: stripe }} />
+            <span className="flex h-full flex-col gap-1 px-3 pb-2.5 pt-3.5">
+              <span className="flex min-w-0 items-start gap-1.5">
+                {holds && (
+                  <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt: it only holds back')} className="shrink-0 text-sm font-semibold text-muted-foreground">
+                    −
+                  </span>
+                )}
+                <span className={cn('line-clamp-2 min-w-0 break-words text-sm font-semibold leading-snug', place > 0 && 'pr-5')}>{card.title}</span>
+              </span>
+              <span className="line-clamp-3 min-w-0 break-words text-xs leading-snug text-muted-foreground">{card.prompt || card.negative}</span>
+              <span className="mt-auto flex items-center gap-1 text-2xs text-faint">
+                <ImageOff className="size-3" aria-hidden />
+                {t('no picture yet')}
+              </span>
             </span>
           </>
         )}
@@ -497,12 +508,12 @@ const PictureTile = memo(function PictureTile({
         <span
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-0 rounded-[6px]',
-            place > 0 ? 'shadow-[inset_0_0_0_2px_hsl(var(--chosen))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))] group-hover:shadow-[inset_0_0_0_1px_hsl(var(--ring))]',
+            'pointer-events-none absolute inset-0 rounded-panel',
+            place > 0 ? 'shadow-[inset_0_0_0_2px_hsl(var(--chosen))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))]',
           )}
         />
         {(place > 0 || parts) && (
-          <span className="absolute left-1.5 top-1.5 flex flex-col items-start gap-1">
+          <span className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
             {place > 0 && <Place place={place} />}
             {parts && (
               <span aria-label={t('In part {0}', parts.split('').join(' and '))} className="flex gap-[2px]">
@@ -528,8 +539,9 @@ const PictureTile = memo(function PictureTile({
           <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
         )}
       </button>
-      {/* Beside the tile's button, not in it: a click on them does not choose the card. */}
-      <span className="absolute right-1.5 top-1.5 flex gap-1">
+      {/* Beside the tile's button, not in it: a click on them does not choose the card. Left of
+          the number of a chosen card. */}
+      <span className={cn('absolute top-1.5 flex gap-1', place > 0 || parts ? 'right-8' : 'right-1.5')}>
         <button
           type="button"
           aria-label={t('The picture of {0}', card.title)}
@@ -572,7 +584,7 @@ function InfoLine() {
         <>
           <span className="shrink-0 text-[13px] font-semibold">{card.title}</span>
           <span className="shrink-0 text-muted-foreground">
-            {card.category} · {packName(card.source)}
+            {categoryName(card.category)} · {packName(card.source)}
             {!card.prompt && card.negative ? t(' · only holds back') : ''}
           </span>
           <span className="min-w-0 flex-1 truncate">{card.description || card.prompt}</span>
@@ -980,9 +992,10 @@ export function ComposeStation() {
     if (group !== before) {
       before = group
       cells.push(
-        <h3 key={`group:${group}`} className="col-span-full flex h-6 items-center gap-2 text-xs tracking-[0.04em] text-muted-foreground">
-          <span aria-hidden className="size-2 shrink-0" style={{ background: categoryColor(card.category) }} />
-          {card.category} · {sizes.get(group) ?? ''}
+        <h3 key={`group:${group}`} className="col-span-full flex h-6 items-center gap-2 text-xs text-muted-foreground">
+          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: categoryColor(card.category) }} />
+          <span className="text-sm font-semibold text-foreground">{categoryName(card.category)}</span>
+          <span className="tabular-nums">{sizes.get(group) ?? ''}</span>
           {(source === '' || source === FAVOURITES) && <span className="opacity-70">· {packName(card.source)}</span>}
           <TokenChip category={card.category} words={target >= 0 && request.regions ? request.regions.prompts[target] : request.prompt} put={putToken} />
           <MakeChip
@@ -1125,24 +1138,7 @@ export function ComposeStation() {
                     {t('Stop')}</Button>
                 </span>
               )}
-              <div role="group" aria-label={t('Size of the tiles')} className="flex shrink-0 items-center gap-1">
-                <span className="mr-1 text-xs text-muted-foreground">{t('Tiles')}</span>
-                {(['S', 'M', 'L'] as CardTiles[]).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={tiles === size}
-                    title={t('Tiles at least {0} pixels wide', CARD_TILE_WIDTH[size])}
-                    onClick={() => setTiles(size)}
-                    className={cn(
-                      'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                      tiles === size ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {size}
-                  </button>
-                ))}
-              </div>
+              <TileSizes label={t('Size of the tiles')} value={tiles} sizes={['S', 'M', 'L'] as CardTiles[]} onChange={setTiles} title={(size) => t('Tiles at least {0} pixels wide', CARD_TILE_WIDTH[size])} />
             </div>
             {request.regions && (
               <div role="toolbar" aria-label={t('Cards go to')} className="mx-4 mt-2 flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-secondary px-2">

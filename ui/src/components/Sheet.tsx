@@ -8,13 +8,14 @@ import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
+import { Kbd } from '@/components/ui/kbd'
 import { useClosing } from '@/lib/closing'
 import { ModelPart } from '@/components/ModelPart'
 import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
-import { Select, Slider, Switch, ToggleGroup } from '@/components/ui/controls'
+import { Select, Slider, Switch, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
@@ -664,7 +665,8 @@ export function RequestStrip() {
     .join(' · ')
   const labels = onLabels(options, request)
   return (
-    <div className="relative flex h-10 shrink-0 items-center gap-3 border-b px-4">
+    // The request as one card floating over the sheets (the Composer of the redesign).
+    <div className="relative mx-4 mt-3 flex h-11 shrink-0 items-center gap-3 rounded-panel border bg-popover px-3 shadow-elevation-2">
       <div ref={formInside} className="flex min-w-0 shrink items-center">
         <button
           type="button"
@@ -721,24 +723,7 @@ export function RequestStrip() {
           {t('{0} hidden {0|setting|settings} in use', inUse.split(',').length)}
         </button>
       )}
-      <div role="group" aria-label={t('Size of the tiles')} className="flex shrink-0 items-center gap-1">
-        <span className="mr-1 text-xs text-muted-foreground">{t('Tiles')}</span>
-        {(['S', 'M', 'L'] as TileSize[]).map((size) => (
-          <button
-            key={size}
-            type="button"
-            aria-pressed={tileSize === size}
-            title={t('Tiles at least {0} pixels wide', TILE_WIDTH[size])}
-            onClick={() => setTileSize(size)}
-            className={cn(
-              'flex size-6 items-center justify-center rounded text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-              tileSize === size ? 'bg-secondary font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {size}
-          </button>
-        ))}
-      </div>
+      <TileSizes label={t('Size of the tiles')} value={tileSize} sizes={['S', 'M', 'L'] as TileSize[]} onChange={setTileSize} title={(size) => t('Tiles at least {0} pixels wide', TILE_WIDTH[size])} />
       <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
       {job && (
         <>
@@ -796,7 +781,11 @@ export function RequestStrip() {
 }
 
 const CORNER =
-  'flex size-[26px] items-center justify-center rounded bg-[hsl(var(--canvas)/0.85)] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
+  'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
+
+/** A quick action over a picture: glass, readable whatever the picture. */
+const GLASS =
+  'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
  * more like it; the arrows go to the pictures beside it. */
@@ -835,29 +824,30 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
         onKeyDown={onKey}
         // The keyboard cursor: a line of the text color, clear of the ring of a picked tile.
         className={cn(
-          'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
-          picture.picked && 'ring-[3px] ring-chosen',
+          'block w-full overflow-hidden rounded-panel bg-canvas shadow-elevation-1 outline-none transition-shadow duration-quick group-hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
+          picture.picked && 'ring-2 ring-chosen',
         )}
       >
         <img
           src={api.imageUrl(picture.id, 'thumb', picture.early)}
           alt=""
           loading="lazy"
-          className={cn('block w-full', picture.rejected && 'opacity-20 saturate-[.3]')}
+          className={cn('block w-full', picture.rejected && 'opacity-35 saturate-[.3]')}
           style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
         />
       </button>
       {/* The check of a picture made with regions; the corner buttons are at the top right. */}
-      <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2" />
+      {/* Under the actions' bar while the tile is pointed at. */}
+      <RegionChip picture={picture} fit className="pointer-events-none absolute bottom-2 left-2 group-focus-within:opacity-0 group-hover:opacity-0" />
       {picture.early && (
         <span
           title={t('Shown at half of its steps. It is being carried on to the end, and is whole before it is finished or fixed.')}
-          className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+          className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-overlay/70 px-1.5 py-0.5 text-2xs font-medium leading-none text-on-overlay backdrop-blur-sm group-focus-within:opacity-0 group-hover:opacity-0"
         >
           {t('Half-way')}</span>
       )}
       {picture.picked && (
-        <span className="pointer-events-none absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-chosen text-background">
+        <span className="pointer-events-none absolute left-2 top-2 flex size-5 items-center justify-center rounded-full bg-chosen text-background shadow-elevation-1">
           <Check className="size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
@@ -872,14 +862,19 @@ export function Tile({ picture, sheet }: { picture: Picture; sheet: SheetData })
           <Undo2 className="size-3.5" aria-hidden />
         </button>
       ) : (
-        <div className="absolute right-1.5 top-1.5 hidden gap-1 group-focus-within:flex group-hover:flex">
-          <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={CORNER}>
+        // The three quick actions on glass along the foot, each with its key.
+        <div className="absolute inset-x-2 bottom-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
+          <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={GLASS}>
             <Maximize2 className="size-3.5" aria-hidden />
+            <span className="glass-label whitespace-nowrap">{t('Large')}</span>
+            <Kbd glass>V</Kbd>
           </button>
-          <button type="button" aria-label={t('Seed {0}: more like this', seed)} title={t('More like this (M)')} onClick={() => void moreLike(picture.id)} className={CORNER}>
+          <button type="button" aria-label={t('Seed {0}: more like this', seed)} title={t('More like this (M)')} onClick={() => void moreLike(picture.id)} className={GLASS}>
             <CopyPlus className="size-3.5" aria-hidden />
+            <span className="glass-label whitespace-nowrap">{t('More like it')}</span>
+            <Kbd glass>M</Kbd>
           </button>
-          <button type="button" aria-label={t('Seed {0}: reject', seed)} title={t('Reject (X)')} onClick={() => void mark(picture.id, { rejected: true })} className={CORNER}>
+          <button type="button" aria-label={t('Seed {0}: reject', seed)} title={t('Reject (X)')} onClick={() => void mark(picture.id, { rejected: true })} className={cn(GLASS, 'ml-auto')}>
             <X className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -962,7 +957,7 @@ function SheetBlock({ sheet, waiting, oldest }: { sheet: SheetData; waiting?: { 
           return (
             <div
               key={`coming-${number}`}
-              className="flex items-center justify-center rounded-[6px] border border-dashed border-input text-xs tabular-nums text-muted-foreground"
+              className="flex items-center justify-center rounded-panel border border-dashed border-input text-xs tabular-nums text-muted-foreground"
               style={{ aspectRatio: shape }}
             >
               {number}
