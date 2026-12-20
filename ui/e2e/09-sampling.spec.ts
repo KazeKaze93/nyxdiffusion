@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, notice, open, settled } from './helpers'
+import { choose, goTo, notice, open, settled } from './helpers'
 
 // Handoff 15c: the sampling options section of the request form, what blocks it, the hint strip
 // and the sampling axis of Compare. The fake host lists every option but skip-layer guidance
@@ -174,9 +174,9 @@ test('criterion 9: the hint strip tells of the field under the pointer; nothing 
 test('criterion 11: the sampling axis, one option at several values and several options side by side', async ({ page }) => {
   await compose(page)
   await goTo(page, 'Compare')
-  await page.getByLabel('Across', { exact: true }).selectOption('sampling')
-  await page.getByLabel('Option', { exact: true }).selectOption('pag')
-  await expect(page.getByLabel('Setting', { exact: true })).toHaveValue('scale')
+  await choose(page, page.getByLabel('Across', { exact: true }), 'Sampling option')
+  await choose(page, page.getByLabel('Option', { exact: true }), /^PAG/)
+  await expect(page.getByLabel('Setting', { exact: true })).toHaveText(/scale/i)
   const values = page.getByLabel('Across: values, one per line')
   await values.fill('off\n1.5\n3\n200')
   await expect(page.getByText('200 is out of 0 to 100.').first()).toBeVisible()
@@ -192,7 +192,7 @@ test('criterion 11: the sampling axis, one option at several values and several 
   await expect(sheets.getByText('PAG scale', { exact: true }).first()).toBeVisible()
 
   // TCFG has no setting to vary.
-  await page.getByLabel('Option', { exact: true }).selectOption('tcfg')
+  await choose(page, page.getByLabel('Option', { exact: true }), /^TCFG/)
   await expect(page.getByLabel('Setting', { exact: true })).toHaveCount(0)
   await expect(page.getByText('off and on only.', { exact: true })).toBeVisible()
 
@@ -207,5 +207,5 @@ test('criterion 11: the sampling axis, one option at several values and several 
   expect(body.x).toEqual({ kind: 'sampling', values: '-\nFreeU\nPAG' })
   await settled(page.request)
   await expect(sheets.getByText('Sampling option', { exact: true }).first()).toBeVisible()
-  await page.getByLabel('Across', { exact: true }).selectOption('text')
+  await choose(page, page.getByLabel('Across', { exact: true }), 'Words added')
 })

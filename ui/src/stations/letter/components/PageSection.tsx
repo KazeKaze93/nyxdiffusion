@@ -138,7 +138,7 @@ function Images() {
   }, [])
   return (
     <>
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Images')}</div>
+      <div className="mt-1 text-[13px] font-semibold text-cl-text">{t('Images')}</div>
       <div className="flex flex-wrap gap-1.5">
         <Button onClick={() => files.current?.click()} title={t('Add image files; the first goes into the picked panel, the next ones into the empty panels')}>
           {t('Add files…')}</Button>
@@ -388,7 +388,7 @@ export function PageSection() {
       {paper('gutter', t('Gutter'), 120)}
       {paper('border', t('Panel border'), 20)}
 
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Layout')}</div>
+      <div className="mt-1 text-[13px] font-semibold text-cl-text">{t('Layout')}</div>
       <div className="grid grid-cols-6 gap-1">
         {TEMPLATES.map((template) => (
           <button
@@ -408,7 +408,7 @@ export function PageSection() {
       <Images />
 
       <div className="flex items-center justify-between">
-        <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{picked ? t('Panel {0}', number) : t('Panel')}</div>
+        <div className="mt-1 text-[13px] font-semibold text-cl-text">{picked ? t('Panel {0}', number) : t('Panel')}</div>
         <Button
           variant="quiet"
           onClick={() => void store.autoPlace()}
@@ -501,7 +501,7 @@ export function PageSection() {
         </>
       )}
 
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{t('Save')}</div>
+      <div className="mt-1 text-[13px] font-semibold text-cl-text">{t('Save')}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_72px] gap-2">
         <label className="flex min-w-0 flex-col gap-0.5">
           <Label>{t('Project')}</Label>

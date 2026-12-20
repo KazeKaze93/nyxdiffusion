@@ -1020,7 +1020,7 @@ export function Viewer() {
                           title={item === 'split' && !fits ? t('Split needs two pictures of one size: this one was extended') : undefined}
                           onClick={() => !on && switchMode()}
                           className={cn(
-                            'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50',
+                            'flex h-6 items-center rounded-[4px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground',
                             on ? 'bg-accent font-semibold' : 'text-muted-foreground hover:text-foreground',
                           )}
                         >

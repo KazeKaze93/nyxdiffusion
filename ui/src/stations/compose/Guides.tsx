@@ -37,7 +37,7 @@ const MODES: Record<GuideMode, { label: string; line: string }> = {
 
 const NONE = 'none'
 const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** A number of a guide as the panel says it: 0 and 1 as they are, the rest with two decimals. */
 const short = (value: number) => (value === 0 || value === 1 ? String(value) : value.toFixed(2))

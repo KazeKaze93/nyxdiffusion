@@ -154,7 +154,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
         />
         <button
           type="button"
-          className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
+          className="inline-flex h-8 items-center self-start rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
           disabled={!preview}
           onPointerDown={() => setComparing(true)}
           onPointerUp={() => setComparing(false)}

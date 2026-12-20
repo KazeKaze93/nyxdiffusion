@@ -438,7 +438,7 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
       disabled={busy}
       onClick={() => void save()}
       title={t('The first frame cut into layers by depth, which move with the mouse. Unpack the zip into the Wallpaper Engine folder projects\\myprojects folder: it shows among your wallpapers.')}
-      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60"
+      className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground"
     >
       {busy ? t('Making the scene…') : t('Save as a scene wallpaper')}
     </button>

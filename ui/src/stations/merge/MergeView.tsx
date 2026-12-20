@@ -4,7 +4,7 @@ import { create } from 'zustand'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Field, Input, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
+import { Field, Input, Select, SliderField, Switch, ToggleGroup } from '@/components/ui/controls'
 import { shortName } from '@/lib/loras'
 import { useStore } from '@/store'
 import type { MergeRecipe } from '@/types'
@@ -14,8 +14,6 @@ import { t } from '@/lib/i18n'
  * model or for each block, LoRAs baked in, tried on a sheet before it is saved; and a LoRA taken
  * out of the difference of two checkpoints. ComfyUI and the app only (options.merge.can). */
 
-const FIELD =
-  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const percent = (value: number) => `${value}%`
 
@@ -68,15 +66,16 @@ function preset(blocks: string[], ratio: number, kind: 'even' | 'look' | 'layout
 function ModelChoice({ label, value, choices, onChange, hint }: { label: string; value: string; choices: string[]; onChange: (value: string) => void; hint?: string }) {
   return (
     <Field label={label} hint={hint}>
-      <select aria-label={label} className={FIELD} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{t('Choose…')}</option>
-        {!!value && !choices.includes(value) && <option value={value}>{value} {' '}{t('(not here)')}</option>}
-        {choices.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <Select
+        label={label}
+        value={value}
+        onValueChange={onChange}
+        items={[
+          { value: '', label: t('Choose…') },
+          ...(!!value && !choices.includes(value) ? [{ value, label: `${value} ${t('(not here)')}` }] : []),
+          ...choices.map((name) => ({ value: name, label: name })),
+        ]}
+      />
     </Field>
   )
 }
@@ -264,21 +263,16 @@ function MixCard({ choices }: { choices: string[] }) {
             </div>
           ))}
           {recipe.loras.length < most && (
-            <select
-              aria-label={t('Bake in a LoRA')}
-              className={FIELD}
+            <Select
+              label={t('Bake in a LoRA')}
+              // A choice is an action: the field goes back to "Add a LoRA…".
               value=""
-              onChange={(event) => event.target.value && change({ loras: [...recipe.loras, { name: event.target.value, weight: 1 }] })}
-            >
-              <option value="">{t('Add a LoRA…')}</option>
-              {loras
-                .filter((lora) => !recipe.loras.some((one) => one.name === lora))
-                .map((lora) => (
-                  <option key={lora} value={lora}>
-                    {lora}
-                  </option>
-                ))}
-            </select>
+              onValueChange={(name) => name && change({ loras: [...recipe.loras, { name, weight: 1 }] })}
+              items={[
+                { value: '', label: t('Add a LoRA…') },
+                ...loras.filter((lora) => !recipe.loras.some((one) => one.name === lora)).map((lora) => ({ value: lora, label: lora })),
+              ]}
+            />
           )}
         </div>
       </Field>

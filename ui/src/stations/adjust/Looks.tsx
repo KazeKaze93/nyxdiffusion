@@ -18,7 +18,7 @@ import { t } from '@/lib/i18n'
  * picture in work or on a folder (handoff 24). Brush parts are never in a look: their mask is of one picture. */
 
 const MENU_ITEM =
-  'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50'
+  'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { ColourStats, Lut } from '@/types'
 
+import { Select } from '@/components/ui/controls'
 import { LINK, Muted, Segmented, StepSlider, Sub, useBound, useWords } from '../controls'
 import { RANGE_DOTS, Slider, hueColour } from '../Slider'
 import { hslOf, RANGES, stepOf, toneOf, withoutSteps, withStep, type HslField, type HslRange, type Stack } from '../stack'
@@ -80,7 +81,6 @@ function ToneSliders({ which, title }: { which: 'shadows' | 'highlights'; title:
   )
 }
 
-const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const sizeOf = (lut: Lut) => (lut.kind === '3d' ? `${lut.size}³` : '1D')
 
@@ -161,21 +161,17 @@ function LutGroup() {
       >
         {t('LUT')}</Sub>
       <input ref={file} type="file" accept=".cube" className="hidden" onChange={(event) => void takeIn(event.target.files?.[0])} />
-      <select
-        aria-label="LUT"
+      <Select
+        label="LUT"
         title={pick ? [pick.summary, pick.use].filter(Boolean).join(' ') : undefined}
-        className={FIELD}
         value={chosenId}
-        onChange={(event) => chooseLut(luts.find((lut) => lut.id === event.target.value) ?? null)}
-      >
-        <option value="">{t('None')}</option>
-        {luts.map((lut) => (
-          <option key={lut.id} value={lut.id}>
-            {lut.name} · {sizeOf(lut)}
-          </option>
-        ))}
-        {gone && <option value={chosenId}>{chosenName || t('A LUT')} {' '}{t('(not here)')}</option>}
-      </select>
+        onValueChange={(value) => chooseLut(luts.find((lut) => lut.id === value) ?? null)}
+        items={[
+          { value: '', label: t('None') },
+          ...luts.map((lut) => ({ value: lut.id, label: `${lut.name} · ${sizeOf(lut)}` })),
+          ...(gone ? [{ value: chosenId, label: `${chosenName || t('A LUT')} ${t('(not here)')}` }] : []),
+        ]}
+      />
       {chosenId && <StepSlider op="lut" field="strength" label={t('Strength')} min={0} max={100} />}
       {chosen && (
         <Muted>
@@ -238,21 +234,18 @@ function MatchGroup() {
           if (picked) void take(api.coloursOfFile(picked, picked.name.replace(/\.[^.]+$/, '')))
         }}
       />
-      <select
-        aria-label={t('Colours like a picture')}
+      <Select
+        label={t('Colours like a picture')}
         title={pick ? [pick.summary, pick.use].filter(Boolean).join(' ') : undefined}
-        className={FIELD}
         disabled={busy}
+        // A choice is an action: the field goes back to saying what is in use.
         value=""
-        onChange={(event) => event.target.value && void take(api.colours(event.target.value))}
-      >
-        <option value="">{step ? t('Like {0}', String(step.name || 'a picture')) : t('A picture in work…')}</option>
-        {others.map((picture) => (
-          <option key={picture.id} value={picture.id}>
-            {t('Seed')}{' '}{String(picture.params.seed ?? '')}
-          </option>
-        ))}
-      </select>
+        onValueChange={(value) => value && void take(api.colours(value))}
+        items={[
+          { value: '', label: step ? t('Like {0}', String(step.name || 'a picture')) : t('A picture in work…') },
+          ...others.map((picture) => ({ value: picture.id, label: `${t('Seed')} ${String(picture.params.seed ?? '')}` })),
+        ]}
+      />
       {step && (
         <>
           <StepSlider op="colour_match" field="amount" label={t('Its colour')} min={0} max={100} />

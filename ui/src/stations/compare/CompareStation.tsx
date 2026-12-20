@@ -2,10 +2,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 
 import { api } from '@/api'
 import { CardMark, useCardMarks } from '@/components/CardMark'
+import { Grid3x3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty'
 import { FIELD, Labeled, Tile } from '@/components/Sheet'
 import { HintScope, HintStrip } from '@/components/Hint'
-import { ToggleGroup } from '@/components/ui/controls'
+import { Select, ToggleGroup } from '@/components/ui/controls'
 import { axisChoice, listedOptions, numberSettings, samplingAxisName, samplingAxisProblem } from '@/lib/sampling'
 import { DISABLED, ProgressLine, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { useClosing } from '@/lib/closing'
@@ -85,25 +87,15 @@ function SamplingAxis({ which, label }: { which: 'axisX' | 'axisY'; label: strin
       />
       {!several && (
         <>
-          <label className={cn(small, 'flex flex-col gap-1')}>
-            {t('Option')}<select aria-label={t('Option')} className={cn(FIELD, 'text-foreground')} value={option?.name ?? ''} onChange={(event) => setAxis(which, { option: event.target.value, setting: '' })}>
-              {listed.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className={cn(small, 'flex flex-col gap-1')}>
+            {t('Option')}
+            <Select label={t('Option')} className="text-foreground" value={option?.name ?? ''} onValueChange={(value) => setAxis(which, { option: value, setting: '' })} items={listed.map((entry) => ({ value: entry.name, label: entry.label }))} />
+          </div>
           {numbers.length > 0 && (
-            <label className={cn(small, 'flex flex-col gap-1')}>
-              {t('Setting')}<select aria-label={t('Setting')} className={cn(FIELD, 'text-foreground')} value={setting?.key ?? ''} onChange={(event) => setAxis(which, { setting: event.target.value })}>
-                {numbers.map((entry) => (
-                  <option key={entry.key} value={entry.key}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className={cn(small, 'flex flex-col gap-1')}>
+              {t('Setting')}
+              <Select label={t('Setting')} className="text-foreground" value={setting?.key ?? ''} onValueChange={(value) => setAxis(which, { setting: value })} items={numbers.map((entry) => ({ value: entry.key, label: entry.label }))} />
+            </div>
           )}
         </>
       )}
@@ -224,22 +216,24 @@ function AxisField({
     >
       {(id) => (
         <div className="flex flex-col gap-1.5">
-          <select id={id} className={FIELD} value={form.kind} onChange={(event) => setAxis(which, { kind: event.target.value, values: event.target.value === 'emotions' ? emotions.join('\n') : '' })}>
-            {optional && <option value="none">{t('None: one row')}</option>}
-            <option value="text">{t('Words added')}</option>
-            {categories.map((entry) => (
-              <option key={entry.name} value={`cards:${entry.name}`}>
-                {t('Chosen cards:')}{' '}{entry.name} ({entry.count}{t('), one at a time')}</option>
-            ))}
-            {allTitles.length > 1 && <option value="without">{t('Each card left out in turn ({0} pictures)', allTitles.length + 1)}</option>}
-            <option value="emotions">{t('Emotions of one character')}</option>
-            <option value="cfg">{t('CFG')}</option>
-            <option value="steps">{t('Steps')}</option>
-            <option value="sampler">{t('Sampler')}</option>
-            <option value="lora">{t('LoRA weight')}</option>
-            {blocksCan && <option value="lora_blocks">{t('LoRA blocks: its style, the rest')}</option>}
-            {listed.length > 0 && <option value="sampling">{t('Sampling option')}</option>}
-          </select>
+          <Select
+            id={id}
+            value={form.kind}
+            onValueChange={(value) => setAxis(which, { kind: value, values: value === 'emotions' ? emotions.join('\n') : '' })}
+            items={[
+              ...(optional ? [{ value: 'none', label: t('None: one row') }] : []),
+              { value: 'text', label: t('Words added') },
+              ...categories.map((entry) => ({ value: `cards:${entry.name}`, label: `${t('Chosen cards:')} ${entry.name} (${entry.count}${t('), one at a time')}` })),
+              ...(allTitles.length > 1 ? [{ value: 'without', label: t('Each card left out in turn ({0} pictures)', allTitles.length + 1) }] : []),
+              { value: 'emotions', label: t('Emotions of one character') },
+              { value: 'cfg', label: t('CFG') },
+              { value: 'steps', label: t('Steps') },
+              { value: 'sampler', label: t('Sampler') },
+              { value: 'lora', label: t('LoRA weight') },
+              ...(blocksCan ? [{ value: 'lora_blocks', label: t('LoRA blocks: its style, the rest') }] : []),
+              ...(listed.length > 0 ? [{ value: 'sampling', label: t('Sampling option') }] : []),
+            ]}
+          />
           {(form.kind === 'lora' || form.kind === 'lora_blocks') && <WhichLora which={which} />}
           {form.kind === 'sampling' ? (
             <SamplingAxis which={which} label={label} />
@@ -676,12 +670,10 @@ export function CompareStation() {
         <ProgressLine className="top-0 z-20" />
         <div ref={area} className="flex min-h-0 flex-1 flex-col">
           {matrices.length + coming.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-              <p className="max-w-md">
-                {t('No sheets with axes yet. Say on the left what changes across and what changes down, and press')}{' '}
-                <span className="text-foreground">{t('Make a sheet')}</span>.
-              </p>
-            </div>
+            <EmptyState icon={Grid3x3} title={t('No sheets with axes yet')}>
+              {t('Say on the left what changes across and what changes down, and press')}{' '}
+              <span className="text-foreground">{t('Make a sheet')}</span>.
+            </EmptyState>
           ) : (
             <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [&>section+section]:mt-4">
               {/* Room above the first sheet that scrolls away, so the headings that stick reach the very top. */}

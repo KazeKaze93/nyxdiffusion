@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 
 import { useHintTarget, useInHintScope } from '@/components/Hint'
-import { SliderField } from '@/components/ui/controls'
+import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
 import { entryOfCheckpoint, finishingSentence, LINES, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
@@ -12,8 +12,6 @@ import { t } from '@/lib/i18n'
 /* The model part of the form panel (handoff 15b §5, variant F1): `Model` with the checkpoint's
  * own settings under it, keeping the form's settings as its own, and a second model. */
 
-const FIELD =
-  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** The checkpoint to make the next sheet with: the one that is loaded, or another of the host's.
  * Picking one takes its own settings, or its family's, over the form's (`pickModel`). */
@@ -27,14 +25,12 @@ function ModelSelect() {
     <label className="flex min-w-0 flex-col gap-1" {...target}>
       <span className="text-xs text-muted-foreground" title={strip ? undefined : t('The checkpoint the next sheet is made with. Another one is loaded when the sheet starts.')}>
         {t('Model')}</span>
-      <select className={FIELD} value={model} onChange={(event) => useStore.getState().pickModel(event.target.value)}>
-        <option value="">{t('Loaded now:')}{' '}{options.model || t('none')}</option>
-        {options.models.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <Select
+        label={t('Model')}
+        value={model}
+        onValueChange={(value) => useStore.getState().pickModel(value)}
+        items={[{ value: '', label: `${t('Loaded now:')} ${options.model || t('none')}` }, ...options.models.map((name) => ({ value: name, label: name }))]}
+      />
     </label>
   )
 }
@@ -134,19 +130,14 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
           ))}
           <label className="flex items-center gap-2 text-xs text-muted-foreground" {...lineTarget}>
             <span className="shrink-0">{t('Line')}</span>
-            <select
-              aria-label={t('The line {0} belongs to', name)}
-              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            <Select
+              small
+              label={t('The line {0} belongs to', name)}
+              className="flex-1 text-foreground"
               value={line}
-              onChange={(event) => setLine(event.target.value)}
-            >
-              <option value="">{fileLine ? t('From its files: {0}', fileLine) : t('Not set')}</option>
-              {LINES.map((entry) => (
-                <option key={entry} value={entry}>
-                  {entry}
-                </option>
-              ))}
-            </select>
+              onValueChange={setLine}
+              items={[{ value: '', label: fileLine ? t('From its files: {0}', fileLine) : t('Not set') }, ...LINES.map((entry) => ({ value: entry, label: entry }))]}
+            />
           </label>
           <div className="flex items-center gap-2 pt-1">
             <button
@@ -239,25 +230,18 @@ function SecondModel() {
       {why && <p className="text-xs leading-snug text-muted-foreground">{why}</p>}
       {mode !== 'none' && (
         <>
-          <select
-            aria-label={t('The second model')}
-            className={FIELD}
+          <Select
+            label={t('The second model')}
             value={second}
-            onChange={(event) =>
+            onValueChange={(value) =>
               setRequest(
                 mode === 'switch'
-                  ? { switch: { model: event.target.value, at: request.switch?.at ?? 0.5 } }
-                  : { mix: { model: event.target.value, ratio: request.mix?.ratio ?? 0.5 } },
+                  ? { switch: { model: value, at: request.switch?.at ?? 0.5 } }
+                  : { mix: { model: value, ratio: request.mix?.ratio ?? 0.5 } },
               )
             }
-          >
-            {!choices.includes(second) && <option value={second}>{second || t('none')}</option>}
-            {choices.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+            items={[...(!choices.includes(second) ? [{ value: second, label: second || t('none') }] : []), ...choices.map((name) => ({ value: name, label: name }))]}
+          />
           {mode === 'switch' && request.switch ? (
             <>
               <SliderField
