@@ -39,6 +39,8 @@ export interface LoopSettings {
 }
 
 export interface SheetRequest {
+  /** The recipe the form was set from: the pictures it makes are shown on the recipe's card. */
+  recipe?: string
   prompt: string
   negative: string
   width: number
@@ -670,6 +672,8 @@ export interface Recipe {
   created: number
   /** The name of the add-on it comes with: then it is not deleted here. */
   addon?: string
+  /** Up to four pictures made from it, picked first, then the newest (ids). */
+  pictures?: string[]
   request: Partial<Omit<SheetRequest, 'cards'>> & { cards: Card[] }
   finish?: Partial<FinishHow>
   axes?: { x?: AxisForm; y?: AxisForm }

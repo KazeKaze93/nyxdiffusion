@@ -702,15 +702,40 @@ async fn finish_settings(State(shared): State<Shared>, body: axum::body::Bytes) 
 // ------------------------------------------------------------------ recipes
 
 async fn recipes_list(State(shared): State<Shared>) -> Response {
-    let (status, answer) = on_files(move || shared.recipes.answer_list()).await;
+    let (status, answer) = on_files(move || {
+        let (status, answer) = shared.recipes.answer_list();
+        (status, with_pictures(&shared.library, answer))
+    })
+    .await;
     answered(status, answer)
+}
+
+/// Each recipe of an answer that lists them with up to four pictures made from it (ids),
+/// none while the library is not open.
+fn with_pictures(library: &library::Library, mut answer: Value) -> Value {
+    let pictures = library.recipe_pictures().unwrap_or_default();
+    put_pictures(&mut answer, &pictures);
+    answer
+}
+
+fn put_pictures(answer: &mut Value, pictures: &std::collections::HashMap<String, Vec<String>>) {
+    let Some(Value::Array(recipes)) = answer.get_mut("recipes") else { return };
+    for recipe in recipes.iter_mut().filter_map(Value::as_object_mut) {
+        let id = recipe.get("id").and_then(Value::as_str).unwrap_or("");
+        let ids = pictures.get(id).cloned().unwrap_or_default();
+        recipe.insert("pictures".into(), json!(ids));
+    }
 }
 
 type RecipeAnswer = fn(&recipes::Recipes, &serde_json::Map<String, Value>) -> (u16, Value);
 
 async fn recipes_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: RecipeAnswer) -> Response {
     let given = object_of(&body);
-    let (status, answer) = on_files(move || answer(&shared.recipes, &given)).await;
+    let (status, answer) = on_files(move || {
+        let (status, answer) = answer(&shared.recipes, &given);
+        (status, with_pictures(&shared.library, answer))
+    })
+    .await;
     answered(status, answer)
 }
 
@@ -724,7 +749,8 @@ async fn recipes_save(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     let packs = shared.packs();
     let (status, answer) = on_files(move || {
         let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
-        making::answer_save(&shared.recipes, &given, &here)
+        let (status, answer) = making::answer_save(&shared.recipes, &given, &here);
+        (status, with_pictures(&shared.library, answer))
     })
     .await;
     answered(status, answer)
@@ -747,7 +773,10 @@ async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     })
     .await;
     match answer {
-        Ok((status, answer)) => answered(status, answer),
+        Ok((status, answer)) => {
+            let answer = on_files(move || with_pictures(&shared.library, answer)).await;
+            answered(status, answer)
+        }
         Err(response) => response,
     }
 }
@@ -1700,7 +1729,11 @@ async fn recipes_use(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 }
 
 async fn recipes_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    let (status, answer) = on_files(move || shared.recipes.answer_import(&body)).await;
+    let (status, answer) = on_files(move || {
+        let (status, answer) = shared.recipes.answer_import(&body);
+        (status, with_pictures(&shared.library, answer))
+    })
+    .await;
     answered(status, answer)
 }
 
