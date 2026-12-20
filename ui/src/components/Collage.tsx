@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/controls'
+import { Select, Slider, Switch } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -172,20 +172,19 @@ export function Collage() {
                   </button>
                 ))}
               </div>
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Background')}<select
+              <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                {t('Background')}
+                <Select
+                  label={t('Background')}
+                  className="text-foreground"
                   value={background.startsWith('#') ? 'colour' : background}
-                  onChange={(event) => setBackground(event.target.value === 'colour' ? '#ffffff' : event.target.value)}
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                >
-                  <option value="colour">{t('A colour')}</option>
-                  {tray.map((picture) => (
-                    <option key={picture.id} value={picture.id}>
-                      {t('Seed')}{' '}{String(picture.params.seed ?? '')}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onValueChange={(value) => setBackground(value === 'colour' ? '#ffffff' : value)}
+                  items={[
+                    { value: 'colour', label: t('A colour') },
+                    ...tray.map((picture) => ({ value: picture.id, label: `${t('Seed')} ${String(picture.params.seed ?? '')}` })),
+                  ]}
+                />
+              </div>
               {background.startsWith('#') && (
                 <input
                   type="color"
@@ -262,14 +261,13 @@ export function Collage() {
                     <span className="flex justify-between">
                       {t('Size')}{' '}<span className="tabular-nums text-foreground">{Math.round(piece.width)} {' '}{t('px wide')}</span>
                     </span>
-                    <input
-                      type="range"
+                    <Slider
+                      label={t('Size')}
                       min={64}
                       max={Math.max(size.width, size.height) * 2}
                       step={8}
-                      value={piece.width}
-                      onChange={(event) => change(piece.key, { width: Number(event.target.value) })}
-                      className="accent-primary"
+                      value={[piece.width]}
+                      onValueChange={([width]) => change(piece.key, { width })}
                     />
                   </label>
                   {cutModel && (

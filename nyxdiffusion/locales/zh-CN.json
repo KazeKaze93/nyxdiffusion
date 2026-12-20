@@ -2070,7 +2070,6 @@
   "No saved page {0} / {1}.": "没有已保存的第 {0} / {1} 页。",
   "No saved pages yet: Keep saves each page so it can be opened again.": "还没有保存的页面：「保留」会保存每一页，以便再次打开。",
   "No settings of its own.": "没有自带设置。",
-  "No sheets with axes yet. Say on the left what changes across and what changes down, and press": "还没有带轴的组。在左边设好横向和纵向分别改变什么，然后点击",
   "No sheets yet. Write what the pictures should show and press": "还没有任何一组。写下图片要表现的内容，然后点击",
   "No such detector.": "没有这个检测器。",
   "No such image in the outputs folder.": "输出文件夹里没有这张图片。",
@@ -4316,6 +4315,12 @@
   "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "语言和主题；显示哪些工位和工具、以什么顺序；可保存并分享给他人的布局",
   "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Fix 的工具，分三组排在图片左侧。工具只在本组内移动；隐藏的工具不再提供；Fix 打开时选中第一个显示的工具。",
   "With these": "用这些",
-  "Pictures in work laid on a canvas, then redrawn as one": "把工作区图片摆到画布上，再整体重画成一张"
+  "Pictures in work laid on a canvas, then redrawn as one": "把工作区图片摆到画布上，再整体重画成一张",
+  "Go to Pick": "前往 Pick",
+  "No sheets with axes yet": "还没有带坐标轴的图表",
+  "Nothing to pick yet": "还没有可挑选的图片",
+  "Say on the left what changes across and what changes down, and press": "在左侧设定横向和纵向分别改变什么，然后按",
+  "The library is empty": "图库是空的",
+  "The pictures you keep on Pick come here.": "你在 Pick 中保留的图片会出现在这里。"
  }
 }

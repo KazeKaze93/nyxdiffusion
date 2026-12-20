@@ -355,7 +355,7 @@ function AreasPanel() {
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="mt-1 text-[11px] uppercase tracking-wide text-cl-muted">{title}</div>
+      <div className="mt-1 text-[13px] font-semibold text-cl-text">{title}</div>
       {children}
     </div>
   )

@@ -2,6 +2,7 @@ import { Blend, Brush, ChevronDown, ChevronRight, Eraser, Eye, EyeOff, Layers, S
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
+import { Slider as PageSlider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
@@ -461,7 +462,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full}
                   title={full ? t('Up to 8 parts') : words[kind]?.summary}
                   onClick={() => add(kind)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   <Icon className="size-3.5" aria-hidden />
                   {kind === 'brush' ? t('Brush') : kind === 'gradient' ? t('Gradient') : kind === 'luminance' ? t('By brightness') : t('By depth')}
@@ -476,7 +477,7 @@ export function Parts({ size }: { size: { width: number; height: number } | null
                   disabled={full || finding || !size}
                   title={full ? t('Up to 8 parts') : t('A part on the {0}, found by {1}; paint on it to change it like a brush part', what, cutout)}
                   onClick={() => void addFound(what)}
-                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+                  className="inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   <Brush className="size-3.5" aria-hidden />
                   {what === 'figure' ? t('Figure') : t('Background')}
@@ -515,11 +516,11 @@ export function BrushBar({ part, onClear }: { part: Part; onClear: () => void })
         {toolButton('brush', t('Brush (B)'), Brush)}
         {toolButton('erase', t('Erase (E)'), Eraser)}
         <label className="ml-1 flex items-center gap-2 text-muted-foreground">
-          {t('Size')}<input type="range" min={4} max={300} value={size} onChange={(event) => state().setSize(Number(event.target.value))} className="h-4 w-[90px] accent-[hsl(var(--foreground))]" />
+          {t('Size')}<PageSlider label={t('Size')} min={4} max={300} value={[size]} onValueChange={([next]) => state().setSize(next)} className="w-[90px]" />
           <span className="w-12 tabular-nums">{size} {' '}{t('px')}</span>
         </label>
         <label className="flex items-center gap-2 text-muted-foreground">
-          {t('Soft edge')}<input type="range" min={0} max={100} value={soft} onChange={(event) => state().setSoft(Number(event.target.value))} className="h-4 w-[70px] accent-[hsl(var(--foreground))]" />
+          {t('Soft edge')}<PageSlider label={t('Soft edge')} min={0} max={100} value={[soft]} onValueChange={([next]) => state().setSoft(next)} className="w-[70px]" />
           <span className="w-6 tabular-nums">{soft}</span>
         </label>
         <label className="ml-1 flex items-center gap-1.5">

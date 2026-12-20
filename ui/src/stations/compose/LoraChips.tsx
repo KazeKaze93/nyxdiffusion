@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckSquare, ChevronDown, Plus, Square, X } from 'lucide-react'
 
-import { SliderField } from '@/components/ui/controls'
+import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
 import { firstWeight, otherBase, madeFor, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
@@ -17,7 +17,7 @@ import { t } from '@/lib/i18n'
 export const NO_CHIPS: LoraChip[] = []
 
 const FIELD =
-  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50'
+  'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** One trigger word that can be ticked: it then goes into the words with its LoRA. */
 export function CheckChip({ word, on, onChange }: { word: string; on: boolean; onChange: (on: boolean) => void }) {
@@ -168,19 +168,15 @@ function BlocksField({ chip, index }: { chip: LoraChip; index: number }) {
     <div className="flex flex-col gap-1">
       <label className="text-xs text-muted-foreground" htmlFor={`chip-blocks-${index}`}>
         {t('Where it works')}</label>
-      <select
+      <Select
         id={`chip-blocks-${index}`}
-        className={FIELD}
-        value={known ? value : chip.blocks}
-        onChange={(event) => useStore.getState().setChip(index, { blocks: event.target.value === 'ALL' ? undefined : event.target.value })}
-      >
-        {blocks.presets.map((preset) => (
-          <option key={preset.value} value={preset.value}>
-            {preset.label}
-          </option>
-        ))}
-        {!known && <option value={chip.blocks}>{t('As written:')}{' '}{chip.blocks}</option>}
-      </select>
+        value={known ? value : (chip.blocks ?? '')}
+        onValueChange={(next) => useStore.getState().setChip(index, { blocks: next === 'ALL' ? undefined : next })}
+        items={[
+          ...blocks.presets.map((preset) => ({ value: preset.value, label: preset.label })),
+          ...(!known ? [{ value: chip.blocks ?? '', label: `${t('As written:')} ${chip.blocks}` }] : []),
+        ]}
+      />
       <p className="text-xs leading-snug text-muted-foreground">
         {t('Without its style keeps what it draws (a character, a thing) and not how it draws it; its style only, the other way round.')}</p>
     </div>

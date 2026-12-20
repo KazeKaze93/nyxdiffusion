@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, QrCode, Search } from 'lucide-react'
 
 import { api } from '@/api'
+import { Select, Slider } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
 import type { RefKind } from '@/types'
@@ -127,7 +128,7 @@ export function ReferenceGrid({ picking }: { picking?: { title: string; onPick: 
               className="scroll-thin resize-none rounded-md border border-input bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             />
             <div className="flex gap-1.5">
-              <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50">
+              <button type="submit" disabled={!qr.trim()} className="h-7 flex-1 rounded-md bg-primary text-xs font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:bg-disabled disabled:text-disabled-foreground">
                 {t('Make the card')}</button>
               <button type="button" onClick={() => setQr(null)} className="h-7 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60">
                 {t('Cancel')}</button>
@@ -222,18 +223,14 @@ export function ChosenReferences() {
             <img src={api.referenceUrl(pick.id, 'thumb')} alt="" className="h-20 w-[60px] shrink-0 rounded object-cover" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center gap-1">
-                <select
-                  aria-label={t('What of {0} is followed', card?.name || 'the picture')}
-                  className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                <Select
+                  small
+                  label={t('What of {0} is followed', card?.name || 'the picture')}
+                  className="flex-1"
                   value={pick.kind}
-                  onChange={(event) => setRef(pick.id, { kind: event.target.value as RefKind })}
-                >
-                  {ways.map((entry) => (
-                    <option key={entry.kind} value={entry.kind} disabled={regions && entry.kind !== 'pose'}>
-                      {WORDS[entry.kind].label}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(value) => setRef(pick.id, { kind: value as RefKind })}
+                  items={ways.map((entry) => ({ value: entry.kind, label: WORDS[entry.kind].label, disabled: regions && entry.kind !== 'pose' }))}
+                />
                 <button
                   type="button"
                   aria-label={t('Take out {0}', card?.name || 'the reference picture')}
@@ -245,14 +242,14 @@ export function ChosenReferences() {
                 </button>
               </div>
               <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                {t('Weight')}<input
-                  type="range"
-                  className="h-4 min-w-0 flex-1 accent-[hsl(var(--primary))]"
+                {t('Weight')}<Slider
+                  label={t('Weight')}
+                  className="min-w-0 flex-1"
                   min={0.1}
                   max={2}
                   step={0.05}
-                  value={pick.weight}
-                  onChange={(event) => setRef(pick.id, { weight: Number(event.target.value) })}
+                  value={[pick.weight]}
+                  onValueChange={([weight]) => setRef(pick.id, { weight })}
                 />
                 <span className="w-7 text-right tabular-nums">{pick.weight.toFixed(2)}</span>
               </label>
@@ -266,7 +263,7 @@ export function ChosenReferences() {
                   disabled={anima}
                   title={anima ? t('An Anima model follows the outline of the picture, not a skeleton.') : t('Move its joints, mirror it, add a figure')}
                   onClick={() => setEditing(pick.id)}
-                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
+                  className="h-7 self-start rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
                 >
                   {card?.pose ? t('Edit the pose') : t('Set the pose by hand')}
                 </button>

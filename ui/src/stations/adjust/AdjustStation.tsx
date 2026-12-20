@@ -24,7 +24,7 @@ import { t } from '@/lib/i18n'
  * smaller copy; Keep makes the picture at full size as a new version. */
 
 const QUIET =
-  'h-8 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60'
+  'h-8 rounded-md border border-input px-3 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const LETTERED = t('Adjust works on this picture without its lettering. After Keep, open Letter: its text is still there, and one Keep there puts it back.')
 const COMIC_PAGE = t('A comic page is adjusted panel by panel: adjust its pictures, then open the page again.')
 const SOURCE_PIXELS = 400 // the long side of the small copy a brightness mask is read on

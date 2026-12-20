@@ -4,7 +4,7 @@ import { ArrowLeft, Brush, ChevronDown, Columns2, Eraser, Grid2x2, Loader2, Pers
 
 import { api } from '@/api'
 import { HintScope, HintStrip, Hinted } from '@/components/Hint'
-import { SliderField, Switch } from '@/components/ui/controls'
+import { Slider, SliderField, Switch } from '@/components/ui/controls'
 import {
   DIT,
   FLOOR,
@@ -49,9 +49,9 @@ import { t } from '@/lib/i18n'
  * editor that opens over the card grid as a guide does. Everything applies at once. */
 
 const QUIET =
-  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const CHIP =
-  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const CHIP_ON = 'border-foreground/60 bg-secondary font-semibold text-foreground'
 const CHIP_OFF = 'border-input text-muted-foreground hover:bg-accent hover:text-foreground'
 const AREA =
@@ -748,14 +748,13 @@ export function RegionEditor({ onBack }: { onBack: () => void }) {
                 {t('Erase')}</button>
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
               <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
-                {t('Brush')}<input
-                  type="range"
+                {t('Brush')}<Slider
                   min={BRUSH.min}
                   max={BRUSH.max}
-                  value={brush}
-                  onChange={(event) => setBrush(Number(event.target.value))}
-                  aria-label={t('Brush size')}
-                  className="w-28 accent-[hsl(var(--foreground))]"
+                  value={[brush]}
+                  onValueChange={([size]) => setBrush(size)}
+                  label={t('Brush size')}
+                  className="w-28"
                 />
                 <span className="w-12 tabular-nums text-foreground">{brush} {' '}{t('px')}</span>
               </label>

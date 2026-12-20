@@ -17,7 +17,7 @@ import { baseSize, centred, changesNothing, dragged, framedSize, NEUTRAL, refitt
  * new version. "Fit the subject" asks the server for a crop of the ratio on the subject. */
 
 const QUIET =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60'
+  'inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const COMIC_PAGE = t('A comic page is framed panel by panel: frame its pictures, then open the page again.')
 
 /** The ratios offered: null is free; 'original' is the picture's own. */

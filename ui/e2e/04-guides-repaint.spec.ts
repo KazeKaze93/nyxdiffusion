@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, settled, sheets } from './helpers'
+import { choose, goTo, makeSheet, notice, open, settled, sheets } from './helpers'
 
 // Handoff 12: guides (ControlNet units) on Compose, `Keep the pose` in finishing, and Repaint's
 // two brushes and switches. The fake host offers two kinds of guide: depth (a reader with one
@@ -178,7 +178,7 @@ test('a Pose reference says it is the quick way where the host has pose guides',
   await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^Reference pictures/ }).click()
   await page.getByRole('button', { name: 'guide card: press to put into the request' }).click()
   const pick = panel(page).getByLabel(/What of .* is followed/)
-  await pick.selectOption('pose')
+  await choose(page, pick, 'Pose')
   await expect(panel(page)).toContainText('The pose of the body is followed, with the usual settings. For the reader, the model or the steps, add a guide of kind Pose instead.')
 })
 

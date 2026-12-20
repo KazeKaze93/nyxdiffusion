@@ -223,6 +223,14 @@
   body {
     @apply bg-background font-sans text-sm text-foreground antialiased;
   }
+
+  /* One disabled look: whatever made the button, it says no to the pointer, and its title
+     (the reason) still shows on hover. */
+  button:disabled,
+  [role='menuitem'][data-disabled],
+  [role='option'][data-disabled] {
+    cursor: not-allowed;
+  }
 }
 
 /* Thin scrollbars inside the panels. */

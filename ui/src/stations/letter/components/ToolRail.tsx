@@ -85,7 +85,7 @@ const TOOLS: { value: Tool; name: string; key: string; does: string; icon: React
   },
 ]
 
-const BUTTON = 'flex h-8 w-8 items-center justify-center rounded border disabled:opacity-40'
+const BUTTON = 'flex h-8 w-8 items-center justify-center rounded border disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const IDLE = 'border-cl-border bg-cl-raised text-cl-muted hover:border-cl-muted hover:text-cl-text'
 
 /** The drawing tools, in a rail beside the image: always in the same place, however far the panel is scrolled. */

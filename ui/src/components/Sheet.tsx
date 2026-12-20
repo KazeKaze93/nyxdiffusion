@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CopyPlus, Eraser, Maximize2, Undo2, X } from 'lucide-react'
+import { Check, ChevronDown, CopyPlus, Eraser, Images, Maximize2, Undo2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { shortModel } from '@/components/CardMark'
@@ -7,13 +7,14 @@ import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { DISABLED, ProgressLine, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty'
 import { useClosing } from '@/lib/closing'
 import { ModelPart } from '@/components/ModelPart'
 import { secondModelWords } from '@/lib/loras'
 import { ChipList } from '@/stations/compose/LoraChips'
 import { HintScope, HintStrip, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
-import { Select, Switch, ToggleGroup } from '@/components/ui/controls'
+import { Select, Slider, Switch, ToggleGroup } from '@/components/ui/controls'
 import { onLabels } from '@/lib/sampling'
 import { cardTitle } from '@/lib/tokens'
 import { regionsWords } from '@/lib/regions'
@@ -271,7 +272,7 @@ export function ClearButton() {
       aria-label={t('Clear the request')}
       disabled={!can}
       onClick={() => useStore.getState().clearRequest()}
-      className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50"
+      className="flex h-[26px] items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
     >
       <Eraser className="size-3.5" aria-hidden />
       {t('Clear')}</button>
@@ -528,15 +529,15 @@ export function RequestForm({ place = 'left-4 top-full mt-1' }: { place?: string
       >
         {(id) => (
           <div className="flex items-center gap-2">
-            <input
+            <Slider
               id={id}
-              type="range"
-              className="h-4 min-w-0 flex-1 accent-[hsl(var(--primary))]"
+              label={t('More like this: how different')}
+              className="min-w-0 flex-1"
               min={options.variation.min}
               max={options.variation.max}
               step={0.01}
-              value={likeness}
-              onChange={(event) => setLikeness(Number(event.target.value))}
+              value={[likeness]}
+              onValueChange={([value]) => setLikeness(value)}
             />
             <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{likeness.toFixed(2)}</span>
           </div>
@@ -1065,11 +1066,9 @@ export function Sheets() {
 
   if (!sheets.length && !asked.length) {
     return (
-      <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-        <p>
-          {t('No sheets yet. Write what the pictures should show and press')}{' '}<span className="text-foreground">{t('Make a sheet of')}{' '}{count}</span>.
-        </p>
-      </div>
+      <EmptyState icon={Images} title={t('Nothing to pick yet')}>
+        {t('No sheets yet. Write what the pictures should show and press')}{' '}<span className="text-foreground">{t('Make a sheet of')}{' '}{count}</span>.
+      </EmptyState>
     )
   }
   return (
