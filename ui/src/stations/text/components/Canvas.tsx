@@ -751,7 +751,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
                   height={session.height}
                   area={textArea(items.map((item) => item.shape.outline))}
                 />
-                <span className="absolute top-0.5 left-0.5 rounded bg-black/60 px-1 text-[10px] font-bold text-white">
+                <span className="absolute top-0.5 left-0.5 rounded bg-overlay/60 px-1 text-[10px] font-bold text-on-overlay">
                   {index + 1}
                 </span>
               </button>

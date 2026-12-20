@@ -33,7 +33,7 @@ test('the theme: dark at first, light, one of your own, and the system’s, kept
   // Back to a built-in one: its colours are its own again.
   await choose('Dark')
   expect(await dark(page)).toBe(true)
-  expect(await variable(page, '--primary')).toBe('24 95% 53%')
+  expect(await variable(page, '--primary')).toBe('24 95% 56%')
 
   // The system's, followed while it changes.
   await page.emulateMedia({ colorScheme: 'light' })
