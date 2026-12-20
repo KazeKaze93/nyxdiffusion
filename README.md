@@ -289,7 +289,7 @@ The tray at the bottom holds the pictures in work, in groups by how far along th
 
   `Make a collage…` lays pictures in work on a canvas: press one to lay it on, drag it, size it, mirror it, move it forward or back; the background is a colour or one of the pictures. With a background removal model (BiRefNet) each picture goes on cut out. `Make it and redraw` makes the canvas a picture in work, its words those of the pictures and then of the background (without their `white background` and the background's `no humans`), and opens it in Redraw: a strength of 0.4 to 0.5 puts the pieces in one light.
 
-A picture opens large with `V`, a double click, or a click in the tray. The wheel zooms, a drag moves, `0` brings back the whole picture, `1 : 1` shows it pixel for pixel. Beside it is how it was made (your words, the cards in their order, the settings, the sheet), and what can be done with it:
+A picture opens large with `V`, a double click, or a click in the tray. The wheel zooms, a drag moves, `0` brings back the whole picture, `1 : 1` shows it pixel for pixel. One bar floats under the picture: where it is on the sheet, its seed and size, then what can be done with it, each action with its key and the mark first (`Picked` turns blue). `How it was made` opens your words, the cards in their order, the settings and the sheet; `···` holds the rest. The arrows at the sides of the picture step through the sheet.
 
 | Key | |
 |---|---|
@@ -595,7 +595,7 @@ Checkpoints of two kinds (SD 1.5 and SDXL) are not merged: it says so before any
 
 ## Themes
 
-Every station has the same controls: one kind of list to choose from (never the browser's own), one slider, one look of a disabled button, which still says why when pointed at, and one empty state: a station with nothing to show yet says so in a heading and a sentence, with the way to go on (an empty Library leads to Pick).
+Every station has the same controls: one kind of list to choose from (never the browser's own), one slider, one look of a disabled button, which still says why when pointed at, and one empty state: a station with nothing to show yet says so in a heading and a sentence, with the way to go on (an empty Library leads to Pick). The Library's filters are one kind of button: a filter in use turns blue and gets an `×` to clear it, long lists can be searched, and the dates come from the app's own calendar (a first click the start, a second the end; `Today`, `This week`, `This month`, `All time` at its foot).
 
 `Theme`, in Settings › `Look`, chooses the theme of the page: `Like the system` (dark or light as Windows, macOS or the browser says, followed while it changes), `Dark` (the one it opens with) or `Light`, and any theme made by others. The choice is kept in the browser, and the stations, Letter and Fix too, follow it.
 

@@ -178,6 +178,8 @@ test('the check: a chip on each checked tile, shorter on small tiles, and the se
   // The large view of the failing one (a click would pick it, and the answer bring the sheets without the test's checks).
   await tiles.nth(1).hover()
   await tiles.nth(1).getByRole('button', { name: /view large/ }).click()
+  // The check's chip in the large view's bar opens how it was made, the regions first.
+  await page.getByRole('dialog', { name: 'Picture, large' }).getByTitle('The regions: how each part held').click()
   const section = page.getByRole('region', { name: 'The regions' }).first()
   await expect(section).toContainText('Part 2 does not hold: it took part 1’s look.')
   await expect(section).toContainText('does not hold · 0 of 1')

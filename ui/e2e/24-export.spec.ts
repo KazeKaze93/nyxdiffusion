@@ -70,6 +70,8 @@ test('Export: the library shown as a zip, the choices kept, one picture into a f
   const folder = mkdtempSync(join(tmpdir(), 'nyxd-e2e-export-'))
   try {
     await page.locator('[data-found]').first().dblclick()
+    // In the large view, Export is under ···.
+    await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: 'Export…' }).first().click()
     await expect(dialog(page).getByRole('heading', { name: 'Export the picture' })).toBeVisible()
     await expect(dialog(page).getByRole('radio', { name: 'Take them off' })).toHaveAttribute('aria-checked', 'true')
