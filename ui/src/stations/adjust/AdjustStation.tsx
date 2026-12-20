@@ -1,4 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react'
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
@@ -347,9 +349,10 @@ function Adjusting({ picture }: { picture: Picture }) {
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const fit = size && room.width > 0 && room.height > 0 ? Math.min(room.width / size.width, room.height / size.height, 1) : 0
+  const fit = size ? fitScale(room.width, room.height, size.width, size.height) : 0
   const shownSize = size ? { width: Math.round(size.width * fit), height: Math.round(size.height * fit) } : { width: 0, height: 0 }
-  const long = shownSize.width ? Math.min(1600, Math.max(400, Math.ceil((Math.max(shownSize.width, shownSize.height) * (window.devicePixelRatio || 1)) / 100) * 100)) : 0
+  // The preview is never asked larger than the picture: a small one is made larger by the page.
+  const long = shownSize.width ? Math.min(1600, Math.max(400, Math.ceil((Math.max(shownSize.width, shownSize.height) * Math.min(1, 1 / fit) * (window.devicePixelRatio || 1)) / 100) * 100)) : 0
 
   const { url, working } = usePreview(source, wired, long, ready)
   const [holding, setHolding] = useState(false)
@@ -723,7 +726,7 @@ function Adjusting({ picture }: { picture: Picture }) {
                   />
                 </div>
               ) : (
-                <img src={shownUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full" />
+                <img src={shownUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ imageRendering: crisp(fit) }} />
               )}
               <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.42]" />
               {gradientLines && (
@@ -788,6 +791,7 @@ function Adjusting({ picture }: { picture: Picture }) {
           ) : (
             <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
           )}
+          {size && <SizeChip width={size.width} height={size.height} scale={fit} className="absolute bottom-1 right-3" />}
         </div>
         <div className="flex shrink-0 flex-col items-center gap-2 px-3 pb-3">
           {part && part.mask.kind === 'brush' && <BrushBar part={part} onClear={clearBrush} />}

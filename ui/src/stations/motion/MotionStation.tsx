@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
@@ -335,7 +337,7 @@ function Filming({ picture }: { picture: Picture }) {
   })
 
   const byDepth = BY_DEPTH.includes(motion.move)
-  const scale = width && height && room.width > 0 && room.height > 0 ? Math.min(room.width / width, room.height / height) : 0
+  const scale = fitScale(room.width, room.height, width, height)
   const shown = scale ? { width: Math.round(width * scale), height: Math.round(height * scale) } : null
   const media = film ? (
     <video
@@ -347,14 +349,16 @@ function Filming({ picture }: { picture: Picture }) {
       muted
       playsInline
       className={shown ? 'h-full w-full rounded-sm object-contain' : 'max-h-full max-w-full rounded-sm object-contain'}
+      style={{ imageRendering: crisp(scale) }}
     />
   ) : (
     <img src={api.imageUrl(source, 'full')} alt={t('The picture')}
-      className={cn(shown ? 'h-full w-full object-contain' : 'max-h-full max-w-full object-contain', !painting && 'opacity-60')} />
+      className={cn(shown ? 'h-full w-full object-contain' : 'max-h-full max-w-full object-contain', !painting && 'opacity-60')} style={{ imageRendering: crisp(scale) }} />
   )
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div ref={stage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-canvas p-4">
+        <SizeChip width={width} height={height} scale={scale} className="absolute bottom-3 right-3 z-10" />
         {shown ? (
           <div className="relative shrink-0" style={{ width: shown.width, height: shown.height }}>
             {media}

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { api } from '@/api'
 import { Select, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
@@ -94,7 +96,7 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const scale = size && room.width > 0 ? Math.min(room.width / size.width, room.height / size.height, 1) : 0
+  const scale = size ? fitScale(room.width, room.height, size.width, size.height) : 0
   const shown = size ? { width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) } : { width: 0, height: 0 }
 
   const canKeep = !!preview
@@ -126,12 +128,14 @@ function Colouring({ picture, models }: { picture: Picture; models: string[] }) 
               src={comparing || !preview ? api.imageUrl(source, 'full') : preview}
               alt={comparing || !preview ? t('The picture as it was') : t('The picture coloured')}
               className="absolute inset-0 h-full w-full"
+              style={{ imageRendering: crisp(scale) }}
             />
             {working && <span className="absolute right-2 top-2 rounded bg-card/80 px-1.5 py-0.5 text-[11px] text-muted-foreground">{t('Working…')}</span>}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
+        {size && <SizeChip width={size.width} height={size.height} scale={scale} className="absolute bottom-3 right-3" />}
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <p className="text-xs leading-relaxed text-muted-foreground">

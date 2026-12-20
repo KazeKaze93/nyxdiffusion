@@ -328,3 +328,29 @@
     --duration-slow: 0ms;
   }
 }
+
+/* Settings › Look › Motion, chosen over the system's. Less: shorter moves and nothing that loops
+   on its own; none: nothing moves at all. */
+:root[data-motion='less'] {
+  --duration-instant: 0ms;
+  --duration-quick: 80ms;
+  --duration-base: 120ms;
+  --duration-slow: 160ms;
+}
+:root[data-motion='less'] .tf-march,
+:root[data-motion='less'] .nx-moving {
+  animation: none;
+}
+:root[data-motion='none'] {
+  --duration-instant: 0ms;
+  --duration-quick: 0ms;
+  --duration-base: 0ms;
+  --duration-slow: 0ms;
+}
+:root[data-motion='none'] *,
+:root[data-motion='none'] *::before,
+:root[data-motion='none'] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

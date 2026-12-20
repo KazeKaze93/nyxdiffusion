@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { FIT_UP, crisp } from '@/lib/fit'
 import { api } from '@/stations/fix/api'
 import {
   addFan,
@@ -15,6 +16,7 @@ import { eyeFrom, lids, radiusHandle } from '@/stations/fix/eyes'
 import { POSES } from '@/stations/fix/store'
 import type { DonorItem, EyeItem, Line, MouthItem, Point } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 interface View {
   scale: number
@@ -37,6 +39,7 @@ type Gesture =
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 16
+const ZOOM = 'flex h-6 min-w-6 items-center justify-center rounded px-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
 /** Keep getting the pointer's moves while it is outside the canvas. A pointer the browser
  * no longer knows (lifted already, or made up by a script) cannot be captured: the drag
@@ -278,7 +281,8 @@ export function Canvas() {
   const fit = useCallback((): View => {
     if (!session || !frame.width || !frame.height) return { scale: 1, x: 0, y: 0 }
     const pad = 24
-    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, 4)
+    // A small picture is made larger to fill the canvas, up to FIT_UP times.
+    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, FIT_UP)
     return { scale, x: (frame.width - session.width * scale) / 2, y: (frame.height - session.height * scale) / 2 }
   }, [session, frame])
 
@@ -453,7 +457,7 @@ export function Canvas() {
         alt=""
         draggable={false}
         className="pointer-events-none absolute max-w-none"
-        style={{ left: view.x, top: view.y, width: session.width * view.scale, height: session.height * view.scale }}
+        style={{ left: view.x, top: view.y, width: session.width * view.scale, height: session.height * view.scale, imageRendering: crisp(view.scale) }}
       />
       <svg
         className="absolute overflow-visible"
@@ -606,10 +610,24 @@ export function Canvas() {
       <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-background/80 px-2 py-1 text-xs text-muted-foreground">
         {hint(tool, marks, true)}
       </div>
-      <div className="absolute bottom-2 right-3 flex gap-1">
-        <button className="rounded bg-background/80 px-2 py-0.5 text-xs" onClick={() => zoomAt(1 / 1.25, frame.width / 2, frame.height / 2)}>−</button>
-        <button className="rounded bg-background/80 px-2 py-0.5 text-xs" onClick={() => setZoom(null)}>{Math.round(view.scale * 100)}%</button>
-        <button className="rounded bg-background/80 px-2 py-0.5 text-xs" onClick={() => zoomAt(1.25, frame.width / 2, frame.height / 2)}>+</button>
+      {/* Its presses are its own: they start no stroke on the canvas under it. */}
+      <div role="group" aria-label={t('Zoom')} onPointerDown={(event) => event.stopPropagation()} className="absolute bottom-2 right-3 flex h-7 items-center gap-0.5 rounded-md border bg-popover px-0.5 text-xs shadow-elevation-2">
+        <button type="button" aria-label={t('Smaller')} className={ZOOM} onClick={() => zoomAt(1 / 1.25, frame.width / 2, frame.height / 2)}>
+          −
+        </button>
+        <button
+          type="button"
+          title={zoom ? t('Back to the whole picture') : t('The picture fits the canvas')}
+          className={cn(ZOOM, 'gap-1.5 tabular-nums')}
+          onClick={() => setZoom(null)}
+        >
+          <span className="text-muted-foreground">{t('{0} × {1}', session.width, session.height)}</span>
+          <span aria-hidden className="text-faint">·</span>
+          <span>{Math.round(view.scale * 100)}%</span>
+        </button>
+        <button type="button" aria-label={t('Larger')} className={ZOOM} onClick={() => zoomAt(1.25, frame.width / 2, frame.height / 2)}>
+          +
+        </button>
       </div>
     </div>
   )

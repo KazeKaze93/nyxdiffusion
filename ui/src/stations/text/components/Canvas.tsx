@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { FIT_UP, crisp } from '@/lib/fit'
 import { ImageUp, LoaderCircle, Maximize, ZoomIn, ZoomOut } from 'lucide-react'
 
 import { api } from '@/stations/text/api'
@@ -334,7 +335,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
   const fit = useCallback((): View => {
     if (!session || !frame.width || !frame.height) return { scale: 1, x: 0, y: 0 }
     const pad = 24
-    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, 4)
+    const scale = Math.min((frame.width - pad * 2) / session.width, (frame.height - pad * 2) / session.height, FIT_UP)
     return { scale, x: (frame.width - session.width * scale) / 2, y: (frame.height - session.height * scale) / 2 }
   }, [session, frame])
 
@@ -571,7 +572,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             alt=""
             draggable={false}
             className="pointer-events-none block size-full select-none shadow-2xl"
-            style={{ imageRendering: current.scale > 2 ? 'pixelated' : 'auto' }}
+            style={{ imageRendering: crisp(current.scale) }}
           />
           {comparing && (
             <>
@@ -582,7 +583,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
                 draggable={false}
                 className="pointer-events-none absolute inset-0 block size-full select-none"
                 style={{
-                  imageRendering: current.scale > 2 ? 'pixelated' : 'auto',
+                  imageRendering: crisp(current.scale),
                   clipPath: `inset(0 0 0 ${split * 100}%)`,
                 }}
               />
@@ -771,7 +772,12 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
             <ZoomOut />
           </Button>
         </Tooltip>
-        <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">
+        <span
+          title={t('The picture is {0} × {1} pixels, shown at {2}%', session.width, session.height, Math.round(current.scale * 100))}
+          className="px-1 text-center text-xs tabular-nums"
+        >
+          <span className="text-muted-foreground">{t('{0} × {1}', session.width, session.height)}</span>
+          <span aria-hidden className="text-faint"> · </span>
           {Math.round(current.scale * 100)}%
         </span>
         <Tooltip content="Zoom in" side="top">
