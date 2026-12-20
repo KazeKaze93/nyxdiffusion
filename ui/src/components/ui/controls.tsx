@@ -8,6 +8,7 @@ import {
 } from 'radix-ui'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 /* shadcn-style parts the editor is built from: Radix underneath, Tailwind on top. */
@@ -389,5 +390,44 @@ export function SwitchField({
       <span className="text-muted-foreground">{label}</span>
       <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </label>
+  )
+}
+
+/** `Tiles S M L`: the size of the tiles of a grid (Pick, Compose), a segmented control with
+ * pressed buttons, so that each size is its own button for the keyboard. */
+export function TileSizes<Size extends string>({
+  value,
+  sizes,
+  onChange,
+  title,
+  label,
+}: {
+  value: Size
+  sizes: Size[]
+  onChange: (size: Size) => void
+  title: (size: Size) => string
+  label: string
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex shrink-0 items-center">
+      <span className="mr-1.5 text-xs text-muted-foreground">{t('Tiles')}</span>
+      <span className="flex rounded-md bg-sunken p-0.5">
+        {sizes.map((size) => (
+          <button
+            key={size}
+            type="button"
+            aria-pressed={value === size}
+            title={title(size)}
+            onClick={() => onChange(size)}
+            className={cn(
+              'flex size-6 items-center justify-center rounded-[5px] text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+              value === size ? 'bg-raised font-semibold text-foreground shadow-elevation-1' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {size}
+          </button>
+        ))}
+      </span>
+    </div>
   )
 }

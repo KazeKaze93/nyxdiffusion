@@ -17,34 +17,34 @@ test('the pack row: the name chooses, the chevron only folds', async ({ page }) 
   // A pack not chosen: chosen and unfolded.
   await name(page, 'creatures').click()
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
-  await expect(headings(page)).toHaveText([/^CREATURE/, /^PLACE/, /^LIGHT/])
+  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
 
   // A category, then the name: the whole pack again, in one click, still unfolded.
-  await category(page, 'PLACE').click()
-  await expect(headings(page)).toHaveText([/^PLACE/])
+  await category(page, 'Place').click()
+  await expect(headings(page)).toHaveText([/^Place/])
   await name(page, 'creatures').click()
-  await expect(headings(page)).toHaveText([/^CREATURE/, /^PLACE/, /^LIGHT/])
+  await expect(headings(page)).toHaveText([/^Creature/, /^Place/, /^Light/])
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
 
   // The name of the chosen pack with no category: folds, then unfolds.
   await name(page, 'creatures').click()
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
-  await expect(category(page, 'CREATURE')).toHaveCount(0)
+  await expect(category(page, 'Creature')).toHaveCount(0)
   await name(page, 'creatures').click()
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'true')
 
   // The chevron with a category as the filter: folds, the filter and the grid stay.
-  await category(page, 'CREATURE').click()
+  await category(page, 'Creature').click()
   await chevron(page, 'creatures').click()
   await expect(chevron(page, 'creatures')).toHaveAttribute('aria-expanded', 'false')
-  await expect(headings(page)).toHaveText([/^CREATURE/])
+  await expect(headings(page)).toHaveText([/^Creature/])
   await expect(name(page, 'creatures')).toHaveAttribute('aria-pressed', 'true')
 
   // The chevron of a pack not chosen: unfolds it; what is chosen and the grid stay.
   await chevron(page, 'adventure').click()
   await expect(chevron(page, 'adventure')).toHaveAttribute('aria-expanded', 'true')
   await expect(name(page, 'adventure')).toHaveAttribute('aria-pressed', 'false')
-  await expect(headings(page)).toHaveText([/^CREATURE/])
+  await expect(headings(page)).toHaveText([/^Creature/])
 
   // All packs: as always.
   await nav(page).getByRole('button', { name: /^All packs \d+$/ }).click()

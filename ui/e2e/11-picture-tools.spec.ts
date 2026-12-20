@@ -176,7 +176,7 @@ test('Favourite cards: the star on hover, not chosen, kept, listed under Favouri
   await goTo(page, 'Compose')
   const nav = page.getByRole('navigation', { name: 'Packs of cards' })
   await nav.getByRole('button', { name: /^All packs \d+$/ }).click()
-  const tile = page.locator('main [data-cell]').filter({ hasText: /^Dragon$/ })
+  const tile = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
   await tile.hover()
   await tile.getByRole('button', { name: 'Mark as favourite' }).click()
   await expect(tile.getByRole('button', { name: 'Favourite: take the mark off' })).toBeVisible()

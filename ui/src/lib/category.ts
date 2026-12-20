@@ -14,3 +14,11 @@ export function categorySlot(category: string): number {
 }
 
 export const categoryColor = (category: string) => `hsl(var(--cat-${categorySlot(category)}))`
+
+/** A category as the page writes it: never in capitals (packs often name them PLACE or
+ * HAIR_COLOUR), underscores as spaces. A name with lower case letters is left as it is. */
+export function categoryName(category: string): string {
+  const words = category.replace(/_/g, ' ').trim()
+  if (words !== words.toUpperCase()) return words
+  return words.charAt(0) + words.slice(1).toLowerCase()
+}
