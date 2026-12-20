@@ -116,11 +116,12 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await open(page)
   await goTo(page, 'Pick')
   const tray = page.locator('footer')
-  const post = tray.getByRole('button', { name: 'Post a draft to Civitai…' })
-  await expect(post).toBeVisible()
-  // Before Finish in the tray.
+  // In the tray's menu "With these", which stands before Finish.
   const text = await tray.innerText()
-  expect(text.indexOf('Post a draft to Civitai')).toBeLessThan(text.lastIndexOf('Finish'))
+  expect(text.indexOf('With these')).toBeLessThan(text.lastIndexOf('Finish'))
+  await tray.getByRole('button', { name: 'With these' }).click()
+  const post = page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Post a draft to Civitai…' })
+  await expect(post).toBeVisible()
 
   await post.click()
   const dialog = page.getByRole('dialog', { name: 'A draft post on Civitai' })
@@ -154,7 +155,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
 
   // Not on Fix.
   await goTo(page, 'Fix')
-  await expect(page.locator('footer').getByRole('button', { name: 'Post a draft to Civitai…' })).toHaveCount(0)
+  await expect(page.locator('footer').getByRole('button', { name: 'With these' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   for (const picture of sheet.pictures.slice(0, 2)) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: false } })
 })
