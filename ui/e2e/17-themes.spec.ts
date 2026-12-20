@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { open } from './helpers'
+import { goTo, open } from './helpers'
 
 const dark = (page: Page) => page.evaluate(`document.documentElement.classList.contains('dark')`) as Promise<boolean>
 const variable = (page: Page, name: string) =>
@@ -9,10 +9,11 @@ const variable = (page: Page, name: string) =>
 test('the theme: dark at first, light, one of your own, and the system’s, kept after a reload', async ({ page }) => {
   await open(page)
   expect(await dark(page)).toBe(true)
-  const menu = page.getByRole('menu', { name: 'Theme' })
+  // The theme is chosen in Settings › Look, which Settings opens on.
+  await goTo(page, 'Settings')
+  const menu = page.getByRole('radiogroup', { name: 'Theme' })
   const choose = async (name: string) => {
-    await page.getByRole('button', { name: 'Theme', exact: true }).click()
-    await menu.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+    await menu.getByRole('radio', { name: new RegExp(`^${name}`) }).click()
   }
 
   await choose('Light')
@@ -20,11 +21,11 @@ test('the theme: dark at first, light, one of your own, and the system’s, kept
   await page.reload()
   expect(await dark(page)).toBe(false)
 
-  // A theme of one's own sets its colours over its base, and says where such a file goes.
-  await page.getByRole('button', { name: 'Theme', exact: true }).click()
-  await expect(menu).toContainText(/A theme of your own is a \.json file of colours in .*themes/)
-  await expect(menu.getByRole('menuitemradio', { name: /^Light/ })).toHaveAttribute('aria-checked', 'true')
-  await menu.getByRole('menuitemradio', { name: /^Sea/ }).click()
+  // A theme of one's own sets its colours over its base, and says where such a file goes. The
+  // page opens again on Settings, where it was.
+  await expect(page.getByText(/A theme of your own is a \.json file of colours in .*themes/)).toBeVisible()
+  await expect(menu.getByRole('radio', { name: /^Light/ })).toHaveAttribute('aria-checked', 'true')
+  await menu.getByRole('radio', { name: /^Sea/ }).click()
   expect(await variable(page, '--primary')).toBe('199 89% 48%')
   expect(await dark(page)).toBe(false)
   await page.reload()

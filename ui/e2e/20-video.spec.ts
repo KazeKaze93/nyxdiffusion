@@ -120,7 +120,8 @@ test('a picture in work starts a film, and Settings can hide the station', async
   await expect(start.getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'true')
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()
   await page.locator('li[data-part="video"]').getByRole('switch', { name: 'Show Video' }).click()
-  await expect(page.locator('header nav[aria-label="Stations"]').getByRole('button', { name: 'Video', exact: true })).toHaveCount(0)
+  await expect(page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Video', exact: true })).toHaveCount(0)
   await request.post('/nyxdiffusion/setup', { data: { setup: null } })
 })

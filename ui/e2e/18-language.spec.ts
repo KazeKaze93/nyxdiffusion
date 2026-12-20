@@ -16,12 +16,13 @@ test('the language: English at first, a translation of one’s own with English 
   const nav = page.getByRole('navigation', { name: 'Stations' })
   await expect(nav.getByRole('button', { name: 'Pick', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Language', exact: true }).click()
-  const menu = page.getByRole('menu', { name: 'Language' })
-  await expect(menu).toContainText(/A translation of your own is a \.json file of texts in .*locales/)
-  await expect(menu.getByRole('menuitemradio', { name: /^English/ })).toHaveAttribute('aria-checked', 'true')
-  await expect(menu.getByRole('menuitemradio', { name: /^Русский/ })).toBeVisible()
-  await menu.getByRole('menuitemradio', { name: /^Esperanto/ }).click()
+  // The language is chosen in Settings › Look, which Settings opens on.
+  await goTo(page, 'Settings')
+  const menu = page.getByRole('radiogroup', { name: 'Language' })
+  await expect(page.getByText(/A translation of your own is a \.json file of texts in .*locales/)).toBeVisible()
+  await expect(menu.getByRole('radio', { name: /^English/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(menu.getByRole('radio', { name: /^Русский/ })).toBeVisible()
+  await menu.getByRole('radio', { name: /^Esperanto/ }).click()
 
   // The page is drawn anew in it: its texts where the file has them, English elsewhere.
   await page.waitForLoadState('load')
@@ -40,9 +41,9 @@ test('the language: English at first, a translation of one’s own with English 
   await expect(dialog).toContainText('La falsa gastiganto legas neniun pozon.')
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'Language', exact: true }).click()
-  await expect(menu.getByRole('menuitemradio', { name: /^Esperanto/ })).toHaveAttribute('aria-checked', 'true')
-  await menu.getByRole('menuitemradio', { name: /^English/ }).click()
+  await nav.locator('button[title^="Language and theme"]').click()
+  await expect(menu.getByRole('radio', { name: /^Esperanto/ })).toHaveAttribute('aria-checked', 'true')
+  await menu.getByRole('radio', { name: /^English/ }).click()
   await page.waitForLoadState('load')
   await expect(nav.getByRole('button', { name: 'Pick', exact: true })).toBeVisible()
   expect(await lang(page)).toBe('en')

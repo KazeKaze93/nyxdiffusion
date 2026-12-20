@@ -24,10 +24,20 @@ export const STATION_GROUP: Record<StationId, Group> = {
   library: 'side', recipes: 'side', stats: 'side', civitai: 'side', merge: 'side', addons: 'side',
 }
 
+/** The groups of the tools of Fix: what a model mends, what a model changes, what is done by
+ * hand. A tool moves only inside its group. */
+export type ToolGroup = 'mend' | 'change' | 'hand'
+export const TOOL_GROUP: Record<ToolId, ToolGroup> = {
+  anatomy: 'mend', text: 'mend', repaint: 'mend', extend: 'mend',
+  redraw: 'change', instruct: 'change', light: 'change', colour: 'change',
+  adjust: 'hand', frame: 'hand', motion: 'hand', warp: 'hand', pixel: 'hand',
+}
+const TOOL_GROUPS: ToolGroup[] = ['mend', 'change', 'hand']
+
 /** Every part of each place, in the usual order. */
 export const PARTS: Record<PlaceName, readonly string[]> = {
   stations: ['compose', 'pick', 'fix', 'compare', 'letter', 'video', 'audio', 'mesh', 'library', 'recipes', 'stats', 'civitai', 'merge', 'addons'] satisfies StationId[],
-  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'adjust', 'frame', 'motion', 'warp', 'pixel', 'colour'] satisfies ToolId[],
+  fixTools: ['anatomy', 'text', 'repaint', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'motion', 'warp', 'pixel'] satisfies ToolId[],
   compose: ['cards', 'loras', 'references', 'guides', 'regions', 'words', 'negative', 'prompt', 'held'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
   request: ['words', 'loras', 'negative', 'model', 'vae', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'clipSkip', 'count', 'batch', 'early', 'turbo', 'transparent', 'seamless', 'likeness', 'sampling'],
@@ -67,7 +77,12 @@ export function arranged(place: PlaceName, setup: Setup | null | undefined): Arr
   // The path keeps its order whatever the setup says: its parts are put back in sequence.
   const path = parts.filter((id) => pinned(place, id))
   let next = 0
-  const sequenced = result.map((id) => (pinned(place, id) ? path[next++] : id))
+  let sequenced = result.map((id) => (pinned(place, id) ? path[next++] : id))
+  // The tools of Fix stand in their groups, whatever order a setup made before them gives.
+  if (place === 'fixTools') {
+    const rank = (id: string) => TOOL_GROUPS.indexOf(TOOL_GROUP[id as ToolId])
+    sequenced = sequenced.map((id, index) => ({ id, index })).sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index).map((entry) => entry.id)
+  }
   return sequenced.map((id) => ({ id, hidden: hidden.has(id) }))
 }
 
@@ -105,7 +120,7 @@ export const named = (setup: Setup | null | undefined, name: string, note: strin
 /** A part moved one step up or down inside its group, past the parts this host does not have
  * (`absent`); the list as it was when it cannot move. */
 export function moved(place: PlaceName, parts: Arranged[], id: string, step: -1 | 1, absent: (id: string) => boolean = () => false): Arranged[] {
-  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : 'all')
+  const group = (other: string) => (place === 'stations' ? STATION_GROUP[other as StationId] : place === 'fixTools' ? TOOL_GROUP[other as ToolId] : 'all')
   const from = parts.findIndex((part) => part.id === id)
   if (from < 0 || pinned(place, id)) return parts
   let to = from + step

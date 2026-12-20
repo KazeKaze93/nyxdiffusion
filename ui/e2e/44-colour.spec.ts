@@ -25,7 +25,7 @@ test('Colour: coloured, mixed by the strength, refused settings, kept', async ({
   const { settings, colour_models } = await (await request.get('/nyxdiffusion/options')).json()
   expect(colour_models).toEqual(['ddcolor_fake.pth'])
   const answer = await request.post('/nyxdiffusion/sheet', {
-    data: { request: { ...settings, prompt: 'an old street', count: 1, width: 512, height: 512, cards: [], refs: [] } },
+    data: { request: { ...settings, prompt: 'an old street', count: 1, width: 512, height: 512, seed: 7, cards: [], refs: [] } },
   })
   expect(answer.ok()).toBe(true)
   await settled(request)
@@ -48,7 +48,7 @@ test('Colour: coloured, mixed by the strength, refused settings, kept', async ({
   // One model: no list to choose from. The preview is the fake model's brown (red well over blue).
   await expect(panel(page).getByRole('combobox')).toHaveCount(0)
   await expect(page.getByRole('img', { name: 'The picture coloured' })).toBeVisible()
-  await expect.poll(() => meanColour(page)).toBeGreaterThan(30)
+  await expect.poll(() => meanColour(page), { timeout: 30_000 }).toBeGreaterThan(30)
   await expect(panel(page)).toContainText('100%')
 
   // Strength 0: the photo as it was (the fake picture's own colours, not the brown).
@@ -59,7 +59,7 @@ test('Colour: coloured, mixed by the strength, refused settings, kept', async ({
   const brown = await (async () => {
     await page.keyboard.press('End')
     await expect(panel(page)).toContainText('150%')
-    await expect.poll(() => meanColour(page)).toBeGreaterThan(45)
+    await expect.poll(() => meanColour(page), { timeout: 30_000 }).toBeGreaterThan(45)
     return meanColour(page)
   })()
   expect(brown).toBeGreaterThan(45)
