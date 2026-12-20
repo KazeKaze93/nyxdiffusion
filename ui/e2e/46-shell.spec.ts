@@ -149,3 +149,58 @@ test('one of each control: no list or slider of the browser anywhere, one disabl
   await empty.getByRole('button', { name: 'Go to Pick' }).click()
   await expect(current(page)).toHaveText('Pick')
 })
+
+test('Compose: a card without a picture is a neutral tile with its words; chosen, a blue edge and its number', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  await page.getByRole('navigation', { name: 'Packs of cards' }).getByRole('button', { name: /^All packs \d+$/ }).click()
+  // Categories are not in capitals, with a round dot.
+  const heading = page.locator('main h3').filter({ hasText: /^Creature/ })
+  await expect(heading).toBeVisible()
+  await expect(page.locator('main h3').filter({ hasText: /^CREATURE/ })).toHaveCount(0)
+
+  const dragon = page.locator('main [data-cell]').filter({ has: page.getByRole('button', { name: 'Dragon', exact: true }) })
+  const button = dragon.getByRole('button', { name: 'Dragon', exact: true })
+  await expect(dragon).toContainText('dragon, scales, wings')
+  await expect(dragon).toContainText('no picture yet')
+  // No category fill: the ground is the raised surface, whatever the category.
+  const raised = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--raised').trim()")
+  await expect(button).toHaveCSS('background-color', await page.evaluate(`(() => { const probe = document.createElement('div'); probe.style.background = 'hsl(${raised})'; document.body.append(probe); const colour = getComputedStyle(probe).backgroundColor; probe.remove(); return colour })()`))
+
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  const number = dragon.locator('span', { hasText: /^1$/ }).first()
+  await expect(number).toBeVisible()
+  const tileBox = (await dragon.boundingBox())!
+  const numberBox = (await number.boundingBox())!
+  expect(numberBox.x).toBeGreaterThan(tileBox.x + tileBox.width / 2)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('Pick: the request floats as one card; a tile shows its actions on glass with their keys, rejected at 35 %', async ({ page, request }) => {
+  await makeSheet(request, 'two lanterns', 2)
+  await open(page)
+  await goTo(page, 'Pick')
+  const tile = page.locator('.tile-box').first()
+  const picture = tile.locator('[data-tile]')
+  await expect(picture).toHaveCSS('border-radius', '12px')
+  // The actions show while the tile is pointed at, each with its key.
+  const large = tile.getByRole('button', { name: /: view large$/ })
+  await expect(large).toBeHidden()
+  await tile.hover()
+  await expect(large).toBeVisible()
+  await expect(large.locator('kbd')).toHaveText('V')
+  await expect(tile.getByRole('button', { name: /: more like this$/ }).locator('kbd')).toHaveText('M')
+  // The tile sizes: one segmented switch.
+  const sizes = page.getByRole('group', { name: 'Size of the tiles' }).first()
+  await sizes.getByRole('button', { name: 'L', exact: true }).click()
+  await expect(sizes.getByRole('button', { name: 'L', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await sizes.getByRole('button', { name: 'M', exact: true }).click()
+
+  await tile.hover()
+  await tile.getByRole('button', { name: /: reject$/ }).click()
+  await expect(picture.locator('img')).toHaveCSS('opacity', '0.35')
+  await tile.getByRole('button', { name: 'Take back the rejection' }).click()
+  await expect(picture.locator('img')).toHaveCSS('opacity', '1')
+})

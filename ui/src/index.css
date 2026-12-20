@@ -312,6 +312,13 @@
     display: inline;
   }
 }
+/* The words of a tile's quick actions: only on a tile wide enough for them in one line; the
+   keys stay on every tile. */
+@container (max-width: 299px) {
+  .glass-label {
+    display: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   :root {
