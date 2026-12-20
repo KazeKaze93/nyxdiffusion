@@ -41,6 +41,9 @@ import { followSounds } from './lib/soundEvents'
 import { useStore } from './store'
 import { t } from '@/lib/i18n'
 
+/** The stations without the tray: none of them works on the pictures in work. */
+const TRAYLESS: string[] = ['stats', 'settings', 'addons', 'civitai', 'merge']
+
 export default function App() {
   const error = useStore((state) => state.error)
   const ready = useStore((state) => state.options !== null)
@@ -153,7 +156,8 @@ export default function App() {
           </div>
         )}
       </div>
-      <Tray />
+      {/* The places that have nothing to do with the pictures in work give its height back. */}
+      {!TRAYLESS.includes(station) && <Tray />}
       </div>
       <Viewer />
       {ready && <DraftPost />}

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, open, settled, sheets } from './helpers'
+import { current, goTo, makeSheet, open, settled, sheets } from './helpers'
 
 // The shell of the redesign: the rail of stations at the left, the station's bar on top, and the
 // palette of Fix's tools at the left of the picture.
@@ -89,4 +89,35 @@ test('Fix: the tools in three groups at the left, signs alone in a narrow window
   await palette(page).getByRole('button', { name: 'Pixel art', exact: true }).click()
   await expect(page.locator('header')).toContainText('Pixel art')
   expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true)
+})
+
+test('the tray: groups with their counts, one menu of what to make with these, gone where it has no use', async ({ page, request }) => {
+  await makeSheet(request, 'three pears', 3)
+  const [sheet] = await sheets(request)
+  for (const picture of sheet.pictures) await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })
+  await open(page)
+  await goTo(page, 'Pick')
+  const tray = page.locator('footer')
+  const drafts = tray.getByRole('group', { name: 'draft' })
+  await expect(drafts).toContainText(/draft\s*\d+/)
+  const count = await drafts.getByRole('button').count()
+  await expect(drafts.locator('span.tabular-nums')).toHaveText(String(count))
+  // The three things to make are one menu; Finish stays the one main button.
+  await expect(tray.getByRole('button', { name: 'Make a collage…' })).toHaveCount(0)
+  await tray.getByRole('button', { name: 'With these' }).click()
+  const menu = page.getByRole('menu', { name: 'With these' })
+  await expect(menu.getByRole('menuitem')).toHaveText(['Make a comic page…', 'Make a collage…', 'Post a draft to Civitai…'])
+  await menu.getByRole('menuitem', { name: 'Make a collage…' }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Statistics, Settings, Civitai and Add-ons have nothing to do with the pictures in work.
+  for (const name of ['Statistics', 'Settings', 'Civitai', 'Add-ons']) {
+    await goTo(page, name)
+    await expect(tray).toHaveCount(0)
+  }
+  await goTo(page, 'Library')
+  await expect(tray).toBeVisible()
 })
