@@ -528,6 +528,9 @@ class Maker(object):
             given["transparent"] = self.pick([True, False, 1, "true", None])
         if self.chance(0.3):
             given["seamless"] = self.pick([True, False, 1, "true", None, "across", "Across", "both"])
+        if self.chance(0.3):
+            given["recipe"] = self.pick(["0123456789abcdef0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF", "abc", "", None, 5,
+                                         "0123456789abcdef0123456789abcdef\n", "../0123456789abcdef0123456789abcd"])
         if self.chance(0.5):
             given["cards"] = self.cards()
         if self.chance(0.5):

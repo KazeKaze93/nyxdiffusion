@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Braces, ChevronDown, ChevronRight, ImageOff, Loader2, MoreHorizontal, Star } from 'lucide-react'
+import { Braces, ChevronDown, ChevronRight, ImageOff, ImagePlus, Loader2, MoreHorizontal, Star } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -275,6 +275,8 @@ const storedCardTiles = (): CardTiles => {
 type TileEvents = {
   rest?: (card: Card | null, rect?: DOMRect) => void
   menu: (card: Card, rect: DOMRect) => void
+  /** Make the picture of a card that has none yet. */
+  make?: (card: Card) => void
 }
 
 /** The round number of a chosen card: its place in the prompt. */
@@ -539,6 +541,21 @@ const PictureTile = memo(function PictureTile({
           <span className="absolute left-1.5 top-1.5 rounded-[4px] bg-[hsl(var(--canvas)/0.8)] px-1.5 py-0.5 text-[11px] text-muted-foreground">{waiting}</span>
         )}
       </button>
+      {/* A card without a picture offers to make it, over the foot of the tile; beside the tile's
+          button, so a click does not choose the card. */}
+      {!shown && !making && !waiting && events.make && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            events.make?.(card)
+          }}
+          className="pointer-events-none absolute inset-x-2 bottom-2 flex h-7 items-center justify-center gap-1.5 rounded-md border border-input bg-raised text-xs text-muted-foreground opacity-0 shadow-elevation-1 outline-none transition-opacity duration-quick hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 group-hover:pointer-events-auto group-hover:opacity-100"
+        >
+          <ImagePlus className="size-3.5" aria-hidden />
+          {t('Make its picture')}
+        </button>
+      )}
       {/* Beside the tile's button, not in it: a click on them does not choose the card. Left of
           the number of a chosen card. */}
       <span className={cn('absolute top-1.5 flex gap-1', place > 0 || parts ? 'right-8' : 'right-1.5')}>
@@ -725,6 +742,8 @@ export function ComposeStation() {
   const run = useCardRun()
   // A search with results offers to make their pictures, in a chip after the count.
   const searching = !!query.trim() && found.total > 0 && source !== REFERENCES && !shelfKind(source)
+  // One pack shown: its pictures can be made from here too, not only from its menu in the list.
+  const onePack = source !== '' && source !== REFERENCES && source !== FAVOURITES && !shelfKind(source) && found.total > 0
   const stamp = useStore((state) => state.cardPictureStamp)
   const events = useMemo<TileEvents>(
     () => ({
@@ -733,6 +752,7 @@ export function ComposeStation() {
         setRest(null)
         setMenu({ card, rect })
       },
+      make: (card) => setMakeAsk({ kind: 'card', card }),
       // At S the picture shows after the pointer has rested half a second.
       rest: (card, rect) => {
         window.clearTimeout(restTimer.current)
@@ -1106,10 +1126,16 @@ export function ComposeStation() {
                 title={t('The number on a chosen card is its place in the prompt.')}
                 className={cn(
                   'text-xs tabular-nums text-muted-foreground',
-                  run ? 'shrink-0 whitespace-nowrap' : searching ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
+                  run ? 'shrink-0 whitespace-nowrap' : searching || onePack ? 'min-w-0 truncate' : 'min-w-0 flex-1 truncate',
                 )}
               >
                 {t('{0} {0|card|cards} · {1} chosen', found.total, cards.length)}</span>
+              {onePack && !searching && !run && (
+                <>
+                  <MakeChip without={0} making={false} label={t('Make pictures for this pack…')} onClick={() => setMakeAsk({ kind: 'pack', source, name: packName(source) })} />
+                  <span className="flex-1" />
+                </>
+              )}
               {searching && !run && (
                 <>
                   <MakeChip

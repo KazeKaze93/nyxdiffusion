@@ -690,7 +690,6 @@
   "A post on Civitai takes up to {0} pictures.": "Civitai 的一篇帖子最多 {0} 张图片。",
   "A preset needs a name.": "预设需要名称。",
   "A rasping or angry voice.": "沙哑或愤怒的声音。",
-  "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is saved as it is on Pick; -1 means a new one each time.": "配方包含描述词、卡片及其文字、设置以及图片的精修方式，不包含图片。种子按「挑选」中的值保存；-1 表示每次都用新种子。",
   "A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.": "参考卡片是让模型跟随的图片：跟随姿势、画中人物或画风。可以在这里从磁盘添加图片，也可以把组里的任意图片放大，然后点「用作参考图」。一个请求最多跟随三张。",
   "A region has no words.": "有区域没有描述词。",
   "A region's words are encoded for another model ({0} channels, the model takes {1}).": "某个区域的描述词是为另一个模型编码的（{0} 个通道，而该模型需要 {1} 个）。",
@@ -4328,6 +4327,9 @@
   "The picture before": "上一张图片",
   "This month": "本月",
   "This week": "本周",
-  "Today": "今天"
+  "Today": "今天",
+  "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.": "配方保存文字、带文字的卡片、设置以及图片如何完成。它不保存图片：它的卡片上显示用它做出的最新四张。种子按 Pick 中的样子保存；-1 表示每次都用新的。",
+  "Picture {0} of {1}, large": "第 {0} 张，共 {1} 张，大图",
+  "Pictures made from it": "用它做出的图片"
  }
 }

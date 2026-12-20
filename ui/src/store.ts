@@ -1226,7 +1226,7 @@ ${one.name}`, one])) } }))
         const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
         const now = get()
         set({
-          request: await withChips(request),
+          request: { ...(await withChips(request)), recipe: id },
           finish: finish ?? now.finish,
           axisX: axes?.x ?? now.axisX,
           axisY: axes?.y ?? (axes?.x ? { kind: 'none', values: '' } : now.axisY),
