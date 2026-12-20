@@ -107,6 +107,17 @@ def without_stamps(value):
     return value
 
 
+def without_pictures(answer):
+    """A recipe answer of the server without what only the server adds: each listed recipe's
+    `pictures` (ids of pictures made from it, from the library), checked to be a list of ids."""
+    if isinstance(answer, dict) and isinstance(answer.get("recipes"), list):
+        for recipe in answer["recipes"]:
+            if isinstance(recipe, dict):
+                pictures = recipe.pop("pictures")
+                assert isinstance(pictures, list) and len(pictures) <= 4 and all(isinstance(one, str) for one in pictures), pictures
+    return answer
+
+
 def files(folder):
     """The recipe files of a data folder, oldest first, each with its time made taken out."""
     recipes = os.path.join(folder, "recipes")
@@ -166,7 +177,8 @@ class MakingTest(unittest.TestCase):
 
     def both(self, path, body, answer):
         given = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
-        found = post(self.port, path, given)
+        status, found_answer = post(self.port, path, given)
+        found = (status, without_pictures(found_answer))
         try:
             parsed = json.loads(given.decode("utf-8"))
         except ValueError:

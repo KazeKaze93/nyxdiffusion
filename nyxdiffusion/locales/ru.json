@@ -690,7 +690,6 @@
   "A post on Civitai takes up to {0} pictures.": "В пост на Civitai входит до {0} {0|картинки|картинок|картинок}.",
   "A preset needs a name.": "У пресета должно быть название.",
   "A rasping or angry voice.": "Хриплый или злой голос.",
-  "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is saved as it is on Pick; -1 means a new one each time.": "Рецепт хранит слова, карточки с их текстом, настройки и то, как доделываются картинки. Картинок в нём нет. Сид сохраняется таким, какой он на «Выборе»; -1 значит каждый раз новый.",
   "A reference card is a picture the model is asked to follow: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any picture of a sheet large and press “Use as a reference”. A request follows three at most.": "Карточка-образец — это картинка, которой модель должна следовать: в позе, в том, кто на ней, или в стиле. Добавьте сюда картинки с диска или откройте крупно любую картинку листа и нажмите «Взять как образец». Запрос следует не более чем трём.",
   "A region has no words.": "У одной из областей нет слов.",
   "A region's words are encoded for another model ({0} channels, the model takes {1}).": "Слова области закодированы для другой модели (каналов: {0}, а модель принимает {1}).",
@@ -4328,6 +4327,9 @@
   "The picture before": "Предыдущая картинка",
   "This month": "Этот месяц",
   "This week": "Эта неделя",
-  "Today": "Сегодня"
+  "Today": "Сегодня",
+  "A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.": "Рецепт хранит слова, карточки с их текстом, настройки и то, как доводятся картинки. Картинок он не хранит: на его карточке видны четыре последние, сделанные по нему. Сид сохраняется таким, как в Pick; -1 — каждый раз новый.",
+  "Picture {0} of {1}, large": "Картинка {0} из {1}, крупно",
+  "Pictures made from it": "Картинки, сделанные по нему"
  }
 }

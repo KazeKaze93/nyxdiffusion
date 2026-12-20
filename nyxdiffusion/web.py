@@ -409,6 +409,9 @@ class Works(object):
         # panorama ("across"). The engine checks the checkpoint.
         if given.get("seamless") is True or given.get("seamless") == "across":
             request["seamless"] = given["seamless"]
+        # The recipe the form was set from: its pictures are shown on the recipe's card.
+        if isinstance(given.get("recipe"), str) and re.match(r"^[0-9a-f]{32}\Z", given["recipe"]):
+            request["recipe"] = given["recipe"]
         # The cards the request is put together from; those no pack has any more are left out.
         request["cards"] = self.cards.clean(given.get("cards"))
         # The reference cards to follow, each in a way this host can.

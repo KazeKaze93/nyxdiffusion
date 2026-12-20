@@ -77,6 +77,22 @@ function RecipeCard({ recipe }: { recipe: Recipe }) {
   }
   return (
     <article className="flex flex-col gap-2.5 rounded-lg border bg-card p-3.5">
+      {/* The newest pictures made from it, when there are any: a click opens them large. */}
+      {!!recipe.pictures?.length && (
+        <div role="group" aria-label={t('Pictures made from it')} className="grid grid-cols-4 gap-1.5">
+          {recipe.pictures.map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={t('Picture {0} of {1}, large', index + 1, recipe.pictures!.length)}
+              onClick={() => useStore.getState().view({ ids: recipe.pictures!, index, beside: null })}
+              className="aspect-square overflow-hidden rounded-md bg-canvas outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <img src={api.imageUrl(id, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <input
           aria-label={t('Name of the recipe')}
@@ -214,7 +230,7 @@ export function RecipesView() {
         <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!request.prompt.trim() && !request.cards.length} onClick={() => void save()}>
           {t('Save as a recipe')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures. The seed is saved as it is on Pick; -1 means a new one each time.')}</p>
+          {t('A recipe holds the words, the cards with their text, the settings and how pictures are finished. It holds no pictures: its card shows the newest four made from it. The seed is saved as it is on Pick; -1 means a new one each time.')}</p>
         <hr />
         <input
           ref={file}

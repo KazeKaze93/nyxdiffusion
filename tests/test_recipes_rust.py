@@ -275,6 +275,17 @@ def build(folder):
     return ids
 
 
+def without_pictures(answer):
+    """A recipe answer of the server without what only the server adds: each listed recipe's
+    `pictures` (ids of pictures made from it, from the library), checked to be a list of ids."""
+    if isinstance(answer, dict) and isinstance(answer.get("recipes"), list):
+        for recipe in answer["recipes"]:
+            if isinstance(recipe, dict):
+                pictures = recipe.pop("pictures")
+                assert isinstance(pictures, list) and len(pictures) <= 4 and all(isinstance(one, str) for one in pictures), pictures
+    return answer
+
+
 class RoutesTest(Both):
     def files(self, folder):
         found = {}
@@ -292,6 +303,7 @@ class RoutesTest(Both):
             os.replace(os.path.join(self.server_folder, "recipes", mine + ".json"), os.path.join(self.server_folder, "recipes", made + ".json"))
             answer = json.loads(json.dumps(answer).replace(mine, made))
             answer["recipes"] = json.loads(self.ask("GET", "/recipes")[2])["recipes"]
+        answer = without_pictures(answer)
         timeless = untimed if any_time else (lambda value: value)
         where = "%s %s %r" % (method, path, body if raw is None else raw[:80])
         self.assertEqual(json.dumps(timeless([status, answer]), ensure_ascii=False), json.dumps(timeless(list(expected)), ensure_ascii=False), where)
