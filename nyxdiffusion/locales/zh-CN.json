@@ -4321,6 +4321,8 @@
   "Nothing to pick yet": "还没有可挑选的图片",
   "Say on the left what changes across and what changes down, and press": "在左侧设定横向和纵向分别改变什么，然后按",
   "The library is empty": "图库是空的",
-  "The pictures you keep on Pick come here.": "你在 Pick 中保留的图片会出现在这里。"
+  "The pictures you keep on Pick come here.": "你在 Pick 中保留的图片会出现在这里。",
+  "no picture yet": "还没有图片",
+  "More like it": "更多类似"
  }
 }
