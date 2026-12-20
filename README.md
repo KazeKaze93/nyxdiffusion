@@ -282,10 +282,10 @@ The form that opens from the request's line, on Pick and on Compose, holds the p
 
 ![A picture large: what is known of it at the left, what can be done at the right](docs/images/viewer.jpg)
 
-The tray at the bottom holds the pictures in work, in groups by how far along the path they have come: `draft`, `finished`, `fixed`. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
+The tray at the bottom holds the pictures in work, in groups by how far along the path they have come, each with its count: `draft`, `finished`, `fixed`. Statistics, Settings, Civitai, Merge and Add-ons have no tray: they give its height back. Lettering is beside the path: a lettered picture stays in the group it had reached before its lettering, with a small speech-bubble mark.
 
 - Pointing at a picture in the tray opens a small panel above it: `Fix`, `Letter`, `Animate` (when a video model is on disk), `Make 3D` (when a 3D model is on disk), `Take out of work`, and `Open the page` for a comic page kept from Letter.
-- Beside the tray: `Make a comic page…`, `Make a collage…`, `Post a draft to Civitai…`, the line saying how pictures are finished, and `Finish N`.
+- Beside the tray: the menu `With these` (`Make a comic page…`, `Make a collage…`, `Post a draft to Civitai…`), the line saying how pictures are finished, and `Finish N`.
 
   `Make a collage…` lays pictures in work on a canvas: press one to lay it on, drag it, size it, mirror it, move it forward or back; the background is a colour or one of the pictures. With a background removal model (BiRefNet) each picture goes on cut out. `Make it and redraw` makes the canvas a picture in work, its words those of the pictures and then of the background (without their `white background` and the background's `no humans`), and opens it in Redraw: a strength of 0.4 to 0.5 puts the pieces in one light.
 
@@ -442,7 +442,7 @@ A picked picture is sent to Letter from the tray (`Letter` in the panel above a 
 
 ### Comic pages
 
-`Comic page`, at the left of Letter's own row, makes one page of several pictures; `Picture` goes back to the picture from the tray. `Make a comic page…` beside the tray opens it too. The page is the editor's Comic page mode: a size, margins and gutters, layouts of one to four panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions, a voice from outside the panel, a narrator's box and a form card, with auto-place around what must stay clear (`G` panels, `O` voice, `K` card).
+`Comic page`, at the left of Letter's own row, makes one page of several pictures; `Picture` goes back to the picture from the tray. `Make a comic page…` in the tray's menu `With these` opens it too. The page is the editor's Comic page mode: a size, margins and gutters, layouts of one to four panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions, a voice from outside the panel, a narrator's box and a form card, with auto-place around what must stay clear (`G` panels, `O` voice, `K` card).
 
 - `In work` under Images lists the pictures in the tray, each in its newest version with no lettering: click one to put it into a panel, or drag it onto one. `Add files…` takes pictures from the disk for this page only.
 - `Keep` puts the page into the tray as a new picture of its own, and writes it into `letter/comic-pages/<project>/page_NN.png` of the data folder, with what is needed to open it again; the pictures it was made of stay as they were. Project and number are under Page.
@@ -570,7 +570,7 @@ The settings are the checkpoint, the sampler, the schedule, the steps, CFG and t
 - **A model's page**: its versions, files, trigger words and example pictures. An example that says how it was made has `Use these settings`, which opens Compose with the request filled.
 - **Downloads** go into the folders of the models for checkpoints, LoRAs and embeddings, with a `Subfolder` if you want one: one at a time, in order, with their progress. A file Civitai's scan did not pass is marked.
 - **Your models on Civitai**: `Look for newer versions…` sends the hashes of your model files to Civitai, only when you press it, and lists the models that have a newer version.
-- **Posting**: `Post a draft to Civitai…` beside the tray sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
+- **Posting**: `Post a draft to Civitai…` in the tray's menu `With these` sends pictures of the tray to Civitai as a draft post. Publishing stays on Civitai's own site.
 - **The key**: search works without one; some downloads and every draft post need it. Paste it once on the page, or set `CIVITAI_API_KEY` in the environment the app starts in, which wins over a kept key.
 - **Hugging Face**: `Source` at the top turns the station to Hugging Face. Search by words or `owner/name`, with a filter (`Text to image` and others) and a sort (`Trending`, `Most downloaded`, `Most liked`, `Newest`); a model's files are listed, and each goes through the same downloads into the folder chosen under `Where it goes` (checkpoints, LoRAs, embeddings, diffusion models, text encoders, VAEs), checked by its sha256, a small file by its size. A model split into several files is not taken. Search and most downloads need no token; a gated model needs a read token of an account let in on its page, pasted once or set as `HF_TOKEN`, which wins. Check the licence on a model's page before you use it.
 

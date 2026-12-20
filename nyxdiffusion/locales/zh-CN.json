@@ -2371,7 +2371,6 @@
   "Pictures in work": "工作区图片",
   "Pictures in work ·": "工作区图片 ·",
   "Pictures in work · {0} of {1} chosen": "工作区图片 · 已选 {0}/{1}",
-  "Pictures in work laid on a canvas, then redrawn as one": "把工作区图片摆到画布上，再整体重画成一张",
   "Pictures in work: press one to lay it on": "工作区图片：点一张放到画布上",
   "Pictures made with it": "用它生成的图片",
   "pictures on the sheets,": "张图片在各组中，",
@@ -4315,6 +4314,8 @@
   "Mend with a model": "用模型修补",
   "Change with a model": "用模型改变",
   "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "语言和主题；显示哪些工位和工具、以什么顺序；可保存并分享给他人的布局",
-  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Fix 的工具，分三组排在图片左侧。工具只在本组内移动；隐藏的工具不再提供；Fix 打开时选中第一个显示的工具。"
+  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Fix 的工具，分三组排在图片左侧。工具只在本组内移动；隐藏的工具不再提供；Fix 打开时选中第一个显示的工具。",
+  "With these": "用这些",
+  "Pictures in work laid on a canvas, then redrawn as one": "把工作区图片摆到画布上，再整体重画成一张"
  }
 }

@@ -284,10 +284,10 @@ Union 模型（ProMax 等）会为它支持的每种类型提供。扩散 Transf
 
 ![大图：左边是关于它的已知信息，右边是可以对它做的操作](docs/images/viewer.jpg)
 
-底部的托盘存放在制的图，按它们在流程中走到哪一步分组：`draft`、`finished`、`fixed`。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
+底部的托盘存放在制的图，按它们在流程中走到哪一步分组，每组带有数量：`draft`、`finished`、`fixed`。Statistics、Settings、Civitai、Merge 和 Add-ons 没有托盘：它们把托盘的高度让出来。加文字不在主流程上：加了文字的图仍留在加文字之前所在的组里，带一个小气泡标记。
 
 - 把鼠标移到托盘里的图上，会在它上方打开一个小面板：`Fix`、`Letter`、`Animate`（磁盘上有视频模型时）、`Make 3D`（磁盘上有 3D 模型时）、`Take out of work`，对于在 Letter 中保存的漫画页还有 `Open the page`。
-- 托盘旁边：`Make a comic page…`、`Make a collage…`、`Post a draft to Civitai…`、说明图片如何精修的那一行，以及 `Finish N`。
+- 托盘旁边：菜单 `With these`（`Make a comic page…`、`Make a collage…`、`Post a draft to Civitai…`）、说明图片如何精修的那一行，以及 `Finish N`。
 
   `Make a collage…` 把在制作中的图片摆到画布上：点一张图放上去，拖动、缩放、镜像、前移或后移；背景是一种颜色或其中一张图片。有背景移除模型（BiRefNet）时，每张图片都会抠好再放上去。`Make it and redraw` 把画布变成一张在制作中的图片，文字取各图片的文字再加背景的文字（去掉它们的 `white background` 和背景的 `no humans`），并在 Redraw 中打开：强度 0.4 到 0.5 让各块处在同一光线里。
 
@@ -444,7 +444,7 @@ Adjust 不经过模型来调色：工作时在缩小的副本上计算预览，`
 
 ### 漫画页
 
-Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture` 返回托盘中的那张图。托盘旁边的 `Make a comic page…` 也能打开它。这一页就是编辑器的 Comic page 模式：尺寸、页边距和格间距，手动切分的一到四格布局，每张图在自己的格子里移动和缩放，然后是对话气泡、旁白框、画外音、叙述者框和表单卡片，并能自动避开必须留空的区域进行排版（`G` 格子，`O` 画外音，`K` 卡片）。
+Letter 自己那一行左侧的 `Comic page` 用多张图拼成一页；`Picture` 返回托盘中的那张图。托盘菜单 `With these` 里的 `Make a comic page…` 也能打开它。这一页就是编辑器的 Comic page 模式：尺寸、页边距和格间距，手动切分的一到四格布局，每张图在自己的格子里移动和缩放，然后是对话气泡、旁白框、画外音、叙述者框和表单卡片，并能自动避开必须留空的区域进行排版（`G` 格子，`O` 画外音，`K` 卡片）。
 
 - Images 下的 `In work` 列出托盘中的图，每张都是最新的无文字版本：点击放进一个格子，或把它拖到格子上。`Add files…` 从磁盘添加只用于这一页的图片。
 - `Keep` 把这一页作为一张新图放进托盘，并写入数据文件夹的 `letter/comic-pages/<project>/page_NN.png`，同时保存再次打开它所需的一切；组成它的那些图保持不变。项目和页码在 Page 下设置。
@@ -572,7 +572,7 @@ Audio 工作站用 ComfyUI 核心中的音频模型，由文字生成声音和�
 - **模型页面**：它的版本、文件、触发词和示例图。注明了生成方式的示例图有 `Use these settings`，会打开填好请求的 Compose。
 - **下载**会存入模型中存放大模型、LoRA 和嵌入的文件夹，需要时可加 `Subfolder`：一次一个，按顺序进行，显示进度。未通过 Civitai 扫描的文件会被标出。
 - **你在 Civitai 上的模型**：`Look for newer versions…` 只在你点击时，把你模型文件的哈希发送给 Civitai，并列出有新版本的模型。
-- **发帖**：托盘旁边的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
+- **发帖**：托盘菜单 `With these` 里的 `Post a draft to Civitai…` 把托盘中的图作为草稿帖发到 Civitai。正式发布仍在 Civitai 自己的网站上完成。
 - **密钥**：搜索不需要密钥；部分下载和所有草稿帖需要。在页面上粘贴一次即可，或在启动应用的环境中设置 `CIVITAI_API_KEY`，它优先于页面上保存的密钥。
 - **Hugging Face**：顶部的 `Source` 把工作站切换到 Hugging Face。按文字或 `owner/name` 搜索，带筛选（`Text to image` 等）和排序（`Trending`、`Most downloaded`、`Most liked`、`Newest`）；列出模型的文件，每个文件都经过同样的下载队列，存入 `Where it goes` 中选择的文件夹（大模型、LoRA、嵌入、扩散模型、文本编码器、VAE），用 sha256 校验，小文件按大小校验。分成多个文件的模型不能下载。搜索和大多数下载不需要令牌；受限（gated）模型需要一个已在其页面获准访问的账号的只读令牌，在页面上粘贴一次或设置为 `HF_TOKEN`，后者优先。使用模型前请在它的页面上查看许可证。
 
