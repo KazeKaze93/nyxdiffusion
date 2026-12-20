@@ -621,7 +621,7 @@ function TokenChip({ category, words, put }: { category: string; words: string; 
       disabled={there}
       title={t('Each picture of the sheet draws one card of {0}', category)}
       onClick={() => put(category)}
-      className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
+      className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
     >
       <Braces className="size-3" aria-hidden />
       {there ? t('In the words') : t('One of these per picture')}
@@ -1356,7 +1356,7 @@ export function ComposeStation() {
                     disabled={!request.prompt.trim()}
                     onClick={() => void useStore.getState().writeOut()}
                     title={t('TIPO puts more tags after your tags, or carries your sentences on. Each press writes them out anew; Undo takes it back.')}
-                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 disabled:hover:no-underline"
+                    className="-mt-2 self-start rounded text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:text-disabled-foreground disabled:hover:no-underline"
                   >
                     {t('Write it out')}</button>
                 )}

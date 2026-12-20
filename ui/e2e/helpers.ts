@@ -43,3 +43,11 @@ export async function sheets(request: APIRequestContext) {
 
 /** The floating notice of the page. */
 export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ })
+
+/** Choose in one of the page's lists (never the browser's own select): press the field, then
+ * the option by its words. */
+export async function choose(page: Page, field: import('@playwright/test').Locator, option: string | RegExp) {
+  await field.click()
+  await page.getByRole('option', typeof option === 'string' ? { name: option, exact: true } : { name: option }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+}

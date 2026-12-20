@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, settled, station } from './helpers'
+import { choose, goTo, makeSheet, notice, open, settled, station } from './helpers'
 
 // Handoff 15a: Letter beside the path, regions on Compose, and the check's mark. The fake host
 // has no tagger, so the check is put into the library's answer by the test itself.
@@ -118,13 +118,15 @@ test('with regions a reference is a Pose one; a Character one stops the split', 
   await page.getByRole('button', { name: /^Reference pictures/ }).click()
   await page.getByRole('button', { name: 'someone: press to put into the request' }).click()
   const kind = panel(page).getByRole('combobox', { name: /is followed/ })
-  await expect(kind).toHaveValue('pose')
-  await expect(kind.locator('option', { hasText: 'Character' })).toBeDisabled()
+  await expect(kind).toHaveText('Pose')
+  await kind.click()
+  await expect(page.getByRole('option', { name: 'Character', exact: true })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
   await expect(panel(page)).toContainText('Not with regions: a Pose reference only.')
 
   // Without regions, a Character reference stops `Split the frame`.
   await panel(page).getByRole('button', { name: 'Take the regions off' }).click()
-  await kind.selectOption('character')
+  await choose(page, kind, 'Character')
   await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
   await expect(panel(page)).toContainText('Regions go with a Pose reference only. Take out the Character or Style reference first.')
 })

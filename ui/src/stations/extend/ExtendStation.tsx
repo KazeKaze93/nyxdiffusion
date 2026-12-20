@@ -55,7 +55,7 @@ function storedKept(): Partial<Kept> {
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60'
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 
@@ -107,7 +107,7 @@ function SideField({
     setText(String(next))
     onChange(next)
   }
-  const button = 'flex size-8 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  const button = 'flex size-8 shrink-0 items-center justify-center rounded-md border border-input outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
   return (
     <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
       {label}
@@ -118,7 +118,7 @@ function SideField({
         <input
           type="number"
           aria-label={label}
-          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-1.5 text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50 [&::-webkit-inner-spin-button]:appearance-none"
+          className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-1.5 text-center text-sm tabular-nums text-foreground outline-none [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring/60 disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground [&::-webkit-inner-spin-button]:appearance-none"
           value={text}
           min={0}
           max={most}

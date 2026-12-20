@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronRight, Plus, Search, Star } from 'lucide-react'
 
 import { api } from '@/api'
-import { SliderField } from '@/components/ui/controls'
+import { Select, SliderField } from '@/components/ui/controls'
 import { embeddingWord, entryOfCheckpoint, LINES, madeFor, otherBase, ownSettingsLine, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { modelOf, useStore } from '@/store'
@@ -182,7 +182,7 @@ function NoteField({ entry, onNote }: { entry: ModelEntry; onNote: (note: string
 }
 
 const MAIN =
-  'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-input text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-input text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 function Detail({
   entry,
@@ -286,12 +286,13 @@ function Detail({
           <p className="text-xs leading-snug text-muted-foreground">{ownLine ? t('Its own settings: {0}.', ownLine) : t('No settings of its own.')}</p>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="shrink-0">{t('Line')}</span>
-            <select
-              aria-label={t('The line {0} belongs to', entry.name)}
-              className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            <Select
+              small
+              label={t('The line {0} belongs to', entry.name)}
+              className="flex-1 text-foreground"
               value={own?.line ?? ''}
-              onChange={(event) => {
-                const line = event.target.value
+              items={[{ value: '', label: entry.line ? t('From its files: {0}', entry.line) : t('Not set') }, ...LINES.map((line) => ({ value: line, label: line }))]}
+              onValueChange={(line) => {
                 const { line: _old, ...rest } = own ?? {}
                 const defaults = line ? { ...rest, line } : rest
                 void useStore
@@ -302,14 +303,7 @@ function Detail({
                     line ? t('{0} is of the {1} line.', entry.name, line) : t('{0} has no line set.', entry.name),
                   )
               }}
-            >
-              <option value="">{entry.line ? t('From its files: {0}', entry.line) : t('Not set')}</option>
-              {LINES.map((line) => (
-                <option key={line} value={line}>
-                  {line}
-                </option>
-              ))}
-            </select>
+            />
           </label>
         </>
       )}
@@ -493,13 +487,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             >
               <Star className={cn('size-3.5', favourites && 'fill-foreground')} aria-hidden />
               {t('Favourites')}</button>
-            <select aria-label={t('Sort')} className={cn(FIELD, 'shrink-0 text-xs')} value={sort} onChange={(event) => setSort(event.target.value)}>
-              {sorts.map((entry) => (
-                <option key={entry.value} value={entry.value}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
+            <Select small label={t('Sort')} className="w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
           </div>
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
             {found ? `${entries.length} ${entries.length === 1 ? names.one : names.many}` : names.many} ·{' '}

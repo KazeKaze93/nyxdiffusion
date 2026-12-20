@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { SectionHead } from '@/components/ui/controls'
+import { SectionHead, Slider as PageSlider } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 
 export function Label({ children }: { children: ReactNode }) {
@@ -90,7 +90,7 @@ export function Button({
       onPointerUp={onHold && (() => onHold(false))}
       onPointerLeave={onHold && (() => onHold(false))}
       onPointerCancel={onHold && (() => onHold(false))}
-      className={`inline-flex h-7 items-center gap-1.5 rounded px-2 text-xs disabled:opacity-40 ${buttonLook(variant, active)}`}
+      className={`inline-flex h-7 items-center gap-1.5 rounded px-2 text-xs disabled:text-disabled-foreground ${buttonLook(variant, active)}`}
     >
       {children}
     </button>
@@ -126,7 +126,7 @@ export function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded disabled:opacity-40 ${buttonLook('quiet', active)}`}
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded disabled:text-disabled-foreground ${buttonLook('quiet', active)}`}
     >
       {children}
     </button>
@@ -317,19 +317,16 @@ export function Slider({
           </span>
         )}
       </label>
-      <input
+      <PageSlider
         id={rangeId}
-        type="range"
-        value={value}
+        value={[value]}
         min={min}
         max={max}
         step={step}
-        aria-label={label}
-        aria-describedby={hint ? hintId : undefined}
-        onChange={(event) => onChange(Number(event.target.value))}
-        onPointerUp={onCommit}
-        onKeyUp={onCommit}
-        className="h-[14px] w-full accent-[rgb(var(--cl-accent))]"
+        label={label}
+        describedBy={hint ? hintId : undefined}
+        onValueChange={([next]) => onChange(next)}
+        onValueCommit={onCommit}
       />
       <input
         type="number"

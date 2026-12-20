@@ -17,7 +17,7 @@ const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const ITEM =
-  'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50'
+  'flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
 const LONG_RUN = 200
 
 const same = (a: CardRef, b: CardRef) => a.source === b.source && a.name === b.name
@@ -584,7 +584,7 @@ export function MakeChip({ without, making, onClick, label }: { without: number;
       type="button"
       disabled={making}
       onClick={onClick}
-      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-60"
+      className="flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] border border-input px-1.5 tracking-normal text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground"
     >
       {making ? t('Making…') : label ?? (without > 0 ? t('Make pictures · {0} without', counted(without)) : t('Make pictures'))}
     </button>

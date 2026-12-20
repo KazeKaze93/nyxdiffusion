@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
-import { Switch, ToggleGroup } from '@/components/ui/controls'
+import { Slider, Switch, ToggleGroup } from '@/components/ui/controls'
 import { sizeOf, useToolBar } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { cn } from '@/lib/utils'
@@ -54,15 +54,15 @@ function Range({
     <Labeled label={label} hint={hint}>
       {(id) => (
         <div className="flex items-center gap-2">
-          <input
+          <Slider
             id={id}
-            type="range"
-            className="h-4 min-w-0 flex-1 accent-[hsl(var(--primary))]"
+            label={label}
+            className="min-w-0 flex-1"
             min={min}
             max={max}
             step={step}
-            value={value}
-            onChange={(event) => onChange(Number(event.target.value))}
+            value={[value]}
+            onValueChange={([next]) => onChange(next)}
           />
           <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">{show}</span>
         </div>
@@ -116,7 +116,7 @@ async function colourAt(url: string, x: number, y: number): Promise<string | nul
 const THUMB = 'relative h-20 w-[62px] shrink-0 overflow-hidden rounded-[5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 const LABEL = 'absolute left-1 top-1 rounded bg-[hsl(var(--canvas)/0.85)] px-1 text-xs tabular-nums'
 const QUIET =
-  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60'
+  'h-8 rounded-md border border-input text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-muted-foreground disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 /** The Repaint tool of the Fix station: paint over any spot, say what should be there, and the
  * model makes a few variants of the picture with only that spot repainted. The one kept

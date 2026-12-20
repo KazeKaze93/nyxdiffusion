@@ -95,7 +95,8 @@ export function jobLine(job: Job, jobs?: Job[]) {
 }
 
 /** The disabled look of a main button: never a dimmed orange one. */
-export const DISABLED = 'disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100'
+/** Disabled, the same for a button made by hand as for Button: the reason goes in its title. */
+export const DISABLED = 'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground disabled:opacity-100 disabled:shadow-none'
 
 /** The share of the jobs' work that is done, as a thin line along an edge. */
 export function ProgressLine({ className }: { className?: string }) {
@@ -110,7 +111,7 @@ export function ProgressLine({ className }: { className?: string }) {
 }
 
 const ICON =
-  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-40'
+  'flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
 /** The bar above the work area: the station's name and what it does, and at the right its own
  * controls. In a tool: the picture's line, undo and redo, Keep, and Close last; elsewhere the
  * model loaded. The stations themselves are in the rail (Rail.tsx). */
@@ -429,7 +430,7 @@ function Finishing({ waiting }: { waiting: number }) {
                     <input
                       type="number"
                       aria-label={`${step.name}: ${key === 'confidence' ? t('how sure') : 'strength'}`}
-                      className={cn(FIELD, 'h-[30px] tabular-nums disabled:opacity-50')}
+                      className={cn(FIELD, 'h-[30px] tabular-nums disabled:text-disabled-foreground')}
                       min={step.limits[key][0]}
                       max={step.limits[key][1]}
                       step={0.05}

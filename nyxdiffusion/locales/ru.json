@@ -2070,7 +2070,6 @@
   "No saved page {0} / {1}.": "Сохранённой страницы {0} / {1} нет.",
   "No saved pages yet: Keep saves each page so it can be opened again.": "Сохранённых страниц пока нет: «Оставить» сохраняет каждую страницу, чтобы её можно было открыть снова.",
   "No settings of its own.": "Своих настроек нет.",
-  "No sheets with axes yet. Say on the left what changes across and what changes down, and press": "Листов с осями пока нет. Укажите слева, что меняется по горизонтали и что по вертикали, и нажмите",
   "No sheets yet. Write what the pictures should show and press": "Листов пока нет. Напишите, что должно быть на картинках, и нажмите",
   "No such detector.": "Такого детектора нет.",
   "No such image in the outputs folder.": "В папке результатов нет такой картинки.",
@@ -4316,6 +4315,12 @@
   "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "Язык и тема; какие станции и инструменты видны и в каком порядке; наборы настроек, чтобы сохранить и передать другим",
   "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Инструменты Fix в трёх группах слева от картинки. Инструмент двигается внутри своей группы; скрытый инструмент не предлагается; Fix открывается на первом видимом.",
   "With these": "С этими",
-  "Pictures in work laid on a canvas, then redrawn as one": "Картинки в работе раскладываются на холсте, а затем проходятся заново как одна"
+  "Pictures in work laid on a canvas, then redrawn as one": "Картинки в работе раскладываются на холсте, а затем проходятся заново как одна",
+  "Go to Pick": "Перейти в Pick",
+  "No sheets with axes yet": "Листов с осями пока нет",
+  "Nothing to pick yet": "Выбирать пока не из чего",
+  "Say on the left what changes across and what changes down, and press": "Укажите слева, что меняется по горизонтали и что по вертикали, и нажмите",
+  "The library is empty": "Библиотека пуста",
+  "The pictures you keep on Pick come here.": "Сюда попадают картинки, которые вы оставили в Pick."
  }
 }
