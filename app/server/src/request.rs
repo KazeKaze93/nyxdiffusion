@@ -279,6 +279,12 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     if let Some(seamless) = given.get("seamless").filter(|seamless| **seamless == Value::Bool(true) || seamless.as_str() == Some("across")) {
         request.insert("seamless".into(), seamless.clone());
     }
+    // The recipe the form was set from: its pictures are shown on the recipe's card.
+    if let Some(Value::String(recipe)) = given.get("recipe") {
+        if recipe.len() == 32 && recipe.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+            request.insert("recipe".into(), Value::String(recipe.clone()));
+        }
+    }
     request.insert("cards".into(), Value::Array(clean_cards(given.get("cards"), has_card)));
     let model = match request.get("model") {
         Some(Value::String(name)) => name.clone(),

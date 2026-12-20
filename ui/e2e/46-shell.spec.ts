@@ -248,3 +248,80 @@ test('the large view: one bar floating under the picture, its state the first bu
   await page.keyboard.press('Escape')
   await expect(large).toHaveCount(0)
 })
+
+test('Compose: a card without a picture offers to make it; one pack shown offers to make all of its pictures', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Compose')
+  const tile = page.locator('[data-cell]').filter({ hasText: 'no picture yet' }).first()
+  await expect(tile).toBeVisible()
+  const title = (await tile.locator('button[aria-pressed]').first().getAttribute('aria-label'))!
+  const make = tile.getByRole('button', { name: 'Make its picture' })
+  // Hidden until the pointer is on the tile; a click does not choose the card.
+  await expect(make).toHaveCSS('opacity', '0')
+  await tile.hover()
+  await expect(make).toHaveCSS('opacity', '1')
+  await make.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: `Make pictures for ${title}` })).toBeVisible()
+  await expect(tile.locator('button[aria-pressed]').first()).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  // A card with a picture has no such button.
+  const pictured = page.locator('[data-cell]').filter({ has: page.locator('img') }).first()
+  if (await pictured.count()) await expect(pictured.getByRole('button', { name: 'Make its picture' })).toHaveCount(0)
+
+  // All packs: no pack-wide button; one pack: the button, opening the dialog for that pack.
+  const packWide = page.getByRole('button', { name: 'Make pictures for this pack…' })
+  await expect(packWide).toHaveCount(0)
+  await page.getByRole('button', { name: /^adventure\b/ }).first().click()
+  await expect(packWide).toBeVisible()
+  await packWide.click()
+  await expect(dialog.getByRole('heading', { name: /^Make pictures for .*adventure/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // A search shows its own button in its place.
+  await page.getByPlaceholder('Find a card by its name, its description or its tags').fill('a')
+  await expect(packWide).toHaveCount(0)
+})
+
+test('Recipes: a recipe shows up to four pictures made from it, picked first; a click opens them large', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const saved = await request.post('/nyxdiffusion/recipes/save', {
+    data: { name: 'Four bells', note: '', request: { ...settings, prompt: 'four bells', cards: [], refs: [] }, finish: null, axes: null },
+  })
+  const { recipe } = await saved.json()
+  await open(page)
+  await goTo(page, 'Recipes')
+  const card = page.locator('article').filter({ has: page.locator('input[value="Four bells"]') })
+  await expect(card.getByRole('group', { name: 'Pictures made from it' })).toHaveCount(0)
+
+  // Used, the form carries the recipe, and the sheet made from it says so.
+  await card.getByRole('button', { name: 'Use', exact: true }).click()
+  const sent = page.waitForRequest((asked) => asked.url().endsWith('/nyxdiffusion/sheet') && asked.method() === 'POST')
+  await page.getByRole('button', { name: /^Make a sheet of / }).click()
+  expect((await sent).postDataJSON().request.recipe).toBe(recipe.id)
+  await settled(request)
+  // A second sheet from it, by the server: six pictures, four shown.
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'four bells', count: 3, cards: [], refs: [], recipe: recipe.id } } })).ok()).toBe(true)
+  await settled(request)
+  const made = (await sheets(request)).slice(0, 2).flatMap((sheet) => sheet.pictures)
+  const oldest = made[made.length - 1]
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: oldest.id, picked: true } })).ok()).toBe(true)
+  // A rejected one is never shown.
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: made[0].id, rejected: true } })).ok()).toBe(true)
+  // An id that is no recipe's is not kept.
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'x', count: 1, cards: [], refs: [], recipe: '../etc' } } })).ok()).toBe(true)
+  await settled(request)
+  const listed = (await (await request.get('/nyxdiffusion/recipes')).json()).recipes.find((one: { id: string }) => one.id === recipe.id)
+  expect(listed.pictures).toHaveLength(Math.min(4, made.length - 1))
+  expect(listed.pictures[0]).toBe(oldest.id)
+  expect(listed.pictures).not.toContain(made[0].id)
+
+  await goTo(page, 'Recipes')
+  const strip = card.getByRole('group', { name: 'Pictures made from it' })
+  await expect(strip.getByRole('button')).toHaveCount(listed.pictures.length)
+  await strip.getByRole('button').nth(1).click()
+  const large = page.getByRole('dialog', { name: 'Picture, large' })
+  await expect(large).toContainText(`2 of ${listed.pictures.length}`)
+  await page.keyboard.press('Escape')
+  await request.post('/nyxdiffusion/recipes/delete', { data: { id: recipe.id } })
+})

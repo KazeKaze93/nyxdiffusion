@@ -512,6 +512,28 @@ impl Library {
         })
     }
 
+    /// The newest pictures made from each recipe (a sheet's `params.recipe`): at most four a
+    /// recipe, picked first, then the newest; drafts still there and not rejected.
+    pub fn recipe_pictures(&self) -> Result<HashMap<String, Vec<String>>, Trouble> {
+        self.with(|state| {
+            let mut found: HashMap<String, Vec<(bool, f64, String)>> = HashMap::new();
+            for (id, rec) in state.in_order() {
+                if rec.gone || rec.rejected || rec.kind != "draft" || rec.medium != "picture" {
+                    continue;
+                }
+                let Some(Value::String(recipe)) = rec.body.as_ref().and_then(|body| body.get("params")).and_then(|params| params.get("recipe")) else { continue };
+                found.entry(recipe.clone()).or_default().push((rec.picked, rec.created, id.to_string()));
+            }
+            Ok(found
+                .into_iter()
+                .map(|(recipe, mut pictures)| {
+                    pictures.sort_by(|a, b| (!a.0).cmp(&!b.0).then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)));
+                    (recipe, pictures.into_iter().take(4).map(|(_, _, id)| id).collect())
+                })
+                .collect())
+        })
+    }
+
     /// `recipes.model_use(Library.records())`: {"checkpoints": {file in lower case: use},
     /// "loras": {lora_key: use}}, over the pictures of the sheets, thrown away or not.
     pub fn model_use(&self) -> Result<[HashMap<String, Use>; 2], Trouble> {
