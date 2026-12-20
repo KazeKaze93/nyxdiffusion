@@ -204,3 +204,47 @@ test('Pick: the request floats as one card; a tile shows its actions on glass wi
   await tile.getByRole('button', { name: 'Take back the rejection' }).click()
   await expect(picture.locator('img')).toHaveCSS('opacity', '1')
 })
+
+test('the large view: one bar floating under the picture, its state the first button, each action with its key', async ({ page, request }) => {
+  await makeSheet(request, 'three bells', 3)
+  await open(page)
+  await goTo(page, 'Pick')
+  await page.locator('.tile-box').first().locator('[data-tile]').dblclick()
+  const large = page.getByRole('dialog', { name: 'Picture, large' })
+  await expect(large).toBeVisible()
+  // No panels at the sides any more, whatever the room.
+  await expect(large.locator('aside')).toHaveCount(0)
+  const pick = large.getByRole('button', { name: /^Pick/ })
+  await expect(pick).toHaveAttribute('aria-pressed', 'false')
+  await expect(pick.locator('kbd')).toHaveText('P')
+  await expect(large.getByRole('button', { name: /^Reject/ }).locator('kbd')).toHaveText('X')
+  await expect(large.getByRole('button', { name: 'More like this' }).locator('kbd')).toHaveText('M')
+  await expect(large.getByRole('button', { name: 'Keep beside' }).locator('kbd')).toHaveText('C')
+  await expect(large.getByRole('button', { name: /^Close/ }).locator('kbd')).toHaveText('Esc')
+  // The state is the first of the actions, filled when picked.
+  await pick.click()
+  await expect(large.getByRole('button', { name: /^Picked/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('p')
+  await expect(large.getByRole('button', { name: /^Pick/ })).toHaveAttribute('aria-pressed', 'false')
+
+  // The bar floats centred under the picture, narrower than the window.
+  const bar = pick.locator('xpath=ancestor::div[contains(@class, "rounded-panel")][1]')
+  const box = (await bar.boundingBox())!
+  const viewport = page.viewportSize()!
+  expect(box.width).toBeLessThan(viewport.width - 100)
+  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(4)
+
+  // The arrows at the sides step through the sheet; the first has none before it.
+  await expect(large.getByRole('button', { name: 'The picture before' })).toBeDisabled()
+  await expect(large).toContainText('1 of 3')
+  await large.getByRole('button', { name: 'The picture after' }).click()
+  await expect(large).toContainText('2 of 3')
+  await large.getByRole('button', { name: 'The picture before' }).click()
+  await expect(large).toContainText('1 of 3')
+  // The rest of what can be done is under ···, with its hints.
+  await large.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(large.getByRole('menuitem', { name: 'Save as a recipe' })).toHaveAttribute('title', /recipe/)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(large).toHaveCount(0)
+})
