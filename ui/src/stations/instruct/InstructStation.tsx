@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -153,7 +154,7 @@ export function InstructStation() {
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
-          <img src={api.imageUrl(onShow, 'full')} alt="" className="max-h-full max-w-full object-contain" />
+          <FittedPicture src={api.imageUrl(onShow, 'full')} />
         </div>
         {asked > 0 && (
           <div className="flex h-[100px] shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-3">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { FittedPicture } from '@/components/FittedPicture'
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
@@ -290,7 +291,7 @@ export function LightStation() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 flex-1 items-center justify-center bg-canvas p-3">
           <div className="relative flex h-full w-full items-center justify-center">
-            <img ref={shownImage} src={onShow} alt="" data-testid="light-shown" className="max-h-full max-w-full object-contain" />
+            <FittedPicture imgRef={shownImage} src={onShow} testId="light-shown" />
             {painting && (
               <div
                 role="presentation"

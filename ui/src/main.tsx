@@ -5,9 +5,11 @@ import { createRoot } from 'react-dom/client'
 import './lib/i18n'
 import App from './App'
 import { applyTheme, storedChoice } from './lib/theme'
+import { applyMotion, storedMotion } from './lib/motion'
 import './index.css'
 
 applyTheme(storedChoice())
+applyMotion(storedMotion())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

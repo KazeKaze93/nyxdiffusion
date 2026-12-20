@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import { SizeChip } from '@/components/ui/size-chip'
+import { crisp, fitScale } from '@/lib/fit'
 import { api } from '@/api'
 import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
@@ -102,7 +104,7 @@ function Pixelating({ picture }: { picture: Picture }) {
     return () => observer.disconnect()
   }, [])
   const drawn = small && small.width > 0 ? { width: small.width * settings.block, height: small.height * settings.block } : size
-  const scale = drawn && room.width > 0 ? Math.min(room.width / drawn.width, room.height / drawn.height, 1) : 0
+  const scale = drawn ? fitScale(room.width, room.height, drawn.width, drawn.height) : 0
   const shown = drawn ? { width: Math.max(1, Math.round(drawn.width * scale)), height: Math.max(1, Math.round(drawn.height * scale)) } : { width: 0, height: 0 }
 
   // ---- keep
@@ -143,7 +145,7 @@ function Pixelating({ picture }: { picture: Picture }) {
             <div className="relative shrink-0 overflow-hidden" style={{ width: shown.width, height: shown.height }} data-pixel-shown>
               {comparing || !preview ? (
                 // The picture as it was, at the same scale: its edge past the last whole block is cut off.
-                <img src={api.imageUrl(source, 'full')} alt={t('The picture as it was')} className="absolute left-0 top-0 max-w-none" style={{ width: size.width * scale, height: size.height * scale }} />
+                <img src={api.imageUrl(source, 'full')} alt={t('The picture as it was')} className="absolute left-0 top-0 max-w-none" style={{ width: size.width * scale, height: size.height * scale, imageRendering: crisp(scale) }} />
               ) : (
                 <img src={preview} alt={t('The picture as pixel art')} className="absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
               )}
@@ -153,6 +155,7 @@ function Pixelating({ picture }: { picture: Picture }) {
         ) : (
           <p className="text-sm text-muted-foreground">{t('Opening the picture…')}</p>
         )}
+        {drawn && !tooSmall && <SizeChip width={drawn.width} height={drawn.height} scale={scale} className="absolute bottom-3 right-3" />}
       </div>
       <aside className="scroll-thin flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card px-3.5 py-3">
         <SliderField
