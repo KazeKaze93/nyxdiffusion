@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Library } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
 import { Field, Input, Select, ToggleGroup } from '@/components/ui/controls'
 import { cn } from '@/lib/utils'
@@ -166,6 +167,18 @@ export function LibraryView() {
           <p className="text-sm text-destructive">{failed}</p>
         ) : !found ? (
           <p className="text-sm text-muted-foreground">{t('Looking…')}</p>
+        ) : found.total === 0 && !filtered && !found.gone ? (
+          <EmptyState
+            className="h-full"
+            icon={Library}
+            title={t('The library is empty')}
+            action={
+              <Button variant="secondary" onClick={() => useStore.getState().goTo('pick')}>
+                {t('Go to Pick')}</Button>
+            }
+          >
+            {t('The pictures you keep on Pick come here.')}
+          </EmptyState>
         ) : (
           <>
             <div className="mb-3 flex items-start gap-3">

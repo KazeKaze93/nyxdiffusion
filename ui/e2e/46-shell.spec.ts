@@ -121,3 +121,31 @@ test('the tray: groups with their counts, one menu of what to make with these, g
   await goTo(page, 'Library')
   await expect(tray).toBeVisible()
 })
+
+test('one of each control: no list or slider of the browser anywhere, one disabled look, one empty state', async ({ page }) => {
+  await open(page)
+  // Every station that shows: the page's own lists and sliders only.
+  for (const name of ['Compose', 'Pick', 'Compare', 'Letter', 'Video', 'Audio', '3D', 'Library', 'Settings']) {
+    await goTo(page, name)
+    await expect(page.locator('select, input[type="range"]'), name).toHaveCount(0)
+  }
+
+  // Disabled is the fill of `disabled`, with its text, whatever the kind of button, and says why on hover.
+  await goTo(page, 'Compose')
+  const disabled = page.locator('button:disabled').filter({ visible: true })
+  const count = await disabled.count()
+  expect(count).toBeGreaterThan(0)
+  for (let index = 0; index < Math.min(count, 6); index++) {
+    await expect(disabled.nth(index)).toHaveCSS('cursor', 'not-allowed')
+    await expect(disabled.nth(index)).toHaveCSS('opacity', '1')
+  }
+
+  // An empty library: a heading, one sentence and the way to Pick.
+  await page.route('**/nyxdiffusion/library/search', (route) => route.fulfill({ json: { total: 0, gone: 0, pictures: [] } }))
+  await goTo(page, 'Library')
+  const empty = page.getByRole('status').filter({ hasText: 'The library is empty' })
+  await expect(empty.getByRole('heading', { name: 'The library is empty' })).toBeVisible()
+  await expect(empty).toContainText('The pictures you keep on Pick come here.')
+  await empty.getByRole('button', { name: 'Go to Pick' }).click()
+  await expect(current(page)).toHaveText('Pick')
+})

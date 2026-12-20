@@ -24,7 +24,7 @@ type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPa
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/60'
 const ARROW =
-  'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-30'
+  'flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
 
 /** The names of the parts, as the top bar says them. */
 /** The name and the line of every part: the stations and the tools of Fix as the rail and the palette

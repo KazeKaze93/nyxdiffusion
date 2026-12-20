@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { goTo, notice, open, settled } from './helpers'
+import { choose, goTo, notice, open, settled } from './helpers'
 
 // Handoff 15b: the models shelf, LoRA chips, the model part of the form and the LoRA axis. The
 // fake host is given a folder of header-only models by serve.mjs: checkpoints fake-a and fake-b
@@ -175,19 +175,19 @@ test('the model part: its own settings with Undo, going on with a second model, 
   const steps = page.getByLabel('Steps', { exact: true })
   await expect(steps).toHaveValue('25')
 
-  await model.selectOption('fake-b.safetensors')
+  await choose(page, model, 'fake-b.safetensors')
   await expect(notice(page)).toContainText('fake-b’s own settings taken')
   await expect(steps).toHaveValue('30')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   // The click on the notice closed the settings.
   if (!(await steps.count())) await settingsButton(page).click()
   await expect(steps).toHaveValue('25')
-  await expect(model).toHaveValue('')
+  await expect(model).toHaveText(/^Loaded now:/)
 
   // Go on with fake-b from 50%: in the sentence and in the request; regions wait for None.
   const second = page.getByRole('group', { name: 'A second model' })
   await second.getByRole('button', { name: 'Go on with' }).click()
-  await expect(page.getByRole('combobox', { name: 'The second model' })).toHaveValue('fake-b.safetensors')
+  await expect(page.getByRole('combobox', { name: 'The second model' })).toHaveText('fake-b.safetensors')
   await page.keyboard.press('Escape')
   await expect(settingsButton(page)).toContainText('then fake-b from 50%')
   await expect(panel(page).getByRole('button', { name: 'Split the frame' })).toBeDisabled()
@@ -227,7 +227,7 @@ test('the LoRA axis: which LoRA, weights one per line, and the request it sends'
   await compose(page)
   await panel(page).getByLabel('Your own words').fill('a lighthouse at dusk')
   await goTo(page, 'Compare')
-  await page.getByLabel('Across', { exact: true }).selectOption('lora')
+  await choose(page, page.getByLabel('Across', { exact: true }), 'LoRA weight')
   await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Make a sheet', exact: true })).toHaveAttribute('title', 'Choose which LoRA’s weight changes.')
   await page.getByLabel('Which LoRA').first().fill('detail_slider')
@@ -242,4 +242,28 @@ test('the LoRA axis: which LoRA, weights one per line, and the request it sends'
   const sheet = page.locator('main')
   await expect(sheet.getByText('LoRA detail_slider', { exact: true }).first()).toBeVisible()
   for (const band of ['0', '0.5', '1']) await expect(sheet.getByText(band, { exact: true }).first()).toBeVisible()
+})
+
+test('the page’s own lists: the shelf sorted, a checkpoint’s line chosen and set back to none', async ({ page, request }) => {
+  await note(request, 'checkpoints', 'fake-b.safetensors', { defaults: null })
+  await compose(page)
+  await shelfOf(page, 'Checkpoints')
+  // The browser's own select is never used.
+  await expect(page.locator('select')).toHaveCount(0)
+  const sort = page.getByRole('combobox', { name: 'Sort' })
+  await expect(sort).toHaveText('By folder')
+  await choose(page, sort, 'Newest files')
+  await expect(sort).toHaveText('Newest files')
+  await choose(page, sort, 'By folder')
+  await expect(sort).toHaveText('By folder')
+
+  await tile(page, 'fake-b').click()
+  const line = page.getByRole('combobox', { name: 'The line fake-b belongs to' })
+  await expect(line).toHaveText(/^(Not set|From its files)/)
+  await choose(page, line, 'Pony')
+  await expect(line).toHaveText('Pony')
+  await expect(notice(page)).toContainText('fake-b is of the Pony line.')
+  await choose(page, line, /^(Not set|From its files)/)
+  await expect(notice(page)).toContainText('fake-b has no line set.')
+  await expect(line).toHaveText(/^(Not set|From its files)/)
 })

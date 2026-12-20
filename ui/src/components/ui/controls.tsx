@@ -12,16 +12,30 @@ import { cn } from '@/lib/utils'
 
 /* shadcn-style parts the editor is built from: Radix underneath, Tailwind on top. */
 
-export function Slider({ className, ...props }: React.ComponentProps<typeof SliderPrimitive.Root>) {
+/** The one slider of the page (Adjust's centred ones are its own mode, stations/adjust/Slider).
+ * `label` names it for the keyboard and for screen readers; `id` goes on its handle, so that a
+ * field's label can point at it. */
+export function Slider({
+  className,
+  label,
+  describedBy,
+  id,
+  ...props
+}: React.ComponentProps<typeof SliderPrimitive.Root> & { label?: string; describedBy?: string }) {
   return (
     <SliderPrimitive.Root
       className={cn('relative flex h-4 w-full touch-none items-center select-none data-[disabled]:opacity-50', className)}
       {...props}
     >
-      <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-secondary">
-        <SliderPrimitive.Range className="absolute h-full bg-primary" />
+      <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-input/40">
+        <SliderPrimitive.Range className="absolute h-full bg-primary data-[disabled]:bg-disabled-foreground" />
       </SliderPrimitive.Track>
-      <SliderPrimitive.Thumb className="block size-3.5 rounded-full border-2 border-primary bg-background shadow outline-none focus-visible:ring-2 focus-visible:ring-ring/60" />
+      <SliderPrimitive.Thumb
+        id={id}
+        aria-label={label}
+        aria-describedby={describedBy}
+        className="block size-3.5 rounded-full border border-input bg-raised shadow-elevation-1 outline-none transition-[width,height] duration-instant hover:size-4 focus-visible:ring-2 focus-visible:ring-ring/60 data-[disabled]:bg-disabled data-[disabled]:shadow-none"
+      />
     </SliderPrimitive.Root>
   )
 }
@@ -44,7 +58,7 @@ export function Input({ className, ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(
-        'flex h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50',
+        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
         className,
       )}
       {...props}
@@ -56,7 +70,7 @@ export function Textarea({ className, ...props }: React.ComponentProps<'textarea
   return (
     <textarea
       className={cn(
-        'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50',
+        'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
         className,
       )}
       {...props}
@@ -91,21 +105,40 @@ export function Tooltip({
   )
 }
 
+/** An option of a Select given with its words: `value` may be '' (none, the usual). */
+export interface SelectItem {
+  value: string
+  label: React.ReactNode
+  disabled?: boolean
+}
+
+/** Radix keeps '' for "nothing chosen": an option whose value is '' stands under this name. */
+const EMPTY = '\u0000none'
+const inner = (value: string) => (value === '' ? EMPTY : value)
+const outer = (value: string) => (value === EMPTY ? '' : value)
+
+/** The one list to choose from on the page: never the browser's own. Options are given as
+ * strings (`options`, worded by `renderOption`) or with their words (`items`). `small` is the
+ * height of the rows of a panel's list (28 px). */
 export function Select({
   value,
   onValueChange,
-  options,
+  options: given,
+  items,
   className,
-  renderOption,
+  renderOption: wording,
   disabled,
   placeholder,
   detail,
   id,
   label,
+  title,
+  small,
 }: {
   value: string
   onValueChange: (value: string) => void
-  options: string[]
+  options?: string[]
+  items?: SelectItem[]
   className?: string
   renderOption?: (option: string) => React.ReactNode
   disabled?: boolean
@@ -114,14 +147,21 @@ export function Select({
   detail?: (option: string) => React.ReactNode
   id?: string
   label?: string
+  title?: string
+  small?: boolean
 }) {
+  const options = items ? items.map((item) => item.value) : (given ?? [])
+  const renderOption = items ? (option: string) => items.find((item) => item.value === option)?.label ?? option : wording
+  const off = (option: string) => !!items?.find((item) => item.value === option)?.disabled
   return (
-    <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
+    <SelectPrimitive.Root value={inner(value)} onValueChange={(next) => onValueChange(outer(next))} disabled={disabled}>
       <SelectPrimitive.Trigger
         id={id}
         aria-label={label}
+        title={title}
         className={cn(
-          'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 [&>span]:truncate',
+          'flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-sunken text-left hover:border-foreground/40 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground [&>span]:truncate',
+          small ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-sm',
           className,
         )}
       >
@@ -145,9 +185,10 @@ export function Select({
             {options.map((option) => (
               <SelectPrimitive.Item
                 key={option}
-                value={option}
+                value={inner(option)}
+                disabled={off(option)}
                 className={cn(
-                  'relative flex cursor-default items-center rounded-sm py-1.5 pr-2 pl-7 text-sm outline-none select-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
+                  'relative flex cursor-default items-center rounded-sm py-1.5 pr-2 pl-7 text-sm outline-none select-none data-[disabled]:text-disabled-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
                   detail && 'flex-col items-start gap-0.5 data-[state=checked]:bg-accent',
                 )}
               >
@@ -185,14 +226,14 @@ export function ToggleGroup<T extends string>({
       type="single"
       value={value}
       onValueChange={(next) => next && onValueChange(next as T)}
-      className={cn('inline-flex rounded-md border border-input p-0.5', className)}
+      className={cn('inline-flex rounded-md bg-sunken p-0.5', className)}
     >
       {items.map((item) => (
         <ToggleGroupPrimitive.Item
           key={item.value}
           value={item.value}
           title={item.hint}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-secondary data-[state=on]:text-foreground [&_svg]:size-3.5"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-raised data-[state=on]:text-foreground data-[state=on]:shadow-elevation-1 [&_svg]:size-3.5"
         >
           {item.label}
         </ToggleGroupPrimitive.Item>
@@ -254,7 +295,7 @@ export function Section({
   const [open, setOpen] = React.useState(defaultOpen)
   const id = React.useId()
   return (
-    <section className="flex flex-col gap-2 border-t px-3 pb-2.5 pt-2 first:border-t-0">
+    <section className="flex flex-col gap-2 border-t border-divider px-3 pb-2.5 pt-2 first:border-t-0">
       <SectionHead title={title} open={open} onToggle={() => setOpen(!open)} aside={aside} controls={id} />
       {open && (
         <div id={id} className="space-y-3 pb-1">

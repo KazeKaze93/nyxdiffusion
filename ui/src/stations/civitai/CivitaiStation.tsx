@@ -39,9 +39,9 @@ export const CHIP =
   'flex h-[26px] shrink-0 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60'
 export const chipLook = (on: boolean) => (on ? 'border-foreground/60 bg-secondary text-foreground' : 'border-input text-muted-foreground hover:text-foreground')
 export const QUIET_LINK =
-  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground'
 export const BORDERED =
-  'flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-50'
+  'flex h-[30px] w-full items-center justify-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 const LINE = 'h-px shrink-0 bg-border'
 
 /** The models of the index, all three kinds, for the tags on the results. */
@@ -432,7 +432,7 @@ function OtherBase({ bases, add }: { bases: string[]; add: (base: string) => voi
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button type="button" disabled={full} className={cn(CHIP, chipLook(false), 'disabled:opacity-50')}>
+        <button type="button" disabled={full} className={cn(CHIP, chipLook(false), 'disabled:text-disabled-foreground')}>
           {t('Other…')}</button>
       </Popover.Trigger>
       <Popover.Portal>
