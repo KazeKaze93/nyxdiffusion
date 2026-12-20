@@ -2371,7 +2371,6 @@
   "Pictures in work": "Картинки в работе",
   "Pictures in work ·": "Картинки в работе ·",
   "Pictures in work · {0} of {1} chosen": "Картинки в работе · выбрано {0} из {1}",
-  "Pictures in work laid on a canvas, then redrawn as one": "Картинки в работе раскладываются на холсте, а затем проходятся заново как одна",
   "Pictures in work: press one to lay it on": "Картинки в работе: нажмите на картинку, чтобы положить её на холст",
   "Pictures made with it": "Картинки, сделанные с ней",
   "pictures on the sheets,": "картинок на листах,",
@@ -4315,6 +4314,8 @@
   "Mend with a model": "Исправить моделью",
   "Change with a model": "Изменить моделью",
   "Language and theme; which stations and tools are shown, and in what order; setups to keep and hand to others": "Язык и тема; какие станции и инструменты видны и в каком порядке; наборы настроек, чтобы сохранить и передать другим",
-  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Инструменты Fix в трёх группах слева от картинки. Инструмент двигается внутри своей группы; скрытый инструмент не предлагается; Fix открывается на первом видимом."
+  "The tools of Fix, in their three groups at the left of the picture. A tool moves inside its group; a hidden tool is not offered; Fix opens on the first one shown.": "Инструменты Fix в трёх группах слева от картинки. Инструмент двигается внутри своей группы; скрытый инструмент не предлагается; Fix открывается на первом видимом.",
+  "With these": "С этими",
+  "Pictures in work laid on a canvas, then redrawn as one": "Картинки в работе раскладываются на холсте, а затем проходятся заново как одна"
  }
 }

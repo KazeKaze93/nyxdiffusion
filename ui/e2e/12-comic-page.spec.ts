@@ -28,7 +28,8 @@ async function fivePicked(page: Page) {
 test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the page', async ({ page }) => {
   const ids = await fivePicked(page)
   await open(page)
-  const button = page.getByRole('button', { name: 'Make a comic page…' })
+  await page.locator('footer').getByRole('button', { name: 'With these' }).click()
+  const button = page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Make a comic page…' })
   await expect(button).toBeEnabled()
   await button.click()
 
@@ -102,7 +103,8 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(panel.getByRole('button', { name: 'Letter', exact: true })).toHaveCount(0)
 
   // 7. Another page with the same project and number is kept as page 02.
-  await page.getByRole('button', { name: 'Make a comic page…' }).click()
+  await page.locator('footer').getByRole('button', { name: 'With these' }).click()
+  await page.getByRole('menu', { name: 'With these' }).getByRole('menuitem', { name: 'Make a comic page…' }).click()
   await expect(pictures).toHaveCount((await library(page)).tray.filter((entry) => !entry.params.page).length) // the kept page is not offered
   await pictures.nth(3).click()
   await pictures.nth(4).click()

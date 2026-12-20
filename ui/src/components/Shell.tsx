@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Box, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
+import { ArrowUp, Box, ChevronDown, ChevronRight, Folder, LayoutPanelTop, MessageSquare, Redo2, Shapes, Undo2, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
@@ -644,8 +644,8 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
             if (!(event.relatedTarget as HTMLElement | null)?.closest('[data-tray-panel]')) now(false)
           }}
           className={cn(
-            'relative block shrink-0 overflow-hidden rounded outline-none focus-visible:ring-2 focus-visible:ring-foreground',
-            small ? 'h-9 w-7' : 'h-[46px] w-9',
+            'relative block shrink-0 overflow-hidden rounded-md outline-none transition-transform duration-instant hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-foreground',
+            small ? 'h-9 w-7' : 'h-11 w-[34px]',
             // The picture the tool on the page is open for.
             inFix && 'ring-2 ring-foreground',
           )}
@@ -729,6 +729,63 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
   )
 }
 
+/** What can be made of the pictures in work, as one menu: a comic page, a collage, a draft for
+ * Civitai. Finish stays the one main button beside it. */
+function WithThese() {
+  const tray = useStore((state) => state.tray)
+  const [open, setOpen] = useState(false)
+  const item = (icon: React.ReactNode, label: string, run: () => void, why?: string, hint?: string) => (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={!!why}
+      title={why ?? hint}
+      onClick={() => {
+        setOpen(false)
+        run()
+      }}
+      className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:text-disabled-foreground"
+    >
+      {icon}
+      {label}
+    </button>
+  )
+  const { setComicOpen, setCollageOpen, setDraftOpen } = useStore.getState()
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          className={cn(
+            'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input bg-raised px-2.5 text-xs shadow-elevation-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+            open && 'bg-accent',
+          )}
+        >
+          <LayoutPanelTop className="size-3.5" aria-hidden />
+          {t('With these')}
+          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          role="menu"
+          aria-label={t('With these')}
+          side="top"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-50 flex w-60 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
+        >
+          {item(<LayoutPanelTop className="size-4 text-muted-foreground" aria-hidden />, t('Make a comic page…'), () => setComicOpen(true), tray.some(pageable) ? undefined : t('Nothing in work to put on a page'))}
+          {item(<Shapes className="size-4 text-muted-foreground" aria-hidden />, t('Make a collage…'), () => setCollageOpen(true), tray.length ? undefined : t('Nothing in work to lay on a canvas'), t('Pictures in work laid on a canvas, then redrawn as one'))}
+          {item(<ArrowUp className="size-4 text-muted-foreground" aria-hidden />, t('Post a draft to Civitai…'), () => setDraftOpen(true))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
 const PANEL_BUTTON =
   'h-7 shrink-0 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60'
 
@@ -788,7 +845,10 @@ export function Tray() {
               {groups.map((group, index) => [
                 index > 0 && <span key={`${group.state}-line`} aria-hidden className={cn('w-px shrink-0 bg-border', inTool ? 'h-[22px]' : 'h-7')} />,
                 <div key={group.state} role="group" aria-label={STATE_WORDS[group.state]} className={cn('flex shrink-0 items-center', inTool ? 'gap-2.5' : 'gap-3.5')}>
-                  <span className="shrink-0 text-xs text-muted-foreground">{STATE_WORDS[group.state]}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {STATE_WORDS[group.state]}
+                    <span className="ml-1 tabular-nums text-foreground">{group.pictures.length}</span>
+                  </span>
                   <div className="flex shrink-0 gap-1.5">
                     {group.pictures.map((picture) => (
                       <TrayItem key={picture.id} picture={picture} small={inTool} open={open === picture.id} setOpen={setOpen} />
@@ -800,43 +860,7 @@ export function Tray() {
             {cut.left && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-card to-transparent" />}
             {cut.right && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-card to-transparent" />}
           </div>
-          {!inTool && (
-            <button
-              type="button"
-              disabled={!tray.some(pageable)}
-              title={tray.some(pageable) ? undefined : t('Nothing in work to put on a page')}
-              onClick={() => useStore.getState().setComicOpen(true)}
-              className={cn(
-                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
-                DISABLED,
-              )}
-            >
-              <LayoutPanelTop className="size-3" aria-hidden />
-              {t('Make a comic page…')}</button>
-          )}
-          {!inTool && (
-            <button
-              type="button"
-              disabled={!tray.length}
-              title={tray.length ? t('Pictures in work laid on a canvas, then redrawn as one') : t('Nothing in work to lay on a canvas')}
-              onClick={() => useStore.getState().setCollageOpen(true)}
-              className={cn(
-                'flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
-                DISABLED,
-              )}
-            >
-              <Shapes className="size-3" aria-hidden />
-              {t('Make a collage…')}</button>
-          )}
-          {!inTool && (
-            <button
-              type="button"
-              onClick={() => useStore.getState().setDraftOpen(true)}
-              className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              <ArrowUp className="size-3" aria-hidden />
-              {t('Post a draft to Civitai…')}</button>
-          )}
+          {!inTool && <WithThese />}
           {!inTool && <Finishing waiting={waiting} />}
         </>
       )}
